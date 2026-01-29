@@ -1,0 +1,510 @@
+"use client";
+
+import { useEditor, EditorContent } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import { CalcaExtension } from "./calca-extension";
+import { SuggestionExtension } from "./suggestion-extension";
+import type { CustomFunctionDefinition } from "@/lib/calculator";
+import { VariablePanel } from "./variable-panel";
+import { GraphPanel } from "./graph-panel";
+import { TemplatesPanel } from "./templates-panel";
+import { ReferencePanel } from "./reference-panel";
+import { useState, useCallback, useEffect } from "react";
+import {
+  Sun,
+  Moon,
+  BookOpen,
+  LayoutTemplate,
+  ChevronRight,
+  Variable,
+  TrendingUp,
+  Sparkles,
+  Trash2,
+  Download,
+  Settings,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
+
+const DEFAULT_CONTENT = `<p><strong>Welcome to MathPad!</strong> The reactive workspace for 2026.</p>
+<p></p>
+<p>// 1. Spreadsheet Power (No Tables Required)</p>
+<p>items = [
+  { name: "Laptop", price: 1200$, qty: 2 },
+  { name: "Mouse", price: 25$, qty: 5 },
+  { name: "Monitor", price: 300$, qty: 1 }
+]</p>
+<p>grand_total => sum(items.qty · items.price)</p>
+<p>expensive = items | filter(price > 100) =></p>
+<p></p>
+<p>// 2. Data Science Pipelines</p>
+<p>raw_data = [10, 20, 10, 30, 20, 40]</p>
+<p>unique_values = unique(raw_data) | sort =></p>
+<p>1..5 | map(it^2) =></p>
+<p></p>
+<p>// 3. Financial & Tactical UI</p>
+<p>loan = 500000$</p>
+<p>rate = slider(0, 0.1, 0.05)</p>
+<p>monthly = pmt(rate/12, 360, -loan) =></p>
+<p></p>
+<p>// 4. Matrix & Complex Math</p>
+<p>M = eye(3) + ones(3, 3)</p>
+<p>M =></p>
+<p>z = 3 + 4i</p>
+<p>z · (1 - i) =></p>
+<p></p>
+<p>// 5. Calculus & Constants</p>
+<p>f(x) = sin(x)</p>
+<p>deriv(f, π) =></p>
+<p>area = π · 10^2 =></p>`;
+
+export function CalcaEditor() {
+  const [variables, setVariables] = useState<Record<string, number | number[]>>(
+    {},
+  );
+  const [functions, setFunctions] = useState<
+    Record<string, CustomFunctionDefinition>
+  >({});
+  const [graphExpressions, setGraphExpressions] = useState<string[]>([]);
+  const [darkMode, setDarkMode] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
+  const [normalizeToSI, setNormalizeToSI] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState("variables");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [presentationMode, setPresentationMode] = useState(false);
+
+  // Persistence
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const saved = localStorage.getItem("mathpad_content");
+    if (saved && editor) {
+      editor.commands.setContent(saved);
+    }
+  }, [editor]);
+
+  const saveContent = useCallback((content: string) => {
+    if (typeof window === "undefined") return;
+    localStorage.setItem("mathpad_content", content);
+  }, []);
+
+  const handleClear = () => {
+    if (
+      typeof window !== "undefined" &&
+      confirm("Are you sure you want to clear the entire document?")
+    ) {
+      editor?.commands.setContent("<p></p>");
+      localStorage.removeItem("mathpad_content");
+    }
+  };
+
+  const handleExport = () => {
+    if (!editor) return;
+    const content = editor.getText();
+    const blob = new Blob([content], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "mathpad-report.md";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleVariableChange = useCallback(
+    (vars: Record<string, number | number[]>) => {
+      setVariables(vars);
+    },
+    [],
+  );
+
+  const handleFunctionChange = useCallback(
+    (funcs: Record<string, CustomFunctionDefinition>) => {
+      setFunctions(funcs);
+    },
+    [],
+  );
+
+  const handleGraphRequest = useCallback((expr: string) => {
+    setGraphExpressions((prev) => {
+      if (prev.includes(expr)) return prev;
+      return [...prev, expr];
+    });
+    setSidebarTab("graphs");
+    setSidebarCollapsed(false);
+  }, []);
+
+  const handleInsertTemplate = useCallback((template: string) => {
+    if (editor) {
+      editor.commands.setContent(template);
+    }
+  }, []);
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        heading: false,
+        codeBlock: false,
+        blockquote: false,
+        horizontalRule: false,
+      }),
+      CalcaExtension.configure({
+        variables,
+        functions,
+        onVariableChange: handleVariableChange,
+        onFunctionChange: handleFunctionChange,
+        onGraphRequest: handleGraphRequest,
+        onLogMessage: () => {},
+        showSteps,
+        normalizeToSI,
+      }),
+      SuggestionExtension.configure({
+        suggestion: {
+          items: ({ query, editor }) => {
+            // @ts-ignore
+            const varsMap = editor.storage.calca?.variables || {};
+            // @ts-ignore
+            const funcsMap = editor.storage.calca?.functions || {};
+
+            const vars = Object.keys(varsMap).map((k) => ({
+              name: k,
+              type: Array.isArray(varsMap[k])
+                ? "array"
+                : typeof varsMap[k] === "object"
+                  ? "object"
+                  : typeof varsMap[k],
+              description: String(varsMap[k]).slice(0, 30),
+            }));
+
+            const funcs = Object.keys(funcsMap).map((k) => ({
+              name: k,
+              type: "function",
+              description: funcsMap[k].params.join(", "),
+            }));
+
+            const builtins = [
+              "sum",
+              "mean",
+              "median",
+              "stdev",
+              "var",
+              "cov",
+              "correl",
+              "linreg",
+              "sin",
+              "cos",
+              "tan",
+              "sqrt",
+              "log",
+              "exp",
+              "abs",
+              "int",
+              "pi",
+              "e",
+              "dataframe",
+              "read_csv",
+              "plot",
+              "map",
+              "filter",
+            ].map((k) => ({
+              name: k,
+              type: "function",
+              description: "Built-in",
+            }));
+
+            const all = [...vars, ...funcs, ...builtins];
+            return all
+              .filter((item) =>
+                item.name.toLowerCase().startsWith(query.toLowerCase()),
+              )
+              .slice(0, 10);
+          },
+        },
+      }),
+    ],
+    content: DEFAULT_CONTENT,
+    onUpdate({ editor }) {
+      saveContent(editor.getHTML());
+    },
+    editorProps: {
+      attributes: {
+        class:
+          "calca-editor focus:outline-none min-h-[600px] p-8 font-mono text-[15px] leading-8",
+      },
+    },
+  });
+
+  // Toggle dark mode on html element
+  const toggleDarkMode = () => {
+    setDarkMode(!darkMode);
+    document.documentElement.classList.toggle("dark");
+  };
+
+  return (
+    <div className="flex flex-col lg:flex-row gap-4 lg:gap-0 w-full max-w-7xl mx-auto">
+      {/* Main Editor */}
+      <div
+        className={cn(
+          "flex-1 flex flex-col rounded-2xl border border-border bg-card shadow-xl overflow-hidden transition-all",
+          sidebarCollapsed ? "lg:mr-0" : "lg:mr-4",
+        )}
+      >
+        {/* Toolbar */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/20">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-5 w-5 text-primary" />
+              <span className="font-semibold text-foreground">MathPad</span>
+            </div>
+            <div className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground">
+              <kbd className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono">
+                =&gt;
+              </kbd>
+              <span>to evaluate</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-1 border-r border-border/50 pr-4 mr-4">
+              <Button
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  "h-8 w-8",
+                  presentationMode
+                    ? "text-primary bg-primary/10"
+                    : "text-muted-foreground",
+                )}
+                onClick={() => setPresentationMode(!presentationMode)}
+                title="Presentation Mode"
+              >
+                <LayoutTemplate className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                onClick={handleClear}
+                title="Clear Document"
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-primary"
+                onClick={handleExport}
+                title="Export as Markdown"
+              >
+                <Download className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Switch
+                id="si"
+                checked={normalizeToSI}
+                onCheckedChange={setNormalizeToSI}
+                className="scale-75"
+              />
+              <Label
+                htmlFor="si"
+                className="text-xs text-muted-foreground cursor-pointer"
+              >
+                SI
+              </Label>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Switch
+                id="steps"
+                checked={showSteps}
+                onCheckedChange={setShowSteps}
+                className="scale-75"
+              />
+              <Label
+                htmlFor="steps"
+                className="text-xs text-muted-foreground cursor-pointer"
+              >
+                Steps
+              </Label>
+            </div>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={toggleDarkMode}
+            >
+              {darkMode ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </Button>
+          </div>
+        </div>
+
+        {/* Editor Content */}
+        <div
+          className={cn(
+            "flex-1 overflow-auto",
+            presentationMode && "presentation-mode",
+          )}
+        >
+          <EditorContent editor={editor} />
+        </div>
+
+        {/* Status Bar */}
+        <div className="flex items-center justify-between px-4 py-2 border-t border-border/50 bg-muted/20 text-xs text-muted-foreground">
+          <div className="flex items-center gap-4">
+            <span>{Object.keys(variables).length} variables</span>
+            <span>{graphExpressions.length} graphs</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="hidden sm:inline">
+              Made for students worldwide
+            </span>
+            <span className="text-primary">♥</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Collapsible Sidebar */}
+      <div
+        className={cn(
+          "flex flex-col transition-all duration-300",
+          sidebarCollapsed ? "w-10" : "w-full lg:w-80",
+        )}
+      >
+        {/* Collapse Toggle */}
+        <Button
+          variant="ghost"
+          size="icon"
+          className={cn(
+            "hidden lg:flex self-start h-8 w-8 mb-2 transition-transform",
+            sidebarCollapsed && "rotate-180",
+          )}
+          onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+        >
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+
+        {!sidebarCollapsed && (
+          <div className="flex-1 rounded-2xl border border-border/50 bg-card shadow-lg overflow-hidden">
+            <Tabs
+              value={sidebarTab}
+              onValueChange={setSidebarTab}
+              className="h-full flex flex-col"
+            >
+              <TabsList className="w-full justify-start rounded-none border-b bg-muted/30 p-1 gap-1">
+                <TabsTrigger
+                  value="variables"
+                  className="text-xs gap-1.5 data-[state=active]:bg-background"
+                >
+                  <Variable className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Vars</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="graphs"
+                  className="text-xs gap-1.5 data-[state=active]:bg-background"
+                >
+                  <TrendingUp className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Graphs</span>
+                  {graphExpressions.length > 0 && (
+                    <span className="ml-1 px-1.5 py-0.5 text-[10px] rounded-full bg-primary/20 text-primary">
+                      {graphExpressions.length}
+                    </span>
+                  )}
+                </TabsTrigger>
+                <TabsTrigger
+                  value="templates"
+                  className="text-xs gap-1.5 data-[state=active]:bg-background"
+                >
+                  <LayoutTemplate className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Examples</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="reference"
+                  className="text-xs gap-1.5 data-[state=active]:bg-background"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Ref</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="env"
+                  className="text-xs gap-1.5 data-[state=active]:bg-background"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Env</span>
+                </TabsTrigger>
+              </TabsList>
+
+              <div className="flex-1 overflow-auto">
+                <TabsContent value="variables" className="m-0 h-full">
+                  <VariablePanel variables={variables} />
+                </TabsContent>
+                <TabsContent value="graphs" className="m-0 h-full">
+                  <GraphPanel
+                    expressions={graphExpressions}
+                    variables={variables}
+                    functions={functions}
+                    onClose={(expr) =>
+                      setGraphExpressions((prev) =>
+                        prev.filter((e) => e !== expr),
+                      )
+                    }
+                  />
+                </TabsContent>
+                <TabsContent value="templates" className="m-0 h-full">
+                  <TemplatesPanel onInsert={handleInsertTemplate} />
+                </TabsContent>
+                <TabsContent value="reference" className="m-0 h-full">
+                  <ReferencePanel />
+                </TabsContent>
+                <TabsContent value="env" className="m-0 h-full p-4 space-y-4">
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
+                      Custom Library
+                    </h3>
+                    <p className="text-[10px] text-muted-foreground">
+                      Register units and constants that persist across this
+                      session.
+                    </p>
+                    <div className="space-y-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-full justify-start text-[10px]"
+                        onClick={() =>
+                          editor?.commands.insertContent(
+                            "unit(hp, 745.7, 'power')\n",
+                          )
+                        }
+                      >
+                        + Add HP Unit
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-full justify-start text-[10px]"
+                        onClick={() =>
+                          editor?.commands.insertContent(
+                            "const(light_year, 9.461e15)\n",
+                          )
+                        }
+                      >
+                        + Add Light Year
+                      </Button>
+                    </div>
+                  </div>
+                </TabsContent>
+              </div>
+            </Tabs>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

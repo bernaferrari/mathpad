@@ -1,0 +1,261 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Complete theme redesign with calca-specific styles */
+
+:root {
+  --background: oklch(0.985 0.002 240);
+  --foreground: oklch(0.2 0.01 240);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.2 0.01 240);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.2 0.01 240);
+  --primary: oklch(0.5 0.2 250);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.96 0.005 240);
+  --secondary-foreground: oklch(0.25 0.01 240);
+  --muted: oklch(0.96 0.005 240);
+  --muted-foreground: oklch(0.45 0.01 240);
+  --accent: oklch(0.94 0.01 200);
+  --accent-foreground: oklch(0.2 0.01 240);
+  --destructive: oklch(0.55 0.25 25);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.92 0.005 240);
+  --input: oklch(0.96 0.005 240);
+  --ring: oklch(0.5 0.2 250);
+  --chart-1: oklch(0.55 0.22 250);
+  --chart-2: oklch(0.6 0.2 160);
+  --chart-3: oklch(0.65 0.22 40);
+  --chart-4: oklch(0.6 0.18 310);
+  --chart-5: oklch(0.55 0.2 200);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+  --background: oklch(0.12 0.015 250);
+  --foreground: oklch(0.94 0.005 240);
+  --card: oklch(0.16 0.018 250);
+  --card-foreground: oklch(0.94 0.005 240);
+  --popover: oklch(0.16 0.018 250);
+  --popover-foreground: oklch(0.94 0.005 240);
+  --primary: oklch(0.65 0.22 250);
+  --primary-foreground: oklch(0.1 0.01 250);
+  --secondary: oklch(0.22 0.02 250);
+  --secondary-foreground: oklch(0.94 0.005 240);
+  --muted: oklch(0.22 0.02 250);
+  --muted-foreground: oklch(0.6 0.015 240);
+  --accent: oklch(0.25 0.02 200);
+  --accent-foreground: oklch(0.94 0.005 240);
+  --destructive: oklch(0.5 0.22 25);
+  --destructive-foreground: oklch(0.98 0 0);
+  --border: oklch(0.28 0.02 250);
+  --input: oklch(0.22 0.02 250);
+  --ring: oklch(0.65 0.22 250);
+  --chart-1: oklch(0.65 0.22 250);
+  --chart-2: oklch(0.68 0.2 160);
+  --chart-3: oklch(0.7 0.22 40);
+  --chart-4: oklch(0.68 0.18 310);
+  --chart-5: oklch(0.62 0.2 200);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(0.269 0 0);
+  --sidebar-ring: oklch(0.439 0 0);
+}
+
+@theme inline {
+  --font-sans: "Geist", "Geist Fallback";
+  --font-mono: "Geist Mono", "Geist Mono Fallback";
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* Calca Editor Styles */
+.calca-editor {
+  @apply font-mono text-sm leading-loose;
+}
+
+.calca-editor p {
+  @apply my-0.5;
+}
+
+.calca-editor strong {
+  @apply font-bold text-foreground;
+}
+
+/* Scrubbable Numbers */
+.calca-scrubbable {
+  @apply relative cursor-ew-resize rounded px-0.5 font-medium text-primary transition-all underline decoration-dashed underline-offset-4 decoration-primary/30 hover:decoration-primary hover:bg-primary/5;
+}
+
+.calca-scrubbable:active {
+  @apply bg-primary/10 cursor-grabbing decoration-solid;
+}
+
+/* Arrow operator highlight */
+.calca-arrow {
+  @apply text-muted-foreground/70 font-bold mx-1 select-none;
+  font-family: var(--font-mono);
+}
+
+.calca-arrow-error {
+  @apply text-destructive font-bold mx-1;
+  font-family: var(--font-mono);
+}
+
+.ProseMirror p {
+  position: relative;
+}
+
+.ProseMirror p:hover {
+  background-color: var(--muted) / 0.05;
+}
+
+/* Presentation Mode */
+.presentation-mode .ProseMirror p:not(:has(.calca-result)):not(:has(.calca-arrow)):not(:has(.calca-scrubbable)) {
+  display: none;
+}
+
+.presentation-mode .ProseMirror p {
+  border: none !important;
+  background: none !important;
+}
+
+.presentation-mode .calca-arrow {
+  opacity: 0;
+  width: 0;
+  display: inline-block;
+}
+
+/* Custom Result Badges */
+.calca-result {
+  @apply inline-flex h-6 items-center px-2.5 bg-primary/10 text-primary border border-primary/20 rounded-md text-xs font-mono font-bold select-all tabular-nums shadow-sm transition-all hover:bg-primary/15 hover:border-primary/30;
+  min-width: 1.5rem;
+  justify-content: center;
+}
+
+/* Error badge */
+.calca-error {
+  @apply inline-flex items-center ml-1 px-2 py-0.5 bg-destructive/10 text-destructive border border-destructive/20 rounded-md text-xs font-medium select-text;
+}
+
+/* Copy button */
+.calca-copy-btn {
+  @apply inline-flex items-center justify-center w-5 h-5 ml-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors;
+}
+
+/* Steps button */
+.calca-steps-btn {
+  @apply inline-flex items-center justify-center w-5 h-5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors;
+}
+
+/* Graph button */
+.calca-graph-btn {
+  @apply inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-md bg-chart-2/10 text-chart-2 hover:bg-chart-2/20 border border-chart-2/20 transition-colors text-[10px] font-bold uppercase tracking-wider ml-2;
+}
+
+/* Selection */
+.calca-editor ::selection {
+  @apply bg-primary/20;
+}
+
+/* Focus ring for accessibility */
+.calca-editor:focus-visible {
+  @apply ring-2 ring-ring ring-offset-2 ring-offset-background;
+}
+
+/* Scrollbar styling */
+.calca-editor::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.calca-editor::-webkit-scrollbar-track {
+  @apply bg-transparent;
+}
+
+.calca-editor::-webkit-scrollbar-thumb {
+  @apply bg-border rounded-full;
+}
+
+.calca-editor::-webkit-scrollbar-thumb:hover {
+  @apply bg-muted-foreground/30;
+}
+
+/* Mobile optimizations */
+@media (max-width: 640px) {
+  .calca-editor {
+    @apply text-sm leading-relaxed p-4;
+  }
+
+  .calca-result {
+    @apply text-xs px-2 py-0.5;
+  }
+}
+
+/* Print styles */
+@media print {
+  .calca-editor {
+    @apply text-black bg-white;
+  }
+
+  .calca-result {
+    @apply bg-gray-100 text-black border border-gray-300;
+  }
+}
