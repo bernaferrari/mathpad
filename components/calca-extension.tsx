@@ -1,12 +1,3 @@
-import {
-  evaluateExpression,
-  log,
-  parseExpressionAssignment,
-  parseFunctionDefinition,
-  parseFunctionHeader,
-  parseVariableAssignment,
-} from "@/lib/calculator";
-import type { CustomFunctionDefinition } from "@/lib/calculator";
 import { Extension, textInputRule } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -18,6 +9,8 @@ import { GripVertical } from "lucide-react";
 // @ts-ignore
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { MathEngine } from "@/lib/math-engine";
+import type { CustomFunctionDefinition } from "@/lib/calculator";
 
 interface CalcaOptions {
   variables: Record<string, number | number[]>;
@@ -152,24 +145,6 @@ export const CalcaExtension = Extension.create<CalcaOptions>({
   },
 });
 
-function applyOperator(prev: any, next: any, op: string): any {
-  if (op === "=" || op === ":") return next;
-  const p = typeof prev === "number" ? prev : 0;
-  const n = typeof next === "number" ? next : 0;
-  switch (op) {
-    case "+=":
-      return p + n;
-    case "-=":
-      return p - n;
-    case "*=":
-      return p * n;
-    case "/=":
-      return n === 0 ? p : p / n;
-    default:
-      return next;
-  }
-}
-
 function processDocument(
   doc: any,
   options: CalcaOptions,
@@ -177,67 +152,16 @@ function processDocument(
   storage?: any,
 ) {
   const decorations: Decoration[] = [];
-  const runningVariables: Record<string, number | number[]> = {};
-  const allFunctions: Record<string, CustomFunctionDefinition> =
-    Object.create(null);
-  const functionLines = new Set<number>();
 
-  interface CurFunc {
-    name: string;
-    params: string[];
-    bodyLines: string[];
-  }
-  // Pass 1: Hoisting
-  let currentFunction: CurFunc | null = null;
-  doc.descendants((node: any, pos: number) => {
-    if (node.type.name !== "paragraph") return;
-    const text = node.textContent.trim();
-    if (currentFunction) {
-      functionLines.add(pos);
-      if (text.toLowerCase() === "end") {
-        const body = currentFunction.bodyLines.join(" ").trim();
-        if (body)
-          allFunctions[currentFunction.name.toLowerCase()] = {
-            name: currentFunction.name,
-            params: currentFunction.params,
-            body,
-          };
-        currentFunction = null;
-      } else if (text && !text.startsWith("//") && !text.startsWith("#")) {
-        currentFunction.bodyLines.push(text);
-      }
-      return;
-    }
-    if (!text || text.startsWith("//") || text.startsWith("#")) return;
-    const singleLine = parseFunctionDefinition(text);
-    if (singleLine) {
-      allFunctions[singleLine.name.toLowerCase()] = singleLine;
-      functionLines.add(pos);
-      return;
-    }
-    const header = parseFunctionHeader(text);
-    if (header) {
-      currentFunction = {
-        name: header.name,
-        params: header.params,
-        bodyLines: [],
-      };
-      functionLines.add(pos);
-    }
+  // 1. Math Evaluation
+  const engine = new MathEngine({
+    showSteps: options.showSteps,
+    normalizeToSI: options.normalizeToSI,
   });
-  if (currentFunction) {
-    // @ts-ignore
-    const body = currentFunction.bodyLines.join(" ").trim();
-    // @ts-ignore
-    if (body)
-      allFunctions[currentFunction.name.toLowerCase()] = {
-        name: currentFunction.name,
-        params: currentFunction.params,
-        body,
-      };
-  }
 
-  // Pass 2: Linear
+  const { variables, functions, results, errors } = engine.process(doc);
+
+  // 2. Decorations & View Logic
   doc.descendants((node: any, pos: number) => {
     if (node.type.name !== "paragraph") return;
 
@@ -258,9 +182,20 @@ function processDocument(
       ),
     );
 
-    if (functionLines.has(pos)) return;
     const fullText = node.textContent;
     const text = fullText.trim();
+
+    // Quick skip for comments/empty
+    if (!text || text.startsWith("//") || text.startsWith("#")) {
+      if (text.startsWith("//") || text.startsWith("#")) {
+        decorations.push(
+          Decoration.inline(pos + 1, pos + 1 + fullText.length, {
+            class: "text-muted-foreground/60 italic",
+          }),
+        );
+      }
+      return;
+    }
 
     // SLASH MENU
     if (text === "/") {
@@ -279,15 +214,6 @@ function processDocument(
           return container;
         }),
       );
-    }
-
-    if (text.startsWith("//") || text.startsWith("#")) {
-      decorations.push(
-        Decoration.inline(pos + 1, pos + 1 + fullText.length, {
-          class: "text-muted-foreground/60 italic",
-        }),
-      );
-      return;
     }
 
     // VISUAL MATH PREVIEW (When not focused)
@@ -322,23 +248,47 @@ function processDocument(
     }
 
     const arrowIndex = text.indexOf("=>");
+
+    // Scrubber Logic for Numbers
+    // We regex for numbers in assignments
+    if (arrowIndex === -1 || true) {
+      // Run on all lines really
+      const assignmentPart =
+        arrowIndex === -1 ? text : text.slice(0, arrowIndex).trim();
+      // Check for scrubber
+      const m = assignmentPart.match(
+        /^([a-zA-Z_]\w*)\s*([=:]|\+=|-=|\*=|\/=)\s*(-?\d+\.?\d*)$/,
+      );
+      if (m) {
+        const numberStr = m[3];
+        const lastIndex = assignmentPart.lastIndexOf(numberStr);
+        if (lastIndex !== -1) {
+          decorations.push(
+            Decoration.inline(
+              pos + 1 + lastIndex,
+              pos + 1 + lastIndex + numberStr.length,
+              {
+                class:
+                  "calca-scrubbable cursor-ew-resize hover:bg-primary/10 hover:text-primary transition-colors rounded px-0.5 -mx-0.5",
+              },
+            ),
+          );
+        }
+      }
+    }
+
+    // Inputs (Checkbox/Slider)
+    // We need to find them again to place the widget
     const assignmentPart =
       arrowIndex === -1 ? text : text.slice(0, arrowIndex).trim();
-
-    // Inputs
     const inputMatch = assignmentPart.match(
       /^([a-zA-Z_]\w*)\s*=\s*(checkbox|slider)\(([^)]*)\)$/,
     );
     if (inputMatch) {
       const [_, varName, inputType, argsStr] = inputMatch;
       const args = argsStr.split(",").map((s: string) => s.trim());
-      const result = evaluateExpression(
-        assignmentPart,
-        runningVariables,
-        false,
-        allFunctions,
-      );
-      runningVariables[varName] = result.value;
+      const val = variables[varName];
+
       const startOfInput = assignmentPart.indexOf(inputType + "(");
       if (startOfInput !== -1) {
         decorations.push(
@@ -351,7 +301,7 @@ function processDocument(
               root.render(
                 <InlineInput
                   type={inputType as any}
-                  value={result.value}
+                  value={val}
                   args={args}
                   onChange={(newCode) => {
                     const tr = view.state.tr;
@@ -380,71 +330,35 @@ function processDocument(
           ),
         );
       }
-    } else {
-      const varAssignment = parseVariableAssignment(assignmentPart);
-      if (varAssignment) {
-        const prevValue = runningVariables[varAssignment.name];
-        const newValue = applyOperator(
-          prevValue,
-          varAssignment.value,
-          varAssignment.operator,
-        );
-        runningVariables[varAssignment.name] = newValue;
-        if (typeof varAssignment.value === "number") {
-          const m = assignmentPart.match(
-            /^([a-zA-Z_]\w*)\s*([=:]|\+=|-=|\*=|\/=)\s*(-?\d+\.?\d*)$/,
-          );
-          if (m) {
-            const numberStr = m[3];
-            const lastIndex = assignmentPart.lastIndexOf(numberStr);
-            if (lastIndex !== -1) {
-              decorations.push(
-                Decoration.inline(
-                  pos + 1 + lastIndex,
-                  pos + 1 + lastIndex + numberStr.length,
-                  {
-                    class:
-                      "calca-scrubbable cursor-ew-resize hover:bg-primary/10 hover:text-primary transition-colors rounded px-0.5 -mx-0.5",
-                  },
-                ),
-              );
-            }
-          }
-        }
-      } else {
-        const exprAssignment = parseExpressionAssignment(
-          assignmentPart,
-          runningVariables,
-          allFunctions,
-        );
-        if (exprAssignment) {
-          const prevValue = runningVariables[exprAssignment.name];
-          const newValue = applyOperator(
-            prevValue,
-            exprAssignment.value,
-            exprAssignment.operator,
-          );
-          runningVariables[exprAssignment.name] = newValue;
-        }
-      }
     }
 
-    // Eval
+    // Results (=>)
     if (arrowIndex !== -1) {
       const expression = text.slice(0, arrowIndex).trim();
       const arrowPos = pos + 1 + fullText.indexOf("=>");
-      try {
-        let evalExpr = expression;
-        const assignMatch = expression.match(
-          /^([a-zA-Z_]\w*)\s*([=:]|\+=|-=|\*=|\/=)\s*(.+)$/,
+
+      const result = results.get(pos);
+      const error = errors.get(pos);
+
+      if (error) {
+        decorations.push(
+          Decoration.inline(arrowPos, arrowPos + 2, {
+            class: "calca-arrow-error",
+          }),
         );
-        if (assignMatch) evalExpr = assignMatch[1];
-        const result = evaluateExpression(
-          evalExpr,
-          runningVariables,
-          options.showSteps,
-          allFunctions,
+        decorations.push(
+          Decoration.widget(
+            arrowPos + 2,
+            () => {
+              const span = document.createElement("span");
+              span.className = "calca-error";
+              span.textContent = error;
+              return span;
+            },
+            { side: 1 },
+          ),
         );
+      } else if (result) {
         decorations.push(
           Decoration.inline(arrowPos, arrowPos + 2, { class: "calca-arrow" }),
         );
@@ -468,25 +382,6 @@ function processDocument(
             { side: 1 },
           ),
         );
-      } catch (error) {
-        decorations.push(
-          Decoration.inline(arrowPos, arrowPos + 2, {
-            class: "calca-arrow-error",
-          }),
-        );
-        decorations.push(
-          Decoration.widget(
-            arrowPos + 2,
-            () => {
-              const span = document.createElement("span");
-              span.className = "calca-error";
-              span.textContent =
-                error instanceof Error ? error.message : "Invalid";
-              return span;
-            },
-            { side: 1 },
-          ),
-        );
       }
     }
 
@@ -500,10 +395,9 @@ function processDocument(
       if (match.index! >= arrowIndex && arrowIndex !== -1) continue;
       let cls = "";
       const lower = word.toLowerCase();
-      if (runningVariables[word] !== undefined)
-        cls = "text-primary/80 font-semibold";
+      if (variables[word] !== undefined) cls = "text-primary/80 font-semibold";
       else if (
-        allFunctions[lower] ||
+        functions[lower] ||
         [
           "sin",
           "cos",
@@ -529,17 +423,16 @@ function processDocument(
   });
 
   const varsChanged =
-    JSON.stringify(runningVariables) !== JSON.stringify(options.variables);
-  if (varsChanged)
-    setTimeout(() => options.onVariableChange(runningVariables), 0);
+    JSON.stringify(variables) !== JSON.stringify(options.variables);
+  if (varsChanged) setTimeout(() => options.onVariableChange(variables), 0);
   const funcsChanged =
-    JSON.stringify(allFunctions) !== JSON.stringify(options.functions);
-  if (funcsChanged) setTimeout(() => options.onFunctionChange(allFunctions), 0);
+    JSON.stringify(functions) !== JSON.stringify(options.functions);
+  if (funcsChanged) setTimeout(() => options.onFunctionChange(functions), 0);
 
   // Sync with storage
   if (storage) {
-    storage.variables = runningVariables;
-    storage.functions = allFunctions;
+    storage.variables = variables;
+    storage.functions = functions;
   }
 
   return { decorations: DecorationSet.create(doc, decorations) };

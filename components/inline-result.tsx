@@ -52,7 +52,13 @@ export function InlineResult({
   // --- PLOT VIEW ---
   if (result.type === "plot") {
     const { data, xKey, yKeys, chartType } = result.value as any;
-    const colors = ["var(--primary)", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"];
+    const colors = [
+      "var(--primary)",
+      "#10b981",
+      "#f59e0b",
+      "#ef4444",
+      "#8b5cf6",
+    ];
 
     return (
       <div className="inline-block align-top my-2 p-3 bg-card border border-border rounded-xl shadow-sm min-w-[300px] max-w-[500px]">
@@ -68,23 +74,87 @@ export function InlineResult({
         <div className="h-[150px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             {chartType === "bar" ? (
-              <BarChart data={data} margin={{ top: 5, right: 5, bottom: 5, left: -20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.4} />
-                <XAxis dataKey={xKey} stroke="var(--muted-foreground)" tick={{ fontSize: 9 }} tickLine={false} axisLine={false} />
-                <YAxis stroke="var(--muted-foreground)" tick={{ fontSize: 9 }} tickLine={false} axisLine={false} width={30} />
-                <Tooltip contentStyle={{ backgroundColor: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px", fontSize: "11px" }} />
+              <BarChart
+                data={data}
+                margin={{ top: 5, right: 5, bottom: 5, left: -20 }}
+              >
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke="var(--border)"
+                  opacity={0.4}
+                />
+                <XAxis
+                  dataKey={xKey}
+                  stroke="var(--muted-foreground)"
+                  tick={{ fontSize: 9 }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <YAxis
+                  stroke="var(--muted-foreground)"
+                  tick={{ fontSize: 9 }}
+                  tickLine={false}
+                  axisLine={false}
+                  width={30}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "var(--popover)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "8px",
+                    fontSize: "11px",
+                  }}
+                />
                 {yKeys.map((key: string, i: number) => (
-                  <Bar key={key} dataKey={key} fill={colors[i % colors.length]} radius={[2, 2, 0, 0]} />
+                  <Bar
+                    key={key}
+                    dataKey={key}
+                    fill={colors[i % colors.length]}
+                    radius={[2, 2, 0, 0]}
+                  />
                 ))}
               </BarChart>
             ) : (
-              <LineChart data={data} margin={{ top: 5, right: 5, bottom: 5, left: -20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.4} />
-                <XAxis dataKey={xKey} stroke="var(--muted-foreground)" tick={{ fontSize: 9 }} tickLine={false} axisLine={false} />
-                <YAxis stroke="var(--muted-foreground)" tick={{ fontSize: 9 }} tickLine={false} axisLine={false} width={30} />
-                <Tooltip contentStyle={{ backgroundColor: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px", fontSize: "11px" }} />
+              <LineChart
+                data={data}
+                margin={{ top: 5, right: 5, bottom: 5, left: -20 }}
+              >
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke="var(--border)"
+                  opacity={0.4}
+                />
+                <XAxis
+                  dataKey={xKey}
+                  stroke="var(--muted-foreground)"
+                  tick={{ fontSize: 9 }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <YAxis
+                  stroke="var(--muted-foreground)"
+                  tick={{ fontSize: 9 }}
+                  tickLine={false}
+                  axisLine={false}
+                  width={30}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "var(--popover)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "8px",
+                    fontSize: "11px",
+                  }}
+                />
                 {yKeys.map((key: string, i: number) => (
-                  <Line key={key} type="monotone" dataKey={key} stroke={colors[i % colors.length]} strokeWidth={2} dot={false} />
+                  <Line
+                    key={key}
+                    type="monotone"
+                    dataKey={key}
+                    stroke={colors[i % colors.length]}
+                    strokeWidth={2}
+                    dot={false}
+                  />
                 ))}
               </LineChart>
             )}
@@ -301,21 +371,24 @@ export function InlineResult({
     if (Math.abs(num) < 1e-6 && num !== 0) displayValue = num.toExponential(4);
     else
       displayValue = num.toLocaleString("en-US", { maximumFractionDigits: 6 });
-  } else if (result.type === "object") {
-    displayValue = "{...}"; // Minimal representation for generic objects
+  } else if (result.type === "dataframe") {
+    displayValue = "[DataFrame]";
   }
 
   return (
-    <span className="inline-flex items-center gap-1.5 ml-1 group">
+    <span className="inline-flex items-center gap-1.5 ml-1 group animate-in slide-in-from-left-1 fade-in duration-300">
       <span
         className={cn(
-          "calca-result cursor-default transition-all duration-200",
+          "calca-result cursor-default transition-all duration-200 px-1.5 py-0.5 rounded-md text-sm font-medium shadow-sm border",
           result.type === "boolean" &&
             "bg-secondary text-secondary-foreground border-secondary-foreground/20",
           result.type === "string" &&
             "bg-accent text-accent-foreground border-accent-foreground/20 italic",
           (result.type === "complex" || result.type === "quantity") &&
-            "bg-orange-500/10 text-orange-600 border-orange-500/20 font-serif font-medium",
+            "bg-orange-500/10 text-orange-600 border-orange-500/20 font-serif",
+          // Default Number styling
+          result.type === "number" &&
+            "bg-primary/10 text-primary border-primary/20",
         )}
       >
         {displayValue}
@@ -334,7 +407,9 @@ export function InlineResult({
         )}
       </button>
 
-      {/* Steps tooltip or button could go here */}
+      {/* Graph Launcher for numbers (if they are part of a series or just implicitly graphable?) 
+          Actually, let's leave it simple for numbers.
+      */}
     </span>
   );
 }

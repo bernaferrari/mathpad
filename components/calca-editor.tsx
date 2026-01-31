@@ -22,6 +22,7 @@ import {
   Trash2,
   Download,
   Settings,
+  CircleHelp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -31,35 +32,24 @@ import { cn } from "@/lib/utils";
 
 const DEFAULT_CONTENT = `<p><strong>Welcome to MathPad!</strong> The reactive workspace for 2026.</p>
 <p></p>
-<p>// 1. Spreadsheet Power (No Tables Required)</p>
-<p>items = [
-  { name: "Laptop", price: 1200$, qty: 2 },
-  { name: "Mouse", price: 25$, qty: 5 },
-  { name: "Monitor", price: 300$, qty: 1 }
-]</p>
-<p>grand_total => sum(items.qty · items.price)</p>
-<p>expensive = items | filter(price > 100) =></p>
+<p>// 1. It's a Calculator</p>
+<p>ticket_price = 12.50$</p>
+<p>qty = 4</p>
+<p>total = ticket_price * qty =></p>
 <p></p>
-<p>// 2. Data Science Pipelines</p>
-<p>raw_data = [10, 20, 10, 30, 20, 40]</p>
-<p>unique_values = unique(raw_data) | sort =></p>
-<p>1..5 | map(it^2) =></p>
+<p>// 2. It's a Spreadsheet (without the grid)</p>
+<p>expenses = [</p>
+<p>  { item: "Coffee", cost: 4.50, count: 5 },</p>
+<p>  { item: "Bagel", cost: 3.00, count: 2 }</p>
+<p>]</p>
+<p>weekly_cost = sum(expenses.cost * expenses.count) =></p>
 <p></p>
-<p>// 3. Financial & Tactical UI</p>
-<p>loan = 500000$</p>
-<p>rate = slider(0, 0.1, 0.05)</p>
-<p>monthly = pmt(rate/12, 360, -loan) =></p>
+<p>// 3. It's a Laboratory</p>
+<p>f(x) = sin(x) * x</p>
+<p>plot(f) =></p>
 <p></p>
-<p>// 4. Matrix & Complex Math</p>
-<p>M = eye(3) + ones(3, 3)</p>
-<p>M =></p>
-<p>z = 3 + 4i</p>
-<p>z · (1 - i) =></p>
-<p></p>
-<p>// 5. Calculus & Constants</p>
-<p>f(x) = sin(x)</p>
-<p>deriv(f, π) =></p>
-<p>area = π · 10^2 =></p>`;
+<p>// Try it yourself below!</p>
+<p></p>`;
 
 export function CalcaEditor() {
   const [variables, setVariables] = useState<Record<string, number | number[]>>(
@@ -298,6 +288,18 @@ export function CalcaEditor() {
                 title="Export as Markdown"
               >
                 <Download className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-primary"
+                onClick={() => {
+                  setSidebarTab("reference");
+                  setSidebarCollapsed(false);
+                }}
+                title="Help & Reference"
+              >
+                <CircleHelp className="h-4 w-4" />
               </Button>
             </div>
 

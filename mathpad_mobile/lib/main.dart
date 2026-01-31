@@ -7,6 +7,10 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'engine.dart';
 import 'charts.dart';
+import 'theme.dart';
+import 'widgets/result_badge.dart';
+import 'widgets/math_toolbar.dart';
+import 'widgets/suggestion_list.dart';
 
 void main() {
   runApp(const ProviderScope(child: MathPadApp()));
@@ -20,10 +24,9 @@ class MathPadApp extends StatelessWidget {
     return MaterialApp(
       title: 'MathPad',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF6366F1)),
-      ),
+      theme: MathPadTheme.light(),
+      darkTheme: MathPadTheme.dark(),
+      themeMode: ThemeMode.system,
       home: const EditorScreen(),
     );
   }
@@ -43,17 +46,52 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   bool _normalizeToSI = false;
   bool _isMathMode = false;
 
+  // Suggestions
+  List<String> _suggestions = [];
+  String? _suggestionQuery;
+
+  final List<String> _allCommands = [
+    'chart',
+    'matrix',
+    'slider',
+    'table',
+    'func',
+    'linear',
+    'help',
+  ];
+
   @override
   void initState() {
     super.initState();
     _controller = quill.QuillController.basic();
     _controller.addListener(_onChanged);
-    _controller.document.insert(
-      0,
-      "radius = slider(0, 50, 10)\narea = pi * radius^2 =>\n",
-    );
-    // Initial eval
-    WidgetsBinding.instance.addPostFrameCallback((_) => _onChanged());
+    _controller.addListener(_checkSuggestions);
+    _controller.document.insert(0, "");
+
+    // Seed content with nice examples
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _controller.document.insert(
+        0,
+        "// MathPad Mobile v1.0\n"
+        "dist = 10km + 500m\n"
+        "A = [[1, 2], [3, 4]]\n"
+        "Ainv = inv(A) =>\n"
+        "A * Ainv =>\n"
+        "\n"
+        "// Scrubbing\n"
+        "val = slider(0, 100, 50)\n"
+        "val * 2 =>\n"
+        "\n"
+        "// Functions\n"
+        "f(x) = x^2\n"
+        "deriv(f, 3) =>\n",
+      );
+      _onChanged();
+    });
+
+    _engine.onRefresh = () {
+      if (mounted) _onChanged();
+    };
   }
 
   void _onChanged() {
@@ -68,9 +106,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     final text = _controller.document.toPlainText();
     final lines = text.split('\n');
     final originalLine = lines[lineIndex];
+
+    // Improved replace strategy: Replace last occurrence or specific match
+    // For now simple replaceFirst
     final newLine = originalLine.replaceFirst(oldValue, newValue);
 
-    // Calculate global offset
     int offset = 0;
     for (int i = 0; i < lineIndex; i++) offset += lines[i].length + 1;
 
@@ -83,11 +123,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      showDragHandle: true,
       builder: (context) => SizedBox(
         height: MediaQuery.of(context).size.height * 0.6,
         child: Padding(
           padding: const EdgeInsets.all(16.0),
-          child: ChartSheet(plot: data),
+          child: Column(
+            children: [
+              Text("Plot", style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 16),
+              Expanded(child: ChartSheet(plot: data)),
+            ],
+          ),
         ),
       ),
     );
@@ -97,22 +144,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        centerTitle: true,
-        title: Text(
-          'MathPad',
-          style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.auto_awesome,
+              size: 20,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'MathPad',
+              style: GoogleFonts.outfit(fontWeight: FontWeight.w700),
+            ),
+          ],
         ),
         actions: [
-          IconButton(
-            onPressed: () => setState(() => _normalizeToSI = !_normalizeToSI),
-            icon: Icon(
-              _normalizeToSI ? Icons.language_rounded : Icons.language_outlined,
-              color: _normalizeToSI
-                  ? Theme.of(context).colorScheme.primary
-                  : null,
-            ),
-            tooltip: 'Toggle SI Normalization',
-          ),
           IconButton(
             onPressed: () => setState(() => _isMathMode = !_isMathMode),
             icon: Icon(
@@ -121,204 +168,316 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             ),
             tooltip: _isMathMode ? 'Edit Mode' : 'Reader Mode (LaTeX)',
           ),
+          IconButton(
+            onPressed: () => Scaffold.of(context).openEndDrawer(),
+            icon: const Icon(Icons.data_object, size: 20),
+            tooltip: 'Variables',
+          ),
+          const SizedBox(width: 8),
         ],
+      ),
+      endDrawer: Drawer(
+        child: Column(
+          children: [
+            DrawerHeader(
+              child: Center(
+                child: Text(
+                  "Variables",
+                  style: GoogleFonts.outfit(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                children: _engine.variables.entries
+                    .where(
+                      (e) => ![
+                        'pi',
+                        'π',
+                        'e',
+                        'i',
+                        'true',
+                        'false',
+                      ].contains(e.key),
+                    )
+                    .map((e) {
+                      return ListTile(
+                        title: Text(
+                          e.key,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: Text("${e.value}"),
+                        trailing: Text(
+                          _engine.getType(e.value),
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: Colors.grey,
+                          ),
+                        ),
+                        onTap: () {
+                          _controller.document.insert(
+                            _controller.selection.baseOffset,
+                            e.key,
+                          );
+                          Navigator.pop(context);
+                        },
+                      );
+                    })
+                    .toList(),
+              ),
+            ),
+          ],
+        ),
       ),
       body: _isMathMode ? _buildMathView() : _buildEditorView(),
     );
   }
 
   Widget _buildEditorView() {
-    return Stack(
+    return Column(
       children: [
-        quill.QuillEditor.basic(
-          configurations: quill.QuillEditorConfigurations(
-            controller: _controller,
-            padding: const EdgeInsets.all(20),
+        Expanded(
+          child: Stack(
+            children: [
+              quill.QuillEditor.basic(
+                configurations: quill.QuillEditorConfigurations(
+                  controller: _controller,
+                  padding: const EdgeInsets.fromLTRB(20, 20, 100, 20),
+                  sharedConfigurations: const quill.QuillSharedConfigurations(
+                    locale: Locale('en'),
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                width: 140,
+                child: PointerInterceptor(
+                  // Only intercept taps on results
+                  child: ListView.builder(
+                    padding: const EdgeInsets.only(top: 20, right: 12),
+                    itemCount: _results.length,
+                    itemBuilder: (context, i) => _buildResultItem(i),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        Positioned(
-          right: 0,
-          top: 0,
-          bottom: 0,
-          width: 150,
-          child: IgnorePointer(
-            ignoring: false,
-            child: ListView.builder(
-              padding: const EdgeInsets.only(top: 20, right: 16),
-              itemCount: _results.length,
-              itemBuilder: (context, i) => _buildResultItem(i),
-            ),
+        if (_suggestions.isNotEmpty)
+          SuggestionList(
+            suggestions: _suggestions,
+            onSelected: _applySuggestion,
           ),
-        ),
+        MathToolbar(controller: _controller),
       ],
     );
+  }
+
+  void _checkSuggestions() {
+    final sel = _controller.selection;
+    if (!sel.isCollapsed || sel.baseOffset <= 0) {
+      if (_suggestions.isNotEmpty) setState(() => _suggestions = []);
+      return;
+    }
+
+    final text = _controller.document.toPlainText();
+    final cursor = sel.baseOffset;
+
+    // Look back for '/'
+    int start = -1;
+    for (int i = cursor - 1; i >= 0; i--) {
+      if (text[i] == '\n' || text[i] == ' ') break;
+      if (text[i] == '/') {
+        start = i;
+        break;
+      }
+    }
+
+    if (start != -1) {
+      final query = text.substring(start + 1, cursor).toLowerCase();
+      setState(() {
+        _suggestionQuery = query;
+        _suggestions = _allCommands.where((c) => c.startsWith(query)).toList();
+      });
+    } else {
+      if (_suggestions.isNotEmpty) setState(() => _suggestions = []);
+    }
+  }
+
+  void _applySuggestion(String command) {
+    final text = _controller.document.toPlainText();
+    final sel = _controller.selection;
+    // Find start of '/' again to be safe
+    int start = -1;
+    for (int i = sel.baseOffset - 1; i >= 0; i--) {
+      if (text[i] == '/') {
+        start = i;
+        break;
+      }
+    }
+
+    if (start != -1) {
+      String insert = "";
+      switch (command) {
+        case 'chart':
+          insert = "plot([1, 2, 3])";
+          break;
+        case 'matrix':
+          insert = "[[1, 0], [0, 1]]";
+          break;
+        case 'slider':
+          insert = "slider(0, 100, 50)";
+          break;
+        case 'table':
+          insert = "dataframe([{a:1}, {a:2}])";
+          break;
+        case 'func':
+          insert = "f(x) = x^2";
+          break;
+        case 'linear':
+          insert = "linreg([1,2,3], [2,4,6])";
+          break;
+        case 'help':
+          insert = "// Try typing /chart or /matrix";
+          break;
+        default:
+          insert = command;
+      }
+
+      _controller.document.replace(start, sel.baseOffset - start, insert);
+      _controller.moveCursorToPosition(start + insert.length);
+      setState(() => _suggestions = []);
+    }
   }
 
   Widget _buildResultItem(int i) {
     if (i >= _results.length) return const SizedBox.shrink();
     final res = _results[i];
-    if (res == null) return const SizedBox(height: 26);
+    const double kLineHeight = 25.0; // Approximation of Line Height
+    // We should ideally sync line heights via custom Quill attributes or blocks
 
-    if (res.type == 'plot' && res.value is PlotData) {
-      return Container(
-        height: 26,
+    if (res == null) return const SizedBox(height: kLineHeight);
+
+    return SizedBox(
+      height: kLineHeight,
+      child: Align(
         alignment: Alignment.centerRight,
-        child: TextButton.icon(
-          onPressed: () => _showChart(context, res.value as PlotData),
-          icon: const Icon(Icons.bar_chart, size: 16),
-          label: const Text("View Chart", style: TextStyle(fontSize: 12)),
-          style: TextButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
-            minimumSize: Size.zero,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 250),
+          transitionBuilder: (child, anim) => SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0.5, 0),
+              end: Offset.zero,
+            ).animate(anim),
+            child: FadeTransition(opacity: anim, child: child),
+          ),
+          child: KeyedSubtree(
+            key: ValueKey(res.value.toString()),
+            child: _buildResultContent(i, res),
           ),
         ),
-      );
-    }
-    return Container(
-      height: 26,
-      alignment: Alignment.centerRight,
-      child: InteractiveResultBadge(
-        result: res,
-        onChanged: (newVal) =>
-            _updateValueInLine(i, res.value.toString(), newVal),
       ),
     );
   }
 
-  Widget _buildMathView() {
-    final text = _controller.document.toPlainText();
-    final lines = text.split('\n');
-
-    return ListView.builder(
-      padding: const EdgeInsets.all(20),
-      itemCount: lines.length,
-      itemBuilder: (context, i) {
-        var line = lines[i].trim();
-        if (line.isEmpty) return const SizedBox(height: 24);
-
-        final res = (i < _results.length) ? _results[i] : null;
-
-        // Check for =>
-        if (line.contains('=>')) {
-          final parts = line.split('=>');
-          final lhs = parts[0].trim();
-          // Wrap LHS in Math
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                Expanded(child: _renderMath(lhs)),
-                const SizedBox(width: 8),
-                const Icon(Icons.arrow_right_alt, size: 16, color: Colors.grey),
-                const SizedBox(width: 8),
-                if (res != null && res.type != 'error')
-                  InteractiveResultBadge(result: res, onChanged: (_) {})
-                else if (res != null && res.type == 'error')
-                  Text(
-                    res.value.toString(),
-                    style: const TextStyle(color: Colors.red, fontSize: 12),
-                  )
-                else
-                  const Text("..."),
-              ],
-            ),
-          );
-        }
-
-        if (line.startsWith("//") || line.startsWith("#")) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Text(
-              line,
-              style: const TextStyle(
-                color: Colors.grey,
-                fontStyle: FontStyle.italic,
-              ),
-            ),
-          );
-        }
-
-        // Just Math
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: _renderMath(line),
-        );
-      },
+  Widget _buildResultContent(int i, EvaluationResult res) {
+    if (res.type == 'plot' && res.value is PlotData) {
+      return IconButton.filledTonal(
+        onPressed: () => _showChart(context, res.value as PlotData),
+        icon: const Icon(Icons.bar_chart, size: 16),
+        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      );
+    }
+    return InteractiveResultBadge(
+      result: res,
+      onChanged: (newVal) =>
+          _updateValueInLine(i, res.value.toString(), newVal),
     );
   }
 
-  Widget _renderMath(String text) {
-    var tex = text
-        .replaceAll('*', r' \cdot ')
-        .replaceAll('pi', r'\pi')
-        .replaceAll('sqrt', r'\sqrt')
-        .replaceAll('inf', r'\infty');
+  Widget _buildMathView() {
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: _controller.document
+          .toPlainText()
+          .split('\n')
+          .asMap()
+          .entries
+          .map((entry) {
+            final i = entry.key;
+            final line = entry.value;
+            final res = (i < _results.length) ? _results[i] : null;
 
+            if (line.isEmpty) return const SizedBox.shrink();
+            if (line.startsWith('//'))
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(line, style: const TextStyle(color: Colors.grey)),
+              );
+
+            if (line.contains('=>')) {
+              var parts = line.split('=>');
+              return Card(
+                margin: const EdgeInsets.only(bottom: 12),
+                elevation: 0,
+                color: Theme.of(context).colorScheme.surfaceContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      Expanded(child: _renderTex(parts[0])),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 8),
+                        child: Icon(
+                          Icons.arrow_forward,
+                          size: 16,
+                          color: Colors.grey,
+                        ),
+                      ),
+                      if (res != null)
+                        Text(
+                          res.value.toString(),
+                          style: GoogleFonts.jetbrainsMono(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            }
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: _renderTex(line),
+            );
+          })
+          .toList(),
+    );
+  }
+
+  Widget _renderTex(String text) {
     try {
       return Math.tex(
-        tex,
+        text.replaceAll('km', 'km').replaceAll('*', r' \cdot '),
         textStyle: const TextStyle(fontSize: 16),
-        onErrorFallback: (err) =>
-            Text(text, style: const TextStyle(fontSize: 16)),
+        onErrorFallback: (_) => Text(text),
       );
     } catch (e) {
-      return Text(text, style: const TextStyle(fontSize: 16));
+      return Text(text);
     }
   }
 }
 
-class InteractiveResultBadge extends StatelessWidget {
-  final EvaluationResult result;
-  final Function(String) onChanged;
-
-  const InteractiveResultBadge({
-    super.key,
-    required this.result,
-    required this.onChanged,
-  });
-
+class PointerInterceptor extends StatelessWidget {
+  final Widget child;
+  const PointerInterceptor({super.key, required this.child});
   @override
   Widget build(BuildContext context) {
-    if (result.controlType == 'slider') {
-      return SliderTheme(
-        data: SliderTheme.of(context).copyWith(
-          trackHeight: 2,
-          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-        ),
-        child: Slider(
-          value: result.value.toDouble(),
-          min: result.controlArgs[0],
-          max: result.controlArgs[1],
-          onChanged: (v) => onChanged(v.toStringAsFixed(1)),
-        ),
-      );
-    }
-
-    if (result.type == 'number') {
-      return GestureDetector(
-        onHorizontalDragUpdate: (details) {
-          final delta = details.primaryDelta! / 5;
-          final newVal = (result.value as num) + delta;
-          onChanged(newVal.toStringAsFixed(1));
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            '${result.value}',
-            style: GoogleFonts.firaCode(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Text('${result.value}', style: const TextStyle(fontSize: 11));
+    return child; // Placeholder if we need hit test interaction fix
   }
 }
