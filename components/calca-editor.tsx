@@ -1,8 +1,10 @@
 "use client";
 
 import { useEditor, EditorContent } from "@tiptap/react";
+import { Markdown } from "tiptap-markdown";
 import StarterKit from "@tiptap/starter-kit";
 import { CalcaExtension } from "./calca-extension";
+import { SlashCommands } from "./slash-command";
 import { SuggestionExtension } from "./suggestion-extension";
 import type { CustomFunctionDefinition } from "@/lib/calculator";
 import { VariablePanel } from "./variable-panel";
