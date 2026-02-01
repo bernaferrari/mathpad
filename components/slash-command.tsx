@@ -116,6 +116,22 @@ const ITEMS = [
     snippet: "linreg([1,2,3], [2,4,6]) ",
   },
   {
+    title: "Mortgage",
+    icon: Calculator,
+    snippet:
+      "// Mortgage\nP=300000\nr=0.04/12\nn=360\nM = P*(r*(1+r)^n)/((1+r)^n - 1) ",
+  },
+  {
+    title: "Startup ROI",
+    icon: BarChart,
+    snippet: "// Startup\nLTV=500\nCAC=100\nROI=(LTV-CAC)/CAC ",
+  },
+  {
+    title: "Physics",
+    icon: Sliders,
+    snippet: "// Motion\nv0=10\na=9.8\nt=5\nd=v0*t + 0.5*a*t^2 ",
+  },
+  {
     title: "Help",
     icon: HelpCircle,
     snippet: "// Try typing /chart or /matrix ",

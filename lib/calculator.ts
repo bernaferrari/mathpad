@@ -1,29 +1,25 @@
 // Ultimate math expression evaluator with units, arrays, objects, dates, natural language, and step-by-step
 
+import { DataFrame } from "./dataframe";
+import * as Papa from "papaparse";
+import * as ss from "simple-statistics";
+import { Algebra, Step } from "./algebra";
+import { LinearAlgebra } from "./matrix";
+
 export interface EvaluationResult {
   value: any;
-  steps: string[];
+  steps?: Step[];
   unit?: string;
   type:
     | "number"
-    | "array"
-    | "object"
-    | "date"
     | "string"
     | "boolean"
+    | "error"
     | "plot"
     | "table"
-    | "complex"
-    | "quantity"
-    | "complex"
-    | "quantity"
     | "dataframe"
-    | "error";
+    | "date";
 }
-
-import { DataFrame } from "./dataframe";
-import Papa from "papaparse";
-import * as ss from "simple-statistics";
 
 export interface CustomFunctionDefinition {
   name: string;
@@ -124,7 +120,7 @@ class ExecutionLimitError extends Error {
   }
 }
 
-interface ExecutionContext {
+export interface ExecutionContext {
   variables: any;
   customFunctions?: any;
   evaluateAst: (node: AstNode, ctx: ExecutionContext, item?: any) => any;
@@ -168,6 +164,24 @@ function evalBinary(op: string, left: any, right: any): any {
     if (len > 2000) throw new ExecutionLimitError("Range too large (max 2000)");
     const step = end >= start ? 1 : -1;
     return Array.from({ length: len }, (_, i) => start + i * step);
+  }
+
+  // Matrix Operations (Check first)
+  if (
+    LinearAlgebra.isMatrix(left) ||
+    LinearAlgebra.isMatrix(right) ||
+    LinearAlgebra.isVector(left) ||
+    LinearAlgebra.isVector(right)
+  ) {
+    try {
+      if (op === "+") return LinearAlgebra.add(left, right);
+      if (op === "-") return LinearAlgebra.sub(left, right);
+      if (op === "*") return LinearAlgebra.multiply(left, right);
+    } catch (e) {
+      // Fallthrough or return error? strictly speaking we should fail here if types match matrix logic
+      // But maybe we want array-wise operations if LinearAlgebra fails?
+      // For now, let's trust LinearAlgebra or propagate error
+    }
   }
 
   if (Array.isArray(left) && Array.isArray(right)) {
@@ -368,10 +382,7 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
     }
     return Math.exp(Number(a[0]));
   },
-  dot: (a) =>
-    Array.isArray(a[0]) && Array.isArray(a[1])
-      ? a[0].reduce((s: number, v: any, i: number) => s + v * (a[1][i] || 0), 0)
-      : 0,
+  // dot: implemented below via LinearAlgebra
   transpose: (a) =>
     Array.isArray(a[0])
       ? a[0][0].map((_: any, i: number) => a[0].map((r: any) => r[i]))
@@ -564,6 +575,39 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
     const x = Number(a[1]);
     return (wrapper([x + 1e-5]) - wrapper([x - 1e-5])) / 2e-5;
   },
+  integrate: (a: any[], ctx: any) => {
+    // integrate(f, min, max)
+    // Uses Simpson's Rule
+    const fName = String(a[0]).toLowerCase();
+    const min = Number(a[1]);
+    const max = Number(a[2]);
+    const steps = 1000; // Precision trade-off
+    const h = (max - min) / steps;
+
+    const f = ctx.customFunctions?.[fName] || FUNCTIONS[fName];
+    if (!f) return 0; // Or throw error?
+
+    const wrapper = (val: number) =>
+      typeof f === "function"
+        ? Number(f([val], ctx)) // Built-in functions usually expect array args
+        : Number(
+            evaluateAst(parseExpression(f.body), {
+              ...ctx,
+              variables: { ...ctx.variables, [f.params[0]]: val },
+            }).value,
+          );
+
+    let sum = wrapper(min) + wrapper(max);
+
+    for (let i = 1; i < steps; i += 2) {
+      sum += 4 * wrapper(min + i * h);
+    }
+    for (let i = 2; i < steps - 1; i += 2) {
+      sum += 2 * wrapper(min + i * h);
+    }
+
+    return (h / 3) * sum;
+  },
   // Enterprise Features
   read_csv: (a: any[]) => {
     const url = String(a[0]);
@@ -591,6 +635,10 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
     }
     return FETCH_CACHE[url];
   },
+
+  // Matrix Algebra
+  // Matrix Algebra definitions moved to line 384
+
   dataframe: (a: any[]) => new DataFrame(toDataFrameData(a[0])),
   linreg: (a: any[]) => {
     const x = Array.isArray(a[0]) ? a[0] : [];
@@ -606,8 +654,8 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
       predict: (val: number) => line(val),
     };
   },
-
   regress: (a: any[]) => FUNCTIONS.linreg(a),
+
   mean: (a: any[]) =>
     ss.mean(
       Array.isArray(a[0]) ? a[0].map((v: any) => Number(v)) : [Number(a[0])],
@@ -670,14 +718,11 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
   correl: (a: any[]) => FUNCTIONS.corr(a),
   mode: (a: any[]) =>
     ss.mode(Array.isArray(a[0]) ? a[0].map(Number) : a.map(Number)),
-  solve: (a: any[]) => {
-    // solve(eqn, var, guess)
-    const eqn = String(a[0]);
-    const target = a[1] ? String(a[1]) : undefined;
-    const guess = a[2] !== undefined ? Number(a[2]) : undefined;
-    const res = solveEquation(eqn, {}, target, guess);
-    return res ? res.value : 0;
-  },
+  solve: (a: any[]) => Algebra.solve(String(a[0])).result,
+  simplify: (a: any[]) => Algebra.simplify(String(a[0])).result,
+  // Helper to get full object if needed
+  _solveFull: (a: any[]) => Algebra.solve(String(a[0])),
+  _simplifyFull: (a: any[]) => Algebra.simplify(String(a[0])),
 };
 
 // Parser
@@ -702,7 +747,7 @@ interface Token {
   value?: string;
   num?: number;
 }
-type AstNode =
+export type AstNode =
   | { type: "number"; value: number }
   | { type: "string"; value: string }
   | { type: "identifier"; name: string }
@@ -740,6 +785,11 @@ function tokenize(input: string): Token[] {
       i += 2;
       continue;
     }
+    if (input.substr(i, 3) === "xor") {
+      tokens.push({ type: "operator", value: "xor" });
+      i += 3;
+      continue;
+    }
     if (ch === ".") {
       tokens.push({ type: "dot", value: "." });
       i++;
@@ -766,7 +816,7 @@ function tokenize(input: string): Token[] {
       i += 2;
       continue;
     }
-    if ("+-*/^%><·×≥≤".includes(ch)) {
+    if ("+-*/^%><=·×≥≤".includes(ch)) {
       tokens.push({ type: "operator", value: ch });
       i++;
       continue;
@@ -814,7 +864,7 @@ function tokenize(input: string): Token[] {
   return tokens;
 }
 
-function parseExpression(input: string): AstNode {
+export function parseExpression(input: string): AstNode {
   const tokens = tokenize(input);
   let idx = 0;
   const curr = () => tokens[idx] || { type: "eof" },
@@ -937,7 +987,11 @@ function parseExpression(input: string): AstNode {
 
 // ... (AstNode definition remains same, but evaluateAst signature changes slightly conceptually, though mostly compatible)
 
-function evaluateAst(node: AstNode, ctx: ExecutionContext, item?: any): any {
+export function evaluateAst(
+  node: AstNode,
+  ctx: ExecutionContext,
+  item?: any,
+): any {
   checkLimits(ctx);
   if (ctx.depth > MAX_DEPTH) throw new ExecutionLimitError("Stack overflow");
 
@@ -1201,7 +1255,12 @@ export function evaluateExpression(
         return {
           value: solved.value,
           type: "number",
-          steps: [`Solved for ${solved.name}`],
+          steps: [
+            {
+              latex: `${solved.name} = ${solved.value}`,
+              description: `Solved for ${solved.name}`,
+            },
+          ],
         };
     }
 

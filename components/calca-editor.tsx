@@ -25,7 +25,9 @@ import {
   Download,
   Settings,
   CircleHelp,
+  ClipboardCopy,
 } from "lucide-react";
+import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
@@ -66,7 +68,9 @@ export function CalcaEditor() {
   const [normalizeToSI, setNormalizeToSI] = useState(false);
   const [sidebarTab, setSidebarTab] = useState("variables");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
   const [presentationMode, setPresentationMode] = useState(false);
+  const [fontSize, setFontSize] = useState(15);
 
   // Persistence
   useEffect(() => {
@@ -102,6 +106,12 @@ export function CalcaEditor() {
     a.download = "mathpad-report.md";
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleCopyToClipboard = () => {
+    if (!editor) return;
+    const content = editor.getText();
+    navigator.clipboard.writeText(content);
   };
 
   const handleVariableChange = useCallback(
@@ -222,7 +232,8 @@ export function CalcaEditor() {
     editorProps: {
       attributes: {
         class:
-          "calca-editor focus:outline-none min-h-[600px] p-8 font-mono text-[15px] leading-8",
+          "calca-editor focus:outline-none min-h-[600px] p-8 font-mono leading-8",
+        style: `font-size: ${fontSize}px`,
       },
     },
   });
@@ -290,6 +301,15 @@ export function CalcaEditor() {
                 title="Export as Markdown"
               >
                 <Download className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-primary"
+                onClick={handleCopyToClipboard}
+                title="Copy to Clipboard"
+              >
+                <ClipboardCopy className="h-4 w-4" />
               </Button>
               <Button
                 variant="ghost"
@@ -467,7 +487,28 @@ export function CalcaEditor() {
                 <TabsContent value="reference" className="m-0 h-full">
                   <ReferencePanel />
                 </TabsContent>
-                <TabsContent value="env" className="m-0 h-full p-4 space-y-4">
+                <TabsContent value="env" className="m-0 h-full p-4 space-y-6">
+                  <div className="space-y-4">
+                    <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
+                      Appearance
+                    </h3>
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-xs">
+                          Font Size ({fontSize}px)
+                        </Label>
+                      </div>
+                      <Slider
+                        value={[fontSize]}
+                        min={12}
+                        max={24}
+                        step={1}
+                        onValueChange={(val) => setFontSize(val[0])}
+                        className="py-2"
+                      />
+                    </div>
+                  </div>
+
                   <div className="space-y-2">
                     <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
                       Custom Library

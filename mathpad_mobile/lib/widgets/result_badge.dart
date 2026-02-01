@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:mathpad_mobile/engine.dart'; // Ensure engine.dart exports EvaluationResult
+import 'package:flutter_math_fork/flutter_math.dart';
+import 'package:mathpad_mobile/engine.dart';
+import 'package:mathpad_mobile/math/algebra.dart';
 
 class InteractiveResultBadge extends StatelessWidget {
   final EvaluationResult result;
@@ -12,9 +14,12 @@ class InteractiveResultBadge extends StatelessWidget {
     required this.onChanged,
   });
 
+
   @override
   Widget build(BuildContext context) {
     if (result.type == 'error') {
+      // ... (existing error code) ...
+
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: BoxDecoration(
@@ -105,6 +110,85 @@ class InteractiveResultBadge extends StatelessWidget {
                 // Icon(Icons.drag_handle, size: 8, color: Theme.of(context).colorScheme.primary.withOpacity(0.5))
               ],
             ),
+          ),
+        ),
+      );
+    }
+
+    }
+    
+    if (result.type == 'algebra') {
+      final alg = result.value as AlgebraResult;
+      return GestureDetector(
+        onTap: () {
+          showDialog(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text("Step-by-Step Solution"),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: alg.steps.map((step) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12.0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(step.description, 
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                               color: Theme.of(context).colorScheme.outline
+                            )
+                          ),
+                          const SizedBox(height: 4),
+                          // Use a simple container for now if Math.tex not imported here, 
+                          // but main.dart has it. Let's try text first or Text(step.latex)
+                          // Ideally we import flutter_math
+                          Container(
+                             padding: const EdgeInsets.all(8),
+                             decoration: BoxDecoration(
+                                color: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.3),
+                                borderRadius: BorderRadius.circular(8)
+                             ),
+                             child: Math.tex(
+                               step.latex,
+                               textStyle: GoogleFonts.robotoMono(fontSize: 14),
+                             ),
+                          )
+                          )
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context), child: const Text("Close"))
+              ],
+            ),
+          );
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            color: Colors.amber.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Colors.amber.withOpacity(0.3)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                alg.result,
+                style: GoogleFonts.robotoMono(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.amber[800],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.query_stats, size: 12, color: Colors.amber[800]),
+            ],
           ),
         ),
       );

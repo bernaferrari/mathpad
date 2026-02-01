@@ -7,6 +7,8 @@ import 'math/quantity.dart';
 import 'math/stats.dart';
 import 'math/matrix.dart';
 import 'math/evaluator.dart';
+import 'math/algebra.dart';
+import 'math/calculus.dart';
 
 export 'math/quantity.dart'; // Export for UI consumption
 
@@ -60,6 +62,34 @@ class EvaluationResult {
   String toString() => value.toString();
 }
 
+class SmartDate {
+  final DateTime value;
+  SmartDate(this.value);
+
+  SmartDate operator +(dynamic other) {
+    if (other is Quantity) {
+      if (other.unit == 'days' || other.unit == 'd')
+        return SmartDate(value.add(Duration(days: other.value.toInt())));
+      if (other.unit == 'weeks' || other.unit == 'w')
+        return SmartDate(value.add(Duration(days: (other.value * 7).toInt())));
+      if (other.unit == 'hours' || other.unit == 'h')
+        return SmartDate(value.add(Duration(hours: other.value.toInt())));
+    }
+    return this;
+  }
+
+  SmartDate operator -(dynamic other) {
+    if (other is Quantity) {
+      if (other.unit == 'days' || other.unit == 'd')
+        return SmartDate(value.subtract(Duration(days: other.value.toInt())));
+    }
+    return this;
+  }
+
+  @override
+  String toString() => "${value.year}-${value.month}-${value.day}";
+}
+
 class PlotData {
   final List<dynamic> data;
   final String xKey;
@@ -76,6 +106,8 @@ class MathEngine {
     'i': Complex(0, 1),
     'true': 1,
     'false': 0,
+    'now': SmartDate(DateTime.now()),
+    'today': SmartDate(DateTime.now()),
   };
   final Map<String, CustomFunction> _functions = {};
   final Map<String, dynamic> _fetchCache = {};
@@ -100,6 +132,8 @@ class MathEngine {
       'i': Complex(0, 1),
       'true': 1,
       'false': 0,
+      'now': SmartDate(DateTime.now()),
+      'today': SmartDate(DateTime.now()),
     });
     _functions.clear();
 
@@ -186,7 +220,7 @@ class MathEngine {
     // 1. Units Preprocessor: "10kg" -> "quantity(10, 'kg')"
     var text = input.replaceAllMapped(
       RegExp(
-        r'(\d+(\.\d+)?)\s*(km|m|cm|mm|kg|g|lb|s|hr|min|ft|inch|mi|l|ml|gal)\b',
+        r'(\d+(\.\d+)?)\s*(km|m|cm|mm|kg|g|lb|s|hr|min|ft|inch|mi|l|ml|gal|days|weeks|d|w|h)\b',
       ),
       (m) => "quantity(${m.group(1)}, '${m.group(3)}')",
     );
@@ -261,6 +295,54 @@ class MathEngine {
       'inv': (List m) => Matrix.inv(m),
       'det': (List m) => Matrix.det(m),
       'matmul': (List a, List b) => Matrix.matmul(a, b),
+
+      'dot': (List a, List b) => Matrix.dot(a, b),
+      'cross': (List a, List b) => Matrix.cross(a, b),
+      'transpose': (List m) => Matrix.transpose(m),
+      'T': (List m) => Matrix.transpose(m), // Alias
+      // Algebra
+      'simplify': (String s) => Algebra.simplify(s),
+      'solve': (dynamic s) => Algebra.solve(s),
+
+      // Calculus
+      'integrate': (dynamic f, num a, num b) {
+        if (f is String) {
+          // integrate("x^2", 0, 1)
+          // We need to parse f(x)
+          // Naive: create a function that calls _evalExpr with scope
+          // Note: _evalExpr is instance method, we are in closure.
+          // Problem: Variables scope.
+          // Simplify: assume standard expression with 'x'
+          return Calculus.integrate(
+            (x) {
+              // This is expensive as it re-evaluates string every step
+              // But for now it works.
+              // We need to inject 'x' into variables temporarily.
+              // Since _variables is instance level, modifying it during loop is risky if async (it's not).
+              var oldX = _variables['x'];
+              _variables['x'] = x;
+              // Evaluate expression
+              // We can use _evalExpr but we need to strip quotes if present?
+              // Actually input "x^2" comes as string literal.
+              // The engine evaluates arguments first. So integrate("x^2",...) passes string "x^2".
+
+              // We need to call evaluate recursively but without `EvaluationResult` wrapper overhead if possible
+              // or just use _evalExpr which returns dynamic (inner value) for simple exprs?
+              // _evalExpr returns dynamic.
+
+              // We need to handle "expressions" package parsing for speed if possible,
+              // but _evalExpr does regex replacement pipeline.
+              var res = _evalExpr(f); // This uses current _variables['x']
+              _variables['x'] = oldX;
+              return (res as num? ?? 0).toDouble();
+            },
+            a.toDouble(),
+            b.toDouble(),
+          );
+        }
+        // If f is already a Function (unlikely in this string engine unless custom func)
+        return 0.0;
+      },
 
       // Calculus / HO
       'deriv': (dynamic f, num x) {
@@ -376,7 +458,10 @@ class MathEngine {
     if (v is List) return 'array';
     if (v is num) return 'number';
     if (v is Complex) return 'complex';
+    if (v is SmartDate) return 'date';
     if (v is Quantity) return 'quantity';
+    if (v is AlgebraResult) return 'algebra';
+    if (v is String) return 'text';
     return 'string';
   }
 }

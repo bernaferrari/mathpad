@@ -89,6 +89,24 @@ class ChartSheet extends StatelessWidget {
         topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
         rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
       ),
+      lineTouchData: LineTouchData(
+        handleBuiltInTouches: true,
+        touchTooltipData: LineTouchTooltipData(
+          getTooltipColor: (spot) =>
+              Theme.of(context).colorScheme.surfaceContainerHighest,
+          getTooltipItems: (spots) {
+            return spots.map((spot) {
+              return LineTooltipItem(
+                '${spot.y.toStringAsFixed(2)}',
+                TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                  fontWeight: FontWeight.bold,
+                ),
+              );
+            }).toList();
+          },
+        ),
+      ),
       gridData: const FlGridData(show: true),
       borderData: FlBorderData(show: true),
     );
@@ -141,6 +159,13 @@ class ChartSheet extends StatelessWidget {
         ),
         topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
         rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+      ),
+      barTouchData: BarTouchData(
+        enabled: true,
+        touchTooltipData: BarTouchTooltipData(
+          getTooltipColor: (group) =>
+              Theme.of(context).colorScheme.surfaceContainerHighest,
+        ),
       ),
       gridData: const FlGridData(show: true),
     );

@@ -11,22 +11,36 @@ import 'theme.dart';
 import 'widgets/result_badge.dart';
 import 'widgets/math_toolbar.dart';
 import 'widgets/suggestion_list.dart';
+import 'providers/settings_provider.dart';
+import 'screens/settings_screen.dart';
+import 'package:flutter/services.dart'; // For Clipboard
 
 void main() {
   runApp(const ProviderScope(child: MathPadApp()));
 }
 
-class MathPadApp extends StatelessWidget {
+class MathPadApp extends ConsumerWidget {
   const MathPadApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = ref.watch(themeModeProvider);
+
     return MaterialApp(
       title: 'MathPad',
       debugShowCheckedModeBanner: false,
       theme: MathPadTheme.light(),
       darkTheme: MathPadTheme.dark(),
-      themeMode: ThemeMode.system,
+      themeMode: themeMode,
+      builder: (context, child) {
+        final fontScale = ref.watch(fontScaleProvider);
+        return MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(fontScale)),
+          child: child!,
+        );
+      },
       home: const EditorScreen(),
     );
   }
@@ -57,6 +71,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     'table',
     'func',
     'linear',
+    'mortgage', // New
+    'startup', // New
+    'physics', // New
     'help',
   ];
 
@@ -168,10 +185,19 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             ),
             tooltip: _isMathMode ? 'Edit Mode' : 'Reader Mode (LaTeX)',
           ),
+
           IconButton(
-            onPressed: () => Scaffold.of(context).openEndDrawer(),
-            icon: const Icon(Icons.data_object, size: 20),
-            tooltip: 'Variables',
+            onPressed: () => _copyToClipboard(context),
+            icon: const Icon(Icons.ios_share, size: 20),
+            tooltip: 'Export / Share',
+          ),
+          IconButton(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+            ),
+            icon: const Icon(Icons.settings, size: 20),
+            tooltip: 'Settings',
           ),
           const SizedBox(width: 8),
         ],
@@ -342,6 +368,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         case 'linear':
           insert = "linreg([1,2,3], [2,4,6])";
           break;
+        case 'mortgage':
+          insert =
+              "// Mortgage\nP=300k\nr=0.04/12\nn=30*12\nM = P * (r * (1+r)^n) / ((1+r)^n - 1)";
+          break;
+        case 'startup':
+          insert =
+              "// Startup Unit Econ\nLTV = 500\nCAC = 150\nROI = (LTV - CAC) / CAC";
+          break;
+        case 'physics':
+          insert =
+              "// Projectile\nv0 = 10m/s\na = 9.8m/s^2\nt = 5s\nd = v0*t + 0.5*a*t^2";
+          break;
         case 'help':
           insert = "// Try typing /chart or /matrix";
           break;
@@ -442,7 +480,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       if (res != null)
                         Text(
                           res.value.toString(),
-                          style: GoogleFonts.jetbrainsMono(
+                          style: GoogleFonts.robotoMono(
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -457,6 +495,19 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             );
           })
           .toList(),
+    );
+  }
+
+  void _copyToClipboard(BuildContext context) {
+    final text = _controller.document.toPlainText();
+    Clipboard.setData(ClipboardData(text: text));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text("Copied to Clipboard"),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        width: 200,
+      ),
     );
   }
 

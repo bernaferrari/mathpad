@@ -65,4 +65,28 @@ describe("Calculator Math & Logic", () => {
     // If we took the false branch, it would error
     // expect(() => evaluateExpression("if(0 > 1, 10, 1/0)")).toThrow("Division by zero");
   });
+
+  it("should handle algebra integration", () => {
+    // simplify(2x + 3x) -> 5.0x
+    expect(evaluateExpression("simplify('2x + 3x')").value).toBe("5.0x");
+    // solve(2x - 10 = 0) -> x = 5
+    expect(evaluateExpression("solve('2x - 10 = 0')").value).toBe("x = 5");
+  });
+
+  it("should handle numerical integration", () => {
+    const ctx = {
+      variables: {},
+      customFunctions: {
+        square: { name: "square", params: ["x"], body: "x * x" },
+      },
+    };
+
+    // integrate(x^2, 0, 1) -> 1/3
+    const res1 = evaluateExpression("integrate(square, 0, 1)", ctx);
+    expect(res1.value).toBeCloseTo(0.3333, 3);
+
+    // integrate(sin, 0, PI) -> 2
+    const res2 = evaluateExpression("integrate('sin', 0, 3.1415926)", ctx);
+    expect(res2.value).toBeCloseTo(2.0, 3);
+  });
 });

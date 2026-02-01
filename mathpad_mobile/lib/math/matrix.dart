@@ -1,10 +1,7 @@
 class Matrix {
   // Utility class for Matrix operations on List<List<dynamic>>
-  // We strictly use List<List<dynamic>> as the data type for interoperability with `expressions` lists.
 
   static List<List<dynamic>> matmul(List<dynamic> A, List<dynamic> B) {
-    // A and B might be 1D (vectors) or 2D (matrices)
-    // Normalize to 2D
     var matA = _to2D(A);
     var matB = _to2D(B);
 
@@ -28,9 +25,45 @@ class Matrix {
     return res;
   }
 
+  static double dot(List<dynamic> a, List<dynamic> b) {
+    if (a.length != b.length) throw Exception("Vector length mismatch");
+    double sum = 0;
+    for (int i = 0; i < a.length; i++) sum += (a[i] as num) * (b[i] as num);
+    return sum;
+  }
+
+  static List<dynamic> cross(List<dynamic> a, List<dynamic> b) {
+    if (a.length != 3 || b.length != 3)
+      throw Exception("Cross product requires 3D vectors");
+    double ax = (a[0] as num).toDouble();
+    double ay = (a[1] as num).toDouble();
+    double az = (a[2] as num).toDouble();
+    double bx = (b[0] as num).toDouble();
+    double by = (b[1] as num).toDouble();
+    double bz = (b[2] as num).toDouble();
+
+    return [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+  }
+
+  static List<List<dynamic>> transpose(List<dynamic> m) {
+    var mat = _to2D(m);
+    if (mat.isEmpty) return [];
+    int r = mat.length;
+    int c = mat[0].length;
+    var res = List.generate(c, (_) => List.filled(r, 0.0));
+    for (int i = 0; i < r; i++) {
+      for (int j = 0; j < c; j++) {
+        res[j][i] = mat[i][j];
+      }
+    }
+    return res;
+  }
+
   static double det(List<dynamic> M) {
     var mat = _to2D(M);
-    if (mat.length != mat[0].length) return 0;
+    if (mat.isEmpty) return 0;
+    if (mat.length != mat[0].length)
+      throw Exception("Determinant requires square matrix");
     var n = mat.length;
     if (n == 2) return (mat[0][0] * mat[1][1]) - (mat[0][1] * mat[1][0]);
     if (n == 3) {
@@ -38,22 +71,61 @@ class Matrix {
           mat[0][1] * (mat[1][0] * mat[2][2] - mat[1][2] * mat[2][0]) +
           mat[0][2] * (mat[1][0] * mat[2][1] - mat[1][1] * mat[2][0]);
     }
-    // TODO: LU decomp for N>3
-    return 0;
+
+    // Recursive expansion
+    double d = 0;
+    for (int c = 0; c < n; c++) {
+      d += ((c % 2 == 0 ? 1 : -1) * mat[0][c] * det(minor(mat, 0, c)));
+    }
+    return d;
+  }
+
+  static List<List<dynamic>> minor(List<List<dynamic>> m, int row, int col) {
+    return m
+        .asMap()
+        .entries
+        .where((e) => e.key != row)
+        .map(
+          (e) => e.value
+              .asMap()
+              .entries
+              .where((e2) => e2.key != col)
+              .map((e2) => e2.value)
+              .toList(),
+        )
+        .toList();
   }
 
   static List<List<dynamic>> inv(List<dynamic> M) {
     var mat = _to2D(M);
-    if (mat.length != mat[0].length) return mat;
-    if (mat.length == 2) {
-      var d = det(mat);
-      if (d == 0) return mat;
+    if (mat.length != mat[0].length) throw Exception("Square matrix required");
+    var n = mat.length;
+    double d = det(mat);
+    if (d.abs() < 1e-9) throw Exception("Singular matrix");
+
+    if (n == 2) {
       return [
         [mat[1][1] / d, -mat[0][1] / d],
         [-mat[1][0] / d, mat[0][0] / d],
       ];
     }
-    return mat;
+
+    // Cofactor matrix
+    var cofactor = List.generate(n, (_) => List.filled(n, 0.0));
+    for (int i = 0; i < n; i++) {
+      for (int j = 0; j < n; j++) {
+        cofactor[i][j] = ((i + j) % 2 == 0 ? 1 : -1) * det(minor(mat, i, j));
+      }
+    }
+
+    // Transpose (Adjugate) and divide by determinant
+    var res = List.generate(n, (_) => List.filled(n, 0.0));
+    for (int i = 0; i < n; i++) {
+      for (int j = 0; j < n; j++) {
+        res[j][i] = cofactor[i][j] / d;
+      }
+    }
+    return res;
   }
 
   static List<List<dynamic>> eye(int n) =>
@@ -65,16 +137,11 @@ class Matrix {
   static List<List<dynamic>> zeros(int r, int c) =>
       List.generate(r, (_) => List.filled(c, 0));
 
-  // Helper: cast dynamic list to strict 2D
   static List<List<dynamic>> _to2D(List<dynamic> list) {
     if (list.isEmpty) return [];
     if (list.first is List) {
       return list.map((e) => (e as List).cast<dynamic>()).toList();
     }
-    // 1D Vector -> Row Vector [1, 2, 3] -> [[1, 2, 3]]?
-    // Or Column? [[1], [2], [3]]?
-    // Standard Math convention vs Programming.
-    // Let's assume Row Vector for simplicity of input `[1,2,3]` being a "List".
-    return [list];
+    return [list]; // Row vector assumption
   }
 }

@@ -6,6 +6,9 @@ import {
   Table as TableIcon,
   LineChart as ChartIcon,
   Check,
+  ChevronDown,
+  ChevronRight,
+  Lightbulb,
 } from "lucide-react";
 import {
   Bar,
@@ -27,6 +30,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import type { EvaluationResult } from "@/lib/calculator";
 import { cn } from "@/lib/utils";
 
@@ -42,12 +50,15 @@ export function InlineResult({
   onGraphRequest,
 }: InlineResultProps) {
   const [copied, setCopied] = React.useState(false);
+  const [showSteps, setShowSteps] = React.useState(false);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(String(result.value));
     setCopied(true);
     setTimeout(() => setCopied(false), 1000);
   };
+
+  const hasSteps = result.steps && result.steps.length > 0;
 
   // --- PLOT VIEW ---
   if (result.type === "plot") {
@@ -376,40 +387,79 @@ export function InlineResult({
   }
 
   return (
-    <span className="inline-flex items-center gap-1.5 ml-1 group animate-in slide-in-from-left-1 fade-in duration-300">
-      <span
-        className={cn(
-          "calca-result cursor-default transition-all duration-200 px-1.5 py-0.5 rounded-md text-sm font-medium shadow-sm border",
-          result.type === "boolean" &&
-            "bg-secondary text-secondary-foreground border-secondary-foreground/20",
-          result.type === "string" &&
-            "bg-accent text-accent-foreground border-accent-foreground/20 italic",
-          (result.type === "complex" || result.type === "quantity") &&
-            "bg-orange-500/10 text-orange-600 border-orange-500/20 font-serif",
-          // Default Number styling
-          result.type === "number" &&
-            "bg-primary/10 text-primary border-primary/20",
+    <span className="inline-flex flex-col items-start align-top ml-1">
+      <span className="inline-flex items-center gap-1.5 group animate-in slide-in-from-left-1 fade-in duration-300">
+        <span
+          className={cn(
+            "calca-result cursor-default transition-all duration-200 px-1.5 py-0.5 rounded-md text-sm font-medium shadow-sm border",
+            result.type === "boolean" &&
+              "bg-secondary text-secondary-foreground border-secondary-foreground/20",
+            result.type === "string" &&
+              "bg-accent text-accent-foreground border-accent-foreground/20 italic",
+            (result.type === "complex" || result.type === "quantity") &&
+              "bg-orange-500/10 text-orange-600 border-orange-500/20 font-serif",
+            // Default Number styling
+            result.type === "number" &&
+              "bg-primary/10 text-primary border-primary/20",
+          )}
+        >
+          {displayValue}
+        </span>
+
+        {/* Action Buttons */}
+        <button
+          onClick={handleCopy}
+          className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity p-0.5 rounded hover:bg-muted text-muted-foreground"
+          title="Copy"
+        >
+          {copied ? (
+            <Check className="w-3 h-3 text-green-500" />
+          ) : (
+            <Copy className="w-3 h-3" />
+          )}
+        </button>
+
+        {hasSteps && (
+          <Collapsible open={showSteps} onOpenChange={setShowSteps}>
+            <CollapsibleTrigger asChild>
+              <button className="flex items-center gap-1 text-[10px] uppercase font-bold text-muted-foreground hover:text-primary transition-colors ml-1">
+                {showSteps ? (
+                  <ChevronDown className="w-3 h-3" />
+                ) : (
+                  <ChevronRight className="w-3 h-3" />
+                )}
+                Show Steps
+              </button>
+            </CollapsibleTrigger>
+          </Collapsible>
         )}
-      >
-        {displayValue}
       </span>
 
-      {/* Action Buttons */}
-      <button
-        onClick={handleCopy}
-        className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity p-0.5 rounded hover:bg-muted text-muted-foreground"
-        title="Copy"
-      >
-        {copied ? (
-          <Check className="w-3 h-3 text-green-500" />
-        ) : (
-          <Copy className="w-3 h-3" />
-        )}
-      </button>
-
-      {/* Graph Launcher for numbers (if they are part of a series or just implicitly graphable?) 
-          Actually, let's leave it simple for numbers.
-      */}
+      {hasSteps && showSteps && (
+        <div className="mt-2 w-full max-w-[400px] border border-border rounded-lg bg-muted/20 p-3 shadow-sm animate-in slide-in-from-top-1 fade-in duration-200">
+          <div className="flex items-center gap-2 mb-2 text-xs font-semibold text-primary">
+            <Lightbulb className="w-3 h-3" />
+            <span>Step-by-Step Solution</span>
+          </div>
+          <div className="space-y-2">
+            {result.steps!.map((step, i) => (
+              <div key={i} className="flex gap-3 text-xs">
+                <span className="text-muted-foreground font-mono select-none w-4 text-right">
+                  {i + 1}.
+                </span>
+                <div className="flex flex-col">
+                  <span className="font-mono font-medium text-foreground">
+                    {step.latex}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {step.description}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </span>
   );
 }
