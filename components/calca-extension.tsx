@@ -20,6 +20,7 @@ interface CalcaOptions {
   onLogMessage: (message: string) => void;
   showSteps: boolean;
   normalizeToSI: boolean;
+  engine: "native" | "starlark";
 }
 
 export const CalcaExtension = Extension.create<CalcaOptions>({
@@ -35,6 +36,7 @@ export const CalcaExtension = Extension.create<CalcaOptions>({
       onLogMessage: () => {},
       showSteps: false,
       normalizeToSI: false,
+      engine: "native",
     };
   },
 
@@ -156,6 +158,7 @@ function processDocument(
   const engine = new MathEngine({
     showSteps: options.showSteps,
     normalizeToSI: options.normalizeToSI,
+    engine: options.engine,
   });
 
   const { variables, functions, results, errors } = engine.process(doc);

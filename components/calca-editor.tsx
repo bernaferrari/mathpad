@@ -38,6 +38,17 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import {
+  ensureStarlark,
+  type MathEngineKind,
+} from "@/lib/starlark/engine";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const DEFAULT_CONTENT = `<p><strong>Welcome to MathPad!</strong> The reactive workspace for 2026.</p>
 <p></p>
@@ -71,6 +82,10 @@ export function CalcaEditor() {
   const [darkMode, setDarkMode] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
   const [normalizeToSI, setNormalizeToSI] = useState(false);
+  const [engine, setEngine] = useState<MathEngineKind>("native");
+  const [starlarkStatus, setStarlarkStatus] = useState<
+    "idle" | "loading" | "ready" | "error"
+  >("idle");
   const [sidebarTab, setSidebarTab] = useState("variables");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -214,6 +229,23 @@ export function CalcaEditor() {
     }
   }, []);
 
+
+  useEffect(() => {
+    if (engine !== "starlark") return
+    let cancelled = false
+    setStarlarkStatus("loading")
+    ensureStarlark()
+      .then(() => {
+        if (!cancelled) setStarlarkStatus("ready")
+      })
+      .catch(() => {
+        if (!cancelled) setStarlarkStatus("error")
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [engine])
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -235,6 +267,7 @@ export function CalcaEditor() {
         onLogMessage: () => {},
         showSteps,
         normalizeToSI,
+        engine,
       }),
       SuggestionExtension.configure({
         suggestion: {
@@ -317,6 +350,21 @@ export function CalcaEditor() {
     },
   });
 
+
+  // Push live options into Calca extension (useEditor only mounts once)
+  useEffect(() => {
+    if (!editor) return
+    const ext = editor.extensionManager.extensions.find((e) => e.name === "calca")
+    if (!ext) return
+    ext.options.showSteps = showSteps
+    ext.options.normalizeToSI = normalizeToSI
+    ext.options.engine = engine
+    ext.options.variables = variables
+    ext.options.functions = functions
+    // Re-run plugins / decorations
+    editor.view.dispatch(editor.state.tr.setMeta("calca-refresh", Date.now()))
+  }, [editor, showSteps, normalizeToSI, engine, starlarkStatus, variables, functions])
+
   // Load saved content after editor is ready and hydrated
   useEffect(() => {
     if (!isHydrated || !editor) return;
@@ -324,7 +372,7 @@ export function CalcaEditor() {
     if (saved && saved !== DEFAULT_CONTENT) {
       editor.commands.setContent(saved);
     }
-  }, [editor, isHydrated]);
+  }, [editor, isHydrated, engine, starlarkStatus]);
 
   // Toggle dark mode on html element
   const toggleDarkMode = () => {
@@ -421,6 +469,35 @@ export function CalcaEditor() {
               >
                 <CircleHelp className="h-4 w-4" />
               </Button>
+            </div>
+
+
+            <div className="flex items-center gap-2">
+              <Label
+                htmlFor="engine"
+                className="text-xs text-muted-foreground"
+              >
+                Engine
+              </Label>
+              <Select
+                value={engine}
+                onValueChange={(v) => setEngine(v as MathEngineKind)}
+              >
+                <SelectTrigger id="engine" className="h-8 w-[140px] text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="native">Native (Calca)</SelectItem>
+                  <SelectItem value="starlark">Starlark (WASM)</SelectItem>
+                </SelectContent>
+              </Select>
+              {engine === "starlark" && (
+                <span className="text-[10px] text-muted-foreground">
+                  {starlarkStatus === "loading" && "loading…"}
+                  {starlarkStatus === "ready" && "ready"}
+                  {starlarkStatus === "error" && "failed"}
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2">

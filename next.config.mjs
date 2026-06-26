@@ -82,6 +82,8 @@ const nextConfig = {
     unoptimized: true,
   },
   turbopack: {}, // Enable turbopack with empty config to silence warning
+  // Starlark WASM glue is client-only; keep wasm-bindgen output out of RSC.
+  serverExternalPackages: [],
 }
 
 export default withPWA(nextConfig)
