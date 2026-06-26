@@ -6,6 +6,55 @@ import * as ss from "simple-statistics";
 import { Algebra, Step } from "./algebra";
 import { LinearAlgebra } from "./matrix";
 
+// Simple LRU Cache implementation
+class LRUCache<K, V> {
+  private cache = new Map<K, V>();
+  private maxSize: number;
+
+  constructor(maxSize: number = 50) {
+    this.maxSize = maxSize;
+  }
+
+  get(key: K): V | undefined {
+    const value = this.cache.get(key);
+    if (value !== undefined) {
+      // Move to end (most recently used)
+      this.cache.delete(key);
+      this.cache.set(key, value);
+    }
+    return value;
+  }
+
+  set(key: K, value: V): void {
+    if (this.cache.has(key)) {
+      this.cache.delete(key);
+    } else if (this.cache.size >= this.maxSize) {
+      // Remove oldest (first) entry
+      const firstKey = this.cache.keys().next().value;
+      if (firstKey !== undefined) {
+        this.cache.delete(firstKey);
+      }
+    }
+    this.cache.set(key, value);
+  }
+
+  has(key: K): boolean {
+    return this.cache.has(key);
+  }
+
+  delete(key: K): boolean {
+    return this.cache.delete(key);
+  }
+
+  clear(): void {
+    this.cache.clear();
+  }
+
+  get size(): number {
+    return this.cache.size;
+  }
+}
+
 export interface EvaluationResult {
   value: any;
   steps?: Step[];
@@ -38,12 +87,40 @@ export interface Quantity {
   __custom_type: "quantity";
 }
 
-// Registries for expansibility
+// Registries for expansibility (with size limits)
+const MAX_DYNAMIC_ENTRIES = 100;
 let DYNAMIC_UNITS: Record<
   string,
   { factor: number; type: string; base: string }
 > = {};
 let DYNAMIC_CONSTANTS: Record<string, number> = {};
+
+// Cleanup function to prevent memory bloat
+function cleanupDynamicRegistries() {
+  const unitKeys = Object.keys(DYNAMIC_UNITS);
+  const constKeys = Object.keys(DYNAMIC_CONSTANTS);
+
+  if (unitKeys.length > MAX_DYNAMIC_ENTRIES) {
+    // Keep only the most recent entries
+    const toKeep = unitKeys.slice(-MAX_DYNAMIC_ENTRIES / 2);
+    DYNAMIC_UNITS = Object.fromEntries(
+      toKeep.map((k) => [k, DYNAMIC_UNITS[k]])
+    );
+  }
+
+  if (constKeys.length > MAX_DYNAMIC_ENTRIES) {
+    const toKeep = constKeys.slice(-MAX_DYNAMIC_ENTRIES / 2);
+    DYNAMIC_CONSTANTS = Object.fromEntries(
+      toKeep.map((k) => [k, DYNAMIC_CONSTANTS[k]])
+    );
+  }
+}
+
+export function clearCaches() {
+  DYNAMIC_UNITS = {};
+  DYNAMIC_CONSTANTS = {};
+  FETCH_CACHE.clear();
+}
 
 export function registerUnit(
   name: string,
@@ -110,6 +187,14 @@ const EXCHANGE_RATES: Record<string, number> = {
 export const logs: string[] = [];
 export function log(message: string) {
   logs.push(`${new Date().toLocaleTimeString()}: ${message}`);
+}
+
+export function getLogs(): string[] {
+  return [...logs];
+}
+
+export function clearLogs(): void {
+  logs.length = 0;
 }
 
 // Execution Safety
@@ -295,7 +380,8 @@ function evalBinary(op: string, left: any, right: any): any {
   }
 }
 
-const FETCH_CACHE: Record<string, any> = {};
+// LRU cache for fetch/read_csv results (max 20 entries, ~5MB assuming 250KB per entry)
+const FETCH_CACHE = new LRUCache<string, any>(20);
 
 // Helper to convert array of arrays to list of objects for DataFrame
 function toDataFrameData(data: any[]): any[] {
@@ -321,29 +407,80 @@ function toDataFrameData(data: any[]): any[] {
   return data;
 }
 
+// URL safety check - blocks private networks and localhost to prevent SSRF
+function isUrlAllowed(urlString: string): boolean {
+  try {
+    const url = new URL(urlString);
+
+    // Only allow http and https
+    if (!["http:", "https:"].includes(url.protocol)) {
+      return false;
+    }
+
+    const hostname = url.hostname.toLowerCase();
+
+    // Block localhost and variations
+    if (["localhost", "127.0.0.1", "0.0.0.0", "::1"].includes(hostname)) {
+      return false;
+    }
+
+    // Block private IP ranges
+    const privateIpPatterns = [
+      /^10\./,                    // 10.0.0.0/8
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./, // 172.16.0.0/12
+      /^192\.168\./,              // 192.168.0.0/16
+      /^169\.254\./,              // Link-local
+      /^fc00:/i,                  // IPv6 private
+      /^fe80:/i,                  // IPv6 link-local
+      /\.local$/i,                // mDNS
+      /\.internal$/i,             // Internal domains
+    ];
+
+    if (privateIpPatterns.some(pattern => pattern.test(hostname))) {
+      return false;
+    }
+
+    // Block metadata endpoints (cloud providers)
+    if (hostname === "169.254.169.254") {
+      return false;
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
   fetch: (a) => {
     const url = String(a[0]);
-    if (FETCH_CACHE[url]) return FETCH_CACHE[url];
-    if (FETCH_CACHE[url] === undefined) {
-      FETCH_CACHE[url] = "Loading...";
-      fetch(url)
-        .then((r) => r.json())
-        .then((data) => {
-          FETCH_CACHE[url] = data;
-        })
-        .catch((e) => {
-          FETCH_CACHE[url] = `Error: ${e.message}`;
-        });
+
+    // Security check
+    if (!isUrlAllowed(url)) {
+      return `Error: URL not allowed (private networks blocked)`;
     }
-    return FETCH_CACHE[url];
+
+    const cached = FETCH_CACHE.get(url);
+    if (cached !== undefined) return cached;
+    FETCH_CACHE.set(url, "Loading...");
+    fetch(url)
+      .then((r) => r.json())
+      .then((data) => {
+        FETCH_CACHE.set(url, data);
+      })
+      .catch((e) => {
+        FETCH_CACHE.set(url, `Error: ${e.message}`);
+      });
+    return FETCH_CACHE.get(url);
   },
   unit: (a) => {
     registerUnit(String(a[0]), Number(a[1]), String(a[2] || "custom"));
+    cleanupDynamicRegistries();
     return `Unit ${a[0]} ok`;
   },
   const: (a) => {
     registerConstant(String(a[0]), Number(a[1]));
+    cleanupDynamicRegistries();
     return `Const ${a[0]} ok`;
   },
   sin: (a: any[]) =>
@@ -562,7 +699,8 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
       (a[1] ? x[a[1]] : x) > (a[1] ? y[a[1]] : y) ? 1 : -1,
     ),
   deriv: (a: any[], ctx: any) => {
-    const fName = String(a[0]).toLowerCase();
+    // Handle custom function reference object
+    const fName = a[0]?.__customFn || String(a[0]).toLowerCase();
     const f = ctx.customFunctions?.[fName] || FUNCTIONS[fName];
     if (!f) return 0;
     const wrapper = (args: any[]) =>
@@ -578,7 +716,8 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
   integrate: (a: any[], ctx: any) => {
     // integrate(f, min, max)
     // Uses Simpson's Rule
-    const fName = String(a[0]).toLowerCase();
+    // Handle custom function reference object
+    const fName = a[0]?.__customFn || String(a[0]).toLowerCase();
     const min = Number(a[1]);
     const max = Number(a[2]);
     const steps = 1000; // Precision trade-off
@@ -594,7 +733,7 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
             evaluateAst(parseExpression(f.body), {
               ...ctx,
               variables: { ...ctx.variables, [f.params[0]]: val },
-            }).value,
+            }),
           );
 
     let sum = wrapper(min) + wrapper(max);
@@ -611,29 +750,38 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
   // Enterprise Features
   read_csv: (a: any[]) => {
     const url = String(a[0]);
-    if (FETCH_CACHE[url] instanceof DataFrame) return FETCH_CACHE[url];
-    if (FETCH_CACHE[url] === undefined) {
-      FETCH_CACHE[url] = "Loading...";
-      // If url starts with http, fetch it. If it is a raw string CSV, parse it.
-      if (url.startsWith("http")) {
-        Papa.parse(url, {
-          download: true,
-          header: true,
-          dynamicTyping: true,
-          complete: (results) => {
-            FETCH_CACHE[url] = new DataFrame(results.data);
-          },
-          error: (err) => {
-            FETCH_CACHE[url] = `Error: ${err.message}`;
-          },
-        });
-      } else {
-        const parsed = Papa.parse(url, { header: true, dynamicTyping: true });
-        FETCH_CACHE[url] = new DataFrame(parsed.data);
-        return FETCH_CACHE[url];
+    const cached = FETCH_CACHE.get(url);
+    if (cached instanceof DataFrame) return cached;
+    if (cached !== undefined) return cached;
+
+    // If url starts with http, apply security check
+    if (url.startsWith("http://") || url.startsWith("https://")) {
+      if (!isUrlAllowed(url)) {
+        return `Error: URL not allowed (private networks blocked)`;
       }
     }
-    return FETCH_CACHE[url];
+
+    FETCH_CACHE.set(url, "Loading...");
+
+    // If url starts with http, fetch it. If it is a raw string CSV, parse it.
+    if (url.startsWith("http://") || url.startsWith("https://")) {
+      Papa.parse(url, {
+        download: true,
+        header: true,
+        dynamicTyping: true,
+        complete: (results) => {
+          FETCH_CACHE.set(url, new DataFrame(results.data));
+        },
+        error: (err) => {
+          FETCH_CACHE.set(url, `Error: ${err.message}`);
+        },
+      });
+    } else {
+      const parsed = Papa.parse(url, { header: true, dynamicTyping: true });
+      FETCH_CACHE.set(url, new DataFrame(parsed.data));
+      return FETCH_CACHE.get(url);
+    }
+    return FETCH_CACHE.get(url);
   },
 
   // Matrix Algebra
@@ -718,7 +866,29 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
   correl: (a: any[]) => FUNCTIONS.corr(a),
   mode: (a: any[]) =>
     ss.mode(Array.isArray(a[0]) ? a[0].map(Number) : a.map(Number)),
-  solve: (a: any[]) => Algebra.solve(String(a[0])).result,
+  solve: (a: any[], ctx: any) => {
+    // solve(equation, variable?, guess?) - numerical solver with guess, returns number
+    // solve(equation) - symbolic solver, returns number for single solution, string otherwise
+    const eq = String(a[0]);
+    const targetVar = a[1] ? String(a[1]) : undefined;
+    const guess = a[2] !== undefined ? Number(a[2]) : undefined;
+
+    // If guess is provided, use numerical solver and return number
+    if (guess !== undefined) {
+      const result = solveEquation(eq, ctx.variables || {}, targetVar, guess);
+      if (result) return result.value;
+    }
+
+    // Use symbolic solver
+    const symbolicResult = Algebra.solve(eq).result;
+
+    // For single solution like "x = 5", extract and return the number
+    const singleMatch = symbolicResult.match(/=\s*(-?[\d.]+)$/);
+    if (singleMatch) return parseFloat(singleMatch[1]);
+
+    // For multiple solutions or complex format, return the string
+    return symbolicResult;
+  },
   simplify: (a: any[]) => Algebra.simplify(String(a[0])).result,
   // Helper to get full object if needed
   _solveFull: (a: any[]) => Algebra.solve(String(a[0])),
@@ -1048,6 +1218,11 @@ export function evaluateAst(
         }
       }
 
+      // Check custom functions before returning 0
+      if (ctx.customFunctions?.[nl]) {
+        return { __customFn: nl };
+      }
+
       return ctx.variables[n] ?? MATH_CONSTANTS[n] ?? 0;
 
     case "array":
@@ -1219,6 +1394,14 @@ export function evaluateExpression(
   showSteps = false,
   customFunctions?: any,
 ): EvaluationResult {
+  // Support passing context object as second argument: { variables, customFunctions }
+  let vars = variables;
+  let funcs = customFunctions;
+  if (variables && typeof variables === "object" && "customFunctions" in variables) {
+    vars = variables.variables || {};
+    funcs = variables.customFunctions;
+  }
+
   let p = expr.trim();
   if (!p) throw new Error("Empty");
 
@@ -1231,12 +1414,12 @@ export function evaluateExpression(
       const rhsExpr = chainMatch[3];
       const lhsRes = evaluateExpression(
         lhsExpr,
-        variables,
+        vars,
         showSteps,
-        customFunctions,
+        funcs,
       );
-      const newVars = { ...variables, [varName]: lhsRes.value };
-      return evaluateExpression(rhsExpr, newVars, showSteps, customFunctions);
+      const newVars = { ...vars, [varName]: lhsRes.value };
+      return evaluateExpression(rhsExpr, newVars, showSteps, funcs);
     }
 
     // Check for Equation Solving first
@@ -1250,7 +1433,7 @@ export function evaluateExpression(
       !p.match(/^[a-zA-Z_]\w*\s*=/) &&
       !isCall
     ) {
-      const solved = solveEquation(p, variables);
+      const solved = solveEquation(p, vars);
       if (solved)
         return {
           value: solved.value,
@@ -1358,8 +1541,8 @@ export function evaluateExpression(
     const ast = parseExpression(p);
 
     const ctx: ExecutionContext = {
-      variables,
-      customFunctions,
+      variables: vars,
+      customFunctions: funcs,
       evaluateAst,
       opsCount: 0,
       startTime: Date.now(),

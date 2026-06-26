@@ -17,16 +17,28 @@ export class Algebra {
     steps.push({ latex: expr, description: "Original expression" });
 
     try {
+      // Handle empty or whitespace-only input
+      const trimmed = expr.trim();
+      if (!trimmed) return { result: "", steps };
+
+      // Check for invalid characters
+      if (/[*/^()]/.test(trimmed.replace(/\s/g, ""))) {
+        // Contains operators we can't simplify - try partial simplification
+        // but if there are syntax errors, return original
+        if (/\*\s*\*/.test(trimmed) || /\+\s*\*/.test(trimmed) || /\*\s*\+/.test(trimmed)) {
+          return { result: expr, steps };
+        }
+      }
+
       // 1. Identify variable (x, y, a, etc.)
-      const match = /[a-zA-Z]/.exec(expr);
-      if (!match) return { result: expr, steps };
-      const v = match[0];
+      const match = /[a-zA-Z]/.exec(trimmed);
+      const v = match ? match[0] : null;
 
       // 2. Parse terms
       let coeff = 0;
       let constant = 0;
 
-      const clean = expr.replace(/\s+/g, "");
+      const clean = trimmed.replace(/\s+/g, "");
       // matches: +2x, -3x, +5, -2, x, -x
       const regex = /([+\-]?)(\d*\.?\d*)([a-zA-Z]?)/g;
 
@@ -227,9 +239,13 @@ export class Algebra {
           };
         }
         const res = -c_final / b;
+        // Format description nicely
+        const constDesc = c_final < 0
+          ? `Add ${Math.abs(c_final)}`
+          : `Subtract ${c_final}`;
         steps.push({
           latex: `${v} = ${res}`,
-          description: `Subtract ${c_final} and divide by ${b}`,
+          description: `${constDesc} and divide by ${b}`,
         });
         return { result: `${v} = ${res}`, steps };
       }

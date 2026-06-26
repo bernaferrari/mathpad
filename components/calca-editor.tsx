@@ -3,6 +3,7 @@
 import { useEditor, EditorContent } from "@tiptap/react";
 import { Markdown } from "tiptap-markdown";
 import StarterKit from "@tiptap/starter-kit";
+import Image from "@tiptap/extension-image";
 import { CalcaExtension } from "./calca-extension";
 import { SlashCommands } from "./slash-command";
 import { SuggestionExtension } from "./suggestion-extension";
@@ -11,7 +12,7 @@ import { VariablePanel } from "./variable-panel";
 import { GraphPanel } from "./graph-panel";
 import { TemplatesPanel } from "./templates-panel";
 import { ReferencePanel } from "./reference-panel";
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import {
   Sun,
   Moon,
@@ -26,7 +27,11 @@ import {
   Settings,
   CircleHelp,
   ClipboardCopy,
+  FolderOpen,
+  Save,
 } from "lucide-react";
+import { DocumentSidebar } from "./document-sidebar";
+import { saveDocument } from "@/app/actions/documents";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -72,19 +77,85 @@ export function CalcaEditor() {
   const [presentationMode, setPresentationMode] = useState(false);
   const [fontSize, setFontSize] = useState(15);
 
-  // Persistence
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const saved = localStorage.getItem("mathpad_content");
-    if (saved && editor) {
-      editor.commands.setContent(saved);
-    }
-  }, [editor]);
+  const [currentDocId, setCurrentDocId] = useState<string | undefined>(
+    undefined,
+  );
+  const [docTitle, setDocTitle] = useState("Untitled");
+  const [isHydrated, setIsHydrated] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
 
+  // Debounce timeout ref
+  const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Track hydration
+  useEffect(() => {
+    setIsHydrated(true);
+  }, []);
+
+  // Debounced save to localStorage (300ms)
   const saveContent = useCallback((content: string) => {
     if (typeof window === "undefined") return;
-    localStorage.setItem("mathpad_content", content);
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+    }
+    saveTimeoutRef.current = setTimeout(() => {
+      localStorage.setItem("mathpad_content", content);
+    }, 300);
   }, []);
+
+  // Cleanup timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const handleSaveToDB = async () => {
+    if (!editor || isSaving) return;
+    setIsSaving(true);
+
+    try {
+      const content = editor.getHTML();
+      // Simple title extraction: first line or "Untitled"
+      const text = editor.getText();
+      const titleCandidates = text.split("\n").filter((l) => l.trim().length > 0);
+      const title =
+        titleCandidates.length > 0
+          ? titleCandidates[0].substring(0, 20)
+          : "Untitled";
+
+      const result = await saveDocument(content, title, currentDocId);
+      if (result.success) {
+        setCurrentDocId(result.id);
+        setLastSavedAt(new Date());
+      }
+    } catch (error) {
+      console.error("Failed to save document:", error);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleLoadDoc = (doc: any) => {
+    if (!editor) return;
+    editor.commands.setContent(doc.content);
+    setCurrentDocId(doc.id);
+    setDocTitle(doc.title);
+    setLastSavedAt(new Date(doc.lastModified));
+  };
+
+  const handleNewDoc = () => {
+    if (!editor) return;
+    if (confirm("Create new document? Unsaved changes will be lost.")) {
+      editor.commands.setContent("");
+      setCurrentDocId(undefined);
+      setDocTitle("Untitled");
+      setLastSavedAt(null);
+    }
+  };
 
   const handleClear = () => {
     if (
@@ -151,6 +222,10 @@ export function CalcaEditor() {
         blockquote: false,
         horizontalRule: false,
       }),
+      Image.configure({
+        allowBase64: true,
+        inline: true,
+      }),
       CalcaExtension.configure({
         variables,
         functions,
@@ -164,10 +239,14 @@ export function CalcaEditor() {
       SuggestionExtension.configure({
         suggestion: {
           items: ({ query, editor }) => {
-            // @ts-ignore
-            const varsMap = editor.storage.calca?.variables || {};
-            // @ts-ignore
-            const funcsMap = editor.storage.calca?.functions || {};
+            const storage = editor.storage as {
+              calca?: {
+                variables?: Record<string, unknown>;
+                functions?: Record<string, { params: string[] }>;
+              };
+            };
+            const varsMap = storage.calca?.variables || {};
+            const funcsMap = storage.calca?.functions || {};
 
             const vars = Object.keys(varsMap).map((k) => ({
               name: k,
@@ -238,6 +317,15 @@ export function CalcaEditor() {
     },
   });
 
+  // Load saved content after editor is ready and hydrated
+  useEffect(() => {
+    if (!isHydrated || !editor) return;
+    const saved = localStorage.getItem("mathpad_content");
+    if (saved && saved !== DEFAULT_CONTENT) {
+      editor.commands.setContent(saved);
+    }
+  }, [editor, isHydrated]);
+
   // Toggle dark mode on html element
   const toggleDarkMode = () => {
     setDarkMode(!darkMode);
@@ -270,6 +358,16 @@ export function CalcaEditor() {
 
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-1 border-r border-border/50 pr-4 mr-4">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-primary"
+                onClick={handleSaveToDB}
+                disabled={isSaving}
+                title={currentDocId ? "Save Changes" : "Save as New"}
+              >
+                <Save className={cn("h-4 w-4", isSaving && "animate-pulse")} />
+              </Button>
               <Button
                 variant="ghost"
                 size="icon"
@@ -424,6 +522,13 @@ export function CalcaEditor() {
             >
               <TabsList className="w-full justify-start rounded-none border-b bg-muted/30 p-1 gap-1">
                 <TabsTrigger
+                  value="documents"
+                  className="text-xs gap-1.5 data-[state=active]:bg-background"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Docs</span>
+                </TabsTrigger>
+                <TabsTrigger
                   value="variables"
                   className="text-xs gap-1.5 data-[state=active]:bg-background"
                 >
@@ -466,6 +571,14 @@ export function CalcaEditor() {
               </TabsList>
 
               <div className="flex-1 overflow-auto">
+                <TabsContent value="documents" className="m-0 h-full">
+                  <DocumentSidebar
+                    currentId={currentDocId}
+                    onLoad={handleLoadDoc}
+                    onNew={handleNewDoc}
+                    className="h-full border-none"
+                  />
+                </TabsContent>
                 <TabsContent value="variables" className="m-0 h-full">
                   <VariablePanel variables={variables} />
                 </TabsContent>

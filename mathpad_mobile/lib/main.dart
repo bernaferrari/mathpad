@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:convert';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:haptic_feedback/haptic_feedback.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
+import 'package:flutter_quill_extensions/flutter_quill_extensions.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'engine.dart';
@@ -10,8 +12,13 @@ import 'charts.dart';
 import 'theme.dart';
 import 'widgets/result_badge.dart';
 import 'widgets/math_toolbar.dart';
+import 'widgets/math_toolbar.dart';
 import 'widgets/suggestion_list.dart';
 import 'providers/settings_provider.dart';
+import 'database/database.dart';
+import 'providers/database_provider.dart';
+import 'screens/documents_screen.dart';
+import 'package:uuid/uuid.dart';
 import 'screens/settings_screen.dart';
 import 'package:flutter/services.dart'; // For Clipboard
 
@@ -111,6 +118,15 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     };
   }
 
+  @override
+  void dispose() {
+    _controller.removeListener(_onChanged);
+    _controller.removeListener(_checkSuggestions);
+    _controller.dispose();
+    _engine.onRefresh = null; // Prevent memory leak
+    super.dispose();
+  }
+
   void _onChanged() {
     setState(() {
       _results.clear();
@@ -157,6 +173,81 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     );
   }
 
+  Future<void> _saveDocument() async {
+    final content = _controller.document.toDelta().toJson();
+    final plainText = _controller.document.toPlainText();
+    // Use first line as title candidate
+    final titleCandidate = plainText
+        .split('\n')
+        .firstWhere((l) => l.trim().isNotEmpty, orElse: () => 'Untitled');
+
+    final title = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        final textController = TextEditingController(
+          text: titleCandidate.length > 20
+              ? titleCandidate.substring(0, 20)
+              : titleCandidate,
+        );
+        return AlertDialog(
+          title: const Text('Save Document'),
+          content: TextField(
+            controller: textController,
+            decoration: const InputDecoration(labelText: 'Title'),
+            autofocus: true,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, textController.text),
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (title != null && title.isNotEmpty) {
+      final doc = Document(
+        id: const Uuid().v4(),
+        title: title,
+        content: jsonEncode(content),
+        lastModified: DateTime.now(),
+      );
+
+      await ref.read(databaseProvider).saveDocument(doc);
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Document Saved!')));
+      }
+    }
+  }
+
+  void _openMyFiles() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DocumentsScreen(
+          onSelect: (doc) {
+            final json = jsonDecode(doc.content);
+            setState(() {
+              _controller = quill.QuillController(
+                document: quill.Document.fromJson(json),
+                selection: const TextSelection.collapsed(offset: 0),
+              );
+              _controller.addListener(_onChanged);
+              _controller.addListener(_checkSuggestions);
+            });
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -189,7 +280,17 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           IconButton(
             onPressed: () => _copyToClipboard(context),
             icon: const Icon(Icons.ios_share, size: 20),
-            tooltip: 'Export / Share',
+            tooltip: 'Export',
+          ),
+          IconButton(
+            onPressed: _saveDocument,
+            icon: const Icon(Icons.save_outlined, size: 20),
+            tooltip: 'Save',
+          ),
+          IconButton(
+            onPressed: _openMyFiles,
+            icon: const Icon(Icons.folder_open, size: 20),
+            tooltip: 'My Files',
           ),
           IconButton(
             onPressed: () => Navigator.push(
@@ -275,6 +376,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                   sharedConfigurations: const quill.QuillSharedConfigurations(
                     locale: Locale('en'),
                   ),
+                  embedBuilders: FlutterQuillEmbeds.editorBuilders(),
                 ),
               ),
               Positioned(

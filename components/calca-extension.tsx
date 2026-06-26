@@ -6,7 +6,6 @@ import { InlineResult } from "@/components/inline-result";
 import { InlineInput } from "@/components/inline-input";
 import { SlashMenu } from "@/components/slash-menu";
 import { GripVertical } from "lucide-react";
-// @ts-ignore
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { MathEngine } from "@/lib/math-engine";

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from 'next/dynamic'
+import { ErrorBoundary } from '@/components/error-boundary'
 
 const CalcaEditor = dynamic(() => import('@/components/calca-editor').then(mod => mod.CalcaEditor), {
   ssr: false,
@@ -18,7 +19,9 @@ export default function Home() {
           </p>
         </div>
 
-        <CalcaEditor />
+        <ErrorBoundary>
+          <CalcaEditor />
+        </ErrorBoundary>
 
         {/* Footer */}
         <footer className="mt-8 text-center text-xs text-muted-foreground">

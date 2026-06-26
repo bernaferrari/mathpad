@@ -13,6 +13,12 @@ export const metadata: Metadata = {
     "A free, powerful calculator that understands natural math. Variables, units, statistics, graphing, and more. Made for students worldwide.",
   keywords: ["calculator", "math", "students", "education", "graphing", "statistics", "unit conversion"],
   authors: [{ name: "MathPad" }],
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "MathPad",
+  },
   openGraph: {
     title: "MathPad - Smart Calculator for Students",
     description: "Write math naturally. Get instant results. Free forever.",
@@ -23,17 +29,14 @@ export const metadata: Metadata = {
     title: "MathPad - Smart Calculator for Students",
     description: "Write math naturally. Get instant results. Free forever.",
   },
-    generator: 'v0.app'
+  generator: 'v0.app'
 }
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fafafa" },
-    { media: "(prefers-color-scheme: dark)", color: "#1a1a2e" },
-  ],
+  themeColor: "#8b5cf6",
 }
 
 export default function RootLayout({
@@ -43,6 +46,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon.svg" />
+        <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="mobile-web-app-capable" content="yes" />
+      </head>
       <body className="font-sans antialiased">
         {children}
         <Analytics />

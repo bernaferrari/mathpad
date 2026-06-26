@@ -69,8 +69,8 @@ describe("Calculator Math & Logic", () => {
   it("should handle algebra integration", () => {
     // simplify(2x + 3x) -> 5.0x
     expect(evaluateExpression("simplify('2x + 3x')").value).toBe("5.0x");
-    // solve(2x - 10 = 0) -> x = 5
-    expect(evaluateExpression("solve('2x - 10 = 0')").value).toBe("x = 5");
+    // solve(2x - 10 = 0) -> 5 (returns number for single solution)
+    expect(evaluateExpression("solve('2x - 10 = 0')").value).toBe(5);
   });
 
   it("should handle numerical integration", () => {

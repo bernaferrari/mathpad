@@ -112,14 +112,10 @@ export class MathEngine {
 
     // Handle unclosed function at end of doc
     if (currentFunction) {
-      // @ts-ignore
       const body = currentFunction.bodyLines.join(" ").trim();
       if (body) {
-        // @ts-ignore
         this.functions[currentFunction.name.toLowerCase()] = {
-          // @ts-ignore
           name: currentFunction.name,
-          // @ts-ignore
           params: currentFunction.params,
           body,
         };

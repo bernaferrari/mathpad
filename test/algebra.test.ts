@@ -1,4 +1,4 @@
-import { describe, expect, test } from "@jest/globals";
+import { describe, expect, test } from "vitest";
 import { Algebra } from "../lib/algebra";
 
 describe("Algebra (Web)", () => {
@@ -30,7 +30,8 @@ describe("Algebra (Web)", () => {
     const res = Algebra.solve("2x + 10 = 20");
     expect(res.steps.length).toBeGreaterThan(1);
     expect(res.steps[0].description).toBe("Original equation");
-    expect(res.steps[2].description).toContain("Subtract 10");
+    // After transforming 2x + 10 = 20 to 2x - 10 = 0, we add 10 to both sides
+    expect(res.steps[2].description).toContain("Add 10");
   });
 
   test("simplify edge cases", () => {
