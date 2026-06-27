@@ -86,8 +86,13 @@ export function DocumentSidebar({
             <Loader2 className="animate-spin h-4 w-4 opacity-50" />
           </div>
         ) : docs.length === 0 ? (
-          <div className="p-4 text-xs text-muted-foreground text-center">
-            No documents yet. Edits autosave to the library.
+          <div className="p-6 flex flex-col items-center gap-3 text-center">
+            <p className="text-xs text-muted-foreground">
+              No notebooks yet. Your work stays in this browser unless you sync.
+            </p>
+            <Button size="sm" onClick={onNew}>
+              New notebook
+            </Button>
           </div>
         ) : (
           <div className="flex flex-col gap-1 p-2">

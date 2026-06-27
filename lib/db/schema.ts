@@ -1,9 +1,10 @@
 import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
 
 export const documents = sqliteTable("documents", {
-  id: text("id").primaryKey(),
-  title: text("title").notNull(),
-  content: text("content").notNull(),
+  id: text().primaryKey(),
+  user_id: text().notNull().default("dev-local"),
+  title: text().notNull(),
+  content: text().notNull(),
   lastModified: integer("last_modified", { mode: "timestamp" }).notNull(),
 });
 

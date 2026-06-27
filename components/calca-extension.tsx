@@ -302,6 +302,7 @@ function processDocument(
               {
                 class:
                   "calca-scrubbable cursor-ew-resize hover:bg-primary/10 hover:text-primary transition-colors rounded px-0.5 -mx-0.5",
+                title: "Drag to scrub · Shift = 10× · Alt = finer",
               },
             ),
           );

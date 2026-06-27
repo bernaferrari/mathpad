@@ -1,11 +1,14 @@
 # MathPad Mobile (preview)
 
-Flutter companion to the web TipTap MathPad app.
+Flutter **preview companion** — not the primary product surface (web is).
 
-**Status:** mobile is a **preview subset** of the web **Native** engine. Behavior is not guaranteed to match `test/golden_native.test.ts` on web; track gaps with `test/golden_native_test.dart` and [docs/LANGUAGE.md](../docs/LANGUAGE.md).
+**Status:** subset of the web **Native** engine. Do not claim full parity in demos.
 
 ```bash
 flutter pub get
 flutter run
-flutter test
+# Engine goldens (preferred over flutter test when SDK mismatches):
+dart run tool/run_goldens.dart
 ```
+
+See [docs/LANGUAGE.md](../docs/LANGUAGE.md).

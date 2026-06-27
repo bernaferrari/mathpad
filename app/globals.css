@@ -282,3 +282,39 @@
 .calca-editor code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
+
+/* MathPad product spine (plan 001) */
+:root {
+  --mathpad-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.calca-result {
+  animation: mathpad-result-in 140ms var(--mathpad-ease-out) both;
+}
+
+@keyframes mathpad-result-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calca-result {
+    animation: none;
+  }
+}
+
+.calca-editor:focus-visible,
+.calca-editor .ProseMirror:focus {
+  outline: 2px solid hsl(var(--primary) / 0.35);
+  outline-offset: 2px;
+}
+
+.calca-scrubbable {
+  cursor: ew-resize;
+}

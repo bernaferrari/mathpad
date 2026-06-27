@@ -111,6 +111,12 @@ const ITEMS = [
     snippet: "f(x) = x^2 ",
   },
   {
+    title: "Starlark cell",
+    icon: AlignLeft,
+    snippet: "",
+    starlarkCell: true,
+  },
+  {
     title: "Linear Reg",
     icon: AlignLeft,
     snippet: "linreg([1,2,3], [2,4,6]) ",
@@ -149,12 +155,18 @@ export const SlashCommands = Extension.create({
         editor: this.editor,
         char: "/",
         command: ({ editor, range, props }) => {
-          editor
-            .chain()
-            .focus()
-            .deleteRange(range)
-            .insertContent(props.snippet)
-            .run();
+          const chain = editor.chain().focus().deleteRange(range);
+          if (props.starlarkCell) {
+            chain
+              .insertContent({
+                type: "codeBlock",
+                attrs: { language: "starlark" },
+                content: [{ type: "text", text: "x = 10\nx * 2" }],
+              })
+              .run();
+            return;
+          }
+          chain.insertContent(props.snippet).run();
         },
         items: ({ query }) => {
           return ITEMS.filter((item) =>

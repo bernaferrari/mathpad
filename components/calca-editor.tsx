@@ -52,6 +52,8 @@ import {
   textToHtml,
 } from "@/lib/documents/export-import";
 import { syncDocuments } from "@/lib/documents/remote-sync";
+import { WELCOME_HTML, WELCOME_TITLE } from "@/lib/documents/welcome";
+import { OnboardingTutorial } from "@/components/onboarding-tutorial";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -70,26 +72,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-const DEFAULT_CONTENT = `<p><strong>Welcome to MathPad!</strong> The reactive workspace for 2026.</p>
-<p></p>
-<p>// 1. It's a Calculator</p>
-<p>ticket_price = 12.50$</p>
-<p>qty = 4</p>
-<p>total = ticket_price * qty =></p>
-<p></p>
-<p>// 2. It's a Spreadsheet (without the grid)</p>
-<p>expenses = [</p>
-<p>  { item: "Coffee", cost: 4.50, count: 5 },</p>
-<p>  { item: "Bagel", cost: 3.00, count: 2 }</p>
-<p>]</p>
-<p>weekly_cost = sum(expenses.cost * expenses.count) =></p>
-<p></p>
-<p>// 3. It's a Laboratory</p>
-<p>f(x) = sin(x) * x</p>
-<p>plot(f) =></p>
-<p></p>
-<p>// Try it yourself below!</p>
-<p></p>`;
+const DEFAULT_CONTENT = WELCOME_HTML;
 
 export function CalcaEditor() {
   const [variables, setVariables] = useState<Record<string, number | number[]>>(
@@ -345,6 +328,21 @@ export function CalcaEditor() {
   }, [engine])
 
 
+
+  const handleTitleCommit = () => {
+    if (!editor || !currentDocId) return
+    const content = editor.getHTML()
+    const saved = saveLocalDocument({
+      id: currentDocId,
+      content,
+      title: docTitle.trim() || "Untitled",
+      engine,
+    })
+    setDocTitle(saved.title)
+    setLastSavedAt(new Date(saved.lastModified))
+    setDocsRefreshToken((n) => n + 1)
+  }
+
   const handleSyncRemote = async () => {
     setIsSaving(true)
     try {
@@ -467,6 +465,14 @@ export function CalcaEditor() {
           "calca-editor focus:outline-none min-h-[600px] p-8 font-mono leading-8",
         style: `font-size: ${fontSize}px`,
       },
+      handleKeyDown(view, event) {
+        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+          view.dispatch(view.state.tr.setMeta("calca-refresh", Date.now()))
+          event.preventDefault()
+          return true
+        }
+        return false
+      },
     },
   });
 
@@ -504,7 +510,7 @@ export function CalcaEditor() {
     // First visit: seed library with welcome content
     const seeded = saveLocalDocument({
       content: DEFAULT_CONTENT,
-      title: "Welcome to MathPad",
+      title: WELCOME_TITLE,
       engine: "native",
     });
     editor.commands.setContent(seeded.content);
@@ -544,7 +550,28 @@ export function CalcaEditor() {
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0 border-r border-border/50 pr-3 mr-1">
+              <span className="font-semibold text-sm tracking-tight shrink-0 hidden sm:inline">
+                MathPad
+              </span>
+              <input
+                value={docTitle}
+                onChange={(e) => setDocTitle(e.target.value)}
+                onBlur={() => handleTitleCommit()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") (e.target as HTMLInputElement).blur()
+                }}
+                className="h-8 max-w-[140px] md:max-w-[220px] truncate rounded-md border border-transparent bg-transparent px-2 text-sm font-medium hover:border-border focus:border-primary focus:outline-none"
+                title="Notebook title"
+                aria-label="Notebook title"
+              />
+              {lastSavedAt && !saveError && (
+                <span className="text-[10px] text-muted-foreground hidden lg:inline shrink-0">
+                  Saved
+                </span>
+              )}
+            </div>
             <div className="flex items-center gap-1 border-r border-border/50 pr-4 mr-4">
               <Button
                 variant="ghost"
@@ -660,7 +687,7 @@ export function CalcaEditor() {
             </div>
 
 
-            <div className="flex items-center gap-2">
+            <div className="hidden md:flex items-center gap-2" title="Compute options">
               <Label
                 htmlFor="engine"
                 className="text-xs text-muted-foreground"
@@ -929,6 +956,7 @@ export function CalcaEditor() {
           </div>
         )}
       </div>
+      <OnboardingTutorial />
     </div>
   );
 }

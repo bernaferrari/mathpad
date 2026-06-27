@@ -196,7 +196,7 @@ export class MathEngine {
     } catch (error) {
       this.errors.set(
         pos,
-        error instanceof Error ? error.message : "Invalid Starlark expression",
+        humanError(error),
       );
     }
   }
@@ -271,7 +271,7 @@ export class MathEngine {
       } catch (error) {
         this.errors.set(
           pos,
-          error instanceof Error ? error.message : "Invalid expression",
+          humanError(error),
         );
       }
     }
@@ -294,4 +294,12 @@ export class MathEngine {
         return next;
     }
   }
+}
+
+
+function humanError(error: unknown): string {
+  const msg = error instanceof Error ? error.message : String(error)
+  if (/division by zero/i.test(msg)) return "Division by zero"
+  if (/Empty/i.test(msg)) return "Empty expression"
+  return msg.replace(/^Error:\s*/i, "")
 }
