@@ -50,3 +50,19 @@ Banner in the mobile settings / about area states **“Mobile preview — subset
 | Mobile | SQLite via `database/database.dart` |
 
 Export formats: plain text/markdown (`.md`), HTML (`.html`), MathPad JSON (`.mathpad`).
+
+## Fenced Starlark cells (web)
+
+In **Native** engine mode, insert a TipTap code block with language `starlark` (or `star` / `bzl`). The whole cell runs under Starlark WASM; variables merge into the document env for later Native lines where types allow. A result badge appears under the cell.
+
+Slash / markdown-style entry depends on editor; language attribute on the code block is what matters.
+
+## Mobile golden runner
+
+Flutter framework on some hosts may not run `flutter test`. Prefer:
+
+```bash
+cd mathpad_mobile && dart run tool/run_goldens.dart
+```
+
+This exercises the same cases as web `test/golden_native.test.ts` without loading the broken widget binding.

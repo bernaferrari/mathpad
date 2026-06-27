@@ -9,7 +9,9 @@
     "start": "next start",
     "test": "vitest run",
     "db:push": "drizzle-kit push",
-    "build:starlark": "bash scripts/build-starlark.sh"
+    "build:starlark": "bash scripts/build-starlark.sh",
+    "test:mobile-goldens": "cd mathpad_mobile && dart run tool/run_goldens.dart",
+    "sync:note": "echo 'Use Cloud button in UI or configure TURSO_*'"
   },
   "dependencies": {
     "@ducanh2912/next-pwa": "^10.2.9",

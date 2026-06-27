@@ -31,6 +31,7 @@ import {
   Save,
   Upload,
   FileJson,
+  Cloud,
 } from "lucide-react";
 import { DocumentSidebar } from "./document-sidebar";
 import { saveDocument } from "@/app/actions/documents";
@@ -50,6 +51,7 @@ import {
   slugifyFilename,
   textToHtml,
 } from "@/lib/documents/export-import";
+import { syncDocuments } from "@/lib/documents/remote-sync";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -342,11 +344,33 @@ export function CalcaEditor() {
     }
   }, [engine])
 
+
+  const handleSyncRemote = async () => {
+    setIsSaving(true)
+    try {
+      const res = await syncDocuments()
+      setDocsRefreshToken((n) => n + 1)
+      if (res.error) setSaveError(res.error)
+      else setSaveError(null)
+      // reload active if still present
+      if (currentDocId) {
+        const { getLocalDocument } = await import("@/lib/documents/local-store")
+        const doc = getLocalDocument(currentDocId)
+        if (doc && editor) {
+          editor.commands.setContent(doc.content)
+          setDocTitle(doc.title)
+        }
+      }
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
         heading: false,
-        codeBlock: false,
+        codeBlock: true,
         blockquote: false,
         horizontalRule: false,
       }),
@@ -464,6 +488,9 @@ export function CalcaEditor() {
   // Restore active library document after editor is ready
   useEffect(() => {
     if (!isHydrated || !editor) return;
+    void import("@/lib/documents/remote-sync").then((m) =>
+      m.pullRemoteIntoLocal().then(() => setDocsRefreshToken((n) => n + 1)),
+    )
     const activeId = getActiveDocumentId();
     const active = activeId ? getLocalDocument(activeId) : undefined;
     if (active) {
@@ -528,6 +555,16 @@ export function CalcaEditor() {
                 title={currentDocId ? "Save Changes" : "Save as New"}
               >
                 <Save className={cn("h-4 w-4", isSaving && "animate-pulse")} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-primary"
+                onClick={() => void handleSyncRemote()}
+                disabled={isSaving}
+                title="Sync with remote (Turso) if configured"
+              >
+                <Cloud className="h-4 w-4" />
               </Button>
               {saveError ? (
                 <span className="text-[10px] text-destructive max-w-[100px] truncate" title={saveError}>

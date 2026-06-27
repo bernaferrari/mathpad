@@ -170,6 +170,31 @@ function processDocument(
 
   // 2. Decorations & View Logic
   doc.descendants((node: any, pos: number) => {
+    // Starlark fenced cells: result badge at end of block
+    if (node.type.name === "codeBlock" || node.type.name === "code_block") {
+      const lang = (node.attrs?.language || "").toLowerCase()
+      if (lang === "starlark" || lang === "star" || lang === "bzl") {
+        const end = pos + node.nodeSize - 1
+        const result = results.get(pos)
+        const error = errors.get(pos)
+        if (result || error) {
+          decorations.push(
+            Decoration.widget(end, () => {
+              const el = document.createElement("div")
+              el.className = "starlark-cell-result text-xs mt-1 px-2 py-1 rounded border"
+              el.textContent = error
+                ? `Starlark: ${error}`
+                : `Starlark => ${formatResultValue(result)}`
+              if (error) el.classList.add("border-destructive", "text-destructive")
+              else el.classList.add("border-primary/30", "text-primary")
+              return el
+            }),
+          )
+        }
+      }
+      return
+    }
+
     if (node.type.name !== "paragraph") return;
 
     // DRAG HANDLE
@@ -443,4 +468,18 @@ function processDocument(
   }
 
   return { decorations: DecorationSet.create(doc, decorations) };
+}
+
+function formatResultValue(result: { value?: unknown } | undefined): string {
+  if (!result) return ""
+  const v = result.value
+  if (v === null || v === undefined) return "null"
+  if (typeof v === "object") {
+    try {
+      return JSON.stringify(v)
+    } catch {
+      return String(v)
+    }
+  }
+  return String(v)
 }

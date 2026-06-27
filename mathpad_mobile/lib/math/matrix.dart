@@ -59,23 +59,30 @@ class Matrix {
     return res;
   }
 
+  static double _n(dynamic v) => (v as num).toDouble();
+
   static double det(List<dynamic> M) {
     var mat = _to2D(M);
     if (mat.isEmpty) return 0;
     if (mat.length != mat[0].length)
       throw Exception("Determinant requires square matrix");
     var n = mat.length;
-    if (n == 2) return (mat[0][0] * mat[1][1]) - (mat[0][1] * mat[1][0]);
+    if (n == 2) {
+      return _n(mat[0][0]) * _n(mat[1][1]) - _n(mat[0][1]) * _n(mat[1][0]);
+    }
     if (n == 3) {
-      return mat[0][0] * (mat[1][1] * mat[2][2] - mat[1][2] * mat[2][1]) -
-          mat[0][1] * (mat[1][0] * mat[2][2] - mat[1][2] * mat[2][0]) +
-          mat[0][2] * (mat[1][0] * mat[2][1] - mat[1][1] * mat[2][0]);
+      return _n(mat[0][0]) *
+              (_n(mat[1][1]) * _n(mat[2][2]) - _n(mat[1][2]) * _n(mat[2][1])) -
+          _n(mat[0][1]) *
+              (_n(mat[1][0]) * _n(mat[2][2]) - _n(mat[1][2]) * _n(mat[2][0])) +
+          _n(mat[0][2]) *
+              (_n(mat[1][0]) * _n(mat[2][1]) - _n(mat[1][1]) * _n(mat[2][0]));
     }
 
     // Recursive expansion
     double d = 0;
     for (int c = 0; c < n; c++) {
-      d += ((c % 2 == 0 ? 1 : -1) * mat[0][c] * det(minor(mat, 0, c)));
+      d += ((c % 2 == 0 ? 1.0 : -1.0) * _n(mat[0][c]) * det(minor(mat, 0, c)));
     }
     return d;
   }

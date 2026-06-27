@@ -115,8 +115,15 @@ export class MathEngine {
       });
     }
 
-    // Pass 2: Evaluate document top-to-bottom
+    // Pass 2: Evaluate document top-to-bottom (paragraphs + Starlark fenced cells)
     doc.descendants((node: any, pos: number) => {
+      if (node.type.name === "codeBlock" || node.type.name === "code_block") {
+        const lang = (node.attrs?.language || node.attrs?.lang || "").toLowerCase()
+        if (lang === "starlark" || lang === "star" || lang === "bzl") {
+          this.processStarlarkCell(node.textContent, pos)
+        }
+        return
+      }
       if (node.type.name !== "paragraph") return;
       if (functionLines.has(pos)) return;
 

@@ -137,6 +137,10 @@ class MathEngine {
     });
     _functions.clear();
 
+    String? multiName;
+    List<String>? multiParams;
+    final multiBody = <String>[];
+
     for (int i = 0; i < lines.length; i++) {
       var line = lines[i].trim();
       if (line.isEmpty || line.startsWith('//') || line.startsWith('#')) {
@@ -144,8 +148,47 @@ class MathEngine {
         continue;
       }
 
+      // Multi-line function body until `end` (web parity)
+      if (multiName != null) {
+        if (line.toLowerCase() == 'end') {
+          registerFunction(
+            multiName,
+            multiParams ?? [],
+            multiBody.join(' ').trim(),
+          );
+          results.add(
+            EvaluationResult(
+              value: 'Function $multiName ready',
+              type: 'function',
+            ),
+          );
+          multiName = null;
+          multiParams = null;
+          multiBody.clear();
+        } else {
+          multiBody.add(line);
+          results.add(null);
+        }
+        continue;
+      }
+
+      final multiHeader = RegExp(
+        r'^([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=\s*$',
+      ).firstMatch(line);
+      if (multiHeader != null) {
+        multiName = multiHeader.group(1)!;
+        multiParams = multiHeader
+            .group(2)!
+            .split(',')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        results.add(null);
+        continue;
+      }
+
       final funcMatch = RegExp(
-        r'^([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=\s*(.*)$',
+        r'^([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=\s*(.+)$',
       ).firstMatch(line);
       if (funcMatch != null) {
         final name = funcMatch.group(1)!;
@@ -278,6 +321,19 @@ class MathEngine {
           l.fold(0.0, (double a, b) => a + (b as num).toDouble()),
       'mean': (List l) => Stats.mean(l.cast<num>()),
       'median': (List l) => Stats.median(l.cast<num>()),
+      // Web-style ternary helper: if(cond, a, b)
+      'if': (dynamic cond, dynamic a, dynamic b) {
+        final ok = cond == true || cond == 1 || cond == 1.0;
+        return ok ? a : b;
+      },
+      'len': (List l) => l.length,
+      'length': (List l) => l.length,
+      'pow': (num x, num y) => math.pow(x.toDouble(), y.toDouble()),
+      'sin': (num x) => math.sin(x.toDouble()),
+      'cos': (num x) => math.cos(x.toDouble()),
+      'tan': (num x) => math.tan(x.toDouble()),
+      'floor': (num x) => x.floor(),
+      'ceil': (num x) => x.ceil(),
       'stdev': (List l) => Stats.standardDeviation(l.cast<num>()),
       'std': (List l) => Stats.standardDeviation(l.cast<num>()),
       'linreg': (List x, List y) {
