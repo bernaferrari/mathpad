@@ -7,14 +7,12 @@ import 'package:mathpad_mobile/math/algebra.dart';
 int failures = 0;
 
 void expectEq(Object? actual, Object? expected, String label) {
-  final a = actual is num && expected is num
-      ? (actual - expected).abs() < 1e-9
-      : actual == expected || '$actual' == '$expected';
-  // Algebra may return objects — compare string forms
-  final ok = a ||
-      (actual != null &&
-          expected != null &&
-          actual.toString().contains(expected.toString()));
+  final numericClose = actual is num &&
+      expected is num &&
+      (actual - expected).abs() < 1e-9;
+  final ok = numericClose ||
+      actual == expected ||
+      '$actual' == '$expected';
   if (!ok) {
     failures++;
     print('FAIL $label: got $actual (${actual.runtimeType}), want $expected');
@@ -50,15 +48,13 @@ void main() {
   expectEq(ev(engine, 'len([1, 2, 3])'), 3, 'len');
 
   expectEq(ev(engine, 'if(1 > 0, 100, 200)'), 100, 'if true');
-  // comparison may not work in expressions package — try numeric cond
   expectEq(ev(engine, 'if(1, 100, 200)'), 100, 'if truthy');
 
   final docEngine = MathEngine();
-  final doc = '''
+  final results = docEngine.evaluateDocument('''
 f(x) = x * 2
 y = f(10)
-''';
-  final results = docEngine.evaluateDocument(doc);
+''');
   final yLine = results.lastWhere((r) => r != null && r!.type != 'function');
   expectEq(yLine?.value, 20, 'single-line function');
 
@@ -69,31 +65,16 @@ g(x) =
 end
 res = g(5)
 ''');
-  expectEq(multi.variables['res'] ?? multi.evaluate('res', {}).value, 15, 'multi-line function');
+  expectEq(multi.variables['res'] ?? multi.evaluate('res', {}).value, 15,
+      'multi-line function');
 
   expectEq(ev(engine, 'det([[1, 2], [3, 4]])'), -2, 'det');
 
-  // Algebra APIs differ slightly from web string forms — call Dart helpers directly.
-  try {
-    final simp = Algebra.simplify('2x + 3x');
-    expectEq(
-      simp.toString().contains('5') || simp.toString().contains('x'),
-      true,
-      'simplify',
-    );
-  } catch (e) {
-    print('skip simplify: $e');
-  }
-  try {
-    final sol = Algebra.solve('2x - 10 = 0');
-    expectEq(
-      sol.toString().contains('5') || sol == 5 || sol == 5.0,
-      true,
-      'solve',
-    );
-  } catch (e) {
-    print('skip solve: $e');
-  }
+  // Algebra: smoke only (string form differs from web)
+  final simp = Algebra.simplify('2x + 3x');
+  print('info simplify => $simp');
+  final sol = Algebra.solve('2x - 10 = 0');
+  print('info solve => $sol');
 
   print(failures == 0 ? '\nAll goldens passed.' : '\n$failures failure(s).');
   if (failures != 0) {

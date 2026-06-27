@@ -147,6 +147,35 @@ export class MathEngine {
     };
   }
 
+
+  /** Fenced starlark cell: run whole block; attach result to block start pos. */
+  private processStarlarkCell(source: string, pos: number) {
+    const env = this.variables as Record<string, unknown>
+    let lastResult: EvaluationResult | undefined
+    let lastError: string | undefined
+    for (const line of source.split("\n")) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith("#")) continue
+      try {
+        const { result } = evaluateLineStarlark(trimmed, env)
+        if (result) lastResult = result
+        lastError = undefined
+      } catch (error) {
+        lastError =
+          error instanceof Error ? error.message : "Starlark cell error"
+      }
+    }
+    for (const [k, v] of Object.entries(env)) {
+      if (typeof v === "number" || Array.isArray(v)) {
+        this.variables[k] = v as number | number[]
+      } else if (typeof v === "boolean") {
+        this.variables[k] = v ? 1 : 0
+      }
+    }
+    if (lastError) this.errors.set(pos, lastError)
+    else if (lastResult) this.results.set(pos, lastResult)
+  }
+
   private processStarlarkLine(text: string, pos: number) {
     const arrowIndex = text.indexOf("=>");
     try {
