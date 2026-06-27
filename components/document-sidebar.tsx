@@ -1,21 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
-  getDocuments,
-  deleteDocument,
-} from "@/app/actions/documents";
-import type { Document } from "@/lib/db/schema";
-import { FileText, Trash2, Plus, Loader2 } from "lucide-react";
+  deleteLocalDocument,
+  listLocalDocuments,
+  type LocalDocument,
+} from "@/lib/documents/local-store";
+import { FileText, Trash2, Plus, Loader2, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNow } from "date-fns";
 
 interface DocumentSidebarProps {
   currentId?: string;
-  onLoad: (doc: any) => void;
+  onLoad: (doc: LocalDocument) => void;
   onNew: () => void;
+  /** Bump to force re-list after saves */
+  refreshToken?: number;
   className?: string;
 }
 
@@ -23,47 +25,59 @@ export function DocumentSidebar({
   currentId,
   onLoad,
   onNew,
+  refreshToken = 0,
   className,
 }: DocumentSidebarProps) {
-  const [docs, setDocs] = useState<any[]>([]);
+  const [docs, setDocs] = useState<LocalDocument[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const refresh = async () => {
+  const refresh = useCallback(() => {
     setLoading(true);
     try {
-      const data = await getDocuments();
-      setDocs(data);
-    } catch (e) {
-      console.error("Failed to load documents", e);
+      setDocs(listLocalDocuments());
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     refresh();
-  }, []);
+  }, [refresh, refreshToken]);
 
-  const handleDelete = async (e: React.MouseEvent, id: string) => {
+  const handleDelete = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
     if (!confirm("Delete this document?")) return;
-    await deleteDocument(id);
-    await refresh();
+    deleteLocalDocument(id);
+    refresh();
   };
 
   return (
     <div className={cn("flex flex-col h-full border-r bg-muted/10", className)}>
-      <div className="p-4 border-b flex items-center justify-between">
-        <h2 className="font-semibold text-sm">My Documents</h2>
-        <Button
-          size="icon"
-          variant="ghost"
-          className="h-8 w-8"
-          onClick={onNew}
-          title="New Document"
-        >
-          <Plus className="h-4 w-4" />
-        </Button>
+      <div className="p-4 border-b flex items-center justify-between gap-2">
+        <div>
+          <h2 className="font-semibold text-sm">Documents</h2>
+          <p className="text-[10px] text-muted-foreground">Saved in this browser</p>
+        </div>
+        <div className="flex items-center gap-1">
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-8 w-8"
+            onClick={refresh}
+            title="Refresh list"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-8 w-8"
+            onClick={onNew}
+            title="New Document"
+          >
+            <Plus className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
 
       <ScrollArea className="flex-1">
@@ -73,33 +87,37 @@ export function DocumentSidebar({
           </div>
         ) : docs.length === 0 ? (
           <div className="p-4 text-xs text-muted-foreground text-center">
-            No documents saved.
+            No documents yet. Edits autosave to the library.
           </div>
         ) : (
           <div className="flex flex-col gap-1 p-2">
             {docs.map((doc) => (
               <button
                 key={doc.id}
+                type="button"
                 onClick={() => onLoad(doc)}
                 className={cn(
                   "flex items-start gap-2 p-2 rounded-md text-left transition-colors hover:bg-muted/50 group",
                   currentId === doc.id ? "bg-muted" : "",
                 )}
               >
-                <FileText className="h-4 w-4 mt-1 opacity-50" />
-                <div className="flex-1 overflow-hidden">
-                  <div className="font-medium text-sm truncate">
-                    {doc.title}
-                  </div>
+                <FileText className="h-4 w-4 mt-1 opacity-50 shrink-0" />
+                <div className="flex-1 overflow-hidden min-w-0">
+                  <div className="font-medium text-sm truncate">{doc.title}</div>
                   <div className="text-xs text-muted-foreground">
                     {formatDistanceToNow(new Date(doc.lastModified), {
                       addSuffix: true,
                     })}
+                    {doc.engine === "starlark" ? " · Starlark" : ""}
                   </div>
                 </div>
                 <div
                   role="button"
+                  tabIndex={0}
                   onClick={(e) => handleDelete(e, doc.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") handleDelete(e as any, doc.id)
+                  }}
                   className="opacity-0 group-hover:opacity-100 p-1 hover:bg-destructive/10 hover:text-destructive rounded"
                 >
                   <Trash2 className="h-3 w-3" />

@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     title: "MathPad - Smart Calculator for Students",
     description: "Write math naturally. Get instant results. Free forever.",
   },
-  generator: 'v0.app'
+  
 }
 
 export const viewport: Viewport = {

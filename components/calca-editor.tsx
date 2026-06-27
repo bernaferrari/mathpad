@@ -29,9 +29,27 @@ import {
   ClipboardCopy,
   FolderOpen,
   Save,
+  Upload,
+  FileJson,
 } from "lucide-react";
 import { DocumentSidebar } from "./document-sidebar";
 import { saveDocument } from "@/app/actions/documents";
+import {
+  createEmptyLocalDocument,
+  getActiveDocumentId,
+  getLocalDocument,
+  saveLocalDocument,
+  titleFromHtml,
+  type LocalDocument,
+} from "@/lib/documents/local-store";
+import {
+  buildMathPadFile,
+  downloadBlob,
+  htmlToPlainText,
+  parseMathPadFile,
+  slugifyFilename,
+  textToHtml,
+} from "@/lib/documents/export-import";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -99,6 +117,9 @@ export function CalcaEditor() {
   const [isHydrated, setIsHydrated] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+  const [docsRefreshToken, setDocsRefreshToken] = useState(0);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Debounce timeout ref
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -108,16 +129,33 @@ export function CalcaEditor() {
     setIsHydrated(true);
   }, []);
 
-  // Debounced save to localStorage (300ms)
-  const saveContent = useCallback((content: string) => {
-    if (typeof window === "undefined") return;
-    if (saveTimeoutRef.current) {
-      clearTimeout(saveTimeoutRef.current);
-    }
-    saveTimeoutRef.current = setTimeout(() => {
-      localStorage.setItem("mathpad_content", content);
-    }, 300);
-  }, []);
+  // Debounced autosave into local document library (400ms)
+  const saveContent = useCallback(
+    (content: string) => {
+      if (typeof window === "undefined") return;
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current);
+      }
+      saveTimeoutRef.current = setTimeout(() => {
+        try {
+          const saved = saveLocalDocument({
+            id: currentDocId,
+            content,
+            title: titleFromHtml(content),
+            engine,
+          });
+          setCurrentDocId(saved.id);
+          setDocTitle(saved.title);
+          setLastSavedAt(new Date(saved.lastModified));
+          setSaveError(null);
+          setDocsRefreshToken((n) => n + 1);
+        } catch (e) {
+          setSaveError(e instanceof Error ? e.message : "Autosave failed");
+        }
+      }, 400);
+    },
+    [currentDocId, engine],
+  );
 
   // Cleanup timeout on unmount
   useEffect(() => {
@@ -142,56 +180,114 @@ export function CalcaEditor() {
           ? titleCandidates[0].substring(0, 20)
           : "Untitled";
 
-      const result = await saveDocument(content, title, currentDocId);
-      if (result.success) {
-        setCurrentDocId(result.id);
-        setLastSavedAt(new Date());
+      const local = saveLocalDocument({
+        id: currentDocId,
+        content,
+        title,
+        engine,
+      });
+      setCurrentDocId(local.id);
+      setDocTitle(local.title);
+      setLastSavedAt(new Date(local.lastModified));
+      setDocsRefreshToken((n) => n + 1);
+
+      // Best-effort remote (Turso) when configured — ignore failures offline
+      try {
+        const result = await saveDocument(content, title, local.id);
+        if (result.success) setCurrentDocId(result.id);
+      } catch (remoteErr) {
+        console.warn("Remote save skipped:", remoteErr);
       }
+      setSaveError(null);
     } catch (error) {
       console.error("Failed to save document:", error);
+      setSaveError(error instanceof Error ? error.message : "Save failed");
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleLoadDoc = (doc: any) => {
+  const handleLoadDoc = (doc: LocalDocument) => {
     if (!editor) return;
     editor.commands.setContent(doc.content);
     setCurrentDocId(doc.id);
     setDocTitle(doc.title);
     setLastSavedAt(new Date(doc.lastModified));
+    if (doc.engine) setEngine(doc.engine);
   };
 
   const handleNewDoc = () => {
     if (!editor) return;
-    if (confirm("Create new document? Unsaved changes will be lost.")) {
-      editor.commands.setContent("");
-      setCurrentDocId(undefined);
-      setDocTitle("Untitled");
-      setLastSavedAt(null);
+    if (confirm("Create new document? Current note is already in the library if it was edited.")) {
+      const doc = createEmptyLocalDocument();
+      editor.commands.setContent(doc.content);
+      setCurrentDocId(doc.id);
+      setDocTitle(doc.title);
+      setLastSavedAt(new Date(doc.lastModified));
+      setDocsRefreshToken((n) => n + 1);
     }
   };
 
   const handleClear = () => {
     if (
       typeof window !== "undefined" &&
-      confirm("Are you sure you want to clear the entire document?")
+      confirm("Clear the editor? The library entry is kept until you delete it from Documents.")
     ) {
       editor?.commands.setContent("<p></p>");
-      localStorage.removeItem("mathpad_content");
     }
   };
 
-  const handleExport = () => {
+  const handleExport = (format: "md" | "html" | "mathpad" = "md") => {
     if (!editor) return;
-    const content = editor.getText();
-    const blob = new Blob([content], { type: "text/markdown" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "mathpad-report.md";
-    a.click();
-    URL.revokeObjectURL(url);
+    const html = editor.getHTML();
+    const plain = editor.getText();
+    const base = slugifyFilename(docTitle);
+    if (format === "html") {
+      downloadBlob(`${base}.html`, new Blob([html], { type: "text/html" }));
+      return;
+    }
+    if (format === "mathpad") {
+      const file = buildMathPadFile({
+        title: docTitle,
+        contentHtml: html,
+        contentText: plain,
+        engine,
+      });
+      downloadBlob(
+        `${base}.mathpad`,
+        new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }),
+      );
+      return;
+    }
+    downloadBlob(`${base}.md`, new Blob([plain], { type: "text/markdown" }));
+  };
+
+  const handleImportFile = async (file: File) => {
+    const raw = await file.text();
+    const mathpad = parseMathPadFile(raw);
+    let html: string;
+    let title = file.name.replace(/\.[^.]+$/, "");
+    let nextEngine = engine;
+    if (mathpad) {
+      html = mathpad.contentHtml;
+      title = mathpad.title || title;
+      if (mathpad.engine) nextEngine = mathpad.engine;
+    } else if (file.name.endsWith(".html") || raw.trimStart().startsWith("<")) {
+      html = raw;
+    } else {
+      html = textToHtml(raw);
+    }
+    if (mathpad?.engine) setEngine(mathpad.engine);
+    const saved = saveLocalDocument({
+      content: html,
+      title,
+      engine: nextEngine,
+    });
+    editor?.commands.setContent(html);
+    setCurrentDocId(saved.id);
+    setDocTitle(saved.title);
+    setLastSavedAt(new Date(saved.lastModified));
+    setDocsRefreshToken((n) => n + 1);
   };
 
   const handleCopyToClipboard = () => {
@@ -365,14 +461,31 @@ export function CalcaEditor() {
     editor.view.dispatch(editor.state.tr.setMeta("calca-refresh", Date.now()))
   }, [editor, showSteps, normalizeToSI, engine, starlarkStatus, variables, functions])
 
-  // Load saved content after editor is ready and hydrated
+  // Restore active library document after editor is ready
   useEffect(() => {
     if (!isHydrated || !editor) return;
-    const saved = localStorage.getItem("mathpad_content");
-    if (saved && saved !== DEFAULT_CONTENT) {
-      editor.commands.setContent(saved);
+    const activeId = getActiveDocumentId();
+    const active = activeId ? getLocalDocument(activeId) : undefined;
+    if (active) {
+      editor.commands.setContent(active.content);
+      setCurrentDocId(active.id);
+      setDocTitle(active.title);
+      setLastSavedAt(new Date(active.lastModified));
+      if (active.engine) setEngine(active.engine);
+      return;
     }
-  }, [editor, isHydrated, engine, starlarkStatus]);
+    // First visit: seed library with welcome content
+    const seeded = saveLocalDocument({
+      content: DEFAULT_CONTENT,
+      title: "Welcome to MathPad",
+      engine: "native",
+    });
+    editor.commands.setContent(seeded.content);
+    setCurrentDocId(seeded.id);
+    setDocTitle(seeded.title);
+    setLastSavedAt(new Date(seeded.lastModified));
+    setDocsRefreshToken((n) => n + 1);
+  }, [editor, isHydrated]);
 
   // Toggle dark mode on html element
   const toggleDarkMode = () => {
@@ -416,6 +529,15 @@ export function CalcaEditor() {
               >
                 <Save className={cn("h-4 w-4", isSaving && "animate-pulse")} />
               </Button>
+              {saveError ? (
+                <span className="text-[10px] text-destructive max-w-[100px] truncate" title={saveError}>
+                  save err
+                </span>
+              ) : lastSavedAt ? (
+                <span className="text-[10px] text-muted-foreground hidden lg:inline truncate max-w-[90px]" title={docTitle}>
+                  {docTitle}
+                </span>
+              ) : null}
               <Button
                 variant="ghost"
                 size="icon"
@@ -443,11 +565,40 @@ export function CalcaEditor() {
                 variant="ghost"
                 size="icon"
                 className="h-8 w-8 text-muted-foreground hover:text-primary"
-                onClick={handleExport}
-                title="Export as Markdown"
+                onClick={() => handleExport("md")}
+                title="Export Markdown (.md)"
               >
                 <Download className="h-4 w-4" />
               </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-primary"
+                onClick={() => handleExport("mathpad")}
+                title="Export MathPad JSON (.mathpad)"
+              >
+                <FileJson className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-primary"
+                onClick={() => fileInputRef.current?.click()}
+                title="Import .md / .html / .mathpad"
+              >
+                <Upload className="h-4 w-4" />
+              </Button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".md,.txt,.html,.mathpad,application/json,text/markdown,text/html"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  if (f) void handleImportFile(f)
+                  e.target.value = ""
+                }}
+              />
               <Button
                 variant="ghost"
                 size="icon"
@@ -650,6 +801,7 @@ export function CalcaEditor() {
               <div className="flex-1 overflow-auto">
                 <TabsContent value="documents" className="m-0 h-full">
                   <DocumentSidebar
+                    refreshToken={docsRefreshToken}
                     currentId={currentDocId}
                     onLoad={handleLoadDoc}
                     onNew={handleNewDoc}

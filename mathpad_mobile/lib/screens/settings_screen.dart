@@ -56,8 +56,12 @@ class SettingsScreen extends ConsumerWidget {
           _buildSection(context, [
             const ListTile(
               title: Text("MathPad Mobile"),
-              subtitle: Text("Version 1.0.0 (Agentic-Built)"),
+              subtitle: Text(
+                "Version 1.0.0 — Mobile preview (subset of web Native engine). "
+                "See docs/LANGUAGE.md in the monorepo for golden-test parity.",
+              ),
               leading: Icon(Icons.info_outline),
+              isThreeLine: true,
             ),
           ]),
         ],

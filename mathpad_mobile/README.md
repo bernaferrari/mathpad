@@ -1,17 +1,11 @@
-# mathpad_mobile
+# MathPad Mobile (preview)
 
-A new Flutter project.
+Flutter companion to the web TipTap MathPad app.
 
-## Getting Started
+**Status:** mobile is a **preview subset** of the web **Native** engine. Behavior is not guaranteed to match `test/golden_native.test.ts` on web; track gaps with `test/golden_native_test.dart` and [docs/LANGUAGE.md](../docs/LANGUAGE.md).
 
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+flutter pub get
+flutter run
+flutter test
+```

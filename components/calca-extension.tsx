@@ -73,6 +73,11 @@ export const CalcaExtension = Extension.create<CalcaOptions>({
             return processDocument(doc, options, -1, extension.storage);
           },
           apply(tr, oldState, oldEditorState, newState) {
+            // Skip full math pass on pure selection moves unless forced refresh.
+            const forced = tr.getMeta("calca-refresh");
+            if (!tr.docChanged && !forced) {
+              return oldState;
+            }
             const focusedPos = newState.selection.from;
             return processDocument(
               tr.doc,
