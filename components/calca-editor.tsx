@@ -54,6 +54,8 @@ import {
 import { syncDocuments } from "@/lib/documents/remote-sync";
 import { WELCOME_HTML, WELCOME_TITLE } from "@/lib/documents/welcome";
 import { OnboardingTutorial } from "@/components/onboarding-tutorial";
+import { ShareCard } from "@/components/share-card";
+import { toast } from "sonner";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -104,6 +106,9 @@ export function CalcaEditor() {
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
   const [docsRefreshToken, setDocsRefreshToken] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [sharePayload, setSharePayload] = useState({ expression: "", result: "" });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Debounce timeout ref
@@ -136,6 +141,7 @@ export function CalcaEditor() {
           setDocsRefreshToken((n) => n + 1);
         } catch (e) {
           setSaveError(e instanceof Error ? e.message : "Autosave failed");
+          toast.error("Autosave failed");
         }
       }, 400);
     },
@@ -184,9 +190,11 @@ export function CalcaEditor() {
         console.warn("Remote save skipped:", remoteErr);
       }
       setSaveError(null);
+      toast.success("Saved");
     } catch (error) {
       console.error("Failed to save document:", error);
       setSaveError(error instanceof Error ? error.message : "Save failed");
+      toast.error("Save failed");
     } finally {
       setIsSaving(false);
     }
@@ -278,7 +286,25 @@ export function CalcaEditor() {
   const handleCopyToClipboard = () => {
     if (!editor) return;
     const content = editor.getText();
-    navigator.clipboard.writeText(content);
+    void navigator.clipboard.writeText(content).then(
+      () => toast.success("Copied notebook text"),
+      () => toast.error("Copy failed"),
+    );
+  };
+
+  const handleShareSnippet = () => {
+    if (!editor) return
+    const { from, to } = editor.state.selection
+    const selected = editor.state.doc.textBetween(from, to, "\n").trim()
+    const text = selected || editor.getText().split("\n").find((l) => l.includes("=>")) || editor.getText().slice(0, 120)
+    const lines = text.split("\n").filter(Boolean)
+    const last = lines[lines.length - 1] || "MathPad"
+    const parts = last.split("=>")
+    setSharePayload({
+      expression: (parts[0] || last).trim(),
+      result: (parts[1] || "✓").trim() || "✓",
+    })
+    setShareOpen(true)
   };
 
   const handleVariableChange = useCallback(
@@ -348,8 +374,13 @@ export function CalcaEditor() {
     try {
       const res = await syncDocuments()
       setDocsRefreshToken((n) => n + 1)
-      if (res.error) setSaveError(res.error)
-      else setSaveError(null)
+      if (res.error) {
+        setSaveError(res.error)
+        toast.error(res.error)
+      } else {
+        setSaveError(null)
+        toast.success(`Synced · pulled ${res.pulled}, pushed ${res.pushed}`)
+      }
       // reload active if still present
       if (currentDocId) {
         const { getLocalDocument } = await import("@/lib/documents/local-store")
@@ -527,52 +558,58 @@ export function CalcaEditor() {
   };
 
   return (
-    <div className="flex flex-col lg:flex-row gap-4 lg:gap-0 w-full max-w-7xl mx-auto">
+    <div
+      className={cn(
+        "flex flex-col lg:flex-row gap-4 lg:gap-0 w-full max-w-7xl mx-auto",
+        presentationMode && "presentation-mode",
+      )}
+    >
       {/* Main Editor */}
       <div
         className={cn(
           "flex-1 flex flex-col rounded-2xl border border-border bg-card shadow-xl overflow-hidden transition-all",
           sidebarCollapsed ? "lg:mr-0" : "lg:mr-4",
+          presentationMode && "shadow-2xl ring-1 ring-primary/10",
         )}
       >
         {/* Toolbar */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/20">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-5 w-5 text-primary" />
-              <span className="font-semibold text-foreground">MathPad</span>
-            </div>
-            <div className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground">
-              <kbd className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono">
-                =&gt;
-              </kbd>
-              <span>to evaluate</span>
-            </div>
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 border-b border-border bg-muted/20 sm:px-4">
+          <div className="flex items-center gap-2 shrink-0">
+            <Sparkles className="h-5 w-5 text-primary" />
+            <span className="font-semibold text-foreground tracking-tight">
+              MathPad
+            </span>
+            <kbd className="hidden sm:inline px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono text-muted-foreground">
+              =&gt;
+            </kbd>
           </div>
 
-          <div className="flex items-center gap-4 min-w-0 flex-1">
-            <div className="flex items-center gap-2 min-w-0 border-r border-border/50 pr-3 mr-1">
-              <span className="font-semibold text-sm tracking-tight shrink-0 hidden sm:inline">
-                MathPad
-              </span>
-              <input
-                value={docTitle}
-                onChange={(e) => setDocTitle(e.target.value)}
-                onBlur={() => handleTitleCommit()}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") (e.target as HTMLInputElement).blur()
-                }}
-                className="h-8 max-w-[140px] md:max-w-[220px] truncate rounded-md border border-transparent bg-transparent px-2 text-sm font-medium hover:border-border focus:border-primary focus:outline-none"
-                title="Notebook title"
-                aria-label="Notebook title"
-              />
-              {lastSavedAt && !saveError && (
-                <span className="text-[10px] text-muted-foreground hidden lg:inline shrink-0">
-                  Saved
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1 border-r border-border/50 pr-4 mr-4">
+          <input
+            value={docTitle}
+            onChange={(e) => setDocTitle(e.target.value)}
+            onBlur={() => handleTitleCommit()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur()
+            }}
+            className="h-8 min-w-0 flex-1 max-w-[200px] sm:max-w-[240px] truncate rounded-md border border-transparent bg-transparent px-2 text-sm font-medium hover:border-border focus:border-primary focus:outline-none"
+            title="Notebook title"
+            aria-label="Notebook title"
+          />
+          {lastSavedAt && !saveError && (
+            <span className="text-[10px] text-muted-foreground hidden md:inline shrink-0">
+              Saved
+            </span>
+          )}
+          {saveError && (
+            <span
+              className="text-[10px] text-destructive max-w-[100px] truncate"
+              title={saveError}
+            >
+              Save error
+            </span>
+          )}
+
+          <div className="flex items-center gap-0.5 ml-auto flex-wrap justify-end">
               <Button
                 variant="ghost"
                 size="icon"
@@ -593,15 +630,6 @@ export function CalcaEditor() {
               >
                 <Cloud className="h-4 w-4" />
               </Button>
-              {saveError ? (
-                <span className="text-[10px] text-destructive max-w-[100px] truncate" title={saveError}>
-                  save err
-                </span>
-              ) : lastSavedAt ? (
-                <span className="text-[10px] text-muted-foreground hidden lg:inline truncate max-w-[90px]" title={docTitle}>
-                  {docTitle}
-                </span>
-              ) : null}
               <Button
                 variant="ghost"
                 size="icon"
@@ -646,6 +674,15 @@ export function CalcaEditor() {
               <Button
                 variant="ghost"
                 size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-primary hidden sm:inline-flex"
+                onClick={() => handleExport("html")}
+                title="Export HTML"
+              >
+                <BookOpen className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
                 className="h-8 w-8 text-muted-foreground hover:text-primary"
                 onClick={() => fileInputRef.current?.click()}
                 title="Import .md / .html / .mathpad"
@@ -684,6 +721,24 @@ export function CalcaEditor() {
               >
                 <CircleHelp className="h-4 w-4" />
               </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-primary"
+                onClick={() => setShowOnboarding(true)}
+                title="Show tutorial"
+              >
+                <Sparkles className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-primary"
+                onClick={handleShareSnippet}
+                title="Share snippet card"
+              >
+                <Share2 className="h-4 w-4" />
+              </Button>
             </div>
 
 
@@ -715,7 +770,7 @@ export function CalcaEditor() {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="hidden md:flex items-center gap-2">
               <Switch
                 id="si"
                 checked={normalizeToSI}
@@ -730,7 +785,7 @@ export function CalcaEditor() {
               </Label>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="hidden md:flex items-center gap-2">
               <Switch
                 id="steps"
                 checked={showSteps}
@@ -750,6 +805,7 @@ export function CalcaEditor() {
               size="icon"
               className="h-8 w-8"
               onClick={toggleDarkMode}
+              title="Toggle theme"
             >
               {darkMode ? (
                 <Sun className="h-4 w-4" />
@@ -956,7 +1012,17 @@ export function CalcaEditor() {
           </div>
         )}
       </div>
-      <OnboardingTutorial />
+      <OnboardingTutorial
+        forceOpen={showOnboarding}
+        onOpenChange={setShowOnboarding}
+      />
+      <ShareCard
+        isOpen={shareOpen}
+        onClose={() => setShareOpen(false)}
+        expression={sharePayload.expression}
+        result={sharePayload.result}
+        variables={variables}
+      />
     </div>
   );
 }

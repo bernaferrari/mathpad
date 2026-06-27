@@ -32,24 +32,41 @@ const STEPS = [
   },
 ];
 
-export function OnboardingTutorial() {
+export function OnboardingTutorial({
+  forceOpen = false,
+  onOpenChange,
+}: {
+  forceOpen?: boolean
+  onOpenChange?: (open: boolean) => void
+} = {}) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState(0);
 
   useEffect(() => {
+    if (forceOpen) {
+      setOpen(true)
+      setStep(0)
+      return
+    }
     const seen = localStorage.getItem("mathpad_onboarding_seen");
     if (!seen) setOpen(true);
-  }, []);
+  }, [forceOpen]);
+
+  const setOpenBoth = (o: boolean) => {
+    setOpen(o)
+    onOpenChange?.(o)
+  }
 
   const dismiss = () => {
     localStorage.setItem("mathpad_onboarding_seen", "true");
     setOpen(false);
+    onOpenChange?.(false);
   };
 
   const Icon = STEPS[step].icon;
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && dismiss()}>
+    <Dialog open={open} onOpenChange={(o) => { if (!o) dismiss(); else setOpenBoth(true) }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <div className="flex items-center justify-between gap-2">

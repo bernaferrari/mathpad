@@ -3,15 +3,24 @@ import type { Metadata, Viewport } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
 import { Analytics } from "@vercel/analytics/next"
 import "./globals.css"
+import { Toaster } from "@/components/ui/sonner"
 
 const _geist = Geist({ subsets: ["latin"] })
 const _geistMono = Geist_Mono({ subsets: ["latin"] })
 
 export const metadata: Metadata = {
-  title: "MathPad - Smart Calculator for Students",
+  title: "MathPad — Live math on paper",
   description:
-    "A free, powerful calculator that understands natural math. Variables, units, statistics, graphing, and more. Made for students worldwide.",
-  keywords: ["calculator", "math", "students", "education", "graphing", "statistics", "unit conversion"],
+    "Calca-inspired notebook. Write variables and expressions, end a line with => for instant results. Local-first, private by default.",
+  keywords: [
+    "calculator",
+    "math notebook",
+    "calca",
+    "live math",
+    "students",
+    "units",
+    "graphing",
+  ],
   authors: [{ name: "MathPad" }],
   manifest: "/manifest.json",
   appleWebApp: {
@@ -20,16 +29,15 @@ export const metadata: Metadata = {
     title: "MathPad",
   },
   openGraph: {
-    title: "MathPad - Smart Calculator for Students",
-    description: "Write math naturally. Get instant results. Free forever.",
+    title: "MathPad — Live math on paper",
+    description: "Type naturally. Get inline results. Scrub numbers. Export or keep it local.",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "MathPad - Smart Calculator for Students",
-    description: "Write math naturally. Get instant results. Free forever.",
+    title: "MathPad — Live math on paper",
+    description: "Type naturally. Get inline results. Scrub numbers. Export or keep it local.",
   },
-  
 }
 
 export const viewport: Viewport = {
@@ -54,6 +62,7 @@ export default function RootLayout({
       </head>
       <body className="font-sans antialiased">
         {children}
+        <Toaster richColors position="bottom-right" />
         <Analytics />
       </body>
     </html>
