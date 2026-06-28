@@ -47,3 +47,8 @@ Local library is default. Remote Turso actions require `requireUserId()` — doc
 ## Mobile
 
 Preview only. Settings About string states subset status. Prefer Dart VM goldens over `flutter test` when the Flutter SDK is mismatched.
+
+## Incremental evaluation (web)
+
+`MathEngine.process(doc, cache)` stores line keys + variable snapshots on TipTap `storage.mathCache`. Unchanged prefix lines reuse prior variable state; only the dirty suffix is re-evaluated (Native mode). Identical `doc.textContent` returns the previous cache object entirely.
+

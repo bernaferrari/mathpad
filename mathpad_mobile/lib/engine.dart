@@ -327,6 +327,8 @@ class MathEngine {
         return ok ? a : b;
       },
       'len': (List l) => l.length,
+      'first': (List l) => l.isEmpty ? null : l.first,
+      'last': (List l) => l.isEmpty ? null : l.last,
       'length': (List l) => l.length,
       'pow': (num x, num y) => math.pow(x.toDouble(), y.toDouble()),
       'sin': (num x) => math.sin(x.toDouble()),

@@ -1,3 +1,4 @@
+// CANONICAL Native Calca engine — import product code from here or @/lib/math (re-exports).
 // Ultimate math expression evaluator with units, arrays, objects, dates, natural language, and step-by-step
 
 import { DataFrame } from "./dataframe";

@@ -44,6 +44,7 @@ export const CalcaExtension = Extension.create<CalcaOptions>({
     return {
       variables: {} as Record<string, number | number[]>,
       functions: {} as Record<string, CustomFunctionDefinition>,
+      mathCache: null as import("@/lib/math-engine").MathEngineCache | null,
     };
   },
 
@@ -175,7 +176,10 @@ function processDocument(
     engine: options.engine,
   });
 
-  const { variables, functions, results, errors } = engine.process(doc);
+  const prevCache = storage?.mathCache ?? null;
+  const { doc: processed, cache: nextCache } = engine.process(doc, prevCache);
+  if (storage) storage.mathCache = nextCache;
+  const { variables, functions, results, errors } = processed;
 
   // 2. Decorations & View Logic
   doc.descendants((node: any, pos: number) => {

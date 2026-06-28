@@ -660,7 +660,7 @@ export function CalcaEditor() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                className="h-8 w-8 text-muted-foreground hover:text-destructive hidden sm:inline-flex"
                 onClick={handleClear}
                 title="Clear Document"
               >
@@ -751,6 +751,15 @@ export function CalcaEditor() {
                 title="Share snippet card"
               >
                 <Share2 className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-primary md:hidden"
+                onClick={palette.open}
+                title="More actions (command palette)"
+              >
+                <MoreHorizontal className="h-4 w-4" />
               </Button>
             </div>
 
