@@ -31,6 +31,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { KILLER_TEMPLATES } from "@/lib/documents/templates";
 
 export interface Command {
   id: string;
@@ -61,6 +62,13 @@ interface CommandPaletteProps {
 }
 
 const TEMPLATES = [
+  ...KILLER_TEMPLATES.map((t) => ({
+    id: t.id,
+    name: t.name,
+    description: t.description,
+    icon: <FileText className="h-4 w-4" />,
+    template: t.html,
+  })),
   {
     id: "template-homework",
     name: "Homework Template",

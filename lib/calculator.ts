@@ -1,4 +1,8 @@
-// CANONICAL Native Calca engine — import product code from here or @/lib/math (re-exports).
+// =============================================================================
+// FROZEN SURFACE (see lib/CALCULATOR_OWNED.md)
+// Canonical Native Calca engine. Prefer UI/templates/math-engine changes.
+// Product imports: @/lib/calculator or @/lib/math (re-exports).
+// =============================================================================
 // Ultimate math expression evaluator with units, arrays, objects, dates, natural language, and step-by-step
 
 import { DataFrame } from "./dataframe";

@@ -7,6 +7,10 @@ Type variables and expressions; end a line with `=>` for an inline result. Drag 
 > **Product surface for demos and awards: the web app.**  
 > `mathpad_mobile/` is a **preview companion** (subset of the Native engine), not full feature parity. Prefer `pnpm test` for CI; use `pnpm test:mobile-goldens` when changing Dart math.
 
+## Award demo
+
+See [DEMO.md](./DEMO.md) for a 45s silent screen-recording script. Use **Advanced** only if you need engine/sync; default UI is paper-first.
+
 ## Quick start (web)
 
 ```bash

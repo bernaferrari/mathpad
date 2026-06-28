@@ -32,6 +32,7 @@ export const metadata: Metadata = {
     title: "MathPad — Live math on paper",
     description: "Type naturally. Get inline results. Scrub numbers. Export or keep it local.",
     type: "website",
+    images: [{ url: "/og-mathpad.svg", width: 1200, height: 630, alt: "MathPad" }],
   },
   twitter: {
     card: "summary_large_image",

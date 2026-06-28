@@ -77,6 +77,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { KILLER_TEMPLATES } from "@/lib/documents/templates";
 
 const DEFAULT_CONTENT = WELCOME_HTML;
 
@@ -114,6 +123,12 @@ export function CalcaEditor() {
   const [shareOpen, setShareOpen] = useState(false);
   const [sharePayload, setSharePayload] = useState({ expression: "", result: "" });
   const palette = useCommandPalette();
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  // Demo-first: keep Native unless user opens Advanced controls
+  useEffect(() => {
+    if (!showAdvanced && engine !== "native") setEngine("native")
+  }, [showAdvanced, engine])
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Debounce timeout ref
@@ -567,6 +582,7 @@ export function CalcaEditor() {
       className={cn(
         "flex flex-col lg:flex-row gap-4 lg:gap-0 w-full max-w-7xl mx-auto",
         presentationMode && "presentation-mode",
+        "mathpad-paper",
       )}
     >
       {/* Main Editor */}
@@ -633,6 +649,7 @@ export function CalcaEditor() {
               >
                 <Save className={cn("h-4 w-4", isSaving && "animate-pulse")} />
               </Button>
+              {showAdvanced && (
               <Button
                 variant="ghost"
                 size="icon"
@@ -643,6 +660,7 @@ export function CalcaEditor() {
               >
                 <Cloud className="h-4 w-4" />
               </Button>
+              )}
               <Button
                 variant="ghost"
                 size="icon"
@@ -764,63 +782,113 @@ export function CalcaEditor() {
             </div>
 
 
-            <div className="hidden md:flex items-center gap-2" title="Compute options">
-              <Label
-                htmlFor="engine"
-                className="text-xs text-muted-foreground"
-              >
-                Engine
-              </Label>
-              <Select
-                value={engine}
-                onValueChange={(v) => setEngine(v as MathEngineKind)}
-              >
-                <SelectTrigger id="engine" className="h-8 w-[140px] text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="native">Native (Calca)</SelectItem>
-                  <SelectItem value="starlark">Starlark (WASM)</SelectItem>
-                </SelectContent>
-              </Select>
-              {engine === "starlark" && (
-                <span className="text-[10px] text-muted-foreground">
-                  {starlarkStatus === "loading" && "loading…"}
-                  {starlarkStatus === "ready" && "ready"}
-                  {starlarkStatus === "error" && "failed"}
-                </span>
-              )}
-            </div>
+            {showAdvanced && (
+              <>
+                <div
+                  className="hidden md:flex items-center gap-2"
+                  title="Compute options"
+                  data-advanced-panel
+                >
+                  <Label
+                    htmlFor="engine"
+                    className="text-xs text-muted-foreground"
+                  >
+                    Engine
+                  </Label>
+                  <Select
+                    value={engine}
+                    onValueChange={(v) => setEngine(v as MathEngineKind)}
+                  >
+                    <SelectTrigger id="engine" className="h-8 w-[140px] text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="native">Native (Calca)</SelectItem>
+                      <SelectItem value="starlark">Starlark (WASM)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {engine === "starlark" && (
+                    <span className="text-[10px] text-muted-foreground">
+                      {starlarkStatus === "loading" && "loading…"}
+                      {starlarkStatus === "ready" && "ready"}
+                      {starlarkStatus === "error" && "failed"}
+                    </span>
+                  )}
+                </div>
 
-            <div className="hidden md:flex items-center gap-2">
-              <Switch
-                id="si"
-                checked={normalizeToSI}
-                onCheckedChange={setNormalizeToSI}
-                className="scale-75"
-              />
-              <Label
-                htmlFor="si"
-                className="text-xs text-muted-foreground cursor-pointer"
-              >
-                SI
-              </Label>
-            </div>
+                <div className="hidden md:flex items-center gap-2">
+                  <Switch
+                    id="si"
+                    checked={normalizeToSI}
+                    onCheckedChange={setNormalizeToSI}
+                    className="scale-75"
+                  />
+                  <Label
+                    htmlFor="si"
+                    className="text-xs text-muted-foreground cursor-pointer"
+                  >
+                    SI
+                  </Label>
+                </div>
 
-            <div className="hidden md:flex items-center gap-2">
-              <Switch
-                id="steps"
-                checked={showSteps}
-                onCheckedChange={setShowSteps}
-                className="scale-75"
-              />
-              <Label
-                htmlFor="steps"
-                className="text-xs text-muted-foreground cursor-pointer"
-              >
-                Steps
-              </Label>
-            </div>
+                <div className="hidden md:flex items-center gap-2">
+                  <Switch
+                    id="steps"
+                    checked={showSteps}
+                    onCheckedChange={setShowSteps}
+                    className="scale-75"
+                  />
+                  <Label
+                    htmlFor="steps"
+                    className="text-xs text-muted-foreground cursor-pointer"
+                  >
+                    Steps
+                  </Label>
+                </div>
+              </>
+            )}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant={showAdvanced ? "secondary" : "ghost"}
+                  size="sm"
+                  className="h-8 text-xs text-muted-foreground"
+                  title="Advanced (engine, sync, extras)"
+                >
+                  Advanced
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel>Demo-first defaults stay simple</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => setShowAdvanced((v) => !v)}
+                >
+                  {showAdvanced ? "Hide engine & sync controls" : "Show engine & sync controls"}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void handleSyncRemote()}>
+                  Sync remote (if configured)
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Templates</DropdownMenuLabel>
+                {KILLER_TEMPLATES.map((tpl) => (
+                  <DropdownMenuItem
+                    key={tpl.id}
+                    onClick={() => {
+                      editor?.commands.setContent(tpl.html)
+                      setDocTitle(tpl.name)
+                      toast.success(tpl.name)
+                    }}
+                  >
+                    {tpl.name}
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={palette.open}>Command palette (⌘K)</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setShowOnboarding(true)}>Tutorial</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
 
             <Button
               variant="ghost"

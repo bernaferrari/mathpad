@@ -318,3 +318,29 @@
 .calca-scrubbable {
   cursor: ew-resize;
 }
+
+/* Award craft — paper feel */
+.mathpad-paper .calca-editor,
+.mathpad-paper .ProseMirror {
+  font-feature-settings: "ss01" on, "kern" on;
+  letter-spacing: -0.01em;
+}
+
+.mathpad-paper .ProseMirror p {
+  margin: 0.15em 0;
+}
+
+.mathpad-paper .calca-result {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  box-shadow: 0 1px 0 hsl(var(--foreground) / 0.06);
+}
+
+.mathpad-paper .rounded-2xl.border {
+  border-color: hsl(var(--border) / 0.9);
+}
+
+.demo-focus .sidebar-chrome,
+.demo-focus [data-advanced-panel] {
+  /* reserved */
+}
