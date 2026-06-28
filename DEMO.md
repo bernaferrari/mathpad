@@ -4,7 +4,7 @@
 
 ## Setup (before record)
 
-1. `pnpm dev` → hard refresh, clear site data **or** use a fresh profile.
+1. `pnpm dev` then open `http://localhost:3000?demo=1` (loads Monthly budget once per tab session) → hard refresh, clear site data **or** use a fresh profile.
 2. Dismiss onboarding **or** leave it off-camera (prefer start *after* dismiss).
 3. Toolbar should show **MathPad + title + minimal actions**. Open **Advanced** only if you must; close it for the take.
 4. Load killer template **Monthly budget** (⌘K → Monthly budget) **or** use welcome notebook.

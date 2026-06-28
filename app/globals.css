@@ -344,3 +344,28 @@
 .demo-focus [data-advanced-panel] {
   /* reserved */
 }
+
+/* Demo-first: hide advanced toolbar icons unless .show-advanced */
+.mathpad-paper:not(.show-advanced) [data-advanced-only] {
+  display: none !important;
+}
+
+/* Presentation: maximize paper */
+.presentation-mode .mathpad-paper,
+.presentation-mode.mathpad-paper {
+  max-width: 56rem;
+}
+.presentation-mode .calca-editor,
+.presentation-mode .ProseMirror {
+  min-height: 70vh;
+  padding: 2.5rem 2rem !important;
+  font-size: 1.05em;
+}
+.presentation-mode .border-b.bg-muted\/20 {
+  opacity: 0.92;
+}
+
+/* Quieter kbd chips */
+.mathpad-paper kbd {
+  opacity: 0.75;
+}

@@ -105,7 +105,7 @@ export function CalcaEditor() {
     "idle" | "loading" | "ready" | "error"
   >("idle");
   const [sidebarTab, setSidebarTab] = useState("variables");
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
 
   const [presentationMode, setPresentationMode] = useState(false);
   const [fontSize, setFontSize] = useState(15);
@@ -129,6 +129,10 @@ export function CalcaEditor() {
   useEffect(() => {
     if (!showAdvanced && engine !== "native") setEngine("native")
   }, [showAdvanced, engine])
+
+  useEffect(() => {
+    if (presentationMode) setSidebarCollapsed(true)
+  }, [presentationMode])
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Debounce timeout ref
@@ -542,6 +546,25 @@ export function CalcaEditor() {
     editor.view.dispatch(editor.state.tr.setMeta("calca-refresh", Date.now()))
   }, [editor, showSteps, normalizeToSI, engine, starlarkStatus, variables, functions])
 
+
+  // ?demo=1 — award take: load budget template once, keep chrome calm
+  useEffect(() => {
+    if (!isHydrated || !editor) return
+    if (typeof window === "undefined") return
+    const demo = new URLSearchParams(window.location.search).get("demo")
+    if (demo !== "1" && demo !== "budget") return
+    const key = "mathpad_demo_loaded"
+    if (sessionStorage.getItem(key)) return
+    const tpl = KILLER_TEMPLATES.find((x) => x.id === "monthly-budget")
+    if (!tpl) return
+    editor.commands.setContent(tpl.html)
+    setDocTitle(tpl.name)
+    setSidebarCollapsed(true)
+    setShowAdvanced(false)
+    setEngine("native")
+    sessionStorage.setItem(key, "1")
+  }, [isHydrated, editor])
+
   // Restore active library document after editor is ready
   useEffect(() => {
     if (!isHydrated || !editor) return;
@@ -583,6 +606,7 @@ export function CalcaEditor() {
         "flex flex-col lg:flex-row gap-4 lg:gap-0 w-full max-w-7xl mx-auto",
         presentationMode && "presentation-mode",
         "mathpad-paper",
+        showAdvanced && "show-advanced",
       )}
     >
       {/* Main Editor */}
@@ -681,6 +705,7 @@ export function CalcaEditor() {
                 className="h-8 w-8 text-muted-foreground hover:text-destructive hidden sm:inline-flex"
                 onClick={handleClear}
                 title="Clear Document"
+                data-advanced-only
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
@@ -690,6 +715,7 @@ export function CalcaEditor() {
                 className="h-8 w-8 text-muted-foreground hover:text-primary"
                 onClick={() => handleExport("md")}
                 title="Export Markdown (.md)"
+                data-advanced-only
               >
                 <Download className="h-4 w-4" />
               </Button>
@@ -699,6 +725,7 @@ export function CalcaEditor() {
                 className="h-8 w-8 text-muted-foreground hover:text-primary"
                 onClick={() => handleExport("mathpad")}
                 title="Export MathPad JSON (.mathpad)"
+                data-advanced-only
               >
                 <FileJson className="h-4 w-4" />
               </Button>
@@ -708,6 +735,7 @@ export function CalcaEditor() {
                 className="h-8 w-8 text-muted-foreground hover:text-primary hidden sm:inline-flex"
                 onClick={() => handleExport("html")}
                 title="Export HTML"
+                data-advanced-only
               >
                 <BookOpen className="h-4 w-4" />
               </Button>
@@ -717,6 +745,7 @@ export function CalcaEditor() {
                 className="h-8 w-8 text-muted-foreground hover:text-primary"
                 onClick={() => fileInputRef.current?.click()}
                 title="Import .md / .html / .mathpad"
+                data-advanced-only
               >
                 <Upload className="h-4 w-4" />
               </Button>
@@ -737,6 +766,7 @@ export function CalcaEditor() {
                 className="h-8 w-8 text-muted-foreground hover:text-primary"
                 onClick={handleCopyToClipboard}
                 title="Copy to Clipboard"
+                data-advanced-only
               >
                 <ClipboardCopy className="h-4 w-4" />
               </Button>
@@ -749,6 +779,7 @@ export function CalcaEditor() {
                   setSidebarCollapsed(false);
                 }}
                 title="Help & Reference"
+                data-advanced-only
               >
                 <CircleHelp className="h-4 w-4" />
               </Button>
@@ -758,6 +789,7 @@ export function CalcaEditor() {
                 className="h-8 w-8 text-muted-foreground hover:text-primary"
                 onClick={() => setShowOnboarding(true)}
                 title="Show tutorial"
+                data-advanced-only
               >
                 <Sparkles className="h-4 w-4" />
               </Button>
