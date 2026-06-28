@@ -55,6 +55,10 @@ import { syncDocuments } from "@/lib/documents/remote-sync";
 import { WELCOME_HTML, WELCOME_TITLE } from "@/lib/documents/welcome";
 import { OnboardingTutorial } from "@/components/onboarding-tutorial";
 import { ShareCard } from "@/components/share-card";
+import {
+  CommandPalette,
+  useCommandPalette,
+} from "@/components/command-palette";
 import { toast } from "sonner";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
@@ -109,6 +113,7 @@ export function CalcaEditor() {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [sharePayload, setSharePayload] = useState({ expression: "", result: "" });
+  const palette = useCommandPalette();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Debounce timeout ref
@@ -582,6 +587,14 @@ export function CalcaEditor() {
             <kbd className="hidden sm:inline px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono text-muted-foreground">
               =&gt;
             </kbd>
+            <button
+              type="button"
+              onClick={palette.open}
+              className="hidden md:inline text-[10px] text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded bg-muted/80 font-mono"
+              title="Command palette"
+            >
+              ⌘K
+            </button>
           </div>
 
           <input
@@ -1022,6 +1035,38 @@ export function CalcaEditor() {
         expression={sharePayload.expression}
         result={sharePayload.result}
         variables={variables}
+      />
+      <CommandPalette
+        isOpen={palette.isOpen}
+        onClose={palette.close}
+        onSave={() => void handleSaveToDB()}
+        onNew={handleNewDoc}
+        onExport={() => handleExport("md")}
+        onCopy={handleCopyToClipboard}
+        onClear={handleClear}
+        onToggleTheme={toggleDarkMode}
+        onInsertTemplate={(html) => {
+          editor?.commands.setContent(html)
+          toast.success("Template inserted")
+        }}
+        onShowOnboarding={() => setShowOnboarding(true)}
+        onOpenHelp={() => {
+          setSidebarTab("reference")
+          setSidebarCollapsed(false)
+        }}
+        onOpenVariables={() => {
+          setSidebarTab("variables")
+          setSidebarCollapsed(false)
+        }}
+        onOpenGraphs={() => {
+          setSidebarTab("graphs")
+          setSidebarCollapsed(false)
+        }}
+        onOpenExamples={() => {
+          setSidebarTab("templates")
+          setSidebarCollapsed(false)
+        }}
+        isDarkMode={darkMode}
       />
     </div>
   );

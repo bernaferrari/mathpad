@@ -41,7 +41,7 @@ export async function pullRemoteIntoLocal(): Promise<SyncResult> {
     return {
       pulled: 0,
       pushed: 0,
-      error: e instanceof Error ? e.message : "Pull failed",
+      error: friendlyRemoteError(e, "pull"),
     }
   }
 }
@@ -59,7 +59,7 @@ export async function pushLocalToRemote(): Promise<SyncResult> {
     return {
       pulled: 0,
       pushed: 0,
-      error: e instanceof Error ? e.message : "Push failed",
+      error: friendlyRemoteError(e, "push"),
     }
   }
 }
@@ -91,3 +91,12 @@ export function localDocFromRemote(doc: {
 }
 
 // silence unused import if tree-shaken
+
+
+function friendlyRemoteError(e: unknown, kind: string): string {
+  const msg = e instanceof Error ? e.message : `${kind} failed`
+  if (/Unauthorized/i.test(msg)) {
+    return "Remote unavailable (local library still works)"
+  }
+  return msg
+}

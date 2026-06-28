@@ -78,6 +78,15 @@ export const CalcaExtension = Extension.create<CalcaOptions>({
             if (!tr.docChanged && !forced) {
               return oldState;
             }
+            // Fast path: reuse prior decorations when doc text unchanged (e.g. marks-only)
+            if (
+              !forced &&
+              tr.docChanged &&
+              oldEditorState.doc.textContent === newState.doc.textContent &&
+              oldState?.decorations
+            ) {
+              return oldState;
+            }
             const focusedPos = newState.selection.from;
             return processDocument(
               tr.doc,
