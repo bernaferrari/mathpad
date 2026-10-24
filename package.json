@@ -47,5 +47,6 @@
     "vite-tsconfig-paths": "^6.0.4",
     "vitest": "^4.0.17"
   },
-  "description": "A math notebook for students: write math like on paper, see the answer and the work. Open source, private, works offline."
+  "description": "A math notebook for students: write math like on paper, see the answer and the work. Open source, private, works offline.",
+  "license": "MIT"
 }

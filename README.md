@@ -75,5 +75,4 @@ alongside the web app.
 
 ## License
 
-No license has been chosen yet. Add a `LICENSE` file before publishing
-(MIT is a common choice for projects like this).
+[MIT](./LICENSE) © 2026 Bernardo Ferrari
