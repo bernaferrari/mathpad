@@ -42,10 +42,12 @@ interface Props {
   initialText: string
   onChange: (text: string) => void
   onEvaluate: (snapshot: NotebookSnapshot) => void
+  /** Size to content (landing demo) instead of filling the page. */
+  compact?: boolean
 }
 
 export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
-  function NotebookEditor({ docKey, initialText, onChange, onEvaluate }, ref) {
+  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, compact = false }, ref) {
     // Callbacks change every render; the editor reads them through refs.
     const onChangeRef = useRef(onChange)
     const onEvaluateRef = useRef(onEvaluate)
@@ -70,7 +72,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
       content: textToDoc(initialText),
       editorProps: {
         attributes: {
-          class: "np-paper",
+          class: compact ? "np-paper np-compact" : "np-paper",
           spellcheck: "false",
           autocapitalize: "off",
           autocorrect: "off",

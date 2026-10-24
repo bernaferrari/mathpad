@@ -52,7 +52,7 @@ See [docs/LANGUAGE.md](./docs/LANGUAGE.md) for everything MathPad understands.
 
 ```bash
 pnpm install
-pnpm dev      # http://localhost:3000
+pnpm dev      # http://localhost:3000 (landing) · /app (notebook)
 pnpm test     # engine golden tests + notebook tests
 pnpm lint     # typecheck
 pnpm build
@@ -64,7 +64,10 @@ pnpm build
 | `lib/math-engine.ts` | Evaluates a notebook line by line (incremental) |
 | `lib/notebook/` | Formatting, show-your-work, storage, sharing, templates, cheatsheet |
 | `components/editor/` | TipTap editor and the decorations that draw answers |
-| `components/app/` | App shell: notebooks, side panel, graph, commands |
+| `app/page.tsx`, `components/landing/` | Landing page with a live demo notebook |
+| `components/app/` | App shell at `/app`: notebooks, side panel, graph, commands |
+| `components/ui/` | shadcn/ui components |
+| `lib/site.ts` | Site settings — set `repoUrl` to show a source-code link |
 | `test/` | Golden tests — every template and cheatsheet example must evaluate |
 
 Engine changes need a golden test (`test/golden_*.test.ts`) — a wrong answer is

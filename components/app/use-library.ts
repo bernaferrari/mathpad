@@ -13,7 +13,7 @@ import {
   type Notebook,
 } from "@/lib/notebook/storage"
 import { readSharedFromHash } from "@/lib/notebook/share"
-import { WELCOME } from "@/lib/notebook/templates"
+import { templateById, WELCOME } from "@/lib/notebook/templates"
 
 const SAVE_DELAY_MS = 400
 
@@ -59,6 +59,17 @@ export function useLibrary() {
         id = createNotebook({ title: shared.title, text: shared.text }).id
         history.replaceState(null, "", window.location.pathname + window.location.search)
         toast.success(`“${shared.title}” was added to your notebooks`)
+      }
+      // From the landing page: /app?template=projectile or /app?new (blank).
+      const params = new URLSearchParams(window.location.search)
+      const template = templateById(params.get("template") ?? "")
+      if (!id && template) {
+        id = createNotebook({ title: titleFromText(template.text) ?? template.title, text: template.text }).id
+      } else if (!id && params.has("new")) {
+        id = createNotebook({ title: "Untitled", text: "" }).id
+      }
+      if (params.has("template") || params.has("new")) {
+        history.replaceState(null, "", window.location.pathname)
       }
       const all = listNotebooks()
       id ??= getActiveNotebookId()

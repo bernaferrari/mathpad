@@ -139,15 +139,6 @@ describe("storage", () => {
     }
   })
 
-  it("migrates the old HTML library", async () => {
-    localStorage.setItem(
-      "mathpad_documents_v1",
-      JSON.stringify([{ id: "a", title: "Old", content: "<p>x = 1</p><p>x &gt; 0</p>", lastModified: "2026-01-01T00:00:00Z" }]),
-    )
-    const { listNotebooks } = await import("../lib/notebook/storage")
-    expect(listNotebooks()).toEqual([{ id: "a", title: "Old", text: "x = 1\nx > 0", updatedAt: "2026-01-01T00:00:00Z" }])
-  })
-
   it("creates, renames from heading, and deletes", async () => {
     const s = await import("../lib/notebook/storage")
     const nb = s.createNotebook({ title: "Untitled", text: "" })

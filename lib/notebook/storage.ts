@@ -13,64 +13,22 @@ export interface Notebook {
   updatedAt: string
 }
 
-const LIBRARY_KEY = "mathpad.notebooks.v2"
-const ACTIVE_KEY = "mathpad.active.v2"
-const LEGACY_LIBRARY_KEY = "mathpad_documents_v1"
+const LIBRARY_KEY = "mathpad.notebooks"
+const ACTIVE_KEY = "mathpad.active"
 
 function uid() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID()
   return `nb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`
 }
 
-/** Convert legacy TipTap HTML (v1 library) to notebook text. */
-export function legacyHtmlToText(html: string): string {
-  return html
-    .replace(/<\/p>\s*/gi, "\n")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&gt;/g, ">")
-    .replace(/&lt;/g, "<")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/\n+$/, "")
-}
-
-function migrateLegacy(): Notebook[] {
-  try {
-    const raw = localStorage.getItem(LEGACY_LIBRARY_KEY)
-    if (!raw) return []
-    const docs = JSON.parse(raw) as {
-      id: string
-      title: string
-      content: string
-      lastModified: string
-    }[]
-    if (!Array.isArray(docs)) return []
-    return docs.map((d) => ({
-      id: d.id || uid(),
-      title: d.title || "Untitled",
-      text: legacyHtmlToText(d.content || ""),
-      updatedAt: d.lastModified || new Date().toISOString(),
-    }))
-  } catch {
-    return []
-  }
-}
-
 function readAll(): Notebook[] {
   if (typeof window === "undefined") return []
   try {
-    const raw = localStorage.getItem(LIBRARY_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed)) return parsed as Notebook[]
-    }
+    const parsed = JSON.parse(localStorage.getItem(LIBRARY_KEY) ?? "[]")
+    return Array.isArray(parsed) ? (parsed as Notebook[]) : []
   } catch {
-    // fall through to migration
+    return []
   }
-  const migrated = migrateLegacy()
-  if (migrated.length) writeAll(migrated)
-  return migrated
 }
 
 function writeAll(notebooks: Notebook[]) {

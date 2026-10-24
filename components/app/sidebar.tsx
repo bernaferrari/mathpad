@@ -1,18 +1,21 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import Link from "next/link"
 import { formatDistanceToNowStrict } from "date-fns"
 import { LayoutGrid, Moon, MoreHorizontal, Plus, Search, Sun, Trash2 } from "lucide-react"
 import { useTheme } from "next-themes"
 import type { Notebook } from "@/lib/notebook/storage"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { IconButton } from "./icon-button"
 import { Logo } from "./logo"
 
 interface Props {
@@ -39,16 +42,16 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
   return (
     <nav className="flex h-full flex-col gap-3 p-3" aria-label="Notebooks">
       <div className="flex items-center justify-between px-1.5 pt-1">
-        <Logo />
-        <Button
-          variant="ghost"
-          size="icon"
-          className="press size-8"
-          aria-label="Toggle dark mode"
+        <Link href="/" aria-label="MathPad home" className="rounded-md">
+          <Logo />
+        </Link>
+        <IconButton
+          label={resolvedTheme === "dark" ? "Light mode" : "Dark mode"}
+          className="size-8"
           onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
         >
           {resolvedTheme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
-        </Button>
+        </IconButton>
       </div>
 
       <div className="flex gap-2">
@@ -56,18 +59,19 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
           <Plus className="size-4" />
           New notebook
         </Button>
-        <Button variant="outline" size="icon" className="press" onClick={onTemplates} aria-label="Templates">
+        <IconButton label="Templates" variant="outline" onClick={onTemplates}>
           <LayoutGrid className="size-4" />
-        </Button>
+        </IconButton>
       </div>
 
       <label className="relative block">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input
+        <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search notebooks"
-          className="h-9 w-full rounded-lg border bg-background pl-8 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring"
+          aria-label="Search notebooks"
+          className="pl-8"
         />
       </label>
 

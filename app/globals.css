@@ -121,6 +121,11 @@
   html {
     -webkit-tap-highlight-color: transparent;
   }
+  code,
+  kbd,
+  pre {
+    font-variant-ligatures: none;
+  }
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "ss01", "cv11";
@@ -161,6 +166,11 @@
   caret-color: var(--primary);
   font-variant-ligatures: none;
   tab-size: 2;
+}
+
+.np-editor .np-paper.np-compact {
+  min-height: 0;
+  padding-bottom: 0;
 }
 
 .np-editor .np-paper p {
@@ -308,6 +318,55 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
     opacity: 0;
     transform: translateY(-4px);
   }
+}
+
+/* Landing: a highlighter stroke under a phrase */
+.highlight-stroke {
+  background: linear-gradient(100deg, transparent 0 1%, var(--highlight) 2% 98%, transparent 99%) no-repeat 0 88% / 100% 38%;
+  padding: 0 0.08em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* Graph paper behind the hero, fading out downward (content unaffected) */
+.np-sheet-fade {
+  isolation: isolate;
+}
+.np-sheet-fade::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, black 40%, transparent);
+}
+
+/* Static notebook snippets (landing page) */
+.np-static {
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+  line-height: 30px;
+  color: var(--ink);
+  font-variant-ligatures: none;
+  overflow-x: auto;
+}
+.np-static .np-num {
+  cursor: default;
+}
+.np-static .np-work {
+  animation: none;
+}
+/* A mistake on its own line under the expression */
+.np-static > .np-answer-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0 0 4px;
+  white-space: normal;
+  line-height: 24px;
 }
 
 /* Placeholder (TipTap) */

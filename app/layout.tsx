@@ -4,6 +4,7 @@ import { Fraunces, Geist, JetBrains_Mono } from "next/font/google"
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/sonner"
+import { TooltipProvider } from "@/components/ui/tooltip"
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" })
 const jetbrains = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains" })
@@ -25,13 +26,13 @@ const siteUrl =
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: "MathPad — math that answers back",
+  title: "MathPad — math that shows its work",
   description,
   keywords: ["math notebook", "calculator", "students", "homework", "units", "graphing"],
   appleWebApp: { capable: true, statusBarStyle: "default", title: "MathPad" },
   icons: { icon: "/icons/icon.svg", apple: "/pwa-icon/apple" },
   openGraph: {
-    title: "MathPad — math that answers back",
+    title: "MathPad — math that shows its work",
     description,
     type: "website",
   },
@@ -58,8 +59,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     >
       <body className="font-sans">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          {children}
-          <Toaster position="bottom-center" />
+          <TooltipProvider delayDuration={400}>
+            {children}
+            <Toaster position="bottom-center" />
+          </TooltipProvider>
         </ThemeProvider>
       </body>
     </html>

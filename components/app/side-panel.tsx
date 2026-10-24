@@ -4,8 +4,8 @@ import { BookOpen, LineChart, Variable, X } from "lucide-react"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { CHEATSHEET } from "@/lib/notebook/cheatsheet"
 import { formatValue } from "@/lib/notebook/format"
-import { cn } from "@/lib/utils"
-import { Button } from "@/components/ui/button"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { IconButton } from "./icon-button"
 import { FunctionGraph } from "./function-graph"
 
 export type PanelTab = "values" | "graph" | "cheatsheet"
@@ -27,36 +27,32 @@ interface Props {
 
 export function SidePanel({ tab, onTabChange, onClose, variables, functions, onInsert }: Props) {
   return (
-    <aside className="flex h-full flex-col bg-card" aria-label="Side panel">
-      <div className="flex items-center gap-1 border-b px-3 py-2">
-        <div role="tablist" className="flex flex-1 gap-1">
+    <Tabs value={tab} onValueChange={(v) => onTabChange(v as PanelTab)} className="flex h-full flex-col gap-0 bg-card">
+      <div className="flex items-center gap-2 border-b px-3 py-2">
+        <TabsList className="flex-1">
           {TABS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => onTabChange(id)}
-              className={cn(
-                "press flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted-foreground",
-                "hover:text-foreground",
-                tab === id && "bg-secondary text-foreground",
-              )}
-            >
-              <Icon className="size-4" />
+            <TabsTrigger key={id} value={id} className="gap-1.5">
+              <Icon />
               {label}
-            </button>
+            </TabsTrigger>
           ))}
-        </div>
-        <Button variant="ghost" size="icon" className="press size-8" onClick={onClose} aria-label="Close panel">
+        </TabsList>
+        <IconButton label="Close panel" className="size-8" onClick={onClose}>
           <X className="size-4" />
-        </Button>
+        </IconButton>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        {tab === "values" && <Values variables={variables} functions={functions} />}
-        {tab === "graph" && <FunctionGraph functions={functions} variables={variables} />}
-        {tab === "cheatsheet" && <Cheatsheet onInsert={onInsert} />}
+        <TabsContent value="values">
+          <Values variables={variables} functions={functions} />
+        </TabsContent>
+        <TabsContent value="graph">
+          <FunctionGraph functions={functions} variables={variables} />
+        </TabsContent>
+        <TabsContent value="cheatsheet">
+          <Cheatsheet onInsert={onInsert} />
+        </TabsContent>
       </div>
-    </aside>
+    </Tabs>
   )
 }
 

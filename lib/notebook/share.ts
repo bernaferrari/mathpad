@@ -56,7 +56,7 @@ export async function decodeNotebook(payload: string): Promise<SharedNotebook | 
 }
 
 export async function buildShareUrl(nb: SharedNotebook, origin: string) {
-  return `${origin}/#${PARAM}=${await encodeNotebook(nb)}`
+  return `${origin}/app#${PARAM}=${await encodeNotebook(nb)}`
 }
 
 /** Read a shared notebook from `location.hash`, if any. */

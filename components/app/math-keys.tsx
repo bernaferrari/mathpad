@@ -31,7 +31,7 @@ export function MathKeys({ onKey }: { onKey: (text: string, caret?: number) => v
           // Keep focus (and the keyboard) in the editor.
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => onKey(k.text, k.caret)}
-          className="press h-10 min-w-11 shrink-0 rounded-lg border bg-background px-3 font-mono text-base font-semibold text-ink shadow-[0_1px_0_var(--border)] active:bg-accent"
+          className="press h-10 min-w-11 shrink-0 rounded-lg border bg-background px-3 font-mono [font-variant-ligatures:none] text-base font-semibold text-ink shadow-[0_1px_0_var(--border)] active:bg-accent"
         >
           {k.label}
         </button>

@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { BookOpen, Command, Download, Link2, Menu, PanelRight, Printer, Copy } from "lucide-react"
+import { BookOpen, Copy, Download, Link2, Menu, PanelRight, Printer } from "lucide-react"
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import { buildShareUrl } from "@/lib/notebook/share"
@@ -15,11 +15,14 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { NotebookEditor, type NotebookEditorHandle } from "@/components/editor/notebook-editor"
 import { CommandMenu, type CommandAction } from "./command-menu"
+import { IconButton } from "./icon-button"
 import { SidePanel, type PanelTab } from "./side-panel"
 import { MathKeys } from "./math-keys"
 import { Sidebar } from "./sidebar"
@@ -172,15 +175,18 @@ export function MathPadApp() {
 
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="no-print flex h-14 shrink-0 items-center gap-1 border-b bg-background/80 px-2 backdrop-blur sm:px-4">
-          <Button variant="ghost" size="icon" className="press md:hidden" aria-label="Open notebooks" onClick={() => setNavOpen(true)}>
+          <IconButton label="Notebooks" className="md:hidden" onClick={() => setNavOpen(true)}>
             <Menu className="size-5" />
-          </Button>
+          </IconButton>
           <h1 className="min-w-0 flex-1 truncate px-1 font-display text-lg font-semibold" title={active?.title}>
             {active?.title ?? ""}
           </h1>
           <Button variant="ghost" size="sm" className="press hidden gap-2 text-muted-foreground sm:flex" onClick={() => setCommandsOpen(true)}>
-            <Command className="size-4" />
-            <kbd className="font-sans text-xs">K</kbd>
+            Commands
+            <KbdGroup>
+              <Kbd>⌘</Kbd>
+              <Kbd>K</Kbd>
+            </KbdGroup>
           </Button>
           <Button variant="ghost" size="sm" className="press gap-2" onClick={() => void share()}>
             <Link2 className="size-4" />
@@ -188,32 +194,31 @@ export function MathPadApp() {
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="press" aria-label="Export">
+              <IconButton label="Export">
                 <Download className="size-4" />
-              </Button>
+              </IconButton>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent align="end" className="w-60">
               <DropdownMenuItem onClick={() => void copyWithAnswers()}>
-                <Copy className="size-4" /> Copy with answers
+                <Copy /> Copy with answers
               </DropdownMenuItem>
               <DropdownMenuItem onClick={download}>
-                <Download className="size-4" /> Download as text
+                <Download /> Download as text
               </DropdownMenuItem>
               <DropdownMenuItem onClick={print}>
-                <Printer className="size-4" /> Print with work shown
+                <Printer /> Print with work shown
+                <DropdownMenuShortcut>⌘P</DropdownMenuShortcut>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button
+          <IconButton
+            label={panelOpen ? "Close side panel" : "Values, graph & cheatsheet"}
             variant={panelOpen ? "secondary" : "ghost"}
-            size="icon"
-            className="press"
-            aria-label={panelOpen ? "Close side panel" : "Open side panel"}
             aria-pressed={panelOpen}
             onClick={() => (panelOpen ? setPanelOpen(false) : openPanel(panelTab))}
           >
             <PanelRight className="size-4" />
-          </Button>
+          </IconButton>
         </header>
 
         <div className="np-print-root min-h-0 flex-1 overflow-y-auto bg-background">

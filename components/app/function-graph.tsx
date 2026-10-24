@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Minus, Plus, RotateCcw } from "lucide-react"
 import { evaluateExpression, type CustomFunctionDefinition } from "@/lib/calculator"
 import { cleanNumber, formatNumber } from "@/lib/notebook/format"
-import { Button } from "@/components/ui/button"
+import { IconButton } from "./icon-button"
 
 const W = 320
 const H = 240
@@ -190,15 +190,15 @@ export function FunctionGraph({
           )}
         </svg>
         <div className="absolute right-2 top-2 flex gap-1">
-          <Button size="icon" variant="secondary" className="press size-7" aria-label="Zoom in" onClick={() => setHalfSpan((s) => Math.max(0.01, s / 2))}>
+          <IconButton label="Zoom in" variant="secondary" className="size-7" onClick={() => setHalfSpan((s) => Math.max(0.01, s / 2))}>
             <Plus className="size-3.5" />
-          </Button>
-          <Button size="icon" variant="secondary" className="press size-7" aria-label="Zoom out" onClick={() => setHalfSpan((s) => Math.min(1e4, s * 2))}>
+          </IconButton>
+          <IconButton label="Zoom out" variant="secondary" className="size-7" onClick={() => setHalfSpan((s) => Math.min(1e4, s * 2))}>
             <Minus className="size-3.5" />
-          </Button>
-          <Button size="icon" variant="secondary" className="press size-7" aria-label="Reset view" onClick={() => { setCenter(0); setHalfSpan(10) }}>
+          </IconButton>
+          <IconButton label="Reset view" variant="secondary" className="size-7" onClick={() => { setCenter(0); setHalfSpan(10) }}>
             <RotateCcw className="size-3.5" />
-          </Button>
+          </IconButton>
         </div>
       </div>
       <ul className="space-y-1.5 text-sm">
