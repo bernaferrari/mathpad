@@ -1,8 +1,18 @@
 import { expect, test, type Page } from "@playwright/test"
 
+/**
+ * Caret at the very end of the notebook, with keyboard focus. TipTap's
+ * focus() moves the caret now but focuses on the next frame — wait for it,
+ * or the first keystrokes go to <body>.
+ */
+async function caretAtEnd(page: Page) {
+  await page.locator(".np-paper").evaluate((el) => (el as any).editor.commands.focus("end"))
+  await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains("np-paper"))).toBe(true)
+}
+
 /** A fresh, empty notebook with the caret in it. */
 async function blankNotebook(page: Page) {
-  await page.goto("/app?new")
+  await page.goto("/app#new")
   const paper = page.locator(".np-paper")
   await expect(paper).toBeVisible()
   await paper.click()
@@ -109,7 +119,7 @@ test.describe("writing math", () => {
 
 test.describe("show your work", () => {
   test("clicking an answer unfolds the steps; Copy LaTeX copies them", async ({ page }) => {
-    await page.goto("/app?template=welcome")
+    await page.goto("/app#template=welcome")
     const total = page.locator(".np-paper > p", { hasText: "total = price" })
     await total.getByRole("button", { name: /Answer 50/ }).click()
     const work = total.locator(".np-work")
@@ -139,7 +149,7 @@ test.describe("keyboard", () => {
 
 test.describe("drag to explore", () => {
   test("dragging a number updates every answer", async ({ page }) => {
-    await page.goto("/app?template=welcome")
+    await page.goto("/app#template=welcome")
     const qty = page.locator(".np-paper > p", { hasText: "qty = 4" }).locator("[data-np-num]")
     const box = (await qty.boundingBox())!
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
@@ -205,12 +215,12 @@ test.describe("worldwide numbers", () => {
   test("a Brazilian student gets comma decimals end to end", async ({ browser }) => {
     const context = await browser.newContext({ locale: "pt-BR" })
     const page = await context.newPage()
-    await page.goto("/app?template=welcome")
+    await page.goto("/app#template=welcome")
     await expect(page.locator(".np-paper")).toContainText("price = 12,50")
     await expect(page.locator(".np-paper")).toContainText("scores = [88; 92; 79; 95]")
     await expect(page.locator(".np-paper > p", { hasText: "mean(scores)" }).locator(".np-answer-value")).toHaveText("88,5")
     // Put the caret at the very end (End/Cmd+End differ across platforms).
-    await page.locator(".np-paper").evaluate((el) => (el as any).editor.commands.focus("end"))
+    await caretAtEnd(page)
     await page.keyboard.press("Enter")
     await page.keyboard.type("notas = [7,5; 8; 9,25]")
     await page.keyboard.press("Enter")

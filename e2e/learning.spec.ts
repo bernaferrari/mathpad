@@ -1,0 +1,95 @@
+import AxeBuilder from "@axe-core/playwright"
+import { expect, test, type Page } from "@playwright/test"
+
+/**
+ * Caret at the very end of the notebook, with keyboard focus. TipTap's
+ * focus() moves the caret now but focuses on the next frame — wait for it,
+ * or the first keystrokes go to <body>.
+ */
+async function caretAtEnd(page: Page) {
+  await page.locator(".np-paper").evaluate((el) => (el as any).editor.commands.focus("end"))
+  await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains("np-paper"))).toBe(true)
+}
+
+async function blankNotebook(page: Page) {
+  await page.goto("/app#new")
+  await page.locator(".np-paper").click()
+}
+const line = (page: Page, n: number) => page.locator(".np-paper > p").nth(n)
+
+test("a typo gets 'Did you mean…?' and a one-click fix", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("speed = 12")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("sped * 2 =>")
+  await page.keyboard.press("Escape")
+  await expect(line(page, 1)).toContainText("Did you mean speed?")
+  await line(page, 1).getByRole("button", { name: "Use speed" }).click()
+  await expect(line(page, 1)).toContainText("speed * 2 =>")
+  await expect(line(page, 1).locator(".np-answer-value")).toHaveText("24")
+})
+
+test("solve() shows the algebra step by step", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type('solve("2x + 3 = 11") =>')
+  await page.keyboard.press("Escape")
+  await page.keyboard.press("ControlOrMeta+Enter")
+  const work = page.locator(".np-work")
+  await expect(work).toContainText("2x = 11 − 3")
+  await expect(work).toContainText("subtract 3")
+  await expect(work).toContainText("x = 8 ÷ 2")
+  await expect(work).toContainText("x = 4")
+})
+
+test("functions get a mini graph that opens the full graph", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("f(x) = x^2 - 4")
+  await page.keyboard.press("Escape")
+  const spark = line(page, 0).getByRole("button", { name: "Open the graph of f" })
+  await expect(spark).toBeVisible()
+  await spark.click()
+  await expect(page.getByRole("tab", { name: "Graph", selected: true })).toBeVisible()
+  await expect(page.getByRole("img", { name: "Graph of f" })).toBeVisible()
+})
+
+test.describe("accessibility (axe)", () => {
+  for (const [name, url] of [
+    ["landing", "/"],
+    ["notebook", "/app#template=welcome"],
+  ] as const) {
+    test(`${name} has no accessibility violations`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" })
+      await page.goto(url)
+      await page.waitForLoadState("networkidle")
+      const results = await new AxeBuilder({ page }).analyze()
+      expect(
+        results.violations.map((v) => `${v.id}: ${v.help} → ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`),
+      ).toEqual([])
+    })
+  }
+})
+
+test("two tabs stay in sync", async ({ context }) => {
+  const a = await context.newPage()
+  await a.goto("/app#template=welcome")
+  await expect(a.locator(".np-paper")).toContainText("Welcome to MathPad")
+  const b = await context.newPage()
+  await b.goto("/app")
+  await expect(b.locator(".np-paper")).toContainText("Welcome to MathPad")
+
+  // Edit in A (the tab in front); B is in the background.
+  await a.bringToFront()
+
+  await caretAtEnd(a)
+  await a.keyboard.press("Enter")
+  await a.keyboard.type("synced = 41 + 1 =>")
+  await a.keyboard.press("Escape")
+  await expect(b.locator(".np-paper")).toContainText("synced = 41 + 1", { timeout: 5000 })
+  await expect(b.locator(".np-paper > p", { hasText: "synced" }).locator(".np-answer-value")).toHaveText("42")
+
+  // A new notebook in A shows up in B's list.
+  await a.getByRole("button", { name: "New notebook" }).click()
+  await a.locator(".np-paper").click()
+  await a.keyboard.type("# From the other tab")
+  await expect(b.getByRole("navigation", { name: "Notebooks" })).toContainText("From the other tab", { timeout: 5000 })
+})

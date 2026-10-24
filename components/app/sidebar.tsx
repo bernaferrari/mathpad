@@ -129,7 +129,13 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
         </p>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="press h-7 shrink-0 px-2 font-mono text-xs" aria-label="Number format">
+            <Button
+              variant="outline"
+              size="sm"
+              className="press h-7 shrink-0 px-2 font-mono text-xs"
+              title="Decimal mark"
+              aria-label={`${getNumberStyle().decimal === "," ? "3,5" : "3.5"} — decimal mark`}
+            >
               {getNumberStyle().decimal === "," ? "3,5" : "3.5"}
             </Button>
           </DropdownMenuTrigger>

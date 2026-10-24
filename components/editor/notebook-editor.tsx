@@ -38,8 +38,10 @@ export interface NotebookEditorHandle {
   showAllWork: (show: boolean) => void
   /** Re-render answers (after the number style changes). */
   refresh: () => void
-  /** Replace the whole text (landing demo). */
+  /** Replace the whole text (landing demo, other-tab edits). */
   setText: (text: string) => void
+  /** Is the student typing here right now? */
+  hasFocus: () => boolean
   /** Unfold/fold the work under the answer on a line (landing demo). */
   toggleWork: (lineIndex: number) => void
   getText: () => string
@@ -53,15 +55,19 @@ interface Props {
   onEvaluate: (snapshot: NotebookSnapshot) => void
   /** Size to content (landing demo) instead of filling the page. */
   compact?: boolean
+  /** A function's mini graph was clicked. */
+  onOpenGraph?: () => void
 }
 
 export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
-  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, compact = false }, ref) {
+  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, compact = false, onOpenGraph }, ref) {
     // Callbacks change every render; the editor reads them through refs.
     const onChangeRef = useRef(onChange)
     const onEvaluateRef = useRef(onEvaluate)
     onChangeRef.current = onChange
     onEvaluateRef.current = onEvaluate
+    const onOpenGraphRef = useRef(onOpenGraph)
+    onOpenGraphRef.current = onOpenGraph
     const [suggest, setSuggest] = useState<SuggestView | null>(null)
 
     // Built once: TipTap re-applies options when they change identity.
@@ -77,6 +83,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         }),
         MathExtension.configure({
           onEvaluate: (snapshot) => onEvaluateRef.current(snapshot),
+          onOpenGraph: () => onOpenGraphRef.current?.(),
         }),
         SuggestExtension.configure({ onChange: setSuggest }),
         GreekExtension,
@@ -130,6 +137,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         refresh: () => {
           if (editor) refreshMath(editor.view)
         },
+        hasFocus: () => !!editor?.view.hasFocus(),
         setText: (text: string) => {
           editor?.commands.setContent(textToDoc(text), { emitUpdate: false })
         },

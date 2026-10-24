@@ -83,6 +83,21 @@ their definition. **Copy LaTeX** under the steps copies them as an `aligned`
 block for Overleaf or a lab report. **Print** (⌘P) unfolds every answer, so a printed or PDF
 notebook shows the working.
 
+## Solving, step by step
+
+Unfold the answer to `solve("…")` to see the algebra the way it's written on
+the board: for `2x + 3 = 11` — subtract 3, divide by 2, x = 4. Quadratics go
+standard form → a, b, c → discriminant → formula. Values you've defined above
+can appear in the equation (`solve("a*x + 1 = 7")`). Equations MathPad can't
+explain honestly (e.g. `x^3 = 8`) still get their answer, just without steps.
+
+## Mini graphs and typos
+
+Every function with one input (`f(x) = x^2 - 4`) shows a small graph of its
+shape at the end of the line; click it for the full graph. If you misspell a
+name, the error suggests the closest one — "Did you mean speed?" — with a
+button that fixes the line.
+
 ## Drag to explore
 
 Any number you typed is underlined: drag it left or right and every answer that

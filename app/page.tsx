@@ -161,7 +161,7 @@ export default function LandingPage() {
               {TEMPLATES.filter((t) => t.id !== "welcome").map((t) => (
                 <li key={t.id}>
                   <Link
-                    href={`${site.appPath}?template=${t.id}`}
+                    href={`${site.appPath}#template=${t.id}`}
                     className="press group flex h-full flex-col rounded-xl border bg-card p-5 hover:border-primary/40"
                   >
                     <span className="text-2xl" aria-hidden>{t.emoji}</span>
@@ -177,7 +177,7 @@ export default function LandingPage() {
               ))}
               <li>
                 <Link
-                  href={`${site.appPath}?new`}
+                  href={`${site.appPath}#new`}
                   className="press group flex h-full flex-col rounded-xl border border-dashed bg-transparent p-5 hover:border-primary/40 hover:bg-card"
                 >
                   <span className="text-2xl" aria-hidden>✏️</span>

@@ -12,6 +12,10 @@ const GLYPH_TO_TEX: Record<string, string> = {
   "−": "-",
   "∞": "\\infty",
   "°": "^{\\circ}",
+  "²": "^{2}",
+  "³": "^{3}",
+  "±": "\\pm",
+  "√": "\\sqrt",
 }
 
 // θ → \theta (built from the Greek name table so both stay in sync)
@@ -40,14 +44,23 @@ export function toLatex(step: string): string {
     const inner = e.startsWith("(") ? e.slice(1, -1) : e
     return `^{${inner}}`
   })
-  s = s.replace(/[×÷−∞°]|\p{Script=Greek}/gu, (c) => (GLYPH_TO_TEX[c] ? ` ${GLYPH_TO_TEX[c]} ` : c))
+  s = s.replace(/[×÷−∞°²³±√]|\p{Script=Greek}/gu, (c) => (GLYPH_TO_TEX[c] ? ` ${GLYPH_TO_TEX[c]} ` : c))
+  // Words between equations ("x = 3 or x = 2") read as text, not a variable.
+  s = s.replace(/ or /g, " \\quad\\text{or}\\quad ")
   // Multi-letter names upright: speed → \mathrm{speed}; keep TeX commands intact.
-  s = s.replace(/\\[a-zA-Z]+|\b[a-zA-Z_][a-zA-Z0-9_]*\b/g, (w) => (w.startsWith("\\") ? w : texName(w)))
+  s = s.replace(/\\text\{[^}]*\}|\\[a-zA-Z]+|\b[a-zA-Z_][a-zA-Z0-9_]*\b/g, (w) => (w.startsWith("\\") ? w : texName(w)))
   return s.replace(/\s+/g, " ").replace(/\{ /g, "{").replace(/ \}/g, "}").trim()
 }
 
 /** A whole worked answer as an aligned block. */
 export function workToLatex(work: Work): string {
+  if (work.equations) {
+    const rows = work.steps.map((step, i) => {
+      const note = work.notes?.[i]
+      return `  & ${toLatex(step)}${note ? ` && \\text{${note}}` : ""}`
+    })
+    return `\\begin{aligned}\n${rows.join(" \\\\\n")}\n\\end{aligned}`
+  }
   const lines = work.steps.map((step, i) => {
     const lhs = i === 0 ? (work.label ? toLatex(work.label) : "") : ""
     return `${lhs} &= ${toLatex(step)}`

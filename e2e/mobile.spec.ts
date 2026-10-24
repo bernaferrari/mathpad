@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 
 test.describe("on a phone", () => {
   test("the math key row inserts symbols at the caret", async ({ page }) => {
-    await page.goto("/app?new")
+    await page.goto("/app#new")
     const paper = page.locator(".np-paper")
     await paper.tap()
     await page.keyboard.type("6")
@@ -14,7 +14,7 @@ test.describe("on a phone", () => {
   })
 
   test("√ key inserts sqrt() with the caret inside", async ({ page }) => {
-    await page.goto("/app?new")
+    await page.goto("/app#new")
     await page.locator(".np-paper").tap()
     await page.getByRole("button", { name: "Square root" }).tap()
     await page.keyboard.type("49")

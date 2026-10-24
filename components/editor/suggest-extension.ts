@@ -178,11 +178,14 @@ export const SuggestExtension = Extension.create<Options>({
             last = key
             options.onChange(next)
           }
-          // Screen readers: the editor acts as a combobox over the popup's listbox.
+          // Screen readers: a multi-line textbox with list autocomplete; the
+          // highlighted suggestion is its active descendant. (aria-expanded
+          // isn't valid on a textbox, so the list's presence is aria-controls.)
           const aria = (view: EditorView, active: SuggestState | null) => {
             const dom = view.dom
+            dom.setAttribute("role", "textbox")
+            dom.setAttribute("aria-multiline", "true")
             dom.setAttribute("aria-autocomplete", "list")
-            dom.setAttribute("aria-expanded", String(!!active))
             if (active) {
               dom.setAttribute("aria-controls", "np-suggest-list")
               dom.setAttribute("aria-activedescendant", `np-suggest-${active.index}`)

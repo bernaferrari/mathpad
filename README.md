@@ -41,7 +41,10 @@ answer that depends on it move.
 - Greek names show as symbols (`theta` → θ) while the text stays plain
 - Units and conversions (`5 km in miles`, `100 km / 2 hr`, `68 F in C`)
 - Percent the way people say it (`150 + 10%`, `20% of 150`)
-- `solve("x^2 - 9 = 0")`, derivatives, integrals
+- `solve("2x + 3 = 11")` shows the algebra step by step (subtract 3,
+  divide by 2…; quadratics via the discriminant), plus derivatives and integrals
+- Typos get "Did you mean speed?" with a one-click fix
+- Every `f(x) = …` line draws a mini graph of its shape
 - Click an answer for step-by-step working (typeset: x², √) — copy it as
   LaTeX for a lab report, or print with all work shown
 - Graph any function you define
@@ -52,7 +55,8 @@ answer that depends on it move.
 - Numbers the way you write them: decimal point (3.5) or comma (3,5),
   detected from your language — in comma mode lists use `;`, answers use
   your style, and starter notebooks are written in it too
-- Works on phones (with a math key row), dark mode, offline
+- Works on phones (with a math key row), dark mode, offline, and stays in
+  sync across open tabs; no accessibility violations (axe-checked)
 
 See [docs/LANGUAGE.md](./docs/LANGUAGE.md) for everything MathPad understands.
 

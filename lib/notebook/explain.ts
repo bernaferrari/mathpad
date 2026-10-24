@@ -12,11 +12,16 @@
 import type { CustomFunctionDefinition, EvaluationResult } from "@/lib/calculator"
 import { formatResult, formatValue } from "./format"
 import { greekify, prettyName } from "./greek"
+import { explainSolve } from "./solve-steps"
 
 export interface Work {
   /** Left-hand label, e.g. `total` (absent for bare expressions). */
   label?: string
   steps: string[]
+  /** Each step is a whole equation (solve), not "= value". */
+  equations?: boolean
+  /** Side notes per step, e.g. "subtract 3". */
+  notes?: (string | undefined)[]
 }
 
 const ASSIGN_RE = /^\s*([a-zA-Z_]\w*)\s*(?:=|:)\s*(.+)$/
@@ -90,6 +95,13 @@ export function explainLine(
   if (assign && !/^\s*[a-zA-Z_]\w*\s*\(/.test(input)) {
     label = assign[1]
     expr = assign[2]
+  }
+
+  // solve("2x + 3 = 11"): the algebra, step by step.
+  const solveCall = expr.match(/^\s*solve\(\s*"([^"]+)"\s*\)\s*$/)
+  if (solveCall) {
+    const solved = explainSolve(solveCall[1], scope)
+    if (solved) return { label: label && prettyName(label), steps: solved.steps, notes: solved.notes, equations: true }
   }
 
   const steps: string[] = [prettyMath(expr)]

@@ -5,7 +5,11 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { MathEngine, type MathEngineCache } from "@/lib/math-engine"
 import { explainLine, type Work } from "@/lib/notebook/explain"
+import { closestName } from "@/lib/notebook/did-you-mean"
 import { formatResult, friendlyError } from "@/lib/notebook/format"
+import { prettyName } from "@/lib/notebook/greek"
+import { SPARK_H, SPARK_W, cachedSparkline, type Sparkline } from "@/lib/notebook/sparkline"
+import { CATALOG } from "@/lib/notebook/suggestions"
 import { workToLatex } from "@/lib/notebook/latex"
 import { typesetInto } from "@/lib/notebook/typeset"
 import { lineKind, type LineOutcome, type NotebookSnapshot } from "@/lib/notebook/lines"
@@ -15,6 +19,8 @@ export type { LineOutcome, NotebookSnapshot }
 
 interface MathOptions {
   onEvaluate: (snapshot: NotebookSnapshot) => void
+  /** Clicking a function's mini graph opens the full graph. */
+  onOpenGraph: () => void
 }
 
 interface PluginState {
@@ -74,7 +80,7 @@ export function setShowAllWork(view: EditorView, showAll: boolean) {
 function build(
   doc: PMNode,
   prev: Pick<PluginState, "cache" | "open" | "showAll">,
-  onEvaluate: MathOptions["onEvaluate"],
+  options: MathOptions,
 ): PluginState {
   const engine = new MathEngine({ showSteps: false })
   const { doc: processed, cache } = engine.process(engineView(doc), prev.cache)
@@ -125,6 +131,22 @@ function build(
       )
     }
 
+    // f(x) = … gets a mini graph of its shape.
+    const fnDef = input.match(/^\s*([a-zA-Z_]\w*)\s*\(\s*[a-zA-Z_]\w*\s*\)\s*=(?!>)/)
+    const fn = fnDef ? processed.functions[fnDef[1].toLowerCase()] ?? processed.functions[fnDef[1]] : undefined
+    if (fn && fn.params.length === 1) {
+      const spark = cachedSparkline(fn.name, processed.variables, processed.functions)
+      if (spark) {
+        decorations.push(
+          Decoration.widget(end, () => sparkEl(fn.name, spark, options.onOpenGraph), {
+            side: 1,
+            key: `s:${spark.path}`,
+            ignoreSelection: true,
+          }),
+        )
+      }
+    }
+
     const result = processed.results.get(pos)
     const engineError = processed.errors.get(pos)
     const errorMessage =
@@ -137,12 +159,19 @@ function build(
     if (errorMessage) {
       outcome.error = errorMessage
       const friendly = friendlyError(errorMessage)
+      // A typo? Offer the closest name the notebook (or MathPad) knows.
+      const unknown = errorMessage.match(/^(?:Undefined variable|Unknown function): (\w+)$/)?.[1]
+      // Only offer a fix the button can apply: the typo must be on this line.
+      const onThisLine = unknown && new RegExp(`\\b${unknown}\\b`).test(text)
+      const fix = onThisLine ? closestName(unknown, knownNames(processed, errorMessage.startsWith("Unknown function"))) : null
+      const hint = fix ? `Did you mean ${prettyName(fix)}?` : friendly.hint
       decorations.push(
-        Decoration.widget(end, () => errorEl(friendly.title, friendly.hint), {
-          side: 1,
-          key: `e:${friendly.title}`,
-          ignoreSelection: true,
-        }),
+        Decoration.widget(
+          end,
+          (view, getPos) =>
+            errorEl(friendly.title, hint, fix && unknown ? { label: `Use ${fix}`, apply: () => replaceWord(view, getPos(), unknown, fix) } : undefined),
+          { side: 1, key: `e:${friendly.title}:${fix ?? ""}`, ignoreSelection: true },
+        ),
       )
       return
     }
@@ -176,7 +205,7 @@ function build(
 
   // Report after the transaction settles so React state updates are safe.
   queueMicrotask(() =>
-    onEvaluate({
+    options.onEvaluate({
       variables: processed.variables as Record<string, unknown>,
       functions: processed.functions,
       lines,
@@ -209,7 +238,39 @@ function answerEl(text: string, linePos: number, isOpen: boolean) {
   return el
 }
 
-function errorEl(title: string, hint?: string) {
+const SVG_NS = "http://www.w3.org/2000/svg"
+
+function sparkEl(name: string, spark: Sparkline, onOpen: () => void) {
+  const button = document.createElement("button")
+  button.type = "button"
+  button.className = "np-spark"
+  button.contentEditable = "false"
+  button.title = `Graph of ${name} — click to open`
+  button.setAttribute("aria-label", `Open the graph of ${name}`)
+  const svg = document.createElementNS(SVG_NS, "svg")
+  svg.setAttribute("viewBox", `0 0 ${SPARK_W} ${SPARK_H}`)
+  svg.setAttribute("width", String(SPARK_W))
+  svg.setAttribute("height", String(SPARK_H))
+  if (spark.axisY !== null) {
+    const axis = document.createElementNS(SVG_NS, "line")
+    axis.setAttribute("x1", "0")
+    axis.setAttribute("x2", String(SPARK_W))
+    axis.setAttribute("y1", String(spark.axisY))
+    axis.setAttribute("y2", String(spark.axisY))
+    axis.setAttribute("class", "np-spark-axis")
+    svg.appendChild(axis)
+  }
+  const path = document.createElementNS(SVG_NS, "path")
+  path.setAttribute("d", spark.path)
+  path.setAttribute("class", "np-spark-line")
+  svg.appendChild(path)
+  button.appendChild(svg)
+  button.addEventListener("mousedown", (e) => e.preventDefault())
+  button.addEventListener("click", onOpen)
+  return button
+}
+
+function errorEl(title: string, hint?: string, fix?: { label: string; apply: () => void }) {
   const el = document.createElement("span")
   el.className = "np-answer np-answer-error"
   el.contentEditable = "false"
@@ -224,7 +285,42 @@ function errorEl(title: string, hint?: string) {
     h.textContent = hint
     el.appendChild(h)
   }
+  if (fix) {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.className = "np-fix"
+    button.textContent = fix.label
+    button.addEventListener("mousedown", (e) => e.preventDefault())
+    button.addEventListener("click", fix.apply)
+    el.appendChild(button)
+  }
   return el
+}
+
+/**
+ * Names a typo could have meant. A misspelled *value* can only have meant a
+ * value (variable, constant, unit); a misspelled *call* only a function.
+ */
+function knownNames(
+  processed: { variables: Record<string, unknown>; functions: Record<string, CustomFunctionDefinition> },
+  isCall: boolean,
+): string[] {
+  if (isCall) {
+    return [...Object.values(processed.functions).map((f) => f.name), ...CATALOG.filter((c) => c.call).map((c) => c.label)]
+  }
+  return [...Object.keys(processed.variables), ...CATALOG.filter((c) => !c.call).map((c) => c.label)]
+}
+
+/** Replace the first whole-word `from` with `to` on the line that holds `pos`. */
+function replaceWord(view: EditorView, pos: number | undefined, from: string, to: string) {
+  if (pos === undefined) return
+  const $pos = view.state.doc.resolve(pos)
+  const lineStart = $pos.start()
+  const text = $pos.parent.textContent
+  const m = new RegExp(`\\b${from}\\b`).exec(text)
+  if (!m) return
+  view.dispatch(view.state.tr.insertText(to, lineStart + m.index, lineStart + m.index + from.length))
+  view.focus()
 }
 
 function workEl(work: Work) {
@@ -236,11 +332,15 @@ function workEl(work: Work) {
     row.className = "np-work-row"
     const lhs = document.createElement("span")
     lhs.className = "np-work-lhs"
-    lhs.textContent = i === 0 ? (work.label ? `${work.label} =` : "") : "="
+    // Equations (solve) are whole lines; otherwise rows read "= value".
+    lhs.textContent = work.equations ? (i === 0 && work.label ? `${work.label}:` : "") : i === 0 ? (work.label ? `${work.label} =` : "") : "="
     const rhs = document.createElement("span")
     rhs.className = i === work.steps.length - 1 ? "np-work-rhs np-work-final" : "np-work-rhs"
     typesetInto(rhs, step)
-    row.append(lhs, rhs)
+    const note = document.createElement("span")
+    note.className = "np-work-note"
+    note.textContent = work.notes?.[i] ?? ""
+    row.append(lhs, rhs, note)
     el.appendChild(row)
   })
 
@@ -326,7 +426,7 @@ export const MathExtension = Extension.create<MathOptions>({
   priority: 1100,
 
   addOptions() {
-    return { onEvaluate: () => {} }
+    return { onEvaluate: () => {}, onOpenGraph: () => {} }
   },
 
   addKeyboardShortcuts() {
@@ -350,7 +450,7 @@ export const MathExtension = Extension.create<MathOptions>({
         key: mathPluginKey,
         state: {
           init: (_, state) =>
-            build(state.doc, { cache: null, open: [], showAll: false }, options.onEvaluate),
+            build(state.doc, { cache: null, open: [], showAll: false }, options),
           apply(tr, prev) {
             const meta = tr.getMeta(mathPluginKey) as WorkMeta | undefined
             if (!tr.docChanged && !meta) return prev
@@ -366,7 +466,7 @@ export const MathExtension = Extension.create<MathOptions>({
               showAll = meta.showAll
               open = []
             }
-            return build(tr.doc, { cache: prev.cache, open, showAll }, options.onEvaluate)
+            return build(tr.doc, { cache: prev.cache, open, showAll }, options)
           },
         },
         props: {

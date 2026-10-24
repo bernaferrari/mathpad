@@ -64,25 +64,24 @@ export function useLibrary() {
   useEffect(() => {
     let cancelled = false
     void (async () => {
+      // Everything the app reads from the URL lives in the #fragment:
+      // #nb=… (share link), #template=projectile, #new. Changing the query
+      // string would make Next remount the page; the fragment never does.
+      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
       const shared = await readSharedFromHash(window.location.hash)
       if (cancelled) return
       let id: string | null = null
       if (shared) {
         id = createNotebook({ title: shared.title, text: shared.text }).id
-        history.replaceState(null, "", window.location.pathname + window.location.search)
         toast.success(`“${shared.title}” was added to your notebooks`)
       }
-      // From the landing page: /app?template=projectile or /app?new (blank).
-      const params = new URLSearchParams(window.location.search)
-      const template = templateById(params.get("template") ?? "")
+      const template = templateById(hash.get("template") ?? "")
       if (!id && template) {
         id = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) }).id
-      } else if (!id && params.has("new")) {
+      } else if (!id && hash.has("new")) {
         id = createNotebook({ title: "Untitled", text: "" }).id
       }
-      if (params.has("template") || params.has("new")) {
-        history.replaceState(null, "", window.location.pathname)
-      }
+      if (window.location.hash) history.replaceState(null, "", window.location.pathname)
       const all = listNotebooks()
       id ??= getActiveNotebookId()
       if (!id || !all.some((n) => n.id === id)) id = all[0]?.id ?? null
@@ -106,7 +105,7 @@ export function useLibrary() {
     const onHash = async () => {
       const shared = await readSharedFromHash(window.location.hash)
       if (!shared) return
-      history.replaceState(null, "", window.location.pathname + window.location.search)
+      history.replaceState(null, "", window.location.pathname)
       flush()
       const nb = createNotebook({ title: shared.title, text: shared.text })
       setNotebooks(listNotebooks())
@@ -118,7 +117,25 @@ export function useLibrary() {
     return () => window.removeEventListener("hashchange", onHash)
   }, [ready, flush])
 
-  // Save before the tab goes away.
+  // Another tab changed the library: pick it up (the list, and the open
+  // notebook's text when this tab isn't the one being typed in).
+  const [external, setExternal] = useState<{ id: string; text: string } | null>(null)
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== "mathpad.notebooks") return
+      if (pending.current) return // our own unsaved edits win
+      const all = listNotebooks()
+      setNotebooks(all)
+      const current = all.find((n) => n.id === activeIdRef.current)
+      if (current) setExternal({ id: current.id, text: current.text })
+      else if (all[0]) open(all[0].id) // deleted elsewhere
+    }
+    window.addEventListener("storage", onStorage)
+    return () => window.removeEventListener("storage", onStorage)
+  }, [open])
+
+  // Save before the tab goes away — or this view unmounts.
+  useEffect(() => () => flush(), [flush])
   useEffect(() => {
     const onHide = () => flush()
     window.addEventListener("pagehide", onHide)
@@ -189,5 +206,5 @@ export function useLibrary() {
 
   const active = notebooks.find((n) => n.id === activeId) ?? null
 
-  return { ready, notebooks, active, open, create, rename, remove, saveText, flush }
+  return { ready, notebooks, active, open, create, rename, remove, saveText, flush, external }
 }

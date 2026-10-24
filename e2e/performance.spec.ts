@@ -19,7 +19,7 @@ function bigNotebook(lines: number) {
 }
 
 test("typing stays fast in a 400-line notebook", async ({ page }) => {
-  await page.goto("/app?new")
+  await page.goto("/app#new")
   const paper = page.locator(".np-paper")
   await expect(paper).toBeVisible()
   await paper.evaluate((el, text) => {

@@ -292,6 +292,63 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   color: var(--error-ink);
   background: var(--error-bg);
 }
+/* Mini graph after f(x) = … */
+.np-spark {
+  all: unset;
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 12px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  line-height: 0;
+  cursor: pointer;
+  background: color-mix(in oklch, var(--fn-ink) 7%, transparent);
+  transition: background-color 150ms ease;
+}
+.np-spark:hover,
+.np-spark:focus-visible {
+  background: color-mix(in oklch, var(--fn-ink) 15%, transparent);
+}
+.np-spark-line {
+  fill: none;
+  stroke: var(--fn-ink);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.np-spark-axis {
+  stroke: var(--ink-soft);
+  stroke-opacity: 0.35;
+  stroke-width: 1;
+}
+@media print {
+  .np-spark {
+    background: none;
+  }
+}
+.np-fix {
+  all: unset;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--primary-foreground);
+  background: var(--primary);
+  cursor: pointer;
+  transition: transform 140ms var(--ease-out), opacity 150ms ease;
+}
+.np-fix:hover {
+  opacity: 0.9;
+}
+.np-fix:active {
+  transform: scale(0.96);
+}
+.np-fix:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
 .np-answer-hint {
   font-family: var(--font-sans);
   font-size: 13px;
@@ -302,7 +359,7 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
 /* Show your work — unfolds under the line, aligned on "=" */
 .np-work {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto auto 1fr;
   column-gap: 10px;
   margin: 0 0 4px 18px;
   padding: 4px 0 4px 14px;
@@ -328,6 +385,15 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   font-size: 0.72em;
   line-height: 0;
   vertical-align: 0.55em;
+}
+.np-work-note {
+  padding-left: 14px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-style: italic;
+  color: var(--ink-soft);
+  opacity: 0.85;
+  white-space: nowrap;
 }
 .np-work-copy {
   all: unset;

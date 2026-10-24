@@ -39,4 +39,8 @@ describe("latex", () => {
       "\\begin{aligned}\n  \\mathrm{total} &= \\mathrm{price} \\times \\mathrm{qty} \\\\\n  &= 12.5 \\times 4 \\\\\n  &= 50\n\\end{aligned}",
     )
   })
+
+  it("keeps 'or' as words between solutions", () => {
+    expect(toLatex("x = 3 or x = 2")).toBe("x = 3 \\quad\\text{or}\\quad x = 2")
+  })
 })

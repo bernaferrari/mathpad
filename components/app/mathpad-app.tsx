@@ -142,6 +142,18 @@ export function MathPadApp() {
 
   useDocumentTitle(active ? `${active.title} · MathPad` : "MathPad")
 
+  // The same notebook was edited in another tab: show the newer text here,
+  // unless this tab is the one being typed in.
+  useEffect(() => {
+    const ext = library.external
+    if (!ext || ext.id !== active?.id) return
+    const editor = editorRef.current
+    if (!editor || editor.getText() === ext.text) return
+    // Typing in this visible tab right now? Then this tab's text wins.
+    if (document.visibilityState === "visible" && editor.hasFocus()) return
+    editor.setText(ext.text)
+  }, [library.external, active?.id])
+
   // Offline support (production builds only — dev assets change constantly).
   useEffect(() => {
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
@@ -257,6 +269,7 @@ export function MathPadApp() {
                   initialText={active.text}
                   onChange={library.saveText}
                   onEvaluate={setSnapshot}
+                  onOpenGraph={() => openPanel("graph")}
                 />
               ) : (
                 <div className="h-[60vh]" aria-busy="true" />

@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest"
+import { closestName, editDistance } from "../lib/notebook/did-you-mean"
+import { explainSolve } from "../lib/notebook/solve-steps"
+
+describe("did you mean", () => {
+  it("measures typos including swaps", () => {
+    expect(editDistance("sped", "speed")).toBe(1)
+    expect(editDistance("sepd", "sped")).toBe(1)
+    expect(editDistance("mena", "mean")).toBe(1)
+  })
+
+  it("suggests the closest known name", () => {
+    expect(closestName("sped", ["speed", "time", "dist"])).toBe("speed")
+    expect(closestName("Speed", ["speed"])).toBe("speed")
+    expect(closestName("sqr", ["sqrt", "sin"])).toBe("sqrt")
+    expect(closestName("velocity", ["speed", "time"])).toBeNull()
+    expect(closestName("x", ["y"])).toBe("y")
+    expect(closestName("mass", ["max", "mean"])).toBeNull()
+    expect(closestName("veloctiy", ["velocity"])).toBe("velocity")
+    expect(closestName("speed", ["speed"])).toBeNull()
+  })
+})
+
+describe("solve, step by step", () => {
+  it("linear: subtract, then divide", () => {
+    expect(explainSolve("2x + 3 = 11")?.steps).toEqual(["2x + 3 = 11", "2x = 11 − 3", "2x = 8", "x = 8 ÷ 2", "x = 4"])
+    expect(explainSolve("2x + 3 = 11")?.notes).toEqual([undefined, "subtract 3", undefined, "divide by 2", undefined])
+  })
+
+  it("linear with x on both sides and brackets", () => {
+    expect(explainSolve("5x - 2 = 3x + 6")?.steps.at(-1)).toBe("x = 4")
+    expect(explainSolve("2(x + 1) = 8")?.steps.at(-1)).toBe("x = 3")
+    expect(explainSolve("3x - 7 = 11")?.notes[1]).toBe("add 7")
+  })
+
+  it("uses values already defined in the notebook", () => {
+    expect(explainSolve("a*x + 1 = 7", { a: 2 })?.steps.at(-1)).toBe("x = 3")
+  })
+
+  it("quadratic: standard form, discriminant, formula", () => {
+    expect(explainSolve("x^2 - 5x + 6 = 0")?.steps).toEqual([
+      "x² − 5x + 6 = 0",
+      "a = 1, b = −5, c = 6",
+      "Δ = b² − 4ac = (−5)² − 4 × 1 × 6 = 1",
+      "x = (−b ± √Δ) ÷ 2a = (5 ± 1) ÷ 2",
+      "x = 2 or x = 3",
+    ])
+  })
+
+  it("no real roots says so", () => {
+    expect(explainSolve("x^2 + 1 = 0")?.steps.at(-1)).toBe("Δ < 0, so there are no real solutions")
+  })
+
+  it("declines what it can't explain honestly", () => {
+    expect(explainSolve("x^3 = 8")).toBeNull()
+    expect(explainSolve("sin(x) = 0.5")).toBeNull()
+    expect(explainSolve("x + y = 3")).toBeNull()
+  })
+})
+
+describe("mini graphs", () => {
+  it("draws a function's shape and caches by what it depends on", async () => {
+    const { sparkline, dependencyKey } = await import("../lib/notebook/sparkline")
+    const fns = {
+      f: { name: "f", params: ["x"], body: "x^2 + k" },
+      g: { name: "g", params: ["x"], body: "2 * f(x)" },
+    }
+    const s = sparkline("f", { k: 1 }, fns)!
+    expect(s.path.startsWith("M")).toBe(true)
+    expect(s.axisY).toBeNull() // x² + 1 never touches y = 0
+    expect(sparkline("g", { k: -4 }, fns)!.axisY).not.toBeNull()
+    // g depends on k through f; an unrelated value doesn't matter.
+    expect(dependencyKey("g", { k: 1, other: 5 }, fns)).toBe(dependencyKey("g", { k: 1, other: 9 }, fns))
+    expect(dependencyKey("g", { k: 1 }, fns)).not.toBe(dependencyKey("g", { k: 2 }, fns))
+  })
+})
