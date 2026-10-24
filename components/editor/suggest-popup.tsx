@@ -1,6 +1,6 @@
 "use client"
 
-import { useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 import { createPortal } from "react-dom"
 import { Braces, Pi, Ruler, SquareFunction, Variable } from "lucide-react"
 import { evaluateExpression } from "@/lib/calculator"
@@ -8,6 +8,7 @@ import { formatResult } from "@/lib/notebook/format"
 import { prettyName } from "@/lib/notebook/greek"
 import type { Suggestion, SuggestionKind } from "@/lib/notebook/suggestions"
 import { cn } from "@/lib/utils"
+import { useTap } from "@/components/app/use-tap"
 import type { SuggestView } from "./suggest-extension"
 
 const KIND: Record<SuggestionKind, { icon: typeof Ruler; label: string; className: string }> = {
@@ -49,6 +50,16 @@ export function SuggestPopup({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [placeAbove, setPlaceAbove] = useState(false)
+  // Hover only counts when the pointer really moves: the popup can open
+  // under a resting mouse, and that must not change the keyboard choice.
+  const lastPointer = useRef<{ x: number; y: number } | null>(null)
+  const tap = useTap()
+  const onRowPointerMove = (e: PointerEvent, index: number) => {
+    const prev = lastPointer.current
+    lastPointer.current = { x: e.clientX, y: e.clientY }
+    if (!prev || (prev.x === e.clientX && prev.y === e.clientY)) return
+    if (index !== view.index) onHover(index)
+  }
   const selected = view.items[view.index]
   const answer = useMemo(() => (selected ? exampleAnswer(selected) : null), [selected])
 
@@ -87,8 +98,8 @@ export function SuggestPopup({
               id={`np-suggest-${i}`}
               role="option"
               aria-selected={i === view.index}
-              onMouseEnter={() => onHover(i)}
-              onClick={() => onPick(i)}
+              onPointerMove={(e) => onRowPointerMove(e, i)}
+              {...tap(() => onPick(i))}
               className={cn(
                 "flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5",
                 i === view.index && "bg-accent",

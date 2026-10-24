@@ -62,6 +62,7 @@ See [docs/LANGUAGE.md](./docs/LANGUAGE.md) for everything MathPad understands.
 pnpm install
 pnpm dev      # http://localhost:3000 (landing) · /app (notebook)
 pnpm test     # engine golden tests + notebook tests
+pnpm e2e      # real browsers (Chrome + iPhone Safari) against a production build
 pnpm lint     # typecheck
 pnpm build
 ```
@@ -77,6 +78,7 @@ pnpm build
 | `components/ui/` | shadcn/ui components |
 | `lib/site.ts` | Site settings — set `repoUrl` to show a source-code link |
 | `test/` | Golden tests — every template and cheatsheet example must evaluate |
+| `e2e/` | Playwright: typing, suggestions, dragging, sharing, comma locales, phone keys, speed |
 
 Engine changes need a golden test (`test/golden_*.test.ts`) — a wrong answer is
 the worst bug MathPad can have.

@@ -5,6 +5,7 @@ export default defineConfig({
   plugins: [tsconfigPaths()],
   test: {
     environment: "node",
+    include: ["test/**/*.test.ts"],
     testTimeout: 20000,
   },
 })

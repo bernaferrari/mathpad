@@ -1,5 +1,7 @@
 "use client"
 
+import { useTap } from "./use-tap"
+
 /** Keys that are awkward on phone keyboards. `caret` moves the cursor after insert. */
 const KEYS: { label: string; text: string; caret?: number; aria: string }[] = [
   { label: "=>", text: " => ", aria: "Show answer" },
@@ -17,6 +19,7 @@ const KEYS: { label: string; text: string; caret?: number; aria: string }[] = [
 ]
 
 export function MathKeys({ onKey }: { onKey: (text: string, caret?: number) => void }) {
+  const tap = useTap()
   return (
     <div
       className="no-print flex gap-1.5 overflow-x-auto border-t bg-card/95 px-2 py-2 backdrop-blur [scrollbar-width:none] sm:hidden"
@@ -28,9 +31,8 @@ export function MathKeys({ onKey }: { onKey: (text: string, caret?: number) => v
           key={k.label}
           type="button"
           aria-label={k.aria}
-          // Keep focus (and the keyboard) in the editor.
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={() => onKey(k.text, k.caret)}
+          // Keeps focus (and the phone keyboard) in the editor.
+          {...tap(() => onKey(k.text, k.caret))}
           className="press h-10 min-w-11 shrink-0 rounded-lg border bg-background px-3 font-mono [font-variant-ligatures:none] text-base font-semibold text-ink shadow-[0_1px_0_var(--border)] active:bg-accent"
         >
           {k.label}

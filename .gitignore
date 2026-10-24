@@ -27,3 +27,8 @@ yarn-error.log*
 next-env.d.ts
 # Rust
 **/target/
+
+# end-to-end test build and reports
+/.next-e2e/
+/test-results/
+/playwright-report/

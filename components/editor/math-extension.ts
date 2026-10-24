@@ -201,7 +201,7 @@ function answerEl(text: string, linePos: number, isOpen: boolean) {
   el.dataset.npAnswer = String(linePos)
   el.setAttribute("aria-expanded", String(isOpen))
   el.setAttribute("aria-label", `Answer ${text}. ${isOpen ? "Hide" : "Show"} the work`)
-  el.title = isOpen ? "Hide the work" : "Show the work"
+  el.title = isOpen ? "Hide the work (⌘↵)" : "Show the work (⌘↵)"
   const value = document.createElement("span")
   value.className = "np-answer-value"
   value.textContent = text
@@ -327,6 +327,20 @@ export const MathExtension = Extension.create<MathOptions>({
 
   addOptions() {
     return { onEvaluate: () => {} }
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      // Keyboard access to show-your-work: ⌘/Ctrl+Enter on a line with an answer.
+      "Mod-Enter": ({ editor }) => {
+        const { $from } = editor.state.selection
+        if ($from.depth < 1 || !$from.parent.textContent.includes("=>")) return false
+        editor.view.dispatch(
+          editor.state.tr.setMeta(mathPluginKey, { toggle: $from.before(1) } satisfies WorkMeta),
+        )
+        return true
+      },
+    }
   },
 
   addProseMirrorPlugins() {

@@ -35,6 +35,7 @@ import { MathKeys } from "./math-keys"
 import { Sidebar } from "./sidebar"
 import { TemplatesDialog } from "./templates-dialog"
 import { useLibrary } from "./use-library"
+import { useDocumentTitle } from "./use-document-title"
 import { useMediaQuery } from "./use-media-query"
 
 const EMPTY_SNAPSHOT: NotebookSnapshot = { variables: {}, functions: {}, lines: [] }
@@ -139,10 +140,7 @@ export function MathPadApp() {
     }
   }
 
-  // The tab shows the notebook's name.
-  useEffect(() => {
-    document.title = active ? `${active.title} · MathPad` : "MathPad"
-  }, [active])
+  useDocumentTitle(active ? `${active.title} · MathPad` : "MathPad")
 
   // Offline support (production builds only — dev assets change constantly).
   useEffect(() => {

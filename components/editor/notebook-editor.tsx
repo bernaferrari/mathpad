@@ -96,10 +96,16 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
       [compact],
     )
 
+    // Only read when the editor is created. Must keep its identity: TipTap
+    // re-applies changed options with view.updateState(), which would throw
+    // away keystrokes the browser has typed but the editor hasn't read yet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const initialContent = useMemo(() => textToDoc(initialText), [])
+
     const editor = useEditor({
       immediatelyRender: false,
       extensions,
-      content: textToDoc(initialText),
+      content: initialContent,
       editorProps,
       onUpdate: ({ editor }) => onChangeRef.current(docToText(editor)),
     })
