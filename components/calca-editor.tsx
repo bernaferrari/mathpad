@@ -1,7 +1,6 @@
 "use client";
 
 import { useEditor, EditorContent } from "@tiptap/react";
-import { Markdown } from "tiptap-markdown";
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
 import { CalcaExtension } from "./calca-extension";
@@ -32,6 +31,8 @@ import {
   Upload,
   FileJson,
   Cloud,
+  Share2,
+  MoreHorizontal,
 } from "lucide-react";
 import { DocumentSidebar } from "./document-sidebar";
 import { saveDocument } from "@/app/actions/documents";
@@ -423,7 +424,7 @@ export function CalcaEditor() {
     extensions: [
       StarterKit.configure({
         heading: false,
-        codeBlock: true,
+        codeBlock: {},
         blockquote: false,
         horizontalRule: false,
       }),
@@ -811,7 +812,6 @@ export function CalcaEditor() {
               >
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
-            </div>
 
 
             {showAdvanced && (

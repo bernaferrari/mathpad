@@ -10,12 +10,13 @@ describe("Calculator Errors", () => {
     expect(evaluateExpression("1 + ").type).toBe("error");
   });
 
-  it("should handle unknown function or identifier gracefully", () => {
-    // Unknown function -> returns 0
-    expect(evaluateExpression("unknownfunc(1)").value).toBe(0);
+  it("should report unknown function or identifier as an error", () => {
+    expect(evaluateExpression("unknownfunc(1)").value).toBe("Unknown function: unknownfunc");
 
-    // Unknown identifier -> returns 0
-    expect(evaluateExpression("x + 1").value).toBe(1); // 0 + 1
+    // Unknown identifier is an error, never a silent 0
+    const r = evaluateExpression("x + 1");
+    expect(r.type).toBe("error");
+    expect(r.value).toBe("Undefined variable: x");
   });
 
   it("should handle division by zero", () => {

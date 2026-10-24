@@ -371,7 +371,7 @@ export function evaluateAst(
       return node.op === "-"
         ? Array.isArray(v)
           ? v.map((x) => -x)
-          : -v
+          : -(v as number)
         : v;
     }
 
@@ -397,7 +397,7 @@ export function evaluateAst(
         const list = evaluateAst(node.args[0], ctx, item);
         if (!Array.isArray(list)) return [];
 
-        return list[name]((it: unknown) =>
+        return (list as unknown[])[name]((it: unknown) =>
           evaluateAst(node.args[1], ctx, it)
         );
       }
@@ -442,8 +442,8 @@ export function evaluateAst(
 
         if (name === "map" || name === "filter") {
           if (!Array.isArray(left)) return [];
-          return left[name]((it: unknown) =>
-            evaluateAst(node.right.args[0], ctx, it)
+          return (left as unknown[])[name]((it: unknown) =>
+            evaluateAst((node.right as { args: AstNode[] }).args[0], ctx, it)
           );
         }
 
@@ -468,7 +468,9 @@ export function evaluateAst(
     case "invocation": {
       if (node.callee.type === "member") {
         const obj = evaluateAst(node.callee.object, ctx, item);
-        const func = obj?.[node.callee.property as keyof typeof obj];
+        const func = (obj as Record<string, unknown> | undefined)?.[
+          node.callee.property
+        ] as ((...a: unknown[]) => unknown) | undefined;
         const args = node.args.map((a) => evaluateAst(a, ctx, item));
 
         if (typeof func === "function") {

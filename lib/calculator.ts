@@ -72,7 +72,11 @@ export interface EvaluationResult {
     | "plot"
     | "table"
     | "dataframe"
-    | "date";
+    | "date"
+    | "array"
+    | "object"
+    | "complex"
+    | "quantity";
 }
 
 export interface CustomFunctionDefinition {
@@ -189,6 +193,42 @@ const EXCHANGE_RATES: Record<string, number> = {
   brl: 5.0,
 };
 
+// Spelled-out / plural names → canonical UNIT_CONVERSIONS key.
+const UNIT_ALIASES: Record<string, string> = {
+  meter: "m", meters: "m", metre: "m", metres: "m",
+  kilometer: "km", kilometers: "km", kilometre: "km", kilometres: "km",
+  centimeter: "cm", centimeters: "cm", centimetre: "cm", centimetres: "cm",
+  millimeter: "mm", millimeters: "mm", millimetre: "mm", millimetres: "mm",
+  mile: "mi", miles: "mi",
+  foot: "ft", feet: "ft",
+  inch: "in", inches: "in",
+  kilogram: "kg", kilograms: "kg", kgs: "kg",
+  gram: "g", grams: "g",
+  pound: "lb", pounds: "lb", lbs: "lb",
+  sec: "s", secs: "s", second: "s", seconds: "s",
+  mins: "min", minute: "min", minutes: "min",
+  h: "hr", hrs: "hr", hour: "hr", hours: "hr",
+  days: "day",
+  c: "C", celsius: "C",
+  f: "F", fahrenheit: "F",
+};
+
+type UnitInfo = { factor: number; type: string; base: string };
+
+/** Resolve a unit name (case-insensitive, plural/spelled-out OK) or null. */
+function resolveUnit(name: string): UnitInfo | null {
+  const nl = name.toLowerCase();
+  const key = UNIT_ALIASES[nl] ?? nl;
+  const info =
+    UNIT_CONVERSIONS[key] ??
+    UNIT_CONVERSIONS[key.toUpperCase()] ??
+    DYNAMIC_UNITS[nl];
+  if (info) return info;
+  if (EXCHANGE_RATES[nl])
+    return { factor: 1 / EXCHANGE_RATES[nl], type: "currency", base: "usd" };
+  return null;
+}
+
 export const logs: string[] = [];
 export function log(message: string) {
   logs.push(`${new Date().toLocaleTimeString()}: ${message}`);
@@ -291,8 +331,8 @@ function evalBinary(op: string, left: any, right: any): any {
     if (lUnit === rUnit || !rUnit)
       return quantity(evalBinary(op, l.val, r.val), l.unit);
     if (!lUnit) return quantity(evalBinary(op, l.val, r.val), r.unit);
-    const lInfo = UNIT_CONVERSIONS[lUnit] || DYNAMIC_UNITS[lUnit];
-    const rInfo = UNIT_CONVERSIONS[rUnit] || DYNAMIC_UNITS[rUnit];
+    const lInfo = resolveUnit(lUnit);
+    const rInfo = resolveUnit(rUnit);
     if (lInfo && rInfo && lInfo.type === rInfo.type) {
       const lBaseVal = l.val * lInfo.factor;
       const rBaseVal = r.val * rInfo.factor;
@@ -1108,10 +1148,19 @@ export function parseExpression(input: string): AstNode {
     }
     return node;
   };
-  const unary = (): AstNode =>
-    match("operator") && "+-!".includes(curr().value!)
-      ? { type: "unary", op: next().value!, expr: unary() }
-      : prim();
+  // Unary +/- bind looser than ^ so that -2^2 = -(2^2) = -4.
+  const unary = (): AstNode => {
+    if (match("operator") && "+-!".includes(curr().value!)) {
+      const op = next().value!;
+      const operand = unary();
+      return {
+        type: "unary",
+        op,
+        expr: op === "!" ? operand : binary(prec("^"), operand),
+      };
+    }
+    return prim();
+  };
   const prec = (op: string) => {
     if (op === "||") return 0.1;
     if (op === "&&") return 0.2;
@@ -1142,8 +1191,13 @@ export function parseExpression(input: string): AstNode {
       if (p < lev) break;
       next();
       let right = unary();
-      while (match("operator") && prec(curr().value!) > p)
-        right = binary(p + 1, right);
+      // ^ is right-associative: 2^3^2 = 2^(3^2)
+      while (
+        match("operator") &&
+        (prec(curr().value!) > p ||
+          (curr().value === "^" && prec(curr().value!) === p))
+      )
+        right = binary(curr().value === "^" ? p : p + 1, right);
       left = { type: "binary", op, left, right };
     }
     return left;
@@ -1204,6 +1258,10 @@ export function evaluateAst(
       if (nl === "e") return Math.E;
       if (nl === "infinity" || n === "∞") return Infinity;
       if (DYNAMIC_CONSTANTS[n] !== undefined) return DYNAMIC_CONSTANTS[n];
+      // User variables and named constants shadow unit names (g, m, s, G…)
+      if (ctx.variables && ctx.variables[n] !== undefined)
+        return ctx.variables[n];
+      if (MATH_CONSTANTS[n] !== undefined) return MATH_CONSTANTS[n];
       if (UNIT_CONVERSIONS[nl] || DYNAMIC_UNITS[nl]) return quantity(1, nl);
       if (EXCHANGE_RATES[nl]) return quantity(1, nl);
       if (n === "$") return quantity(1, "usd");
@@ -1228,7 +1286,7 @@ export function evaluateAst(
         return { __customFn: nl };
       }
 
-      return ctx.variables[n] ?? MATH_CONSTANTS[n] ?? 0;
+      throw new Error(`Undefined variable: ${n}`);
 
     case "array":
       return node.elements.map((e) => evaluateAst(e, ctx, item));
@@ -1274,7 +1332,7 @@ export function evaluateAst(
       const f =
         ctx.customFunctions?.[node.name.toLowerCase()] ||
         FUNCTIONS[node.name.toLowerCase()];
-      if (!f) return 0;
+      if (!f) throw new Error(`Unknown function: ${node.name}`);
       if (typeof f === "function") return f(args, ctx);
 
       const scope = { ...ctx.variables };
@@ -1509,32 +1567,20 @@ export function evaluateExpression(
 
     const u = parseUnitConversion(p);
     if (u) {
-      const from =
-        (
-          UNIT_CONVERSIONS[u.fromUnit.toLowerCase()] ||
-          DYNAMIC_UNITS[u.fromUnit.toLowerCase()]
-        )?.factor || 1;
-      const fromBase =
-        UNIT_CONVERSIONS[u.fromUnit.toLowerCase()]?.base ||
-        u.fromUnit.toLowerCase();
-      // Special case for Temperature (C, F)
-      const isTemp = ["c", "f"].includes(fromBase);
-
-      const to =
-        (
-          UNIT_CONVERSIONS[u.toUnit.toLowerCase()] ||
-          DYNAMIC_UNITS[u.toUnit.toLowerCase()]
-        )?.factor || 1;
+      const fromInfo = resolveUnit(u.fromUnit);
+      const toInfo = resolveUnit(u.toUnit);
+      if (!fromInfo) throw new Error(`Unknown unit: ${u.fromUnit}`);
+      if (!toInfo) throw new Error(`Unknown unit: ${u.toUnit}`);
+      if (fromInfo.type !== toInfo.type)
+        throw new Error(`Cannot convert ${u.fromUnit} to ${u.toUnit}`);
 
       let val = u.value;
-      if (isTemp) {
-        // Convert to C (base)
-        if (u.fromUnit.toLowerCase() === "f") val = ((val - 32) * 5) / 9;
-        // Convert from C to target
-        if (u.toUnit.toLowerCase() === "f") val = (val * 9) / 5 + 32;
-        // If C to C, val is val.
+      if (fromInfo.type === "temperature") {
+        // Convert to C (base), then from C to target
+        if (fromInfo.base === "F") val = ((val - 32) * 5) / 9;
+        if (toInfo.base === "F") val = (val * 9) / 5 + 32;
       } else {
-        val = (val * from) / to;
+        val = (val * fromInfo.factor) / toInfo.factor;
       }
       return {
         value: val,
@@ -1572,14 +1618,25 @@ export function evaluateExpression(
   }
 }
 
-export function parseVariableAssignment(text: string) {
+/**
+ * Parse `name = expr` (or +=, -=, *=, /=, :) and evaluate `expr` against the
+ * given scope. `result` carries the full evaluation so callers can surface
+ * errors instead of storing the error message as the variable's value.
+ */
+export function parseVariableAssignment(
+  text: string,
+  vars: any = {},
+  funcs?: any,
+) {
   const m = text.match(/^([a-zA-Z_]\w*)\s*([=:]|\+=|-=|\*=|\/=)\s*(.+)$/);
   if (!m) return null;
   try {
+    const result = evaluateExpression(m[3], vars, false, funcs);
     return {
       name: m[1],
-      value: evaluateExpression(m[3], {}).value,
+      value: result.value,
       operator: m[2],
+      result,
     };
   } catch {
     return null;
@@ -1587,7 +1644,7 @@ export function parseVariableAssignment(text: string) {
 }
 
 export function parseExpressionAssignment(text: string, vars: any, funcs: any) {
-  return parseVariableAssignment(text);
+  return parseVariableAssignment(text, vars, funcs);
 }
 
 export function formatResult(r: any) {
@@ -1693,7 +1750,8 @@ export function parseFunctionDefinition(
   text: string,
 ): CustomFunctionDefinition | null {
   // Matches f(params) = body. Body can be anything including newlines.
-  const m = text.match(/^([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=\s*([\s\S]+)$/);
+  // `=(?!>)` so that a call like `f(5) =>` is not read as a definition.
+  const m = text.match(/^([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=(?!>)\s*([\s\S]+)$/);
   return m
     ? { name: m[1], params: parseParamList(m[2]), body: m[3].trim() }
     : null;

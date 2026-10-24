@@ -1,6 +1,5 @@
 import {
   evaluateExpression,
-  parseExpressionAssignment,
   parseFunctionDefinition,
   parseFunctionHeader,
   parseVariableAssignment,
@@ -400,6 +399,8 @@ export class MathEngine {
       /^([a-zA-Z_]\w*)\s*=\s*(checkbox|slider)\(([^)]*)\)$/,
     )
 
+    let failedAssignment: EvaluationResult | null = null
+
     if (inputMatch) {
       const [, varName] = inputMatch
       try {
@@ -414,34 +415,27 @@ export class MathEngine {
         // ignore input widget errors
       }
     } else {
-      const varAssignment = parseVariableAssignment(assignmentPart)
-      if (varAssignment) {
-        const prevValue = this.variables[varAssignment.name]
-        const newValue = this.applyOperator(
+      const assignment = parseVariableAssignment(
+        assignmentPart,
+        this.variables,
+        this.functions,
+      )
+      if (assignment?.result.type === "error") {
+        // Keep the previous value; surface the error on this line's badge.
+        failedAssignment = assignment.result
+      } else if (assignment) {
+        const prevValue = this.variables[assignment.name]
+        this.variables[assignment.name] = this.applyOperator(
           prevValue,
-          varAssignment.value,
-          varAssignment.operator,
+          assignment.value,
+          assignment.operator,
         )
-        this.variables[varAssignment.name] = newValue
-      } else {
-        const exprAssignment = parseExpressionAssignment(
-          assignmentPart,
-          this.variables,
-          this.functions,
-        )
-        if (exprAssignment) {
-          const prevValue = this.variables[exprAssignment.name]
-          const newValue = this.applyOperator(
-            prevValue,
-            exprAssignment.value,
-            exprAssignment.operator,
-          )
-          this.variables[exprAssignment.name] = newValue
-        }
       }
     }
 
-    if (arrowIndex !== -1) {
+    if (arrowIndex !== -1 && failedAssignment) {
+      this.results.set(pos, failedAssignment)
+    } else if (arrowIndex !== -1) {
       const expression = text.slice(0, arrowIndex).trim()
       try {
         let evalExpr = expression

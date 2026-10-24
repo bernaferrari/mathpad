@@ -518,7 +518,7 @@ function GraphCard({
                 }}
               />
               <Legend />
-              {data.yKeys.map((key, i) => (
+              {data.yKeys.map((key: string, i: number) => (
                 <Bar
                   key={key}
                   dataKey={key}
@@ -564,7 +564,7 @@ function GraphCard({
                 }}
               />
               <Legend />
-              {data.yKeys.map((key, i) => (
+              {data.yKeys.map((key: string, i: number) => (
                 <Scatter
                   key={key}
                   name={key}
@@ -621,7 +621,7 @@ function GraphCard({
                 }}
               />
               <Legend />
-              {data.yKeys.map((key, i) => (
+              {data.yKeys.map((key: string, i: number) => (
                 <Line
                   key={key}
                   type="monotone"

@@ -115,8 +115,6 @@ class InteractiveResultBadge extends StatelessWidget {
       );
     }
 
-    }
-    
     if (result.type == 'algebra') {
       final alg = result.value as AlgebraResult;
       return GestureDetector(
@@ -154,8 +152,7 @@ class InteractiveResultBadge extends StatelessWidget {
                                step.latex,
                                textStyle: GoogleFonts.robotoMono(fontSize: 14),
                              ),
-                          )
-                          )
+                          ),
                         ],
                       ),
                     );

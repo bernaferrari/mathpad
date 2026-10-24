@@ -196,8 +196,8 @@ export const MATH_FUNCTIONS: Record<string, MathFunction> = {
   unique: (a) => (Array.isArray(a[0]) ? [...new Set(a[0] as unknown[])] : a[0]),
   sort: (a) =>
     [...(Array.isArray(a[0]) ? (a[0] as unknown[]) : [])].sort((x, y) =>
-      (a[1] ? (x as Record<string, unknown>)[a[1] as string] : x) >
-      (a[1] ? (y as Record<string, unknown>)[a[1] as string] : y)
+      ((a[1] ? (x as Record<string, unknown>)[a[1] as string] : x) as number) >
+      ((a[1] ? (y as Record<string, unknown>)[a[1] as string] : y) as number)
         ? 1
         : -1
     ),

@@ -16,7 +16,7 @@ const ITEMS: SlashMenuItem[] = [
     title: "Square Root",
     description: "Insert √() function",
     icon: Sigma,
-    command: (editor, range) => {
+    command: (editor: any, range: any) => {
       editor.chain().focus().deleteRange(range).insertContent("√()").moveTextCursor(-1).run()
     },
   },
@@ -24,7 +24,7 @@ const ITEMS: SlashMenuItem[] = [
     title: "Fraction",
     description: "Insert a/b template",
     icon: Hash,
-    command: (editor, range) => {
+    command: (editor: any, range: any) => {
       editor.chain().focus().deleteRange(range).insertContent("( ) / ( )").moveTextCursor(-4).run()
     },
   },
@@ -33,7 +33,7 @@ const ITEMS: SlashMenuItem[] = [
     description: "Insert plot(data, x, y)",
     icon: TrendingUp,
     iconColor: "text-blue-500",
-    command: (editor, range) => {
+    command: (editor: any, range: any) => {
       editor.chain().focus().deleteRange(range).insertContent("plot(data, \"x\", \"y\")").run()
     },
   },
@@ -41,7 +41,7 @@ const ITEMS: SlashMenuItem[] = [
     title: "Table",
     description: "Insert data array",
     icon: Table,
-    command: (editor, range) => {
+    command: (editor: any, range: any) => {
       editor.chain().focus().deleteRange(range).insertContent("data = [\n  { x: 1, y: 10 },\n  { x: 2, y: 20 }\n]").run()
     },
   },
@@ -49,7 +49,7 @@ const ITEMS: SlashMenuItem[] = [
     title: "Slider",
     description: "Interactive number slider",
     icon: TrendingUp,
-    command: (editor, range) => {
+    command: (editor: any, range: any) => {
       editor.chain().focus().deleteRange(range).insertContent("val = slider(0, 100, 50)").run()
     },
   },
@@ -57,7 +57,7 @@ const ITEMS: SlashMenuItem[] = [
     title: "Checkbox",
     description: "Toggle boolean value",
     icon: CheckSquare,
-    command: (editor, range) => {
+    command: (editor: any, range: any) => {
       editor.chain().focus().deleteRange(range).insertContent("enabled = checkbox(true)").run()
     },
   },
