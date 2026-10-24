@@ -3,82 +3,87 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Complete theme redesign with calca-specific styles */
+/*
+ * MathPad — "graph-paper notebook".
+ * Warm paper, ink-blue math, answers marked like a highlighter.
+ */
 
 :root {
-  --background: oklch(0.985 0.002 240);
-  --foreground: oklch(0.2 0.01 240);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.01 240);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.01 240);
-  --primary: oklch(0.5 0.2 250);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.96 0.005 240);
-  --secondary-foreground: oklch(0.25 0.01 240);
-  --muted: oklch(0.96 0.005 240);
-  --muted-foreground: oklch(0.45 0.01 240);
-  --accent: oklch(0.94 0.01 200);
-  --accent-foreground: oklch(0.2 0.01 240);
-  --destructive: oklch(0.55 0.25 25);
+  --background: oklch(0.975 0.008 85);
+  --foreground: oklch(0.24 0.02 260);
+  --card: oklch(0.993 0.004 85);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.995 0.003 85);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.5 0.17 262);
+  --primary-foreground: oklch(0.99 0.005 85);
+  --secondary: oklch(0.945 0.01 85);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.945 0.01 85);
+  --muted-foreground: oklch(0.5 0.02 260);
+  --accent: oklch(0.93 0.015 85);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.56 0.19 28);
   --destructive-foreground: oklch(0.99 0 0);
-  --border: oklch(0.92 0.005 240);
-  --input: oklch(0.96 0.005 240);
-  --ring: oklch(0.5 0.2 250);
-  --chart-1: oklch(0.55 0.22 250);
-  --chart-2: oklch(0.6 0.2 160);
-  --chart-3: oklch(0.65 0.22 40);
-  --chart-4: oklch(0.6 0.18 310);
-  --chart-5: oklch(0.55 0.2 200);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --border: oklch(0.9 0.012 85);
+  --input: oklch(0.9 0.012 85);
+  --ring: oklch(0.5 0.17 262 / 45%);
+  --radius: 0.75rem;
+
+  /* Notebook */
+  --paper: oklch(0.993 0.004 85);
+  --grid: oklch(0.5 0.08 240 / 7%);
+  --ink: oklch(0.3 0.06 262);
+  --ink-soft: oklch(0.52 0.03 260);
+  --highlight: oklch(0.93 0.13 100);
+  --highlight-ink: oklch(0.32 0.07 110);
+  --var-ink: oklch(0.45 0.16 262);
+  --fn-ink: oklch(0.5 0.15 320);
+  --num-ink: oklch(0.42 0.14 250);
+  --error-bg: oklch(0.95 0.04 28);
+  --error-ink: oklch(0.5 0.17 28);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 .dark {
-  --background: oklch(0.12 0.015 250);
-  --foreground: oklch(0.94 0.005 240);
-  --card: oklch(0.16 0.018 250);
-  --card-foreground: oklch(0.94 0.005 240);
-  --popover: oklch(0.16 0.018 250);
-  --popover-foreground: oklch(0.94 0.005 240);
-  --primary: oklch(0.65 0.22 250);
-  --primary-foreground: oklch(0.1 0.01 250);
-  --secondary: oklch(0.22 0.02 250);
-  --secondary-foreground: oklch(0.94 0.005 240);
-  --muted: oklch(0.22 0.02 250);
-  --muted-foreground: oklch(0.6 0.015 240);
-  --accent: oklch(0.25 0.02 200);
-  --accent-foreground: oklch(0.94 0.005 240);
-  --destructive: oklch(0.5 0.22 25);
-  --destructive-foreground: oklch(0.98 0 0);
-  --border: oklch(0.28 0.02 250);
-  --input: oklch(0.22 0.02 250);
-  --ring: oklch(0.65 0.22 250);
-  --chart-1: oklch(0.65 0.22 250);
-  --chart-2: oklch(0.68 0.2 160);
-  --chart-3: oklch(0.7 0.22 40);
-  --chart-4: oklch(0.68 0.18 310);
-  --chart-5: oklch(0.62 0.2 200);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(0.269 0 0);
-  --sidebar-ring: oklch(0.439 0 0);
+  --background: oklch(0.17 0.012 260);
+  --foreground: oklch(0.93 0.008 85);
+  --card: oklch(0.205 0.014 260);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.22 0.015 260);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.74 0.13 262);
+  --primary-foreground: oklch(0.18 0.02 260);
+  --secondary: oklch(0.26 0.014 260);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.26 0.014 260);
+  --muted-foreground: oklch(0.68 0.015 260);
+  --accent: oklch(0.27 0.016 260);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.66 0.17 28);
+  --border: oklch(0.3 0.014 260);
+  --input: oklch(0.3 0.014 260);
+  --ring: oklch(0.74 0.13 262 / 45%);
+
+  --paper: oklch(0.205 0.014 260);
+  --grid: oklch(0.8 0.05 240 / 5%);
+  --ink: oklch(0.9 0.02 250);
+  --ink-soft: oklch(0.68 0.02 260);
+  --highlight: oklch(0.42 0.09 105);
+  --highlight-ink: oklch(0.95 0.08 105);
+  --var-ink: oklch(0.8 0.11 262);
+  --fn-ink: oklch(0.8 0.11 320);
+  --num-ink: oklch(0.82 0.1 230);
+  --error-bg: oklch(0.32 0.07 28);
+  --error-ink: oklch(0.85 0.09 35);
 }
 
 @theme inline {
-  --font-sans: "Geist", "Geist Fallback";
-  --font-mono: "Geist Mono", "Geist Mono Fallback";
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -98,274 +103,278 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-highlight: var(--highlight);
+  --color-highlight-ink: var(--highlight-ink);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "ss01", "cv11";
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
   }
 }
 
-/* Calca Editor Styles */
-.calca-editor {
-  @apply font-mono text-sm leading-loose;
+/* Press feedback for anything pressable */
+.press {
+  transition: transform 140ms var(--ease-out), background-color 150ms ease, color 150ms ease;
+}
+.press:active {
+  transform: scale(0.97);
 }
 
-.calca-editor p {
-  @apply my-0.5;
+/* ───────────────────────── Paper ───────────────────────── */
+
+.np-sheet {
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
 }
 
-.calca-editor strong {
-  @apply font-bold text-foreground;
-}
-
-/* Scrubbable Numbers */
-.calca-scrubbable {
-  @apply relative cursor-ew-resize rounded px-0.5 font-medium text-primary transition-all underline decoration-dashed underline-offset-4 decoration-primary/30 hover:decoration-primary hover:bg-primary/5;
-}
-
-.calca-scrubbable:active {
-  @apply bg-primary/10 cursor-grabbing decoration-solid;
-}
-
-/* Arrow operator highlight */
-.calca-arrow {
-  @apply text-muted-foreground/70 font-bold mx-1 select-none;
+.np-editor .np-paper {
   font-family: var(--font-mono);
+  font-size: 15.5px;
+  line-height: 32px;
+  color: var(--ink);
+  outline: none;
+  min-height: 60vh;
+  padding-bottom: 40vh;
+  caret-color: var(--primary);
+  font-variant-ligatures: none;
+  tab-size: 2;
 }
 
-.calca-arrow-error {
-  @apply text-destructive font-bold mx-1;
-  font-family: var(--font-mono);
+.np-editor .np-paper p {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
-.ProseMirror p {
-  position: relative;
+/* Headings and notes */
+.np-editor .np-paper .np-heading {
+  font-family: var(--font-display);
+  font-size: 30px;
+  line-height: 48px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+  margin-bottom: 6px;
+  font-variation-settings: "SOFT" 60, "opsz" 72;
+}
+.np-editor .np-paper .np-subheading {
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 36px;
+  font-weight: 560;
+  color: var(--foreground);
+  margin-top: 12px;
+  font-variation-settings: "SOFT" 60;
+}
+.np-editor .np-paper .np-note {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 24px;
+  padding: 4px 0;
+  color: var(--ink-soft);
 }
 
-.ProseMirror p:hover {
-  background-color: var(--muted) / 0.05;
+/* `#`, `##`, `//` stay editable but step back */
+.np-marker {
+  opacity: 0.28;
+  font-weight: 400;
 }
 
-/* Presentation Mode */
-.presentation-mode .ProseMirror p:not(:has(.calca-result)):not(:has(.calca-arrow)):not(:has(.calca-scrubbable)) {
-  display: none;
+/* Tokens */
+.np-var { color: var(--var-ink); font-weight: 600; }
+.np-fn { color: var(--fn-ink); font-weight: 600; }
+.np-arrow { color: var(--ink-soft); opacity: 0.7; }
+
+.np-num {
+  color: var(--num-ink);
+  cursor: ew-resize;
+  border-radius: 4px;
+  text-decoration: underline dotted;
+  text-decoration-color: color-mix(in oklch, var(--num-ink) 45%, transparent);
+  text-underline-offset: 5px;
+  touch-action: none;
+  /* Bigger hit target without shifting text */
+  padding: 4px 3px;
+  margin: -4px -3px;
+  transition: background-color 120ms ease;
 }
-
-.presentation-mode .ProseMirror p {
-  border: none !important;
-  background: none !important;
-}
-
-.presentation-mode .calca-arrow {
-  opacity: 0;
-  width: 0;
-  display: inline-block;
-}
-
-/* Custom Result Badges */
-.calca-result {
-  @apply inline-flex h-6 items-center px-2.5 bg-primary/10 text-primary border border-primary/20 rounded-md text-xs font-mono font-bold select-all tabular-nums shadow-sm transition-all hover:bg-primary/15 hover:border-primary/30;
-  min-width: 1.5rem;
-  justify-content: center;
-}
-
-/* Error badge */
-.calca-error {
-  @apply inline-flex items-center ml-1 px-2 py-0.5 bg-destructive/10 text-destructive border border-destructive/20 rounded-md text-xs font-medium select-text;
-}
-
-/* Copy button */
-.calca-copy-btn {
-  @apply inline-flex items-center justify-center w-5 h-5 ml-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors;
-}
-
-/* Steps button */
-.calca-steps-btn {
-  @apply inline-flex items-center justify-center w-5 h-5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors;
-}
-
-/* Graph button */
-.calca-graph-btn {
-  @apply inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-md bg-chart-2/10 text-chart-2 hover:bg-chart-2/20 border border-chart-2/20 transition-colors text-[10px] font-bold uppercase tracking-wider ml-2;
-}
-
-/* Selection */
-.calca-editor ::selection {
-  @apply bg-primary/20;
-}
-
-/* Focus ring for accessibility */
-.calca-editor:focus-visible {
-  @apply ring-2 ring-ring ring-offset-2 ring-offset-background;
-}
-
-/* Scrollbar styling */
-.calca-editor::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-.calca-editor::-webkit-scrollbar-track {
-  @apply bg-transparent;
-}
-
-.calca-editor::-webkit-scrollbar-thumb {
-  @apply bg-border rounded-full;
-}
-
-.calca-editor::-webkit-scrollbar-thumb:hover {
-  @apply bg-muted-foreground/30;
-}
-
-/* Mobile optimizations */
-@media (max-width: 640px) {
-  .calca-editor {
-    @apply text-sm leading-relaxed p-4;
-  }
-
-  .calca-result {
-    @apply text-xs px-2 py-0.5;
+@media (hover: hover) and (pointer: fine) {
+  .np-num:hover {
+    background: color-mix(in oklch, var(--num-ink) 12%, transparent);
   }
 }
+body.np-scrubbing,
+body.np-scrubbing * {
+  cursor: ew-resize !important;
+  user-select: none;
+}
 
-/* Print styles */
-@media print {
-  .calca-editor {
-    @apply text-black bg-white;
+/* Answers — a highlighter stroke. Click to unfold the work. */
+.np-answer {
+  all: unset;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-left: 10px;
+  user-select: none;
+  white-space: nowrap;
+}
+button.np-answer {
+  cursor: pointer;
+}
+.np-answer-value {
+  font-weight: 650;
+  color: var(--highlight-ink);
+  padding: 2px 8px;
+  border-radius: 5px;
+  background:
+    linear-gradient(100deg, transparent 0 1.5%, var(--highlight) 3% 97%, transparent 98.5%)
+    no-repeat center / 100% 80%;
+  transition: background-size 160ms var(--ease-out), box-shadow 160ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  button.np-answer:hover .np-answer-value {
+    background-size: 100% 100%;
   }
-
-  .calca-result {
-    @apply bg-gray-100 text-black border border-gray-300;
-  }
+}
+button.np-answer:focus-visible .np-answer-value,
+button.np-answer[aria-expanded="true"] .np-answer-value {
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--highlight-ink) 35%, transparent);
+}
+.np-answer-error .np-answer-value {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--error-ink);
+  background: var(--error-bg);
+}
+.np-answer-hint {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--ink-soft);
+  white-space: normal;
 }
 
-/* Fenced code / Starlark cells */
-.calca-editor pre {
-  background: hsl(var(--muted) / 0.5);
-  border: 1px solid hsl(var(--border));
-  border-radius: 0.5rem;
-  padding: 0.75rem 1rem;
-  margin: 0.5rem 0;
-  overflow-x: auto;
-  font-size: 0.9em;
+/* Show your work — unfolds under the line, aligned on "=" */
+.np-work {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  margin: 0 0 4px 18px;
+  padding: 4px 0 4px 14px;
+  border-left: 2px solid var(--highlight);
+  font-size: 14.5px;
+  line-height: 28px;
+  color: var(--ink-soft);
+  user-select: text;
+  animation: np-unfold 180ms var(--ease-out);
 }
-.calca-editor pre::before {
-  content: attr(data-language);
-  display: block;
-  font-size: 0.65rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  opacity: 0.5;
-  margin-bottom: 0.35rem;
+.np-work-row {
+  display: contents;
 }
-.calca-editor code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+.np-work-lhs {
+  text-align: right;
+  white-space: nowrap;
 }
-
-/* MathPad product spine (plan 001) */
-:root {
-  --mathpad-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+.np-work-final {
+  color: var(--ink);
+  font-weight: 650;
 }
-
-.calca-result {
-  animation: mathpad-result-in 140ms var(--mathpad-ease-out) both;
-}
-
-@keyframes mathpad-result-in {
+@keyframes np-unfold {
   from {
     opacity: 0;
-    transform: translateY(2px);
+    transform: translateY(-4px);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+}
+
+/* Placeholder (TipTap) */
+.np-editor .np-paper p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--ink-soft);
+  opacity: 0.6;
+  float: left;
+  height: 0;
+  pointer-events: none;
+  white-space: pre;
+}
+
+@media (max-width: 640px) {
+  .np-editor .np-paper {
+    font-size: 15px;
+    line-height: 34px;
+  }
+  .np-editor .np-paper .np-heading {
+    font-size: 26px;
+    line-height: 42px;
+  }
+  .np-answer {
+    white-space: normal;
+  }
+  .np-answer-hint {
+    display: block;
+    width: 100%;
+  }
+}
+
+/* ───────────────────────── Print ───────────────────────── */
+
+@media print {
+  @page {
+    margin: 18mm 16mm;
+  }
+  body {
+    background: white !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .np-sheet {
+    background: none !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+  .np-print-root {
+    padding: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+  }
+  .np-num {
+    text-decoration: none;
+  }
+  .np-answer-value {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .calca-result {
+  .press:active {
+    transform: none;
+  }
+  .np-work {
     animation: none;
   }
-}
-
-.calca-editor:focus-visible,
-.calca-editor .ProseMirror:focus {
-  outline: 2px solid hsl(var(--primary) / 0.35);
-  outline-offset: 2px;
-}
-
-.calca-scrubbable {
-  cursor: ew-resize;
-}
-
-/* Award craft — paper feel */
-.mathpad-paper .calca-editor,
-.mathpad-paper .ProseMirror {
-  font-feature-settings: "ss01" on, "kern" on;
-  letter-spacing: -0.01em;
-}
-
-.mathpad-paper .ProseMirror p {
-  margin: 0.15em 0;
-}
-
-.mathpad-paper .calca-result {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  box-shadow: 0 1px 0 hsl(var(--foreground) / 0.06);
-}
-
-.mathpad-paper .rounded-2xl.border {
-  border-color: hsl(var(--border) / 0.9);
-}
-
-.demo-focus .sidebar-chrome,
-.demo-focus [data-advanced-panel] {
-  /* reserved */
-}
-
-/* Demo-first: hide advanced toolbar icons unless .show-advanced */
-.mathpad-paper:not(.show-advanced) [data-advanced-only] {
-  display: none !important;
-}
-
-/* Presentation: maximize paper */
-.presentation-mode .mathpad-paper,
-.presentation-mode.mathpad-paper {
-  max-width: 56rem;
-}
-.presentation-mode .calca-editor,
-.presentation-mode .ProseMirror {
-  min-height: 70vh;
-  padding: 2.5rem 2rem !important;
-  font-size: 1.05em;
-}
-.presentation-mode .border-b.bg-muted\/20 {
-  opacity: 0.92;
-}
-
-/* Quieter kbd chips */
-.mathpad-paper kbd {
-  opacity: 0.75;
 }

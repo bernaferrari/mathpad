@@ -1,0 +1,109 @@
+"use client"
+
+import {
+  BookOpen,
+  Copy,
+  Download,
+  FileText,
+  LayoutGrid,
+  LineChart,
+  Link2,
+  Moon,
+  Plus,
+  Printer,
+  Variable,
+} from "lucide-react"
+import type { Notebook } from "@/lib/notebook/storage"
+import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandShortcut,
+} from "@/components/ui/command"
+
+export type CommandAction =
+  | "new"
+  | "templates"
+  | "share"
+  | "copy"
+  | "download"
+  | "print"
+  | "values"
+  | "graph"
+  | "cheatsheet"
+  | "theme"
+
+const ACTIONS: { group: string; items: { id: CommandAction; label: string; icon: typeof Plus; hint?: string }[] }[] = [
+  {
+    group: "Notebook",
+    items: [
+      { id: "new", label: "New notebook", icon: Plus },
+      { id: "templates", label: "Start from a template", icon: LayoutGrid },
+    ],
+  },
+  {
+    group: "Share & export",
+    items: [
+      { id: "share", label: "Copy share link", icon: Link2 },
+      { id: "copy", label: "Copy with answers", icon: Copy },
+      { id: "download", label: "Download as text", icon: Download },
+      { id: "print", label: "Print or save as PDF (with work)", icon: Printer, hint: "⌘P" },
+    ],
+  },
+  {
+    group: "View",
+    items: [
+      { id: "values", label: "Show values", icon: Variable },
+      { id: "graph", label: "Show graph", icon: LineChart },
+      { id: "cheatsheet", label: "Open cheatsheet", icon: BookOpen },
+      { id: "theme", label: "Toggle dark mode", icon: Moon },
+    ],
+  },
+]
+
+interface Props {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  notebooks: Notebook[]
+  onAction: (action: CommandAction) => void
+  onOpenNotebook: (id: string) => void
+}
+
+export function CommandMenu({ open, onOpenChange, notebooks, onAction, onOpenNotebook }: Props) {
+  const run = (fn: () => void) => {
+    onOpenChange(false)
+    fn()
+  }
+  return (
+    <CommandDialog open={open} onOpenChange={onOpenChange} title="Commands" description="Search commands and notebooks">
+      <CommandInput placeholder="Type a command or notebook name…" />
+      <CommandList>
+        <CommandEmpty>Nothing found.</CommandEmpty>
+        {ACTIONS.map((g) => (
+          <CommandGroup key={g.group} heading={g.group}>
+            {g.items.map(({ id, label, icon: Icon, hint }) => (
+              <CommandItem key={id} onSelect={() => run(() => onAction(id))}>
+                <Icon />
+                {label}
+                {hint && <CommandShortcut>{hint}</CommandShortcut>}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ))}
+        {notebooks.length > 0 && (
+          <CommandGroup heading="Open notebook">
+            {notebooks.map((n) => (
+              <CommandItem key={n.id} value={`notebook ${n.title} ${n.id}`} onSelect={() => run(() => onOpenNotebook(n.id))}>
+                <FileText />
+                {n.title}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+      </CommandList>
+    </CommandDialog>
+  )
+}

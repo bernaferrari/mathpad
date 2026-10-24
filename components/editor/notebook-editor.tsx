@@ -1,0 +1,138 @@
+"use client"
+
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react"
+import { EditorContent, useEditor, type Editor } from "@tiptap/react"
+import Document from "@tiptap/extension-document"
+import Paragraph from "@tiptap/extension-paragraph"
+import Text from "@tiptap/extension-text"
+import { Placeholder, UndoRedo } from "@tiptap/extensions"
+import type { JSONContent } from "@tiptap/core"
+import { MathExtension, setShowAllWork, type NotebookSnapshot } from "./math-extension"
+
+export function textToDoc(text: string): JSONContent {
+  return {
+    type: "doc",
+    content: text.split("\n").map((line) => ({
+      type: "paragraph",
+      ...(line ? { content: [{ type: "text", text: line }] } : {}),
+    })),
+  }
+}
+
+export function docToText(editor: Editor): string {
+  const lines: string[] = []
+  editor.state.doc.forEach((node) => lines.push(node.textContent))
+  return lines.join("\n")
+}
+
+export interface NotebookEditorHandle {
+  focus: () => void
+  /** Insert lines after the caret's line (used by the cheatsheet). */
+  insertLines: (text: string) => void
+  /** Insert text at the caret (mobile math keys). */
+  insertText: (text: string, caretOffset?: number) => void
+  /** Unfold the work under every answer (used for printing). */
+  showAllWork: (show: boolean) => void
+  getText: () => string
+}
+
+interface Props {
+  /** Changing `docKey` swaps the whole document (new notebook). */
+  docKey: string
+  initialText: string
+  onChange: (text: string) => void
+  onEvaluate: (snapshot: NotebookSnapshot) => void
+}
+
+export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
+  function NotebookEditor({ docKey, initialText, onChange, onEvaluate }, ref) {
+    // Callbacks change every render; the editor reads them through refs.
+    const onChangeRef = useRef(onChange)
+    const onEvaluateRef = useRef(onEvaluate)
+    onChangeRef.current = onChange
+    onEvaluateRef.current = onEvaluate
+
+    const editor = useEditor({
+      immediatelyRender: false,
+      extensions: [
+        Document,
+        Paragraph,
+        Text,
+        UndoRedo,
+        Placeholder.configure({
+          placeholder: ({ editor }) =>
+            editor.isEmpty ? "Start with something like  x = 5  then  x * 2 =>" : "",
+        }),
+        MathExtension.configure({
+          onEvaluate: (snapshot) => onEvaluateRef.current(snapshot),
+        }),
+      ],
+      content: textToDoc(initialText),
+      editorProps: {
+        attributes: {
+          class: "np-paper",
+          spellcheck: "false",
+          autocapitalize: "off",
+          autocorrect: "off",
+          "aria-label": "Notebook",
+        },
+      },
+      onUpdate: ({ editor }) => onChangeRef.current(docToText(editor)),
+    })
+
+    // Swap content when a different notebook is opened.
+    const loadedKey = useRef(docKey)
+    useEffect(() => {
+      if (!editor || loadedKey.current === docKey) return
+      loadedKey.current = docKey
+      editor.commands.setContent(textToDoc(initialText), { emitUpdate: false })
+      editor.commands.focus("end")
+    }, [editor, docKey, initialText])
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        focus: () => editor?.commands.focus(),
+        getText: () => (editor ? docToText(editor) : initialText),
+        showAllWork: (show: boolean) => {
+          if (editor) setShowAllWork(editor.view, show)
+        },
+        insertText: (text: string, caretOffset = 0) => {
+          if (!editor) return
+          // Raw insertText: insertContent would parse HTML and trim the spaces.
+          editor
+            .chain()
+            .focus()
+            .command(({ tr }) => {
+              tr.insertText(text)
+              return true
+            })
+            .run()
+          if (caretOffset) {
+            editor.commands.setTextSelection(editor.state.selection.from + caretOffset)
+          }
+        },
+        insertLines: (text: string) => {
+          if (!editor) return
+          const { $from } = editor.state.selection
+          const lineEnd = $from.after(1)
+          const current = $from.parent.textContent
+          const nodes = textToDoc(text).content ?? []
+          if (current.trim() === "") {
+            // Replace the empty line the caret is on.
+            editor
+              .chain()
+              .focus()
+              .insertContentAt({ from: $from.before(1), to: lineEnd }, nodes)
+              .run()
+          } else {
+            editor.chain().focus().insertContentAt(lineEnd, nodes).run()
+          }
+        },
+      }),
+      [editor, initialText],
+    )
+
+    return <EditorContent editor={editor} className="np-editor" />
+  },
+)

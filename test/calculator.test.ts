@@ -62,7 +62,8 @@ describe("Calculator Parser", () => {
     const res1 = evaluateExpression("10% of 50");
     expect(res1.value).toBe(5);
 
+    // Soulver semantics: "50 + 10%" means 50 plus 10% of 50
     const res2 = evaluateExpression("50 + 10%");
-    expect(res2.value).toBe(50.1);
+    expect(res2.value).toBe(55);
   });
 });

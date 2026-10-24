@@ -1,74 +1,79 @@
 # MathPad
 
-**Live math on paper** — Calca-inspired notebook built with TipTap on the web.
+**A math notebook that shows its work.** Write math the way you would on paper,
+end a line with `=>`, and see the answer — then click it to see *how*.
 
-Type variables and expressions; end a line with `=>` for an inline result. Drag highlighted numbers to scrub.
+```
+price = 12.50
+qty = 4
+total = price * qty => 50
+        └ price × qty = 12.5 × 4 = 50
+```
 
-> **Product surface for demos and awards: the web app.**  
-> `mathpad_mobile/` is a **preview companion** (subset of the Native engine), not full feature parity. Prefer `pnpm test` for CI; use `pnpm test:mobile-goldens` when changing Dart math.
+Free, open source, private (notebooks never leave your device unless you share
+a link), and it works offline.
 
-## Award demo
+## Why another calculator notebook?
 
-See [DEMO.md](./DEMO.md) for a 45s silent screen-recording script. Use **Advanced** only if you need engine/sync; default UI is paper-first.
+MathPad is inspired by [Calca](http://calca.io), which proved that a text
+document can be a great calculator. Calca is a tool for people who already know
+the math. MathPad is built for people who are **learning** it, so it follows
+three rules:
 
-## Quick start (web)
+1. **Paper first.** A notebook is just lines: `# headings`, `// notes`, `x = 5`,
+   `x * 2 =>`. No cells, no syntax to set up. What you'd write on paper works.
+2. **Answers show their work.** Every answer unfolds into the formula, the
+   formula with the numbers plugged in, and the result. Printing a notebook
+   prints the working, so it can be handed in.
+3. **Never confidently wrong.** If MathPad isn't sure, it says so — kindly, with
+   a hint (`“accel” isn’t defined yet — give it a value on a line above`).
+   Units are checked; `5 km + 3 kg` is an error, not a number.
+
+And one habit it encourages: **ask “what if?”** Drag any number and watch every
+answer that depends on it move.
+
+## Features
+
+- Live answers with `=>`, variables, functions, lists and statistics
+- Units and conversions (`5 km in miles`, `100 km / 2 hr`, `68 F in C`)
+- Percent the way people say it (`150 + 10%`, `20% of 150`)
+- `solve("x^2 - 9 = 0")`, derivatives, integrals
+- Click an answer for step-by-step working; print with all work shown
+- Graph any function you define
+- Starter notebooks for physics, statistics, algebra, geometry, chemistry, money
+- Cheatsheet with one-click examples
+- Share a notebook as a link — the whole notebook lives in the URL fragment,
+  so nothing is uploaded
+- Works on phones (with a math key row), dark mode, offline
+
+See [docs/LANGUAGE.md](./docs/LANGUAGE.md) for everything MathPad understands.
+
+## Develop
 
 ```bash
 pnpm install
-pnpm dev
-```
-
-Open [http://localhost:3000](http://localhost:3000).
-
-### 30-second wow
-
-1. Open the welcome notebook (first visit seeds it automatically).
-2. Change `qty` or drag a scrubbable number.
-3. Add a line: `mean([1, 2, 3, 4]) =>`
-4. Type `/` for inserts; optional **Starlark** code block for script cells.
-5. Export **.mathpad** or sync with the cloud icon if Turso is configured.
-
-```bash
-pnpm test                 # vitest (native goldens + Starlark WASM + export)
-pnpm test:mobile-goldens  # Dart VM goldens (no Flutter UI)
-pnpm build:starlark       # rebuild Starlark WASM (rustc + wasm-pack)
+pnpm dev      # http://localhost:3000
+pnpm test     # engine golden tests + notebook tests
+pnpm lint     # typecheck
 pnpm build
 ```
 
-### Persistence
+| Path | What lives there |
+|---|---|
+| `lib/calculator.ts` | The math engine: parser, units, functions |
+| `lib/math-engine.ts` | Evaluates a notebook line by line (incremental) |
+| `lib/notebook/` | Formatting, show-your-work, storage, sharing, templates, cheatsheet |
+| `components/editor/` | TipTap editor and the decorations that draw answers |
+| `components/app/` | App shell: notebooks, side panel, graph, commands |
+| `test/` | Golden tests — every template and cheatsheet example must evaluate |
 
-| Mode | Store |
-|------|--------|
-| Default | Browser library (`lib/documents/local-store.ts`) |
-| Optional remote | Turso/libSQL via `app/actions/documents.ts` — requires auth session (`lib/auth/session.ts`). Set `MATHPAD_ALLOW_ANON=1` for **local dev only**. See `.env.example`. |
+Engine changes need a golden test (`test/golden_*.test.ts`) — a wrong answer is
+the worst bug MathPad can have.
 
-Hosted multi-user **must not** rely on anon alone — documents are scoped by `user_id`.
-
-## Engines
-
-- **Native (Calca)** — default; `lib/calculator.ts` (façade also `@/lib/math` re-exports).
-- **Starlark (WASM)** — optional toolbar mode + fenced `starlark` code blocks. See [docs/LANGUAGE.md](./docs/LANGUAGE.md).
-
-## Mobile preview
-
-```bash
-cd mathpad_mobile
-flutter pub get && flutter run   # UI (SDK must match project)
-dart run tool/run_goldens.dart   # engine goldens (recommended)
-```
-
-## Repo map
-
-| Path | Role |
-|------|------|
-| `components/calca-editor.tsx` | Web shell |
-| `lib/calculator.ts` / `lib/math-engine.ts` | Native evaluation |
-| `lib/starlark/` | Starlark WASM |
-| `lib/documents/` | Local library + export/import + sync |
-| `plans/` | Advisor implementation plans |
-| `mathpad_mobile/` | Flutter preview |
-| `go-starlark-wasm/` | Size benchmark only (not shipped) |
+`mathpad_mobile/` is an early Flutter experiment and is not maintained
+alongside the web app.
 
 ## License
 
-See repository / upstream templates as applicable.
+No license has been chosen yet. Add a `LICENSE` file before publishing
+(MIT is a common choice for projects like this).

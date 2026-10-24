@@ -24,8 +24,6 @@ describe("MathEngine incremental cache", () => {
   it("reuses prefix variables when only a suffix line changes", () => {
     const engine = new MathEngine({
       showSteps: false,
-      normalizeToSI: false,
-      engine: "native",
     })
     const d1 = fakeDoc(["x = 10", "y = x * 2 =>"])
     const r1 = engine.process(d1)
@@ -33,8 +31,6 @@ describe("MathEngine incremental cache", () => {
 
     const engine2 = new MathEngine({
       showSteps: false,
-      normalizeToSI: false,
-      engine: "native",
     })
     const d2 = fakeDoc(["x = 10", "y = x * 3 =>"])
     const r2 = engine2.process(d2, r1.cache)
@@ -47,15 +43,11 @@ describe("MathEngine incremental cache", () => {
   it("returns same snapshot when fullText unchanged", () => {
     const engine = new MathEngine({
       showSteps: false,
-      normalizeToSI: false,
-      engine: "native",
     })
     const d = fakeDoc(["a = 1", "b = a + 1 =>"])
     const r1 = engine.process(d)
     const engine2 = new MathEngine({
       showSteps: false,
-      normalizeToSI: false,
-      engine: "native",
     })
     const r2 = engine2.process(d, r1.cache)
     expect(r2.cache).toBe(r1.cache)

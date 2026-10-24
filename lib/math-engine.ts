@@ -1,4 +1,5 @@
 import {
+  applyAssignmentOperator,
   evaluateExpression,
   parseFunctionDefinition,
   parseFunctionHeader,
@@ -8,18 +9,8 @@ import type {
   CustomFunctionDefinition,
   EvaluationResult,
 } from "@/lib/calculator"
-import {
-  evaluateLineStarlark,
-  type MathEngineKind,
-} from "@/lib/starlark/engine"
-
-export type { MathEngineKind }
-
 export interface MathEngineOptions {
   showSteps: boolean
-  normalizeToSI: boolean
-  /** `native` = Calca TS engine; `starlark` = starlark-rust via WASM. */
-  engine?: MathEngineKind
 }
 
 export interface ProcessedDocument {
@@ -32,7 +23,6 @@ export interface ProcessedDocument {
 
 /** Persisted across keystrokes on TipTap extension.storage for incremental eval. */
 export interface MathEngineCache {
-  engine?: MathEngineKind
   showSteps?: boolean
   lineKeys: string[]
   /** Snapshot of variables *after* processing line index i (inclusive). */
@@ -46,7 +36,7 @@ export interface MathEngineCache {
 type WorkItem = {
   pos: number
   key: string
-  kind: "para" | "starlark-cell" | "skip"
+  kind: "para" | "skip"
   text: string
 }
 
@@ -70,7 +60,7 @@ function humanError(error: unknown): string {
  * Collect top-to-bottom work items from a ProseMirror doc.
  */
 export function collectWorkItems(doc: {
-  descendants: (f: (node: { type: { name: string }; textContent: string; attrs?: Record<string, string> }, pos: number) => void) => void
+  descendants: (f: (node: { type: { name: string }; textContent: string }, pos: number) => void) => void
 }): WorkItem[] {
   const items: WorkItem[] = []
   const functionLines = new Set<number>()
@@ -100,21 +90,7 @@ export function collectWorkItems(doc: {
   })
 
   // Pass B: work list
-  let multi: { name: string; params: string[]; body: string[] } | null = null
   doc.descendants((node, pos) => {
-    if (node.type.name === "codeBlock" || node.type.name === "code_block") {
-      const lang = (node.attrs?.language || node.attrs?.lang || "").toLowerCase()
-      const text = node.textContent
-      if (lang === "starlark" || lang === "star" || lang === "bzl") {
-        items.push({
-          pos,
-          key: lineKey("star", text, pos),
-          kind: "starlark-cell",
-          text,
-        })
-      }
-      return
-    }
     if (node.type.name !== "paragraph") return
     const text = node.textContent.trim()
     if (!text || text.startsWith("//") || text.startsWith("#")) {
@@ -157,7 +133,6 @@ export function collectWorkItems(doc: {
     })
   })
 
-  void multi
   return items
 }
 
@@ -168,11 +143,7 @@ export class MathEngine {
   private errors = new Map<number, string>()
 
   constructor(
-    private options: MathEngineOptions = {
-      showSteps: false,
-      normalizeToSI: false,
-      engine: "native",
-    },
+    private options: MathEngineOptions = { showSteps: false },
   ) {}
 
   /**
@@ -183,14 +154,12 @@ export class MathEngine {
     doc: any,
     cache?: MathEngineCache | null,
   ): { doc: ProcessedDocument; cache: MathEngineCache } {
-    const useStarlark = this.options.engine === "starlark"
     const fullText = typeof doc.textContent === "string" ? doc.textContent : ""
 
     // Fast path: identical document text + options
     if (
       cache &&
       cache.fullText === fullText &&
-      cache.engine === this.options.engine &&
       cache.showSteps === this.options.showSteps
     ) {
       this.variables = cloneVars(
@@ -215,19 +184,13 @@ export class MathEngine {
     this.errors = new Map()
 
     // Always hoist functions (cheap; definitions rare)
-    if (!useStarlark) {
-      this.hoistFunctions(doc)
-    }
+    this.hoistFunctions(doc)
 
     const items = collectWorkItems(doc)
     const keys = items.map((i) => i.key)
 
     let start = 0
-    const canIncrement =
-      cache &&
-      cache.engine === this.options.engine &&
-      cache.showSteps === this.options.showSteps &&
-      !useStarlark // starlark cells + line mode: full pass for simplicity
+    const canIncrement = cache && cache.showSteps === this.options.showSteps
 
     if (canIncrement && cache) {
       const n = Math.min(keys.length, cache.lineKeys.length)
@@ -255,12 +218,7 @@ export class MathEngine {
 
     for (let i = start; i < items.length; i++) {
       const item = items[i]
-      if (item.kind === "para") {
-        if (useStarlark) this.processStarlarkLine(item.text, item.pos)
-        else this.processNativeLine(item.text, item.pos)
-      } else if (item.kind === "starlark-cell") {
-        this.processStarlarkCell(item.text, item.pos)
-      }
+      if (item.kind === "para") this.processLine(item.text, item.pos)
       varSnapshots[i] = cloneVars(this.variables)
     }
 
@@ -275,7 +233,6 @@ export class MathEngine {
     for (const [k, v] of this.errors) errorsByPos[k] = v
 
     const nextCache: MathEngineCache = {
-      engine: this.options.engine,
       showSteps: this.options.showSteps,
       lineKeys: keys,
       varSnapshots,
@@ -343,54 +300,7 @@ export class MathEngine {
     })
   }
 
-  private processStarlarkCell(source: string, pos: number) {
-    const env = this.variables as Record<string, unknown>
-    let lastResult: EvaluationResult | undefined
-    let lastError: string | undefined
-    for (const line of source.split("\n")) {
-      const trimmed = line.trim()
-      if (!trimmed || trimmed.startsWith("#")) continue
-      try {
-        const { result } = evaluateLineStarlark(trimmed, env)
-        if (result) lastResult = result
-        lastError = undefined
-      } catch (error) {
-        lastError =
-          error instanceof Error ? error.message : "Starlark cell error"
-      }
-    }
-    for (const [k, v] of Object.entries(env)) {
-      if (typeof v === "number" || Array.isArray(v)) {
-        this.variables[k] = v as number | number[]
-      } else if (typeof v === "boolean") {
-        this.variables[k] = v ? 1 : 0
-      }
-    }
-    if (lastError) this.errors.set(pos, lastError)
-    else if (lastResult) this.results.set(pos, lastResult)
-  }
-
-  private processStarlarkLine(text: string, pos: number) {
-    const arrowIndex = text.indexOf("=>")
-    try {
-      const env = this.variables as Record<string, unknown>
-      const { result } = evaluateLineStarlark(text, env)
-      for (const [k, v] of Object.entries(env)) {
-        if (typeof v === "number" || Array.isArray(v)) {
-          this.variables[k] = v as number | number[]
-        } else if (typeof v === "boolean") {
-          this.variables[k] = v ? 1 : 0
-        }
-      }
-      if (arrowIndex !== -1 && result) {
-        this.results.set(pos, result)
-      }
-    } catch (error) {
-      this.errors.set(pos, humanError(error))
-    }
-  }
-
-  private processNativeLine(text: string, pos: number) {
+  private processLine(text: string, pos: number) {
     const arrowIndex = text.indexOf("=>")
     const assignmentPart =
       arrowIndex === -1 ? text : text.slice(0, arrowIndex).trim()
@@ -410,9 +320,10 @@ export class MathEngine {
           false,
           this.functions,
         )
-        this.variables[varName] = result.value
-      } catch {
-        // ignore input widget errors
+        if (result.type === "error") failedAssignment = result
+        else this.variables[varName] = result.value
+      } catch (error) {
+        failedAssignment = { type: "error", value: humanError(error) }
       }
     } else {
       const assignment = parseVariableAssignment(
@@ -425,15 +336,22 @@ export class MathEngine {
         failedAssignment = assignment.result
       } else if (assignment) {
         const prevValue = this.variables[assignment.name]
-        this.variables[assignment.name] = this.applyOperator(
-          prevValue,
-          assignment.value,
-          assignment.operator,
-        )
+        try {
+          this.variables[assignment.name] = applyAssignmentOperator(
+            prevValue,
+            assignment.value,
+            assignment.operator,
+          )
+        } catch (error) {
+          failedAssignment = { type: "error", value: humanError(error) }
+        }
       }
     }
 
-    if (arrowIndex !== -1 && failedAssignment) {
+    if (failedAssignment && arrowIndex === -1) {
+      // No `=>` on this line: surface the failure on the line's error badge.
+      this.errors.set(pos, humanError(String(failedAssignment.value)))
+    } else if (arrowIndex !== -1 && failedAssignment) {
       this.results.set(pos, failedAssignment)
     } else if (arrowIndex !== -1) {
       const expression = text.slice(0, arrowIndex).trim()
@@ -454,24 +372,6 @@ export class MathEngine {
       } catch (error) {
         this.errors.set(pos, humanError(error))
       }
-    }
-  }
-
-  private applyOperator(prev: any, next: any, op: string): any {
-    if (op === "=" || op === ":") return next
-    const p = typeof prev === "number" ? prev : 0
-    const n = typeof next === "number" ? next : 0
-    switch (op) {
-      case "+=":
-        return p + n
-      case "-=":
-        return p - n
-      case "*=":
-        return p * n
-      case "/=":
-        return n === 0 ? p : p / n
-      default:
-        return next
     }
   }
 }

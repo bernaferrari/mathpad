@@ -2,10 +2,13 @@
 // FROZEN SURFACE (see lib/CALCULATOR_OWNED.md)
 // Canonical Native Calca engine. Prefer UI/templates/math-engine changes.
 // Product imports: @/lib/calculator or @/lib/math (re-exports).
+//
+// Correctness contract (test/golden_*.test.ts): the engine never returns a
+// confidently wrong answer. Anything it cannot evaluate correctly throws an
+// Error with a student-friendly message, surfaced as `type: "error"`.
 // =============================================================================
-// Ultimate math expression evaluator with units, arrays, objects, dates, natural language, and step-by-step
 
-import { DataFrame } from "./dataframe";
+import { DataFrame, GroupedDataFrame } from "./dataframe";
 import * as Papa from "papaparse";
 import * as ss from "simple-statistics";
 import { Algebra, Step } from "./algebra";
@@ -23,7 +26,6 @@ class LRUCache<K, V> {
   get(key: K): V | undefined {
     const value = this.cache.get(key);
     if (value !== undefined) {
-      // Move to end (most recently used)
       this.cache.delete(key);
       this.cache.set(key, value);
     }
@@ -34,11 +36,8 @@ class LRUCache<K, V> {
     if (this.cache.has(key)) {
       this.cache.delete(key);
     } else if (this.cache.size >= this.maxSize) {
-      // Remove oldest (first) entry
       const firstKey = this.cache.keys().next().value;
-      if (firstKey !== undefined) {
-        this.cache.delete(firstKey);
-      }
+      if (firstKey !== undefined) this.cache.delete(firstKey);
     }
     this.cache.set(key, value);
   }
@@ -104,23 +103,17 @@ let DYNAMIC_UNITS: Record<
 > = {};
 let DYNAMIC_CONSTANTS: Record<string, number> = {};
 
-// Cleanup function to prevent memory bloat
 function cleanupDynamicRegistries() {
   const unitKeys = Object.keys(DYNAMIC_UNITS);
   const constKeys = Object.keys(DYNAMIC_CONSTANTS);
-
   if (unitKeys.length > MAX_DYNAMIC_ENTRIES) {
-    // Keep only the most recent entries
     const toKeep = unitKeys.slice(-MAX_DYNAMIC_ENTRIES / 2);
-    DYNAMIC_UNITS = Object.fromEntries(
-      toKeep.map((k) => [k, DYNAMIC_UNITS[k]])
-    );
+    DYNAMIC_UNITS = Object.fromEntries(toKeep.map((k) => [k, DYNAMIC_UNITS[k]]));
   }
-
   if (constKeys.length > MAX_DYNAMIC_ENTRIES) {
     const toKeep = constKeys.slice(-MAX_DYNAMIC_ENTRIES / 2);
     DYNAMIC_CONSTANTS = Object.fromEntries(
-      toKeep.map((k) => [k, DYNAMIC_CONSTANTS[k]])
+      toKeep.map((k) => [k, DYNAMIC_CONSTANTS[k]]),
     );
   }
 }
@@ -174,15 +167,30 @@ export const UNIT_CONVERSIONS: Record<
   mi: { factor: 1609.344, type: "length", base: "m" },
   ft: { factor: 0.3048, type: "length", base: "m" },
   in: { factor: 0.0254, type: "length", base: "m" },
+  yd: { factor: 0.9144, type: "length", base: "m" },
   kg: { factor: 1, type: "weight", base: "kg" },
   g: { factor: 0.001, type: "weight", base: "kg" },
-  lb: { factor: 0.453592, type: "weight", base: "kg" },
+  mg: { factor: 0.000001, type: "weight", base: "kg" },
+  lb: { factor: 0.45359237, type: "weight", base: "kg" },
+  oz: { factor: 0.028349523125, type: "weight", base: "kg" },
+  ms: { factor: 0.001, type: "time", base: "s" },
   s: { factor: 1, type: "time", base: "s" },
   min: { factor: 60, type: "time", base: "s" },
   hr: { factor: 3600, type: "time", base: "s" },
   day: { factor: 86400, type: "time", base: "s" },
+  week: { factor: 604800, type: "time", base: "s" },
+  month: { factor: 2629746, type: "time", base: "s" }, // 1/12 Gregorian year
+  year: { factor: 31556952, type: "time", base: "s" }, // Gregorian year
+  L: { factor: 1, type: "volume", base: "L" },
+  mL: { factor: 0.001, type: "volume", base: "L" },
+  gal: { factor: 3.785411784, type: "volume", base: "L" },
+  deg: { factor: Math.PI / 180, type: "angle", base: "rad" },
+  rad: { factor: 1, type: "angle", base: "rad" },
+  mph: { factor: 0.44704, type: "length/time", base: "m/s" },
+  knot: { factor: 1852 / 3600, type: "length/time", base: "m/s" },
   C: { factor: 1, type: "temperature", base: "C" },
   F: { factor: 1, type: "temperature", base: "F" },
+  K: { factor: 1, type: "temperature", base: "K" },
 };
 
 const EXCHANGE_RATES: Record<string, number> = {
@@ -202,31 +210,125 @@ const UNIT_ALIASES: Record<string, string> = {
   mile: "mi", miles: "mi",
   foot: "ft", feet: "ft",
   inch: "in", inches: "in",
+  yard: "yd", yards: "yd", yds: "yd",
   kilogram: "kg", kilograms: "kg", kgs: "kg",
   gram: "g", grams: "g",
+  milligram: "mg", milligrams: "mg",
   pound: "lb", pounds: "lb", lbs: "lb",
+  ounce: "oz", ounces: "oz",
+  millisecond: "ms", milliseconds: "ms",
   sec: "s", secs: "s", second: "s", seconds: "s",
   mins: "min", minute: "min", minutes: "min",
   h: "hr", hrs: "hr", hour: "hr", hours: "hr",
   days: "day",
+  wk: "week", wks: "week", weeks: "week",
+  months: "month",
+  yr: "year", yrs: "year", years: "year",
+  l: "L", liter: "L", liters: "L", litre: "L", litres: "L",
+  ml: "mL", milliliter: "mL", milliliters: "mL", millilitre: "mL", millilitres: "mL",
+  gallon: "gal", gallons: "gal",
+  degree: "deg", degrees: "deg",
+  radian: "rad", radians: "rad",
+  knots: "knot", kt: "knot",
+  kph: "km/hr", kmh: "km/hr",
   c: "C", celsius: "C",
   f: "F", fahrenheit: "F",
+  k: "K", kelvin: "K",
 };
 
 type UnitInfo = { factor: number; type: string; base: string };
 
-/** Resolve a unit name (case-insensitive, plural/spelled-out OK) or null. */
-function resolveUnit(name: string): UnitInfo | null {
+/** Canonical key for a simple (non-compound) unit name, or null. */
+function unitKey(name: string): string | null {
+  if (UNIT_CONVERSIONS[name]) return name;
   const nl = name.toLowerCase();
-  const key = UNIT_ALIASES[nl] ?? nl;
-  const info =
-    UNIT_CONVERSIONS[key] ??
-    UNIT_CONVERSIONS[key.toUpperCase()] ??
-    DYNAMIC_UNITS[nl];
-  if (info) return info;
+  const alias = UNIT_ALIASES[nl] ?? UNIT_ALIASES[name];
+  if (alias) return alias;
+  if (UNIT_CONVERSIONS[nl]) return nl;
+  if (UNIT_CONVERSIONS[name.toUpperCase()]) return name.toUpperCase();
+  return null;
+}
+
+/**
+ * Resolve a unit name (case-insensitive, plural/spelled-out OK, compound
+ * "a/b" OK) or null. Used for conversion targets and quantity unit strings.
+ */
+function resolveUnit(name: string): UnitInfo | null {
+  if (!name) return null;
+  if (name.includes("/")) {
+    const [a, b, ...rest] = name.split("/");
+    if (rest.length) return null;
+    const ia = resolveUnit(a.trim());
+    const ib = resolveUnit(b.trim());
+    if (!ia || !ib || ia.type.includes("/") || ib.type.includes("/")) return null;
+    if (ia.type === "temperature" || ib.type === "temperature") return null;
+    return {
+      factor: ia.factor / ib.factor,
+      type: `${ia.type}/${ib.type}`,
+      base: `${ia.base}/${ib.base}`,
+    };
+  }
+  const key = unitKey(name);
+  if (key) {
+    if (key.includes("/")) return resolveUnit(key);
+    return UNIT_CONVERSIONS[key];
+  }
+  const nl = name.toLowerCase();
+  if (DYNAMIC_UNITS[nl]) return DYNAMIC_UNITS[nl];
   if (EXCHANGE_RATES[nl])
     return { factor: 1 / EXCHANGE_RATES[nl], type: "currency", base: "usd" };
   return null;
+}
+
+/**
+ * Unit symbol as written in an expression (`5 km`, `10 C`, `3 usd`) → the
+ * unit string to store on the quantity, or null. Stricter than resolveUnit:
+ * single-letter lowercase aliases (c, f, k, l) are NOT units here, so `c`
+ * stays the speed of light. `h` is accepted (hours) only after a number.
+ */
+function expressionUnit(name: string, afterNumber: boolean): string | null {
+  if (name === "$") return "usd";
+  if (name === "€") return "eur";
+  if (name === "£") return "gbp";
+  if (UNIT_CONVERSIONS[name]) return name;
+  const nl = name.toLowerCase();
+  if (DYNAMIC_UNITS[nl]) return name;
+  if (EXCHANGE_RATES[nl]) return nl;
+  if (name.length > 1 && UNIT_ALIASES[nl]) return name;
+  if (name === "h" && afterNumber) return "h";
+  return null;
+}
+
+const TIME_CALENDAR_UNITS: Record<string, "day" | "week" | "month" | "year"> = {
+  day: "day",
+  week: "week",
+  month: "month",
+  year: "year",
+};
+
+function convertTemperature(val: number, from: string, to: string): number {
+  if (from === to) return val;
+  let c = val;
+  if (from === "F") c = ((val - 32) * 5) / 9;
+  else if (from === "K") c = val - 273.15;
+  if (to === "F") return (c * 9) / 5 + 32;
+  if (to === "K") return c + 273.15;
+  return c;
+}
+
+/** Convert `val fromUnit` into `toUnit`; throws for unknown/incompatible units. */
+function convertValue(val: number, fromUnit: string, toUnit: string): number {
+  const fromInfo = resolveUnit(fromUnit);
+  const toInfo = resolveUnit(toUnit);
+  if (!fromInfo) throw new Error(`Unknown unit: ${fromUnit}`);
+  if (!toInfo) throw new Error(`Unknown unit: ${toUnit}`);
+  if (fromInfo.type !== toInfo.type)
+    throw new Error(
+      `Cannot convert ${fromUnit} to ${toUnit} — they measure different things`,
+    );
+  if (fromInfo.type === "temperature")
+    return convertTemperature(val, fromInfo.base, toInfo.base);
+  return (val * fromInfo.factor) / toInfo.factor;
 }
 
 export const logs: string[] = [];
@@ -273,117 +375,270 @@ function checkLimits(ctx: ExecutionContext) {
 
 // Helpers
 function isComplex(v: any): v is Complex {
-  return v && typeof v === "object" && v.__custom_type === "complex";
+  return !!v && typeof v === "object" && v.__custom_type === "complex";
 }
 function complex(re: number, im: number = 0): Complex {
   return { re, im, __custom_type: "complex" };
 }
 function isQuantity(v: any): v is Quantity {
-  return v && typeof v === "object" && v.__custom_type === "quantity";
+  return !!v && typeof v === "object" && v.__custom_type === "quantity";
 }
 function quantity(val: number, unit: string): Quantity {
   return { val, unit, __custom_type: "quantity" };
 }
 
-function evalBinary(op: string, left: any, right: any): any {
-  if (op === "..") {
-    const start = Math.floor(Number(left)),
-      end = Math.floor(Number(right));
-    if (isNaN(start) || isNaN(end)) return [];
-    const len = Math.abs(end - start) + 1;
-    if (len > 2000) throw new ExecutionLimitError("Range too large (max 2000)");
-    const step = end >= start ? 1 : -1;
-    return Array.from({ length: len }, (_, i) => start + i * step);
-  }
+/** Short human description of a value for error messages. */
+function describe(v: any): string {
+  if (typeof v === "string") return `text "${v.length > 20 ? v.slice(0, 20) + "…" : v}"`;
+  if (isQuantity(v)) return `${v.val} ${v.unit}`;
+  if (v instanceof Date) return "a date";
+  if (Array.isArray(v)) return "a list";
+  if (v === null || v === undefined) return "nothing";
+  if (typeof v === "function") return "a function";
+  if (typeof v === "object") return "an object";
+  return String(v);
+}
 
-  // Matrix Operations (Check first)
-  if (
-    LinearAlgebra.isMatrix(left) ||
-    LinearAlgebra.isMatrix(right) ||
-    LinearAlgebra.isVector(left) ||
-    LinearAlgebra.isVector(right)
-  ) {
-    try {
-      if (op === "+") return LinearAlgebra.add(left, right);
-      if (op === "-") return LinearAlgebra.sub(left, right);
-      if (op === "*") return LinearAlgebra.multiply(left, right);
-    } catch (e) {
-      // Fallthrough or return error? strictly speaking we should fail here if types match matrix logic
-      // But maybe we want array-wise operations if LinearAlgebra fails?
-      // For now, let's trust LinearAlgebra or propagate error
-    }
+/** Coerce to a plain real number or throw a clear error. */
+function toNum(v: any, where: string): number {
+  if (typeof v === "number") return v;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (isQuantity(v)) {
+    const info = resolveUnit(v.unit);
+    if (info?.type === "angle") return v.val * info.factor; // → radians
+    throw new Error(`${where} needs a plain number, not ${describe(v)}`);
   }
+  if (isComplex(v)) {
+    if (v.im === 0) return v.re;
+    throw new Error(`${where} doesn't support complex numbers`);
+  }
+  throw new Error(`${where} needs a number, not ${describe(v)}`);
+}
 
-  if (Array.isArray(left) && Array.isArray(right)) {
-    const len = Math.max(left.length, right.length);
-    return Array.from({ length: len }, (_, i) =>
-      evalBinary(op, left[i] ?? 0, right[i] ?? 0),
+const OPERATOR_WORDS: Record<string, string> = {
+  "+": "add",
+  "-": "subtract",
+  "*": "multiply",
+  "/": "divide",
+};
+
+function ensureSameDimension(op: string, l: Quantity, r: Quantity, li: UnitInfo, ri: UnitInfo) {
+  if (li.type !== ri.type) {
+    const verb = OPERATOR_WORDS[op] ?? "compare";
+    throw new Error(
+      `Can't ${verb} ${l.unit} and ${r.unit} — they measure different things`,
     );
   }
-  if (Array.isArray(left)) return left.map((v) => evalBinary(op, v, right));
-  if (Array.isArray(right)) return right.map((v) => evalBinary(op, left, v));
+}
 
-  if (isQuantity(left) || isQuantity(right)) {
-    const l = isQuantity(left) ? left : quantity(Number(left), "");
-    const r = isQuantity(right) ? right : quantity(Number(right), "");
-    const lUnit = l.unit.toLowerCase(),
-      rUnit = r.unit.toLowerCase();
-    if (lUnit === rUnit || !rUnit)
-      return quantity(evalBinary(op, l.val, r.val), l.unit);
-    if (!lUnit) return quantity(evalBinary(op, l.val, r.val), r.unit);
-    const lInfo = resolveUnit(lUnit);
-    const rInfo = resolveUnit(rUnit);
-    if (lInfo && rInfo && lInfo.type === rInfo.type) {
-      const lBaseVal = l.val * lInfo.factor;
-      const rBaseVal = r.val * rInfo.factor;
-      const resVal = evalBinary(op, lBaseVal, rBaseVal);
-      return quantity(resVal / lInfo.factor, l.unit); // Return in left unit by default
-    }
-    if (EXCHANGE_RATES[lUnit] && EXCHANGE_RATES[rUnit]) {
-      const lUsd = l.val / EXCHANGE_RATES[lUnit];
-      const rUsd = r.val / EXCHANGE_RATES[rUnit];
-      const resVal = evalBinary(op, lUsd, rUsd);
-      return quantity(resVal * EXCHANGE_RATES[lUnit], l.unit);
-    }
-    return NaN;
+const COMPARISON_OPS = new Set([">", "<", ">=", "<=", "==", "!="]);
+
+function compareNumbers(op: string, l: number, r: number): number {
+  switch (op) {
+    case ">": return l > r ? 1 : 0;
+    case "<": return l < r ? 1 : 0;
+    case ">=": return l >= r ? 1 : 0;
+    case "<=": return l <= r ? 1 : 0;
+    case "==": return l === r ? 1 : 0;
+    case "!=": return l !== r ? 1 : 0;
   }
+  return 0;
+}
 
-  if (isComplex(left) || isComplex(right)) {
-    const l = isComplex(left) ? left : complex(Number(left), 0),
-      r = isComplex(right) ? right : complex(Number(right), 0);
+/** Numerator/denominator unit names of a compound unit (km/hr, mph). */
+function compoundParts(unit: string): [string, string] | null {
+  const key = unitKey(unit) ?? unit;
+  if (key === "mph") return ["mi", "hr"];
+  if (key === "knot") return ["nmi", "hr"];
+  if (key.includes("/")) {
+    const [a, b] = key.split("/");
+    return [a.trim(), b.trim()];
+  }
+  return null;
+}
+
+function quantityBinary(op: string, left: any, right: any): any {
+  // Quantity with a plain number
+  if (!isQuantity(left) || !isQuantity(right)) {
+    const qv = isQuantity(left) ? left : right;
+    const other = isQuantity(left) ? right : left;
+    const n = toNum(other, `${describe(qv)} ${op}`);
+    const qLeft = isQuantity(left);
     switch (op) {
       case "+":
-        return complex(l.re + r.re, l.im + r.im);
       case "-":
-        return complex(l.re - r.re, l.im - r.im);
+        // Soulver semantics: a bare number adopts the unit (5 km + 3 = 8 km)
+        return quantity(evalNumber(op, qLeft ? qv.val : n, qLeft ? n : qv.val), qv.unit);
       case "*":
-        return complex(l.re * r.re - l.im * r.im, l.re * r.im + l.im * r.re);
-      case "/": {
-        const d = r.re * r.re + r.im * r.im;
-        return d === 0
-          ? NaN
-          : complex(
-              (l.re * r.re + l.im * r.im) / d,
-              (l.im * r.re - l.re * r.im) / d,
-            );
-      }
-      case "^": {
-        if (r.im === 0) {
-          const mag = Math.pow(l.re * l.re + l.im * l.im, r.re / 2);
-          const arg = Math.atan2(l.im, l.re) * r.re;
-          return complex(mag * Math.cos(arg), mag * Math.sin(arg));
-        }
-        return NaN;
-      }
-      case "==":
-        return l.re === r.re && l.im === r.im ? 1 : 0;
+        return quantity(qv.val * n, qv.unit);
+      case "/":
+        if (!qLeft)
+          throw new Error(`Can't divide a number by a unit (1/${qv.unit} isn't supported)`);
+        if (n === 0) throw new Error("Division by zero");
+        return quantity(qv.val / n, qv.unit);
+      case "^":
+        if (qLeft && n === 1) return qv;
+        throw new Error(`Powers of units (${qv.unit}^${n}) aren't supported yet`);
+      case "%":
+      case "mod":
+        if (!qLeft) break;
+        return quantity(evalNumber(op, qv.val, n), qv.unit);
       default:
-        return NaN;
+        if (COMPARISON_OPS.has(op))
+          return compareNumbers(op, qLeft ? qv.val : n, qLeft ? n : qv.val);
     }
+    throw new Error(`Can't use "${op}" with ${describe(qv)}`);
   }
 
-  const l = Number(left),
-    r = Number(right);
+  const l = left as Quantity;
+  const r = right as Quantity;
+  const li = resolveUnit(l.unit);
+  const ri = resolveUnit(r.unit);
+  if (!li) throw new Error(`Unknown unit: ${l.unit}`);
+  if (!ri) throw new Error(`Unknown unit: ${r.unit}`);
+
+  if (op === "+" || op === "-" || COMPARISON_OPS.has(op)) {
+    ensureSameDimension(op, l, r, li, ri);
+    let rVal: number;
+    if (li.type === "temperature") {
+      if (li.base !== ri.base && (op === "+" || op === "-"))
+        throw new Error(
+          `Adding temperatures in different scales (${l.unit}, ${r.unit}) is ambiguous — convert first, e.g. (${r.val} ${r.unit} in ${l.unit})`,
+        );
+      rVal = convertTemperature(r.val, ri.base, li.base);
+    } else {
+      rVal = (r.val * ri.factor) / li.factor;
+    }
+    if (op === "+") return quantity(l.val + rVal, l.unit);
+    if (op === "-") return quantity(l.val - rVal, l.unit);
+    return compareNumbers(op, l.val, rVal);
+  }
+
+  if (op === "/") {
+    if (li.type === ri.type) {
+      if (li.type === "temperature")
+        throw new Error("Dividing temperatures isn't meaningful");
+      if (r.val === 0) throw new Error("Division by zero");
+      return (l.val * li.factor) / (r.val * ri.factor);
+    }
+    if (
+      !li.type.includes("/") &&
+      !ri.type.includes("/") &&
+      li.type !== "temperature" &&
+      ri.type !== "temperature"
+    ) {
+      if (r.val === 0) throw new Error("Division by zero");
+      return quantity(l.val / r.val, `${l.unit}/${r.unit}`);
+    }
+    throw new Error(`Can't divide ${l.unit} by ${r.unit} — that unit isn't supported`);
+  }
+
+  if (op === "*") {
+    // speed × time → distance (and other a/b × b)
+    const tryCancel = (a: Quantity, ai: UnitInfo, b: Quantity, bi: UnitInfo) => {
+      const parts = compoundParts(a.unit);
+      if (!parts || !ai.type.includes("/")) return null;
+      const [, denType] = ai.type.split("/");
+      if (bi.type !== denType) return null;
+      const numInfo = resolveUnit(parts[0]);
+      const baseVal = a.val * ai.factor * b.val * bi.factor;
+      if (numInfo) return quantity(baseVal / numInfo.factor, parts[0]);
+      return quantity(baseVal, ai.base.split("/")[0]);
+    };
+    const res = tryCancel(l, li, r, ri) ?? tryCancel(r, ri, l, li);
+    if (res) return res;
+    throw new Error(
+      `Multiplying ${l.unit} by ${r.unit} isn't supported yet (compound units like area aren't available)`,
+    );
+  }
+
+  throw new Error(`Can't use "${op}" between ${l.unit} and ${r.unit}`);
+}
+
+function addToDate(d: Date, q: Quantity, sign: number): Date {
+  const info = resolveUnit(q.unit);
+  if (!info || info.type !== "time")
+    throw new Error(`Can't add ${q.unit} to a date — use a time unit like days`);
+  const key = unitKey(q.unit) ?? "";
+  const out = new Date(d.getTime());
+  const cal = TIME_CALENDAR_UNITS[key];
+  if (cal && Number.isInteger(q.val)) {
+    if (cal === "day") out.setDate(out.getDate() + sign * q.val);
+    else if (cal === "week") out.setDate(out.getDate() + sign * 7 * q.val);
+    else if (cal === "month") out.setMonth(out.getMonth() + sign * q.val);
+    else out.setFullYear(out.getFullYear() + sign * q.val);
+    return out;
+  }
+  return new Date(d.getTime() + sign * q.val * info.factor * 1000);
+}
+
+function dateBinary(op: string, left: any, right: any): any {
+  const ld = left instanceof Date, rd = right instanceof Date;
+  if (ld && rd) {
+    if (op === "-") return quantity((left.getTime() - right.getTime()) / 86400000, "days");
+    if (COMPARISON_OPS.has(op)) return compareNumbers(op, left.getTime(), right.getTime());
+    throw new Error(`Can't use "${op}" between two dates`);
+  }
+  const d = ld ? left : right;
+  const other = ld ? right : left;
+  if (isQuantity(other)) {
+    if (op === "+") return addToDate(d, other, 1);
+    if (op === "-" && ld) return addToDate(d, other, -1);
+  }
+  if (typeof other === "number" && (op === "+" || op === "-"))
+    throw new Error("Add a unit to the number, e.g. today + 3 days");
+  throw new Error(`Can't use "${op}" with a date and ${describe(other)}`);
+}
+
+function complexPow(l: Complex, r: Complex): Complex {
+  if (l.re === 0 && l.im === 0) {
+    if (r.re > 0) return complex(0, 0);
+    throw new Error("0 can't be raised to that power");
+  }
+  // l^r = exp(r * ln(l))
+  const lnMag = Math.log(Math.hypot(l.re, l.im));
+  const arg = Math.atan2(l.im, l.re);
+  const re = r.re * lnMag - r.im * arg;
+  const im = r.re * arg + r.im * lnMag;
+  const mag = Math.exp(re);
+  return complex(mag * Math.cos(im), mag * Math.sin(im));
+}
+
+function complexBinary(op: string, left: any, right: any): any {
+  const l = isComplex(left) ? left : complex(toNum(left, "Complex math"), 0);
+  const r = isComplex(right) ? right : complex(toNum(right, "Complex math"), 0);
+  switch (op) {
+    case "+":
+      return complex(l.re + r.re, l.im + r.im);
+    case "-":
+      return complex(l.re - r.re, l.im - r.im);
+    case "*":
+      return complex(l.re * r.re - l.im * r.im, l.re * r.im + l.im * r.re);
+    case "/": {
+      const d = r.re * r.re + r.im * r.im;
+      if (d === 0) throw new Error("Division by zero");
+      return complex(
+        (l.re * r.re + l.im * r.im) / d,
+        (l.im * r.re - l.re * r.im) / d,
+      );
+    }
+    case "^":
+      // Exact integer powers by repeated multiplication (i^2 = -1 exactly)
+      if (r.im === 0 && Number.isInteger(r.re) && Math.abs(r.re) <= 64) {
+        let acc = complex(1, 0);
+        for (let k = 0; k < Math.abs(r.re); k++) acc = complexBinary("*", acc, l);
+        return r.re < 0 ? complexBinary("/", 1, acc) : acc;
+      }
+      return complexPow(l, r);
+    case "==":
+      return l.re === r.re && l.im === r.im ? 1 : 0;
+    case "!=":
+      return l.re !== r.re || l.im !== r.im ? 1 : 0;
+  }
+  throw new Error(`Complex numbers can't be used with "${op}"`);
+}
+
+function evalNumber(op: string, l: number, r: number): any {
   switch (op) {
     case "+":
       return l + r;
@@ -394,24 +649,16 @@ function evalBinary(op: string, left: any, right: any): any {
     case "/":
       if (r === 0) throw new Error("Division by zero");
       return l / r;
-    case "^":
+    case "^": {
+      if (l < 0 && !Number.isInteger(r)) return complexPow(complex(l, 0), complex(r, 0));
+      if (l === 0 && r < 0) throw new Error("Division by zero (0 to a negative power)");
       return Math.pow(l, r);
+    }
     case "%":
-      return l % r;
     case "mod":
-      return l % r;
-    case ">":
-      return l > r ? 1 : 0;
-    case "<":
-      return l < r ? 1 : 0;
-    case ">=":
-      return l >= r ? 1 : 0;
-    case "<=":
-      return l <= r ? 1 : 0;
-    case "==":
-      return l === r ? 1 : 0;
-    case "!=":
-      return l !== r ? 1 : 0;
+      if (r === 0) throw new Error("Modulo by zero");
+      // Floored modulo (sign follows the divisor): -7 mod 3 = 2
+      return l - r * Math.floor(l / r);
     case "&&":
       return l && r ? 1 : 0;
     case "||":
@@ -420,9 +667,78 @@ function evalBinary(op: string, left: any, right: any): any {
       return (l && !r) || (!l && r) ? 1 : 0;
     case "=>":
       return r;
-    default:
-      return 0;
+    case "=":
+      throw new Error(
+        `"=" can't be used inside an expression — use == to compare, or put the equation on its own line to solve it`,
+      );
   }
+  if (COMPARISON_OPS.has(op)) return compareNumbers(op, l, r);
+  throw new Error(`Unknown operator "${op}"`);
+}
+
+function evalBinary(op: string, left: any, right: any): any {
+  if (op === "..") {
+    const start = Math.floor(toNum(left, "Range")),
+      end = Math.floor(toNum(right, "Range"));
+    const len = Math.abs(end - start) + 1;
+    if (len > 2000) throw new ExecutionLimitError("Range too large (max 2000)");
+    const step = end >= start ? 1 : -1;
+    return Array.from({ length: len }, (_, i) => start + i * step);
+  }
+  if (op === "=>") return right;
+
+  // Matrix products (true linear-algebra multiplication)
+  if (op === "*" && LinearAlgebra.isMatrix(left) && (LinearAlgebra.isMatrix(right) || LinearAlgebra.isVector(right)))
+    return LinearAlgebra.multiply(left, right);
+
+  if (Array.isArray(left) && Array.isArray(right)) {
+    if (left.length !== right.length)
+      throw new Error(
+        `Lists have different lengths (${left.length} vs ${right.length})`,
+      );
+    return left.map((v, i) => evalBinary(op, v, right[i]));
+  }
+  if (Array.isArray(left)) return left.map((v) => evalBinary(op, v, right));
+  if (Array.isArray(right)) return right.map((v) => evalBinary(op, left, v));
+
+  if (left instanceof Date || right instanceof Date) return dateBinary(op, left, right);
+
+  if (typeof left === "string" || typeof right === "string") {
+    if (typeof left === "string" && typeof right === "string") {
+      if (op === "+") return left + right;
+      if (op === "==") return left === right ? 1 : 0;
+      if (op === "!=") return left !== right ? 1 : 0;
+    }
+    const s = typeof left === "string" ? left : right;
+    throw new Error(`Can't do math with ${describe(s)}`);
+  }
+
+  if (isQuantity(left) || isQuantity(right)) {
+    if (isComplex(left) || isComplex(right))
+      throw new Error("Units with complex numbers aren't supported");
+    return quantityBinary(op, left, right);
+  }
+
+  if (isComplex(left) || isComplex(right)) return complexBinary(op, left, right);
+
+  return evalNumber(op, toNum(left, `"${op}"`), toNum(right, `"${op}"`));
+}
+
+function factorial(v: any): number {
+  const n = toNum(v, "Factorial");
+  if (!Number.isInteger(n) || n < 0)
+    throw new Error(`Factorial needs a whole number ≥ 0 (got ${n})`);
+  if (n > 170) throw new Error(`${n}! is too large to represent (overflow)`);
+  let r = 1;
+  for (let k = 2; k <= n; k++) r *= k;
+  return r;
+}
+
+function negate(v: any): any {
+  if (Array.isArray(v)) return v.map(negate);
+  if (isQuantity(v)) return quantity(-v.val, v.unit);
+  if (isComplex(v)) return complex(-v.re, -v.im);
+  return -toNum(v, "Negation");
 }
 
 // LRU cache for fetch/read_csv results (max 20 entries, ~5MB assuming 250KB per entry)
@@ -430,9 +746,9 @@ const FETCH_CACHE = new LRUCache<string, any>(20);
 
 // Helper to convert array of arrays to list of objects for DataFrame
 function toDataFrameData(data: any[]): any[] {
+  if (!Array.isArray(data)) throw new Error("dataframe needs a list of rows");
   if (!data.length) return [];
   if (Array.isArray(data[0])) {
-    // Assume first row is header if strings, otherwise col_0, col_1
     const hasHeader = data[0].every((c: any) => typeof c === "string");
     if (hasHeader) {
       const headers = data[0];
@@ -456,55 +772,127 @@ function toDataFrameData(data: any[]): any[] {
 function isUrlAllowed(urlString: string): boolean {
   try {
     const url = new URL(urlString);
-
-    // Only allow http and https
-    if (!["http:", "https:"].includes(url.protocol)) {
-      return false;
-    }
-
+    if (!["http:", "https:"].includes(url.protocol)) return false;
     const hostname = url.hostname.toLowerCase();
-
-    // Block localhost and variations
-    if (["localhost", "127.0.0.1", "0.0.0.0", "::1"].includes(hostname)) {
-      return false;
-    }
-
-    // Block private IP ranges
+    if (["localhost", "127.0.0.1", "0.0.0.0", "::1"].includes(hostname)) return false;
     const privateIpPatterns = [
-      /^10\./,                    // 10.0.0.0/8
-      /^172\.(1[6-9]|2[0-9]|3[0-1])\./, // 172.16.0.0/12
-      /^192\.168\./,              // 192.168.0.0/16
-      /^169\.254\./,              // Link-local
-      /^fc00:/i,                  // IPv6 private
-      /^fe80:/i,                  // IPv6 link-local
-      /\.local$/i,                // mDNS
-      /\.internal$/i,             // Internal domains
+      /^10\./,
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./,
+      /^192\.168\./,
+      /^169\.254\./,
+      /^fc00:/i,
+      /^fe80:/i,
+      /\.local$/i,
+      /\.internal$/i,
     ];
-
-    if (privateIpPatterns.some(pattern => pattern.test(hostname))) {
-      return false;
-    }
-
-    // Block metadata endpoints (cloud providers)
-    if (hostname === "169.254.169.254") {
-      return false;
-    }
-
+    if (privateIpPatterns.some((pattern) => pattern.test(hostname))) return false;
+    if (hostname === "169.254.169.254") return false;
     return true;
   } catch {
     return false;
   }
 }
 
+/** Flatten function arguments into a list: f([1,2,3]) or f(1, 2, 3). */
+function argList(a: any[]): any[] {
+  const list = a.length === 1 && Array.isArray(a[0]) ? a[0] : a;
+  return list.flat(Infinity);
+}
+
+/** Plain numbers for statistics; errors on empty lists and non-numbers. */
+function numberList(a: any[], fname: string): number[] {
+  const list = argList(a);
+  if (!list.length) throw new Error(`${fname} needs at least one value`);
+  return list.map((v) => toNum(v, fname));
+}
+
+/** Non-empty list for unit-aware aggregates. */
+function valueList(a: any[], fname: string): any[] {
+  const list = argList(a);
+  if (!list.length) throw new Error(`${fname} needs at least one value`);
+  return list;
+}
+
+function extremum(a: any[], fname: string, op: "<" | ">"): any {
+  const list = valueList(a, fname);
+  let best = list[0];
+  if (!isQuantity(best)) toNum(best, fname);
+  for (const v of list.slice(1)) {
+    if (!isQuantity(v)) toNum(v, fname);
+    if (evalBinary(op, v, best)) best = v;
+  }
+  return best;
+}
+
+/** Map a numeric function over plain numbers, keeping a quantity's unit. */
+function keepUnit(v: any, fname: string, f: (n: number) => number): any {
+  if (isQuantity(v)) return quantity(f(v.val), v.unit);
+  if (Array.isArray(v)) return v.map((x) => keepUnit(x, fname, f));
+  return f(toNum(v, fname));
+}
+
+function realDomain(fname: string, v: any, ok: (n: number) => boolean, rule: string): number {
+  const n = toNum(v, fname);
+  if (!ok(n)) throw new Error(`${fname} is only defined for ${rule} (got ${n})`);
+  return n;
+}
+
+function roundHalfAwayFromZero(val: number, digits: number): number {
+  if (!Number.isInteger(digits)) throw new Error("round: digits must be a whole number");
+  const sign = val < 0 ? -1 : 1;
+  const abs = Math.abs(val);
+  // Shift via exponent notation to avoid 1.005 * 100 = 100.49999…
+  const shifted = Math.round(Number(`${abs}e${digits}`));
+  return sign * Number(`${shifted}e${-digits}`);
+}
+
+function requireMatrix(M: any, fname: string): number[][] {
+  if (!LinearAlgebra.isMatrix(M)) throw new Error(`${fname} needs a matrix like [[1, 2], [3, 4]]`);
+  const cols = M[0].length;
+  if (!M.every((row: any[]) => row.length === cols))
+    throw new Error(`${fname}: all matrix rows must have the same length`);
+  return M;
+}
+
+function requireSquare(M: any, fname: string): number[][] {
+  const m = requireMatrix(M, fname);
+  if (m.length !== m[0].length)
+    throw new Error(`${fname} needs a square matrix (got ${m.length}x${m[0].length})`);
+  return m;
+}
+
+/**
+ * Exact trig at multiples of π/2 (sin(pi) = 0, not 1.2e-16; tan(pi/2) is
+ * undefined, not 1.6e16). Returns the quarter-turn index or null.
+ */
+function quarterTurn(x: number): number | null {
+  if (!Number.isFinite(x) || Math.abs(x) > 1e9) return null;
+  const k = x / (Math.PI / 2);
+  const r = Math.round(k);
+  if (Math.abs(k - r) > 1e-12 * Math.max(1, Math.abs(r))) return null;
+  return ((r % 4) + 4) % 4;
+}
+function exactSin(x: number): number {
+  const q = quarterTurn(x);
+  return q === null ? Math.sin(x) : [0, 1, 0, -1][q];
+}
+function exactCos(x: number): number {
+  const q = quarterTurn(x);
+  return q === null ? Math.cos(x) : [1, 0, -1, 0][q];
+}
+function exactTan(x: number): number {
+  const q = quarterTurn(x);
+  if (q === null) return Math.tan(x);
+  if (q % 2 === 1) throw new Error("tan is undefined at π/2 (90°) and its odd multiples");
+  return 0;
+}
+
 const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
   fetch: (a) => {
     const url = String(a[0]);
-
-    // Security check
     if (!isUrlAllowed(url)) {
       return `Error: URL not allowed (private networks blocked)`;
     }
-
     const cached = FETCH_CACHE.get(url);
     if (cached !== undefined) return cached;
     FETCH_CACHE.set(url, "Loading...");
@@ -519,116 +907,116 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
     return FETCH_CACHE.get(url);
   },
   unit: (a) => {
-    registerUnit(String(a[0]), Number(a[1]), String(a[2] || "custom"));
+    registerUnit(String(a[0]), toNum(a[1], "unit"), String(a[2] || "custom"));
     cleanupDynamicRegistries();
     return `Unit ${a[0]} ok`;
   },
   const: (a) => {
-    registerConstant(String(a[0]), Number(a[1]));
+    registerConstant(String(a[0]), toNum(a[1], "const"));
     cleanupDynamicRegistries();
     return `Const ${a[0]} ok`;
   },
+  complex: (a) => complex(toNum(a[0] ?? 0, "complex"), toNum(a[1] ?? 0, "complex")),
   sin: (a: any[]) =>
     isComplex(a[0])
       ? complex(
           Math.sin(a[0].re) * Math.cosh(a[0].im),
           Math.cos(a[0].re) * Math.sinh(a[0].im),
         )
-      : Math.sin(Number(a[0])),
+      : exactSin(toNum(a[0], "sin")),
   cos: (a: any[]) =>
     isComplex(a[0])
       ? complex(
           Math.cos(a[0].re) * Math.cosh(a[0].im),
           -Math.sin(a[0].re) * Math.sinh(a[0].im),
         )
-      : Math.cos(Number(a[0])),
-  tan: (a: any[]) => Math.tan(Number(a[0])),
-  asin: (a: any[]) => Math.asin(Number(a[0])),
-  acos: (a: any[]) => Math.acos(Number(a[0])),
-  atan: (a: any[]) => Math.atan(Number(a[0])),
-  atan2: (a: any[]) => Math.atan2(Number(a[0]), Number(a[1])),
-  sinh: (a: any[]) => Math.sinh(Number(a[0])),
-  cosh: (a: any[]) => Math.cosh(Number(a[0])),
-  tanh: (a: any[]) => Math.tanh(Number(a[0])),
-  sqrt: (a: any[]) => Math.sqrt(Number(a[0])),
-  abs: (a: any[]) => Math.abs(Number(a[0])),
-  log: (a: any[]) =>
-    a.length > 1
-      ? Math.log(Number(a[0])) / Math.log(Number(a[1]))
-      : Math.log10(Number(a[0])),
-  ln: (a: any[]) => Math.log(Number(a[0])),
+      : exactCos(toNum(a[0], "cos")),
+  tan: (a: any[]) => exactTan(toNum(a[0], "tan")),
+  asin: (a: any[]) =>
+    Math.asin(realDomain("asin", a[0], (n) => n >= -1 && n <= 1, "values from -1 to 1")),
+  acos: (a: any[]) =>
+    Math.acos(realDomain("acos", a[0], (n) => n >= -1 && n <= 1, "values from -1 to 1")),
+  atan: (a: any[]) => Math.atan(toNum(a[0], "atan")),
+  atan2: (a: any[]) => Math.atan2(toNum(a[0], "atan2"), toNum(a[1], "atan2")),
+  sinh: (a: any[]) => Math.sinh(toNum(a[0], "sinh")),
+  cosh: (a: any[]) => Math.cosh(toNum(a[0], "cosh")),
+  tanh: (a: any[]) => Math.tanh(toNum(a[0], "tanh")),
+  sqrt: (a: any[]) => {
+    const v = a[0];
+    if (isComplex(v)) return complexPow(v, complex(0.5, 0));
+    const n = toNum(v, "sqrt");
+    if (n < 0) return complex(0, Math.sqrt(-n));
+    return Math.sqrt(n);
+  },
+  cbrt: (a: any[]) => Math.cbrt(toNum(a[0], "cbrt")),
+  nthroot: (a: any[]) => {
+    const x = toNum(a[0], "nthroot");
+    const n = toNum(a[1], "nthroot");
+    if (n === 0) throw new Error("nthroot: the root can't be 0");
+    if (x < 0) {
+      if (Number.isInteger(n) && Math.abs(n) % 2 === 1) return -Math.pow(-x, 1 / n);
+      throw new Error(`nthroot: an even root of a negative number isn't a real number`);
+    }
+    return Math.pow(x, 1 / n);
+  },
+  abs: (a: any[]) =>
+    isComplex(a[0]) ? Math.hypot(a[0].re, a[0].im) : keepUnit(a[0], "abs", Math.abs),
+  log: (a: any[]) => {
+    const x = realDomain("log", a[0], (n) => n > 0, "positive numbers");
+    if (a.length > 1) {
+      const b = realDomain("log base", a[1], (n) => n > 0 && n !== 1, "positive numbers other than 1");
+      return Math.log(x) / Math.log(b);
+    }
+    return Math.log10(x);
+  },
+  ln: (a: any[]) => Math.log(realDomain("ln", a[0], (n) => n > 0, "positive numbers")),
   exp: (a) => {
     if (isComplex(a[0])) {
       const mag = Math.exp(a[0].re);
       return complex(mag * Math.cos(a[0].im), mag * Math.sin(a[0].im));
     }
-    return Math.exp(Number(a[0]));
+    return Math.exp(toNum(a[0], "exp"));
   },
-  // dot: implemented below via LinearAlgebra
-  transpose: (a) =>
-    Array.isArray(a[0])
-      ? a[0][0].map((_: any, i: number) => a[0].map((r: any) => r[i]))
-      : a[0],
+  transpose: (a) => {
+    if (!Array.isArray(a[0])) throw new Error("transpose needs a matrix");
+    if (!Array.isArray(a[0][0])) return a[0];
+    const m = requireMatrix(a[0], "transpose");
+    return m[0].map((_: any, i: number) => m.map((r: any) => r[i]));
+  },
   matmul: (a) => {
-    const A = a[0],
-      B = a[1];
-    if (
-      !Array.isArray(A) ||
-      !Array.isArray(B) ||
-      !Array.isArray(A[0]) ||
-      !Array.isArray(B[0])
-    )
-      return 0;
-    const r1 = A.length,
-      c1 = A[0].length,
-      r2 = B.length,
-      c2 = B[0].length;
-    if (c1 !== r2) return "Dim Error";
-    const res = Array.from({ length: r1 }, () =>
-      Array.from({ length: c2 }, () => 0),
-    );
-    for (let i = 0; i < r1; i++)
-      for (let j = 0; j < c2; j++)
-        for (let k = 0; k < c1; k++) res[i][j] += A[i][k] * B[k][j];
-    return res;
-  },
-  det: (a: any[]) => {
-    const M = a[0];
-    if (!Array.isArray(M) || M.length !== M[0]?.length) return 0;
-    const n = M.length;
-    if (n === 1) return M[0][0];
-    if (n === 2) return M[0][0] * M[1][1] - M[0][1] * M[1][0];
-    if (n === 3) {
-      return (
-        M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) -
-        M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) +
-        M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0])
+    const A = requireMatrix(a[0], "matmul");
+    const B = requireMatrix(a[1], "matmul");
+    if (A[0].length !== B.length)
+      throw new Error(
+        `matmul: incompatible dimensions ${A.length}x${A[0].length} and ${B.length}x${B[0].length}`,
       );
-    }
-    return 0;
+    return LinearAlgebra.multiply(A, B);
   },
-  inv: (a: any[]) => {
-    const M = a[0];
-    if (!Array.isArray(M) || M.length !== M[0]?.length || M.length > 2)
-      return M;
-    const d = M[0][0] * M[1][1] - M[0][1] * M[1][0];
-    if (d === 0) return M;
-    return [
-      [M[1][1] / d, -M[0][1] / d],
-      [-M[1][0] / d, M[0][0] / d],
-    ];
+  det: (a: any[]) => LinearAlgebra.det(requireSquare(a[0], "det")),
+  inv: (a: any[]) => LinearAlgebra.inv(requireSquare(a[0], "inv")),
+  dot: (a: any[]) => {
+    if (!LinearAlgebra.isVector(a[0]) || !LinearAlgebra.isVector(a[1]))
+      throw new Error("dot needs two lists of numbers");
+    return LinearAlgebra.dot(a[0], a[1]);
   },
-  eye: (a: any[]) =>
-    Array.from({ length: Number(a[0]) }, (_, i) =>
-      Array.from({ length: Number(a[0]) }, (_, j) => (i === j ? 1 : 0)),
-    ),
+  cross: (a: any[]) => {
+    if (!LinearAlgebra.isVector(a[0]) || !LinearAlgebra.isVector(a[1]))
+      throw new Error("cross needs two lists of numbers");
+    return LinearAlgebra.cross(a[0], a[1]);
+  },
+  eye: (a: any[]) => {
+    const n = toNum(a[0], "eye");
+    return Array.from({ length: n }, (_, i) =>
+      Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)),
+    );
+  },
   ones: (a: any[]) =>
-    Array.from({ length: Number(a[0]) }, () =>
-      Array.from({ length: Number(a[1] || a[0]) }, () => 1),
+    Array.from({ length: toNum(a[0], "ones") }, () =>
+      Array.from({ length: toNum(a[1] ?? a[0], "ones") }, () => 1),
     ),
   zeros: (a: any[]) =>
-    Array.from({ length: Number(a[0]) }, () =>
-      Array.from({ length: Number(a[1] || a[0]) }, () => 0),
+    Array.from({ length: toNum(a[0], "zeros") }, () =>
+      Array.from({ length: toNum(a[1] ?? a[0], "zeros") }, () => 0),
     ),
   zip: (a: any[]) => {
     const len = Math.min(...a.filter(Array.isArray).map((arr) => arr.length));
@@ -636,71 +1024,60 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
     return Array.from({ length: len }, (_, i) => a.map((arr) => arr[i]));
   },
   stack: (a: any[]) => a.flat(1),
-  take: (a: any[]) => (Array.isArray(a[0]) ? a[0].slice(0, Number(a[1])) : []),
+  take: (a: any[]) => {
+    if (!Array.isArray(a[0])) throw new Error("take needs a list");
+    return a[0].slice(0, toNum(a[1], "take"));
+  },
   unique: (a: any[]) => (Array.isArray(a[0]) ? [...new Set(a[0])] : a[0]),
   upper: (a: any[]) => String(a[0]).toUpperCase(),
   lower: (a: any[]) => String(a[0]).toLowerCase(),
   trim: (a: any[]) => String(a[0]).trim(),
   slice: (a: any[]) =>
-    String(a[0]).slice(Number(a[1]), a[2] ? Number(a[2]) : undefined),
-  len: (a: any[]) =>
-    Array.isArray(a[0]) || typeof a[0] === "string" ? a[0].length : 0,
+    String(a[0]).slice(toNum(a[1], "slice"), a[2] !== undefined ? toNum(a[2], "slice") : undefined),
+  len: (a: any[]) => {
+    if (Array.isArray(a[0]) || typeof a[0] === "string") return a[0].length;
+    throw new Error(`len needs a list or text, not ${describe(a[0])}`);
+  },
   lookup: (a) => {
     const key = a[0],
       keys = a[1],
       values = a[2];
-    if (!Array.isArray(keys) || !Array.isArray(values)) return null;
+    if (!Array.isArray(keys) || !Array.isArray(values))
+      throw new Error("lookup(key, keys, values) needs two lists");
     const idx = keys.indexOf(key);
-    return idx !== -1 ? values[idx] : null;
+    if (idx === -1 || idx >= values.length) throw new Error(`lookup: ${describe(key)} not found`);
+    return values[idx];
   },
   round: (a) => {
-    const val = Number(a[0]),
-      digits = Number(a[1] || 0);
-    const p = Math.pow(10, digits);
-    return Math.round(val * p) / p;
+    const digits = a[1] === undefined ? 0 : toNum(a[1], "round");
+    return keepUnit(a[0], "round", (n) => roundHalfAwayFromZero(n, digits));
   },
   sum: (a: any[]) => {
-    const list = Array.isArray(a[0]) ? a[0].flat(Infinity) : a;
-    return list.reduce((s: number, v: any) => {
-      const n = Number(isQuantity(v) ? v.val : isComplex(v) ? v.re : v);
-      return s + (isNaN(n) ? 0 : n);
-    }, 0);
+    const list = argList(a);
+    if (!list.length) return 0;
+    let acc = list[0];
+    if (!isQuantity(acc)) acc = toNum(acc, "sum");
+    for (const v of list.slice(1)) acc = evalBinary("+", acc, v);
+    return acc;
   },
   avg: (a: any[]) => {
-    const list = Array.isArray(a[0]) ? a[0].flat(Infinity) : [a[0]];
-    const nums = list
-      .map((v: any) => {
-        if (isQuantity(v)) return v.val;
-        if (isComplex(v)) return v.re;
-        return Number(v);
-      })
-      .filter((n: any) => !isNaN(n));
-    return nums.length
-      ? nums.reduce((s: number, v: number) => s + v, 0) / nums.length
-      : 0;
+    const list = valueList(a, "avg");
+    return evalBinary("/", FUNCTIONS.sum([list]), list.length);
   },
-  min: (a: any[]) =>
-    Math.min(
-      ...(Array.isArray(a[0]) ? a[0].flat(Infinity) : a)
-        .map((v: any) => Number(isQuantity(v) ? v.val : v))
-        .filter((n: number) => !isNaN(n)),
-    ),
-  max: (a: any[]) =>
-    Math.max(
-      ...(Array.isArray(a[0]) ? a[0].flat(Infinity) : a)
-        .map((v: any) => Number(isQuantity(v) ? v.val : v))
-        .filter((n: number) => !isNaN(n)),
-    ),
+  mean: (a: any[]) => FUNCTIONS.avg(a),
+  min: (a: any[]) => extremum(a, "min", "<"),
+  max: (a: any[]) => extremum(a, "max", ">"),
   pmt: (a: any[]) => {
-    const r = Number(a[0]),
-      n = Number(a[1]),
-      pv = Number(a[2]);
+    const r = toNum(a[0], "pmt"),
+      n = toNum(a[1], "pmt"),
+      pv = toNum(a[2], "pmt");
+    if (n === 0) throw new Error("pmt: number of periods can't be 0");
     if (r === 0) return -pv / n;
     const pvif = Math.pow(1 + r, n);
     return -(r * pv * pvif) / (pvif - 1);
   },
-  pv: (a: any[]) => Number(a[2]) / Math.pow(1 + Number(a[0]), Number(a[1])),
-  fv: (a: any[]) => Number(a[2]) * Math.pow(1 + Number(a[0]), Number(a[1])),
+  pv: (a: any[]) => toNum(a[2], "pv") / Math.pow(1 + toNum(a[0], "pv"), toNum(a[1], "pv")),
+  fv: (a: any[]) => toNum(a[2], "fv") * Math.pow(1 + toNum(a[0], "fv"), toNum(a[1], "fv")),
   plot: (a) => {
     const xKey = a[1] || "x";
     const xArr = Array.isArray(a[0]) ? a[0] : [a[0]];
@@ -708,13 +1085,11 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
 
     let data;
     if (yArr) {
-      // plot(xArr, yArr)
       data = xArr.map((v: any, i: number) => ({
         x: Number(v),
         y: Number(yArr[i]),
       }));
     } else {
-      // plot(dataArr) or plot(objs)
       data = xArr.map((v: any, i: number) =>
         typeof v === "object" && v !== null && "x" in v
           ? v
@@ -731,7 +1106,7 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
     };
   },
   checkbox: (a) => !!a[0],
-  slider: (a) => Number(a[2] ?? a[0]),
+  slider: (a) => toNum(a[2] ?? a[0], "slider"),
   if: (a: any[]) => (a[0] ? a[1] : a[2]),
   map: (a: any[], ctx) =>
     Array.isArray(a[0]) ? a[0].map((it) => evaluateAst(a[1], ctx, it)) : [],
@@ -743,63 +1118,22 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
     [...(Array.isArray(a[0]) ? a[0] : [])].sort((x: any, y: any) =>
       (a[1] ? x[a[1]] : x) > (a[1] ? y[a[1]] : y) ? 1 : -1,
     ),
-  deriv: (a: any[], ctx: any) => {
-    // Handle custom function reference object
-    const fName = a[0]?.__customFn || String(a[0]).toLowerCase();
-    const f = ctx.customFunctions?.[fName] || FUNCTIONS[fName];
-    if (!f) return 0;
-    const wrapper = (args: any[]) =>
-      typeof f === "function"
-        ? f(args, ctx)
-        : evaluateAst(parseExpression(f.body), {
-            ...ctx,
-            variables: { ...ctx.variables, [f.params[0]]: args[0] },
-          });
-    const x = Number(a[1]);
-    return (wrapper([x + 1e-5]) - wrapper([x - 1e-5])) / 2e-5;
-  },
-  integrate: (a: any[], ctx: any) => {
-    // integrate(f, min, max)
-    // Uses Simpson's Rule
-    // Handle custom function reference object
-    const fName = a[0]?.__customFn || String(a[0]).toLowerCase();
-    const min = Number(a[1]);
-    const max = Number(a[2]);
-    const steps = 1000; // Precision trade-off
-    const h = (max - min) / steps;
-
-    const f = ctx.customFunctions?.[fName] || FUNCTIONS[fName];
-    if (!f) return 0; // Or throw error?
-
-    const wrapper = (val: number) =>
-      typeof f === "function"
-        ? Number(f([val], ctx)) // Built-in functions usually expect array args
-        : Number(
-            evaluateAst(parseExpression(f.body), {
-              ...ctx,
-              variables: { ...ctx.variables, [f.params[0]]: val },
-            }),
-          );
-
-    let sum = wrapper(min) + wrapper(max);
-
-    for (let i = 1; i < steps; i += 2) {
-      sum += 4 * wrapper(min + i * h);
-    }
-    for (let i = 2; i < steps - 1; i += 2) {
-      sum += 2 * wrapper(min + i * h);
-    }
-
-    return (h / 3) * sum;
-  },
-  // Enterprise Features
+  // deriv / integrate are evaluated lazily in evaluateAst (they accept
+  // expressions in x); these entries serve pipes and pre-evaluated args.
+  deriv: (a: any[], ctx: any) =>
+    derivative(callableFromValue(a[0], ctx, "deriv"), toNum(a[1], "deriv")),
+  integrate: (a: any[], ctx: any) =>
+    integral(
+      callableFromValue(a[0], ctx, "integrate"),
+      toNum(a[1], "integrate"),
+      toNum(a[2], "integrate"),
+    ),
   read_csv: (a: any[]) => {
     const url = String(a[0]);
     const cached = FETCH_CACHE.get(url);
     if (cached instanceof DataFrame) return cached;
     if (cached !== undefined) return cached;
 
-    // If url starts with http, apply security check
     if (url.startsWith("http://") || url.startsWith("https://")) {
       if (!isUrlAllowed(url)) {
         return `Error: URL not allowed (private networks blocked)`;
@@ -808,7 +1142,6 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
 
     FETCH_CACHE.set(url, "Loading...");
 
-    // If url starts with http, fetch it. If it is a raw string CSV, parse it.
     if (url.startsWith("http://") || url.startsWith("https://")) {
       Papa.parse(url, {
         download: true,
@@ -828,16 +1161,13 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
     }
     return FETCH_CACHE.get(url);
   },
-
-  // Matrix Algebra
-  // Matrix Algebra definitions moved to line 384
-
   dataframe: (a: any[]) => new DataFrame(toDataFrameData(a[0])),
   linreg: (a: any[]) => {
     const x = Array.isArray(a[0]) ? a[0] : [];
     const y = Array.isArray(a[1]) ? a[1] : [];
-    if (x.length !== y.length || x.length === 0) return NaN;
-    const points = x.map((v: any, i: number) => [Number(v), Number(y[i])]);
+    if (x.length !== y.length || x.length < 2)
+      throw new Error("linreg needs two lists of the same length (at least 2 points)");
+    const points = x.map((v: any, i: number) => [toNum(v, "linreg"), toNum(y[i], "linreg")]);
     const lr = ss.linearRegression(points);
     const line = ss.linearRegressionLine(lr);
     return {
@@ -848,29 +1178,18 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
     };
   },
   regress: (a: any[]) => FUNCTIONS.linreg(a),
-
-  mean: (a: any[]) =>
-    ss.mean(
-      Array.isArray(a[0]) ? a[0].map((v: any) => Number(v)) : [Number(a[0])],
-    ),
-  median: (a: any[]) =>
-    ss.median(
-      Array.isArray(a[0]) ? a[0].map((v: any) => Number(v)) : [Number(a[0])],
-    ),
-  stdev: (a: any[]) =>
-    ss.standardDeviation(
-      Array.isArray(a[0]) ? a[0].map((v: any) => Number(v)) : [Number(a[0])],
-    ),
+  median: (a: any[]) => ss.median(numberList(a, "median")),
+  stdev: (a: any[]) => ss.standardDeviation(numberList(a, "stdev")),
   normal: (a: any[]) => {
-    const mean = Number(a[0] || 0);
-    const std = Number(a[1] || 1);
-    // Return a "distribution" object that can be called? Or just properties
+    const mean = a[0] === undefined ? 0 : toNum(a[0], "normal");
+    const std = a[1] === undefined ? 1 : toNum(a[1], "normal");
+    if (!(std > 0)) throw new Error("normal: standard deviation must be positive");
     return {
       cdf: (a: any[]) =>
-        ss.cumulativeStdNormalProbability((Number(a[0]) - mean) / std),
+        ss.cumulativeStdNormalProbability((toNum(a[0], "cdf") - mean) / std),
       pdf: (a: any[]) =>
         (1 / (std * Math.sqrt(2 * Math.PI))) *
-        Math.exp(-0.5 * Math.pow((Number(a[0]) - mean) / std, 2)),
+        Math.exp(-0.5 * Math.pow((toNum(a[0], "pdf") - mean) / std, 2)),
       sample: () => {
         const u = 1 - Math.random();
         const v = Math.random();
@@ -879,13 +1198,18 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
       },
     };
   },
-  first: (a: any[]) => (Array.isArray(a[0]) ? a[0][0] : a[0]),
-  last: (a: any[]) => (Array.isArray(a[0]) ? a[0][a[0].length - 1] : a[0]),
-  pow: (a: any[]) => Math.pow(Number(a[0]), Number(a[1])),
-  variance: (a: any[]) => {
-    const list = Array.isArray(a[0]) ? a[0].map(Number) : a.map(Number);
-    return ss.variance(list);
+  first: (a: any[]) => {
+    if (!Array.isArray(a[0])) return a[0];
+    if (!a[0].length) throw new Error("first: the list is empty");
+    return a[0][0];
   },
+  last: (a: any[]) => {
+    if (!Array.isArray(a[0])) return a[0];
+    if (!a[0].length) throw new Error("last: the list is empty");
+    return a[0][a[0].length - 1];
+  },
+  pow: (a: any[]) => evalBinary("^", a[0], a[1]),
+  variance: (a: any[]) => ss.variance(numberList(a, "variance")),
   length: (a: any[]) => FUNCTIONS.len(a),
   today: () => new Date(),
   now: () => new Date(),
@@ -899,46 +1223,125 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
     d.setDate(d.getDate() - 1);
     return d;
   },
-  floor: (a: any[]) => Math.floor(Number(a[0])),
-  ceil: (a: any[]) => Math.ceil(Number(a[0])),
+  floor: (a: any[]) => keepUnit(a[0], "floor", Math.floor),
+  ceil: (a: any[]) => keepUnit(a[0], "ceil", Math.ceil),
   stddev: (a: any[]) => FUNCTIONS.stdev(a),
   std: (a: any[]) => FUNCTIONS.stdev(a),
-  corr: (a: any[]) =>
-    ss.sampleCorrelation(
-      Array.isArray(a[0]) ? a[0].map(Number) : [],
-      Array.isArray(a[1]) ? a[1].map(Number) : [],
-    ),
-  correl: (a: any[]) => FUNCTIONS.corr(a),
-  mode: (a: any[]) =>
-    ss.mode(Array.isArray(a[0]) ? a[0].map(Number) : a.map(Number)),
-  solve: (a: any[], ctx: any) => {
-    // solve(equation, variable?, guess?) - numerical solver with guess, returns number
-    // solve(equation) - symbolic solver, returns number for single solution, string otherwise
-    const eq = String(a[0]);
-    const targetVar = a[1] ? String(a[1]) : undefined;
-    const guess = a[2] !== undefined ? Number(a[2]) : undefined;
-
-    // If guess is provided, use numerical solver and return number
-    if (guess !== undefined) {
-      const result = solveEquation(eq, ctx.variables || {}, targetVar, guess);
-      if (result) return result.value;
-    }
-
-    // Use symbolic solver
-    const symbolicResult = Algebra.solve(eq).result;
-
-    // For single solution like "x = 5", extract and return the number
-    const singleMatch = symbolicResult.match(/=\s*(-?[\d.]+)$/);
-    if (singleMatch) return parseFloat(singleMatch[1]);
-
-    // For multiple solutions or complex format, return the string
-    return symbolicResult;
+  corr: (a: any[]) => {
+    const x = Array.isArray(a[0]) ? a[0].map((v: any) => toNum(v, "corr")) : [];
+    const y = Array.isArray(a[1]) ? a[1].map((v: any) => toNum(v, "corr")) : [];
+    if (x.length !== y.length || x.length < 2)
+      throw new Error("corr needs two lists of the same length (at least 2 values)");
+    return ss.sampleCorrelation(x, y);
   },
-  simplify: (a: any[]) => Algebra.simplify(String(a[0])).result,
+  correl: (a: any[]) => FUNCTIONS.corr(a),
+  mode: (a: any[]) => ss.mode(numberList(a, "mode")),
+  solve: (a: any[], ctx: any) => {
+    // solve(["x + y = 10", "x - y = 4"]) — 2x2 linear system
+    if (Array.isArray(a[0])) return solveLinearSystem(a[0].map(String), ctx);
+    // solve(equation, variable?, guess?)
+    const eq = String(a[0]);
+    const targetVar = a[1] !== undefined ? String(a[1]) : undefined;
+    const guess = a[2] !== undefined ? toNum(a[2], "solve") : undefined;
+    const { roots } = solveForRoots(eq, ctx.variables || {}, ctx.customFunctions, targetVar, guess);
+    return roots.length === 1 ? roots[0] : roots;
+  },
+  simplify: (a: any[]) => {
+    const expr = String(a[0]);
+    if (!Algebra.canSimplify(expr))
+      throw new Error(
+        "simplify only handles linear expressions in one variable, like 2x + 3x - 4",
+      );
+    return Algebra.simplify(expr).result;
+  },
   // Helper to get full object if needed
   _solveFull: (a: any[]) => Algebra.solve(String(a[0])),
   _simplifyFull: (a: any[]) => Algebra.simplify(String(a[0])),
 };
+
+const ZERO_ARG_FUNCTIONS = new Set(["today", "now", "yesterday", "tomorrow"]);
+
+// --- Calculus helpers --------------------------------------------------------
+
+type RealFn = (x: number) => number;
+
+function callableFromValue(v: any, ctx: any, where: string): RealFn {
+  let name: string | null = null;
+  if (v && typeof v === "object" && v.__customFn) name = v.__customFn;
+  else if (typeof v === "string") name = v;
+  if (name) {
+    const fn = lookupCallable(name, ctx);
+    if (fn) return fn;
+    if (typeof v === "string") {
+      // treat as an expression in x
+      const ast = parseExpression(v);
+      return (x) => toNum(evaluateAst(ast, { ...ctx, variables: { ...ctx.variables, x } }), where);
+    }
+    throw new Error(`${where}: unknown function ${name}`);
+  }
+  throw new Error(`${where} needs a function, like ${where}(sin, 0) or ${where}(x^2, 1)`);
+}
+
+function lookupCallable(name: string, ctx: any): RealFn | null {
+  const lower = name.toLowerCase();
+  const custom = ctx.customFunctions?.[lower] ?? ctx.customFunctions?.[name];
+  if (custom && typeof custom === "object" && Array.isArray(custom.params)) {
+    const ast = parseExpression(custom.body);
+    return (x) =>
+      toNum(
+        evaluateAst(ast, {
+          ...ctx,
+          variables: { ...ctx.variables, [custom.params[0]]: x },
+          depth: (ctx.depth ?? 0) + 1,
+        }),
+        name,
+      );
+  }
+  const builtin = FUNCTIONS[lower];
+  if (builtin && !ZERO_ARG_FUNCTIONS.has(lower))
+    return (x) => toNum(builtin([x], ctx), name);
+  return null;
+}
+
+/** Callable from an unevaluated argument: f, sin, "x^2", x^2, sin(x). */
+function callableFromAst(node: AstNode, ctx: ExecutionContext, where: string): RealFn {
+  if (node.type === "identifier") {
+    const userVal = ctx.variables?.[node.name];
+    if (userVal !== undefined && !(userVal && userVal.__customFn))
+      throw new Error(`${where} needs a function — ${node.name} is a value`);
+    const fn = lookupCallable(userVal?.__customFn ?? node.name, ctx);
+    if (fn) return fn;
+    if (node.name !== "x") throw new Error(`${where}: unknown function ${node.name}`);
+  }
+  if (node.type === "string") return callableFromValue(node.value, ctx, where);
+  // An expression in x
+  return (x) =>
+    toNum(evaluateAst(node, { ...ctx, variables: { ...ctx.variables, x } }), where);
+}
+
+function finite(n: number, where: string): number {
+  if (!Number.isFinite(n))
+    throw new Error(`${where}: the function isn't defined (or blows up) in that range`);
+  return n;
+}
+
+function derivative(f: RealFn, x: number): number {
+  // 5-point central stencil, O(h^4)
+  const h = 1e-3 * Math.max(1, Math.abs(x));
+  const d =
+    (-f(x + 2 * h) + 8 * f(x + h) - 8 * f(x - h) + f(x - 2 * h)) / (12 * h);
+  return finite(d, "deriv");
+}
+
+function integral(f: RealFn, a: number, b: number): number {
+  if (a === b) return 0;
+  // Composite Simpson with 2000 panels
+  const steps = 2000;
+  const h = (b - a) / steps;
+  let sum = f(a) + f(b);
+  for (let i = 1; i < steps; i++) sum += (i % 2 ? 4 : 2) * f(a + i * h);
+  return finite((h / 3) * sum, "integrate");
+}
 
 // Parser
 type TokenType =
@@ -961,13 +1364,17 @@ interface Token {
   type: TokenType;
   value?: string;
   num?: number;
+  /** whitespace immediately before this token */
+  spaced?: boolean;
 }
 export type AstNode =
   | { type: "number"; value: number }
   | { type: "string"; value: string }
-  | { type: "identifier"; name: string }
+  | { type: "identifier"; name: string; /** written right after a value: prefer unit meaning */ unit?: boolean }
   | { type: "binary"; op: string; left: AstNode; right: AstNode }
   | { type: "unary"; op: string; expr: AstNode }
+  | { type: "postfix"; op: "!" | "%"; expr: AstNode }
+  | { type: "convert"; expr: AstNode; unit: string; keyword: string }
   | { type: "call"; name: string; args: AstNode[] }
   | { type: "array"; elements: AstNode[] }
   | { type: "object"; properties: { key: string; value: AstNode }[] }
@@ -976,63 +1383,122 @@ export type AstNode =
   | { type: "index"; object: AstNode; index: AstNode }
   | { type: "invocation"; callee: AstNode; args: AstNode[] };
 
+const OPERATOR_ALIASES: Record<string, string> = {
+  "·": "*",
+  "×": "*",
+  "÷": "/",
+  "−": "-",
+  "≥": ">=",
+  "≤": "<=",
+  "≠": "!=",
+};
+
 function tokenize(input: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
+  const last = () => tokens[tokens.length - 1];
+  let pendingSpace = false;
+  const push = (t: Token) => {
+    if (pendingSpace) t.spaced = true;
+    pendingSpace = false;
+    tokens.push(t);
+  };
   while (i < input.length) {
     const ch = input[i];
     if (/\s/.test(ch)) {
+      pendingSpace = true;
       i++;
       continue;
     }
-    if (input.substr(i, 2) === "..") {
-      tokens.push({ type: "operator", value: ".." });
+    const two = input.substr(i, 2);
+    // Trailing comments
+    if (two === "//" || ch === "#") break;
+    if (two === "..") {
+      push({ type: "operator", value: ".." });
       i += 2;
       continue;
     }
-    if (input.substr(i, 2) === "&&") {
-      tokens.push({ type: "operator", value: "&&" });
+    if (two === "**") {
+      push({ type: "operator", value: "^" });
       i += 2;
       continue;
     }
-    if (input.substr(i, 2) === "||") {
-      tokens.push({ type: "operator", value: "||" });
+    if (["==", "!=", ">=", "<=", "=>", "&&", "||"].includes(two)) {
+      push({ type: "operator", value: two });
       i += 2;
       continue;
     }
-    if (input.substr(i, 3) === "xor") {
-      tokens.push({ type: "operator", value: "xor" });
-      i += 3;
+    const startsNumber =
+      /[0-9]/.test(ch) ||
+      (ch === "." &&
+        /[0-9]/.test(input[i + 1] ?? "") &&
+        !(last() && ["identifier", "rparen", "rbracket"].includes(last().type)));
+    if (startsNumber) {
+      let v = "";
+      let dots = 0;
+      while (i < input.length && /[0-9._]/.test(input[i])) {
+        if (input[i] === ".") {
+          if (input[i + 1] === ".") break; // range operator
+          dots++;
+        }
+        if (input[i] !== "_") v += input[i];
+        i++;
+      }
+      if (dots > 1) throw new Error(`Invalid number "${v}"`);
+      // Scientific notation: 1e3, 2.5e-3, 1E+5
+      const exp = input.slice(i).match(/^[eE][+-]?[0-9]+/);
+      if (exp) {
+        v += exp[0];
+        i += exp[0].length;
+      }
+      const num = parseFloat(v);
+      if (!Number.isFinite(num)) throw new Error(`The number ${v} is too large (overflow)`);
+      push({ type: "number", num });
       continue;
     }
     if (ch === ".") {
-      tokens.push({ type: "dot", value: "." });
+      push({ type: "dot", value: "." });
       i++;
       continue;
     }
-    if ("(),[]{}|:,$€£!".includes(ch)) {
-      let t: TokenType = "comma";
-      if (ch === "|") t = "pipe";
-      else if (ch === ":") t = "colon";
-      else if (ch === "(") t = "lparen";
-      else if (ch === ")") t = "rparen";
-      else if (ch === "[") t = "lbracket";
-      else if (ch === "]") t = "rbracket";
-      else if (ch === "{") t = "lbrace";
-      else if (ch === "}") t = "rbrace";
-      else if ("$€£".includes(ch)) t = "identifier";
-      else if (ch === "!") t = "operator";
-      tokens.push({ type: t, value: ch });
+    if ("()[]{}|:,".includes(ch)) {
+      const types: Record<string, TokenType> = {
+        "(": "lparen", ")": "rparen", "[": "lbracket", "]": "rbracket",
+        "{": "lbrace", "}": "rbrace", "|": "pipe", ":": "colon", ",": "comma",
+      };
+      push({ type: types[ch], value: ch });
       i++;
       continue;
     }
-    if (["==", "!=", ">=", "<=", "=>"].includes(input.substr(i, 2))) {
-      tokens.push({ type: "operator", value: input.substr(i, 2) });
-      i += 2;
+    if ("$€£".includes(ch)) {
+      push({ type: "identifier", value: ch });
+      i++;
       continue;
     }
-    if ("+-*/^%><=·×≥≤".includes(ch)) {
-      tokens.push({ type: "operator", value: ch });
+    if (ch === "°") {
+      // °C / °F / °K, or a bare degree sign (angle)
+      const m = input.slice(i + 1).match(/^([CFK])(?![A-Za-z0-9_])/);
+      if (m) {
+        push({ type: "identifier", value: m[1] });
+        i += 2;
+      } else {
+        push({ type: "identifier", value: "deg" });
+        i++;
+      }
+      continue;
+    }
+    if (ch === "√") {
+      push({ type: "operator", value: "√" });
+      i++;
+      continue;
+    }
+    if (OPERATOR_ALIASES[ch]) {
+      push({ type: "operator", value: OPERATOR_ALIASES[ch] });
+      i++;
+      continue;
+    }
+    if ("+-*/^%><=!".includes(ch)) {
+      push({ type: "operator", value: ch });
       i++;
       continue;
     }
@@ -1040,52 +1506,115 @@ function tokenize(input: string): Token[] {
       let v = "";
       i++;
       while (i < input.length && input[i] !== ch) v += input[i++];
+      if (i >= input.length) throw new Error("Missing closing quote");
       i++;
-      tokens.push({ type: "string", value: v });
+      push({ type: "string", value: v });
       continue;
     }
-    if (/[0-9.]/.test(ch)) {
-      let v = "";
-      while (i < input.length && /[0-9._]/.test(input[i])) {
-        if (input[i] !== "_") v += input[i];
-        i++;
-      }
-      tokens.push({ type: "number", num: parseFloat(v) });
-      if (
-        i < input.length &&
-        (/[a-zA-Z_π∞∑√$€£]/.test(input[i]) || input[i] === "(")
-      )
-        tokens.push({ type: "operator", value: "*" });
+    if (ch === "π" || ch === "∞") {
+      push({ type: "identifier", value: ch });
+      i++;
       continue;
     }
-    if (/[a-zA-Z_π∞∑√]/.test(ch)) {
+    if (/[a-zA-Z_]/.test(ch)) {
       let v = "";
       while (i < input.length && /[a-zA-Z0-9_]/.test(input[i])) v += input[i++];
-      if (v === "" && "π∞∑√".includes(ch)) {
-        v = ch;
-        i++;
-      }
       const lv = v.toLowerCase();
-      if (lv === "and") tokens.push({ type: "operator", value: "&&" });
-      else if (lv === "or") tokens.push({ type: "operator", value: "||" });
-      else if (lv === "xor") tokens.push({ type: "operator", value: "xor" });
-      else if (lv === "not") tokens.push({ type: "operator", value: "!" });
-      else tokens.push({ type: "identifier", value: v });
+      if (lv === "and") push({ type: "operator", value: "&&" });
+      else if (lv === "or") push({ type: "operator", value: "||" });
+      else if (lv === "xor") push({ type: "operator", value: "xor" });
+      else if (lv === "not") push({ type: "operator", value: "not" });
+      else if (lv === "mod") push({ type: "operator", value: "mod" });
+      else push({ type: "identifier", value: v });
       continue;
     }
-    i++;
+    throw new Error(`Unexpected character "${ch}"`);
   }
-  tokens.push({ type: "eof" });
+  push({ type: "eof" });
   return tokens;
+}
+
+const CONVERSION_WORDS = new Set(["in", "to", "as"]);
+const TERMINATORS = new Set<TokenType>(["eof", "rparen", "rbracket", "rbrace", "comma", "pipe"]);
+
+function precedence(op: string): number | null {
+  switch (op) {
+    case "=>": return 0.01;
+    case "=": return 0.05;
+    case "||": return 0.1;
+    case "xor": return 0.15;
+    case "&&": return 0.2;
+    case "==": case "!=": case ">": case "<": case ">=": case "<=": return 0.5;
+    case "..": return 0.6;
+    case "+": case "-": return 2;
+    case "*": case "/": case "%": case "mod": return 3;
+    case "^": return 4;
+  }
+  return null;
+}
+
+function describeToken(t: Token): string {
+  if (t.type === "eof") return "end of line";
+  if (t.type === "number") return String(t.num);
+  return `"${t.value}"`;
 }
 
 export function parseExpression(input: string): AstNode {
   const tokens = tokenize(input);
   let idx = 0;
-  const curr = () => tokens[idx] || { type: "eof" },
-    next = () => tokens[idx++],
-    match = (t: string) => curr().type === t || curr().value === t,
-    consume = (t: string) => (match(t) ? next() : null);
+  const curr = () => tokens[idx] || { type: "eof" as TokenType };
+  const peek = (k: number) => tokens[idx + k] || { type: "eof" as TokenType };
+  const next = () => tokens[idx++];
+  const match = (t: string) => curr().type === t || curr().value === t;
+  const consume = (t: string) => (match(t) ? next() : null);
+  const expect = (t: TokenType, what: string) => {
+    if (curr().type === t) return next();
+    if (curr().type === "eof") throw new Error(`Missing ${what}`);
+    throw new Error(`Expected ${what} but found ${describeToken(curr())}`);
+  };
+  const isTerminator = (t: Token) =>
+    TERMINATORS.has(t.type) || (t.type === "operator" && t.value === "=>");
+
+  /** `in miles`, `to km/h` ahead (followed by end of expression)? */
+  const conversionLength = (): number => {
+    const t = curr();
+    if (t.type !== "identifier" || !CONVERSION_WORDS.has(t.value!.toLowerCase())) return 0;
+    if (peek(1).type !== "identifier") return 0;
+    if (isTerminator(peek(2))) return 2;
+    if (
+      peek(2).type === "operator" &&
+      peek(2).value === "/" &&
+      peek(3).type === "identifier" &&
+      isTerminator(peek(4))
+    )
+      return 4;
+    return 0;
+  };
+
+  const parseArgs = (closer: TokenType, what: string): AstNode[] => {
+    const args: AstNode[] = [];
+    if (curr().type !== closer) {
+      do args.push(pipe());
+      while (consume("comma"));
+    }
+    expect(closer, what);
+    return args;
+  };
+
+  /**
+   * `%` attached to a value (`10%`) is a percent sign — unless an operand
+   * directly follows (`10%3`). A spaced `%` (`7 % 3`, `7 % -3`) is modulo.
+   * `of` always makes it a percent: `20 % of 150`.
+   */
+  const percentAhead = () => {
+    if (!(curr().type === "operator" && curr().value === "%")) return false;
+    const n = peek(1);
+    if (n.type === "identifier" && n.value!.toLowerCase() === "of") return true;
+    if (curr().spaced) return false;
+    if (n.type === "identifier") return CONVERSION_WORDS.has(n.value!.toLowerCase());
+    return !["number", "lparen", "lbracket", "string"].includes(n.type);
+  };
+
   const prim = (): AstNode => {
     const t = curr();
     let node: AstNode;
@@ -1097,124 +1626,189 @@ export function parseExpression(input: string): AstNode {
       node = { type: "string", value: t.value! };
     } else if (t.type === "identifier") {
       const name = next().value!;
-      if (consume("lparen")) {
-        const args = [];
-        if (!match("rparen"))
-          do args.push(pipe());
-          while (consume("comma"));
-        consume("rparen");
-        node = { type: "call", name, args };
+      if ("$€£".includes(name) && curr().type === "number") {
+        // $5 → 5 usd
+        const amount = next().num!;
+        node = {
+          type: "binary",
+          op: "*",
+          left: { type: "number", value: amount },
+          right: { type: "identifier", name, unit: true },
+        };
+      } else if (consume("lparen")) {
+        node = { type: "call", name, args: parseArgs("rparen", `closing parenthesis ) for ${name}(`) };
       } else node = { type: "identifier", name };
     } else if (consume("lparen")) {
       node = pipe();
-      consume("rparen");
+      expect("rparen", "closing parenthesis )");
     } else if (consume("lbracket")) {
-      const elements = [];
-      if (!match("rbracket"))
-        do elements.push(pipe());
-        while (consume("comma"));
-      consume("rbracket");
-      node = { type: "array", elements };
+      node = { type: "array", elements: parseArgs("rbracket", "closing bracket ]") };
     } else if (consume("lbrace")) {
-      const props = [];
+      const props: { key: string; value: AstNode }[] = [];
       if (!match("rbrace"))
         do {
-          let k = next().value!;
-          consume("colon");
-          props.push({ key: k, value: pipe() });
+          const k = next();
+          if (k.type !== "identifier" && k.type !== "string")
+            throw new Error(`Expected a property name but found ${describeToken(k)}`);
+          expect("colon", `":" after ${k.value}`);
+          props.push({ key: k.value!, value: pipe() });
         } while (consume("comma"));
-      consume("rbrace");
+      expect("rbrace", "closing brace }");
       node = { type: "object", properties: props };
+    } else if (t.type === "eof") {
+      throw new Error("Incomplete expression — a value is missing at the end");
+    } else if (t.type === "rparen") {
+      throw new Error("Unexpected ) — there's no matching (");
     } else {
-      throw new Error(`Unexpected token: ${curr().value} at ${curr().type}`);
+      throw new Error(`Unexpected ${describeToken(t)}`);
     }
     while (true) {
       if (match("dot")) {
         consume("dot");
-        const m = next().value!;
-        node = { type: "member", object: node, property: m };
-      } else if (consume("lbracket")) {
+        const m = next();
+        if (!m || m.type !== "identifier") throw new Error("Expected a property name after \".\"");
+        node = { type: "member", object: node, property: m.value! };
+      } else if (curr().type === "lbracket") {
+        next();
         const index = pipe();
-        consume("rbracket");
+        expect("rbracket", "closing bracket ]");
         node = { type: "index", object: node, index };
-      } else if (consume("lparen")) {
-        const args = [];
-        if (!match("rparen"))
-          do args.push(pipe());
-          while (consume("comma"));
-        consume("rparen");
-        node = { type: "invocation", callee: node, args } as any;
+      } else if (
+        curr().type === "lparen" &&
+        (node.type === "member" || node.type === "call" || node.type === "invocation" || node.type === "index")
+      ) {
+        // (f)(x), obj.method(x) — but `2(3)` is implicit multiplication
+        next();
+        node = { type: "invocation", callee: node, args: parseArgs("rparen", "closing parenthesis )") };
+      } else if (curr().type === "operator" && curr().value === "!") {
+        next();
+        node = { type: "postfix", op: "!", expr: node };
+      } else if (percentAhead()) {
+        next();
+        node = { type: "postfix", op: "%", expr: node };
+        if (curr().type === "identifier" && curr().value!.toLowerCase() === "of") {
+          next();
+          // `20% of 150` — binds like multiplication
+          const right = binary(precedence("^")!, unary());
+          node = { type: "binary", op: "*", left: node, right };
+        }
       } else break;
     }
     return node;
   };
+
   // Unary +/- bind looser than ^ so that -2^2 = -(2^2) = -4.
   const unary = (): AstNode => {
-    if (match("operator") && "+-!".includes(curr().value!)) {
-      const op = next().value!;
+    if (curr().type === "operator" && ["+", "-", "!", "not", "√"].includes(curr().value!)) {
+      const raw = next().value!;
+      const op = raw === "not" ? "!" : raw;
       const operand = unary();
+      if (op === "√") return { type: "call", name: "sqrt", args: [binary(precedence("^")!, operand)] };
       return {
         type: "unary",
         op,
-        expr: op === "!" ? operand : binary(prec("^"), operand),
+        expr: op === "!" ? operand : binary(precedence("^")!, operand),
       };
     }
     return prim();
   };
-  const prec = (op: string) => {
-    if (op === "||") return 0.1;
-    if (op === "&&") return 0.2;
-    if (op === "xor") return 0.15;
-    if (
-      op === "==" ||
-      op === "!=" ||
-      op === ">" ||
-      op === "<" ||
-      op === ">=" ||
-      op === "<="
-    )
-      return 0.5;
-    return op === ".."
-      ? 0.6
-      : op === "^"
-        ? 4
-        : "*/%·×".includes(op)
-          ? 3
-          : "+-".includes(op)
-            ? 2
-            : 1;
+
+  /** Operator at the current position (including implicit multiplication). */
+  const peekOp = (): { op: string; prec: number; implicit: boolean } | null => {
+    const t = curr();
+    if (t.type === "operator") {
+      const p = precedence(t.value!);
+      return p === null ? null : { op: t.value!, prec: p, implicit: false };
+    }
+    // Implicit multiplication: 2x, 2 km, 2(3), (1+2)(3+4), pi rad
+    const prev = tokens[idx - 1];
+    if (!prev) return null;
+    if (conversionLength()) return null;
+    if (t.type === "identifier" && t.value!.toLowerCase() === "of") return null;
+    const prevOk = prev.type === "number" || prev.type === "rparen" || prev.type === "identifier";
+    if (!prevOk) return null;
+    if (t.type === "identifier" && prev.type === "number" && expressionUnit(t.value!, true))
+      return { op: "*", prec: 3.5, implicit: true }; // `100 km / 2 hr`: 2 hr is one quantity
+    if (t.type === "identifier" || (t.type === "lparen" && prev.type !== "identifier"))
+      return { op: "*", prec: 3, implicit: true };
+    return null;
   };
+
+  const endsWithUnit = (n: AstNode): boolean =>
+    (n.type === "identifier" && !!n.unit) ||
+    (n.type === "binary" && n.op === "*" && endsWithUnit(n.right));
+
   const binary = (lev: number, left: AstNode): AstNode => {
-    while (match("operator")) {
-      const op = curr().value!,
-        p = prec(op);
-      if (p < lev) break;
-      next();
+    while (true) {
+      const o = peekOp();
+      if (!o || o.prec < lev) break;
+      if (!o.implicit) next();
       let right = unary();
+      if (right.type === "identifier" && (o.implicit || (o.op === "/" && endsWithUnit(left))))
+        right = { ...right, unit: true }; // `5 km/h`: h means hours here
       // ^ is right-associative: 2^3^2 = 2^(3^2)
-      while (
-        match("operator") &&
-        (prec(curr().value!) > p ||
-          (curr().value === "^" && prec(curr().value!) === p))
-      )
-        right = binary(curr().value === "^" ? p : p + 1, right);
-      left = { type: "binary", op, left, right };
+      while (true) {
+        const n = peekOp();
+        if (!n) break;
+        if (n.prec > o.prec) right = binary(n.prec, right);
+        else if (n.op === "^" && o.op === "^" && !n.implicit) right = binary(n.prec, right);
+        else break;
+      }
+      left = { type: "binary", op: o.op, left, right };
     }
     return left;
   };
+
+  const conversion = (): AstNode => {
+    let node = binary(0, unary());
+    let len: number;
+    while ((len = conversionLength())) {
+      const keyword = next().value!.toLowerCase();
+      let unit = next().value!;
+      if (len === 4) {
+        next();
+        unit += "/" + next().value!;
+      }
+      node = { type: "convert", expr: node, unit, keyword };
+    }
+    return node;
+  };
+
   const pipe = (): AstNode => {
-    let left = binary(0, unary());
+    let left = conversion();
     while (match("pipe")) {
       next();
-      const right = binary(0, unary());
+      const right = conversion();
       left = { type: "pipe", left, right };
     }
     return left;
   };
-  return pipe();
+
+  const ast = pipe();
+  if (curr().type !== "eof") {
+    const t = curr();
+    if (t.type === "rparen") throw new Error("Unexpected ) — there's no matching (");
+    throw new Error(`Unexpected ${describeToken(t)} — check for a missing operator`);
+  }
+  return ast;
 }
 
-// ... (AstNode definition remains same, but evaluateAst signature changes slightly conceptually, though mostly compatible)
+function convertNode(value: any, unit: string, keyword: string): any {
+  if (Array.isArray(value)) return value.map((v) => convertNode(v, unit, keyword));
+  if (isQuantity(value)) return quantity(convertValue(value.val, value.unit, unit), unit);
+  if (typeof value === "number" && keyword === "in") {
+    // `5 in cm` → 5 inches in cm
+    return quantity(convertValue(value, "in", unit), unit);
+  }
+  if (!resolveUnit(unit)) throw new Error(`Unknown unit: ${unit}`);
+  throw new Error(
+    `${describe(value)} has no unit to convert — write it with a unit, e.g. 5 km in m`,
+  );
+}
+
+function functionValueError(name: string): Error {
+  return new Error(`${name} is a function — call it like ${name}(x)`);
+}
 
 export function evaluateAst(
   node: AstNode,
@@ -1231,15 +1825,27 @@ export function evaluateAst(
       return node.value;
     case "index": {
       const obj = evaluateAst(node.object, ctx, item);
-      const idxNode = evaluateAst(node.index, ctx, item);
+      const idx = evaluateAst(node.index, ctx, item);
       if (Array.isArray(obj)) {
-        if (Array.isArray(idxNode)) return idxNode.map((i) => obj[i]);
-        return obj[idxNode];
+        const pick = (i: any) => {
+          const n = toNum(i, "List index");
+          if (!Number.isInteger(n) || n < 0 || n >= obj.length)
+            throw new Error(`Index ${n} is out of range (the list has ${obj.length} items, numbered from 0)`);
+          return obj[n];
+        };
+        return Array.isArray(idx) ? idx.map(pick) : pick(idx);
       }
-      if (typeof idxNode === "string") {
-        return (obj as any)[idxNode];
+      if (obj !== null && typeof obj === "object" && (typeof idx === "string" || typeof idx === "number")) {
+        if (!(idx in obj)) throw new Error(`No entry ${JSON.stringify(idx)}`);
+        return obj[idx];
       }
-      return obj?.[idxNode];
+      if (typeof obj === "string") {
+        const n = toNum(idx, "Text index");
+        if (!Number.isInteger(n) || n < 0 || n >= obj.length)
+          throw new Error(`Index ${n} is out of range`);
+        return obj[n];
+      }
+      throw new Error(`Can't index into ${describe(obj)}`);
     }
     case "object": {
       const res: any = {};
@@ -1248,207 +1854,512 @@ export function evaluateAst(
       }
       return res;
     }
-    case "identifier":
+    case "identifier": {
       const n = node.name,
         nl = n.toLowerCase();
       if (item && typeof item === "object" && n in item) return item[n];
-      if (n === "it") return item;
+      if (n === "it" && item !== undefined) return item;
+      // User variables win over constants, units and i/e
+      if (ctx.variables && ctx.variables[n] !== undefined) return ctx.variables[n];
+      if (node.unit) {
+        const u = expressionUnit(n, true);
+        if (u) return quantity(1, u);
+      }
+      if (DYNAMIC_CONSTANTS[n] !== undefined) return DYNAMIC_CONSTANTS[n];
       if (n === "i") return complex(0, 1);
       if (nl === "pi" || n === "π") return Math.PI;
-      if (nl === "e") return Math.E;
+      if (n === "e" || n === "E") return Math.E;
       if (nl === "infinity" || n === "∞") return Infinity;
-      if (DYNAMIC_CONSTANTS[n] !== undefined) return DYNAMIC_CONSTANTS[n];
-      // User variables and named constants shadow unit names (g, m, s, G…)
-      if (ctx.variables && ctx.variables[n] !== undefined)
-        return ctx.variables[n];
       if (MATH_CONSTANTS[n] !== undefined) return MATH_CONSTANTS[n];
-      if (UNIT_CONVERSIONS[nl] || DYNAMIC_UNITS[nl]) return quantity(1, nl);
-      if (EXCHANGE_RATES[nl]) return quantity(1, nl);
-      if (n === "$") return quantity(1, "usd");
-      if (n === "€") return quantity(1, "eur");
-      if (n === "£") return quantity(1, "gbp");
-
-      const func = FUNCTIONS[nl];
-      if (func && typeof func === "function") {
-        // If it's a 0-arg function like 'today', 'now', 'random', call it.
-        // Note: Some functions like 'pi' might be defined as functions? No, pi is handled above.
-        // We can just call it with empty args.
-        // But be careful not to call 'sin'. 'sin' takes args.
-        // We can check func.length or just allow specific ones.
-        // For safety, let's allow 'today', 'now', 'yesterday', 'tomorrow'.
-        if (["today", "now", "yesterday", "tomorrow"].includes(nl)) {
-          return func([], ctx); // Call with empty args
-        }
-      }
-
-      // Check custom functions before returning 0
-      if (ctx.customFunctions?.[nl]) {
-        return { __customFn: nl };
-      }
-
+      const u = expressionUnit(n, false);
+      if (u) return quantity(1, u);
+      if (ZERO_ARG_FUNCTIONS.has(nl)) return FUNCTIONS[nl]([], ctx);
+      if (ctx.customFunctions?.[nl] || ctx.customFunctions?.[n]) return { __customFn: nl };
+      if (FUNCTIONS[nl]) throw functionValueError(n);
       throw new Error(`Undefined variable: ${n}`);
-
+    }
     case "array":
       return node.elements.map((e) => evaluateAst(e, ctx, item));
     case "member": {
       const obj = evaluateAst(node.object, ctx, item);
       const prop = node.property;
-      return obj?.[prop];
+      if (obj === null || obj === undefined) throw new Error(`Can't read .${prop} of nothing`);
+      if (Array.isArray(obj) && prop === "length") return obj.length;
+      if (typeof obj !== "object" || !(prop in obj))
+        throw new Error(`${describe(obj)} has no property "${prop}"`);
+      return obj[prop];
     }
     case "unary": {
       const v = evaluateAst(node.expr, ctx, item);
       if (node.op === "!") return v ? 0 : 1;
-      return node.op === "-"
-        ? Array.isArray(v)
-          ? v.map((x: any) => -x)
-          : -v
-        : v;
+      return node.op === "-" ? negate(v) : v;
     }
-    case "binary":
+    case "postfix": {
+      const v = evaluateAst(node.expr, ctx, item);
+      if (node.op === "!") return Array.isArray(v) ? v.map(factorial) : factorial(v);
+      return evalBinary("/", v, 100);
+    }
+    case "convert":
+      return convertNode(evaluateAst(node.expr, ctx, item), node.unit, node.keyword);
+    case "binary": {
+      // Soulver-style percent: 150 + 10% = 165, 150 - 10% = 135
+      if (
+        (node.op === "+" || node.op === "-") &&
+        node.right.type === "postfix" &&
+        node.right.op === "%"
+      ) {
+        const base = evaluateAst(node.left, ctx, item);
+        const pct = evaluateAst(node.right.expr, ctx, item);
+        const delta = evalBinary("*", base, evalBinary("/", pct, 100));
+        return evalBinary(node.op, base, delta);
+      }
       return evalBinary(
         node.op,
         evaluateAst(node.left, ctx, item),
         evaluateAst(node.right, ctx, item),
       );
+    }
     case "call": {
       const name = node.name.toLowerCase();
 
       // Lazy evaluation for 'if'
       if (name === "if") {
+        if (node.args.length < 2) throw new Error("if needs (condition, then, else)");
         const cond = evaluateAst(node.args[0], ctx, item);
         if (cond) return evaluateAst(node.args[1], ctx, item);
+        if (node.args.length < 3) throw new Error("if needs an else value: if(cond, a, b)");
         return evaluateAst(node.args[2], ctx, item);
       }
 
       if (["map", "filter"].includes(name)) {
         const list = evaluateAst(node.args[0], ctx, item);
-        return Array.isArray(list)
-          ? (list as any)[name as "map" | "filter"]((it: any) =>
-              evaluateAst(node.args[1], ctx, it),
-            )
-          : [];
+        if (!Array.isArray(list)) throw new Error(`${name} needs a list`);
+        return (list as any)[name as "map" | "filter"]((it: any) =>
+          evaluateAst(node.args[1], ctx, it),
+        );
       }
+
+      const custom = ctx.customFunctions?.[name] ?? ctx.customFunctions?.[node.name];
+
+      if (!custom && (name === "deriv" || name === "integrate")) {
+        const want = name === "deriv" ? 2 : 3;
+        if (node.args.length !== want)
+          throw new Error(
+            name === "deriv"
+              ? "deriv needs (function, x), e.g. deriv(sin, 0)"
+              : "integrate needs (function, from, to), e.g. integrate(sin, 0, pi)",
+          );
+        const f = callableFromAst(node.args[0], ctx, name);
+        const nums = node.args.slice(1).map((a) => toNum(evaluateAst(a, ctx, item), name));
+        return name === "deriv" ? derivative(f, nums[0]) : integral(f, nums[0], nums[1]);
+      }
+
+      // `x(3)` where x is a number variable → implicit multiplication
+      const userVal = ctx.variables?.[node.name];
+      if (!custom && userVal !== undefined && !(userVal && userVal.__customFn)) {
+        if (typeof userVal === "number" || isQuantity(userVal) || isComplex(userVal)) {
+          if (node.args.length !== 1)
+            throw new Error(`${node.name} is a value, not a function`);
+          return evalBinary("*", userVal, evaluateAst(node.args[0], ctx, item));
+        }
+        if (typeof userVal === "function")
+          return userVal(node.args.map((a) => evaluateAst(a, ctx, item)), ctx);
+      }
+
       const args = node.args.map((a) => evaluateAst(a, ctx, item));
-      const f =
-        ctx.customFunctions?.[node.name.toLowerCase()] ||
-        FUNCTIONS[node.name.toLowerCase()];
+      const f = custom || FUNCTIONS[name];
       if (!f) throw new Error(`Unknown function: ${node.name}`);
       if (typeof f === "function") return f(args, ctx);
-
-      const scope = { ...ctx.variables };
-      f.params.forEach((p: string, i: number) => (scope[p] = args[i]));
-
-      // Increase depth for function call
-      return evaluateAst(parseExpression(f.body), {
-        ...ctx,
-        variables: scope,
-        depth: ctx.depth + 1,
-      });
+      return invokeCustom(f, node.name, args, ctx);
     }
     case "pipe": {
       const left = evaluateAst(node.left, ctx, item);
       if (node.right.type === "number")
         return evalBinary("%", left, evaluateAst(node.right, ctx, item));
       if (node.right.type === "call") {
-        const right = node.right; // Narrowing helper
+        const right = node.right;
         const name = right.name.toLowerCase();
-        if (["map", "filter"].includes(name))
-          return Array.isArray(left)
-            ? (left as any)[name as "map" | "filter"]((it: any) =>
-                evaluateAst(right.args[0], ctx, it),
-              )
-            : [];
-        return FUNCTIONS[name]
-          ? FUNCTIONS[name](
-              [left, ...right.args.map((a) => evaluateAst(a, ctx, item))],
-              ctx,
-            )
-          : left;
+        if (["map", "filter"].includes(name)) {
+          if (!Array.isArray(left)) throw new Error(`${name} needs a list`);
+          return (left as any)[name as "map" | "filter"]((it: any) =>
+            evaluateAst(right.args[0], ctx, it),
+          );
+        }
+        if (!FUNCTIONS[name]) throw new Error(`Unknown function: ${right.name}`);
+        return FUNCTIONS[name](
+          [left, ...right.args.map((a) => evaluateAst(a, ctx, item))],
+          ctx,
+        );
       }
-      if (node.right.type === "identifier")
-        return FUNCTIONS[node.right.name.toLowerCase()]
-          ? FUNCTIONS[node.right.name.toLowerCase()]([left], ctx)
-          : left;
-      return left;
+      if (node.right.type === "identifier") {
+        const fn = FUNCTIONS[node.right.name.toLowerCase()];
+        if (!fn) throw new Error(`Unknown function: ${node.right.name}`);
+        return fn([left], ctx);
+      }
+      throw new Error("The right side of | must be a function");
     }
     case "invocation": {
       if (node.callee.type === "member") {
         const obj = evaluateAst(node.callee.object, ctx, item);
-        const func = obj?.[node.callee.property];
+        const prop = node.callee.property;
+        const func = obj?.[prop];
         const args = node.args.map((a) => evaluateAst(a, ctx, item));
-        if (typeof func === "function") return func.apply(obj, [args, ctx]);
-        return undefined;
+        if (typeof func !== "function")
+          throw new Error(`${describe(obj)} has no method "${prop}"`);
+        // DataFrame methods take plain positional arguments
+        if (obj instanceof DataFrame || obj instanceof GroupedDataFrame)
+          return func.apply(obj, args);
+        return func.apply(obj, [args, ctx]);
       }
-      const callee = evaluateAst(node.callee, ctx, item); // Should be a function
+      const callee = evaluateAst(node.callee, ctx, item);
       const args = node.args.map((a) => evaluateAst(a, ctx, item));
       if (typeof callee === "function") return callee(args, ctx);
+      if (callee && callee.__customFn) {
+        const f = ctx.customFunctions?.[callee.__customFn];
+        if (f) return invokeCustom(f, callee.__customFn, args, ctx);
+      }
+      throw new Error(`${describe(callee)} is not a function`);
     }
   }
+  throw new Error("Unsupported expression");
 }
 
-function parseUnitConversion(text: string) {
-  const m = text.match(/^([\d.]+)\s*([a-zA-Z]+)\s*(?:to|in)\s*([a-zA-Z]+)$/i);
-  if (!m) return null;
-  return { value: Number(m[1]), fromUnit: m[2], toUnit: m[3] };
+function invokeCustom(f: CustomFunctionDefinition, name: string, args: any[], ctx: ExecutionContext): any {
+  if (args.length !== f.params.length)
+    throw new Error(
+      `${f.name || name} expects ${f.params.length} argument${f.params.length === 1 ? "" : "s"}, got ${args.length}`,
+    );
+  const scope = { ...ctx.variables };
+  f.params.forEach((p: string, i: number) => (scope[p] = args[i]));
+  return evaluateAst(parseExpression(f.body), {
+    ...ctx,
+    variables: scope,
+    depth: ctx.depth + 1,
+  });
 }
 
+// --- Equation solving --------------------------------------------------------
+
+/** Index of the single top-level `=` (not ==, !=, <=, >=, =>) or -1. */
+function findEquationSign(s: string): number {
+  let found = -1;
+  let quote: string | null = null;
+  let depth = 0;
+  for (let k = 0; k < s.length; k++) {
+    const ch = s[k];
+    if (quote) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") depth--;
+    else if (ch === "=" && depth === 0) {
+      const prev = s[k - 1], nxt = s[k + 1];
+      if (nxt === "=" || nxt === ">" || prev === "=" || prev === "!" || prev === "<" || prev === ">")
+        continue;
+      if (found !== -1) return -2; // more than one
+      found = k;
+    }
+  }
+  return found;
+}
+
+function unknownsIn(src: string, vars: any, funcs: any): string[] {
+  const tokens = tokenize(src);
+  const out = new Set<string>();
+  tokens.forEach((t, k) => {
+    if (t.type !== "identifier") return;
+    const v = t.value!;
+    if (tokens[k + 1]?.type === "lparen") return; // function call
+    if (vars && vars[v] !== undefined) return;
+    if (MATH_CONSTANTS[v] !== undefined || DYNAMIC_CONSTANTS[v] !== undefined) return;
+    if (v === "i" || v === "π" || v === "∞" || v.toLowerCase() === "pi") return;
+    if (expressionUnit(v, false)) return;
+    if (FUNCTIONS[v.toLowerCase()] || funcs?.[v.toLowerCase()]) return;
+    out.add(v);
+  });
+  return [...out];
+}
+
+function cleanRoot(r: number): number {
+  const rounded = Math.round(r);
+  if (Math.abs(r - rounded) < 1e-9 * Math.max(1, Math.abs(r))) return rounded;
+  return Number(r.toPrecision(12));
+}
+
+/**
+ * Solve `lhs = rhs` for one unknown. Exact for linear/quadratic equations,
+ * numeric (bracketing + bisection) otherwise. Throws when there's no real
+ * solution or the equation isn't solvable in one unknown.
+ */
+function solveForRoots(
+  eq: string,
+  vars: any,
+  funcs: any,
+  explicitTarget?: string,
+  guess?: number,
+): { roots: (number | Complex)[]; name: string } {
+  const pos = findEquationSign(eq);
+  if (pos < 0) throw new Error(`"${eq}" isn't an equation — it needs exactly one "="`);
+  const lhsSrc = eq.slice(0, pos), rhsSrc = eq.slice(pos + 1);
+  if (!lhsSrc.trim() || !rhsSrc.trim()) throw new Error("The equation needs something on both sides of =");
+
+  let target = explicitTarget;
+  if (!target) {
+    const unknowns = [...new Set([...unknownsIn(lhsSrc, vars, funcs), ...unknownsIn(rhsSrc, vars, funcs)])];
+    if (unknowns.length === 0) throw new Error("The equation has no unknown to solve for");
+    if (unknowns.length > 1)
+      throw new Error(`Can only solve for one unknown (found ${unknowns.join(", ")})`);
+    target = unknowns[0];
+  }
+  const lhs = parseExpression(lhsSrc), rhs = parseExpression(rhsSrc);
+  const baseCtx: ExecutionContext = {
+    variables: vars,
+    customFunctions: funcs,
+    evaluateAst,
+    opsCount: 0,
+    startTime: Date.now(),
+    depth: 0,
+  };
+  const f = (x: number): number => {
+    const ctx = { ...baseCtx, variables: { ...vars, [target!]: x }, opsCount: 0 };
+    const l = evaluateAst(lhs, ctx), r = evaluateAst(rhs, ctx);
+    const d = evalBinary("-", l, r);
+    if (isQuantity(d)) return d.val;
+    if (typeof d !== "number") throw new Error("solve works with plain numbers");
+    return d;
+  };
+  const safe = (x: number): number => {
+    baseCtx.startTime = Date.now();
+    try {
+      return f(x);
+    } catch (e: any) {
+      if (/plain numbers|Undefined variable|Unknown function/.test(e?.message)) throw e;
+      return NaN;
+    }
+  };
+  const name = target;
+
+  // 1) Polynomial of degree ≤ 2 (verified at extra points)
+  const c = safe(0), f1 = safe(1), fm1 = safe(-1);
+  if ([c, f1, fm1].every(Number.isFinite)) {
+    const a = (f1 + fm1) / 2 - c;
+    const b = (f1 - fm1) / 2;
+    const poly = (x: number) => a * x * x + b * x + c;
+    const scale = Math.max(1, Math.abs(a), Math.abs(b), Math.abs(c));
+    const isPoly = [2, -3, 0.5, 7, -11.5, 40].every((x) => {
+      const y = safe(x);
+      return Number.isFinite(y) && Math.abs(y - poly(x)) <= 1e-9 * Math.max(scale * x * x, Math.abs(y), 1);
+    });
+    if (isPoly) {
+      const tiny = 1e-12 * scale;
+      if (Math.abs(a) <= tiny) {
+        if (Math.abs(b) <= tiny) {
+          if (Math.abs(c) <= tiny) throw new Error(`Every value of ${name} is a solution`);
+          throw new Error("No solution — the two sides can never be equal");
+        }
+        return { roots: [cleanRoot(-c / b)], name };
+      }
+      const disc = b * b - 4 * a * c;
+      if (Math.abs(disc) <= 1e-12 * Math.max(b * b, Math.abs(4 * a * c), 1))
+        return { roots: [cleanRoot(-b / (2 * a))], name };
+      if (disc < 0) {
+        const re = cleanRoot(-b / (2 * a)), im = cleanRoot(Math.sqrt(-disc) / (2 * Math.abs(a)));
+        return { roots: [complex(re, -im), complex(re, im)], name };
+      }
+      const sq = Math.sqrt(disc);
+      const qv = -(b + (b >= 0 ? sq : -sq)) / 2;
+      const roots = [qv / a, c / qv].map(cleanRoot).sort((x, y) => x - y);
+      if (guess !== undefined) {
+        roots.sort((x, y) => Math.abs(x - guess) - Math.abs(y - guess));
+        return { roots: [roots[0]], name };
+      }
+      return { roots, name };
+    }
+  }
+
+  // 2) Numeric root finding
+  const isRoot = (x: number) => {
+    const y = safe(x);
+    return Number.isFinite(y) && Math.abs(y) <= 1e-9 * Math.max(1, Math.abs(x));
+  };
+  const bisect = (lo: number, hi: number, flo: number): number | null => {
+    for (let k = 0; k < 200; k++) {
+      const mid = (lo + hi) / 2;
+      const fm = safe(mid);
+      if (!Number.isFinite(fm)) return null;
+      if (fm === 0 || hi - lo <= 1e-15 * Math.max(1, Math.abs(mid))) {
+        lo = hi = mid;
+        break;
+      }
+      if (Math.sign(fm) === Math.sign(flo)) {
+        lo = mid;
+        flo = fm;
+      } else hi = mid;
+    }
+    const r = (lo + hi) / 2;
+    // reject sign changes across poles (e.g. 1/x, tan)
+    const fr = safe(r);
+    if (!Number.isFinite(fr) || Math.abs(fr) > 1e-6 * Math.max(1, Math.abs(r))) return null;
+    return r;
+  };
+
+  if (guess !== undefined) {
+    // Secant from the guess, verified
+    let x0 = guess, x1 = guess + (Math.abs(guess) > 1 ? guess * 1e-3 : 1e-3);
+    for (let k = 0; k < 100; k++) {
+      const y0 = safe(x0), y1 = safe(x1);
+      if (!Number.isFinite(y0) || !Number.isFinite(y1)) break;
+      if (y1 === 0) break;
+      if (y1 === y0) break;
+      const x2 = x1 - (y1 * (x1 - x0)) / (y1 - y0);
+      x0 = x1;
+      x1 = x2;
+      if (Math.abs(x1 - x0) <= 1e-14 * Math.max(1, Math.abs(x1))) break;
+    }
+    if (Number.isFinite(x1) && isRoot(x1)) return { roots: [cleanRoot(x1)], name };
+  }
+
+  const grid = new Set<number>();
+  for (let k = -2000; k <= 2000; k++) grid.add(k / 100); // -20..20
+  for (let k = -1000; k <= 1000; k++) grid.add(k); // -1000..1000
+  for (const p of [1e4, 1e5, 1e6, 1e7]) {
+    grid.add(p);
+    grid.add(-p);
+  }
+  const xs = [...grid].sort((p, q2) => p - q2);
+  const found: number[] = [];
+  const addRoot = (r: number) => {
+    if (!found.some((x) => Math.abs(x - r) <= 1e-7 * Math.max(1, Math.abs(r)))) found.push(r);
+  };
+  let prevX = xs[0], prevY = safe(prevX);
+  if (prevY === 0) addRoot(prevX);
+  for (let k = 1; k < xs.length; k++) {
+    const x = xs[k], y = safe(x);
+    if (y === 0) addRoot(x);
+    else if (Number.isFinite(y) && Number.isFinite(prevY) && prevY !== 0 && Math.sign(y) !== Math.sign(prevY)) {
+      const r = bisect(prevX, x, prevY);
+      if (r !== null) addRoot(r);
+    }
+    prevX = x;
+    prevY = y;
+    if (found.length > 20) break;
+  }
+  if (found.length > 10)
+    throw new Error(
+      `Too many solutions to list — give a starting guess: solve("${eq.trim()}", "${name}", 1)`,
+    );
+  if (!found.length) throw new Error("No real solution found");
+  let roots = found.map(cleanRoot).sort((p, q2) => p - q2);
+  if (guess !== undefined) {
+    roots.sort((p, q2) => Math.abs(p - guess) - Math.abs(q2 - guess));
+    roots = [roots[0]];
+  }
+  return { roots, name };
+}
+
+/** 2×2 linear system, any two unknowns. Returns "x = 5, y = 0". */
+function solveLinearSystem(eqs: string[], ctx: any): string {
+  if (eqs.length !== 2) throw new Error("solve can handle systems of exactly 2 equations");
+  const vars = ctx.variables || {};
+  const funcs = ctx.customFunctions;
+  const parts = eqs.map((eq) => {
+    const p = findEquationSign(eq);
+    if (p < 0) throw new Error(`"${eq}" isn't an equation`);
+    return [parseExpression(eq.slice(0, p)), parseExpression(eq.slice(p + 1))] as const;
+  });
+  const names = [
+    ...new Set(eqs.flatMap((eq) => unknownsIn(eq.replace("=", " + "), vars, funcs))),
+  ].sort();
+  if (names.length !== 2)
+    throw new Error(`A system of 2 equations needs exactly 2 unknowns (found ${names.join(", ") || "none"})`);
+  const [u, v] = names;
+  const g = (k: number, x: number, y: number) => {
+    const c: ExecutionContext = {
+      variables: { ...vars, [u]: x, [v]: y },
+      customFunctions: funcs,
+      evaluateAst,
+      opsCount: 0,
+      startTime: Date.now(),
+      depth: 0,
+    };
+    return toNum(evalBinary("-", evaluateAst(parts[k][0], c), evaluateAst(parts[k][1], c)), "solve");
+  };
+  const coeffs = [0, 1].map((k) => {
+    const c0 = g(k, 0, 0);
+    const a = g(k, 1, 0) - c0;
+    const b = g(k, 0, 1) - c0;
+    const check = g(k, 2.5, -3.5);
+    if (Math.abs(check - (a * 2.5 + b * -3.5 + c0)) > 1e-9 * Math.max(1, Math.abs(check)))
+      throw new Error("solve can only handle linear systems of equations");
+    return { a, b, c: -c0 };
+  });
+  const [e1, e2] = coeffs;
+  const D = e1.a * e2.b - e2.a * e1.b;
+  if (Math.abs(D) < 1e-12) throw new Error("The system has no unique solution");
+  const x = cleanRoot((e1.c * e2.b - e2.c * e1.b) / D);
+  const y = cleanRoot((e1.a * e2.c - e2.a * e1.c) / D);
+  return `${u} = ${x}, ${v} = ${y}`;
+}
+
+/**
+ * Backward-compatible numeric solver. Returns the root (nearest the guess
+ * when one is given) or null when there is no real solution.
+ */
 export function solveEquation(
   eq: string,
   vars: any,
   explicitTarget?: string,
   explicitGuess?: number,
 ) {
-  const parts = eq.split("=");
-  if (parts.length !== 2) return null;
-
-  const getVars = (s: string) => {
-    const set = new Set<string>();
-    const tokens = tokenize(s);
-    tokens.forEach((t) => {
-      if (
-        t.type === "identifier" &&
-        !MATH_CONSTANTS[t.value!] &&
-        t.value !== "i"
-      )
-        set.add(t.value!);
-    });
-    return set;
-  };
-  const lhsVars = getVars(parts[0]);
-  const rhsVars = getVars(parts[1]);
-  const allVars = new Set([...lhsVars, ...rhsVars]);
-  for (const k of Object.keys(vars)) allVars.delete(k);
-
-  let target = explicitTarget;
-  if (!target) {
-    if (allVars.size !== 1) return null;
-    target = Array.from(allVars)[0];
+  try {
+    const { roots, name } = solveForRoots(eq, vars || {}, undefined, explicitTarget, explicitGuess);
+    const real = roots.filter((r): r is number => typeof r === "number");
+    if (!real.length) return null;
+    return { value: real[0], name };
+  } catch {
+    return null;
   }
+}
 
-  const f = (val: number) => {
-    const v = { ...vars, [target!]: val };
-    const l = evaluateExpression(parts[0], v).value;
-    const r = evaluateExpression(parts[1], v).value;
-    return Number(l) - Number(r);
+/** Store a result as a variable value: converted numbers keep their unit. */
+function resultToValue(r: EvaluationResult): any {
+  if (r.type === "number" && r.unit && typeof r.value === "number")
+    return quantity(r.value, r.unit);
+  return r.value;
+}
+
+function classify(res: any): EvaluationResult["type"] {
+  if (res instanceof Date) return "date";
+  if (Array.isArray(res))
+    return res.length > 0 && typeof res[0] === "object" && res[0] !== null &&
+      !isComplex(res[0]) && !isQuantity(res[0])
+      ? "table"
+      : "array";
+  if (res instanceof DataFrame) return "dataframe";
+  if (res && res.__custom_type === "plot") return "plot";
+  if (isComplex(res)) return "complex";
+  if (isQuantity(res)) return "quantity";
+  const t = typeof res;
+  if (t === "number" || t === "string" || t === "boolean") return t;
+  return "object";
+}
+
+/** Final sanity check — non-finite numbers are errors, never silent values. */
+function checkFinite(res: any, allowInfinity: boolean): void {
+  const check = (n: number) => {
+    if (Number.isNaN(n)) throw new Error("The result is undefined (not a real number)");
+    if (!Number.isFinite(n) && !allowInfinity)
+      throw new Error("The result is too large to represent (overflow)");
   };
-
-  // Secant method
-  let x0 = explicitGuess ?? 0,
-    x1 = (explicitGuess ?? 0) + 1;
-  const maxIter = 50;
-  let iter = 0;
-  while (iter < maxIter) {
-    const y0 = f(x0);
-    const y1 = f(x1);
-    // console.log(`Solve iter ${iter}: x0=${x0} y0=${y0} x1=${x1} y1=${y1} target=${target}`);
-    if (Math.abs(y1) < 1e-7) return { value: x1, name: target! };
-    if (Math.abs(y1 - y0) < 1e-9) break;
-    const x2 = x1 - (y1 * (x1 - x0)) / (y1 - y0);
-    x0 = x1;
-    x1 = x2;
-    iter++;
-  }
-  return { value: x1, name: target! };
+  if (typeof res === "number") check(res);
+  else if (isQuantity(res)) check(res.val);
+  else if (isComplex(res)) {
+    check(res.re);
+    check(res.im);
+  } else if (res === undefined) throw new Error("This expression doesn't produce a value");
+  else if (res instanceof Date && Number.isNaN(res.getTime())) throw new Error("Invalid date");
 }
 
 export function evaluateExpression(
@@ -1464,70 +2375,27 @@ export function evaluateExpression(
     vars = variables.variables || {};
     funcs = variables.customFunctions;
   }
+  vars = vars || {};
 
   let p = expr.trim();
   if (!p) throw new Error("Empty");
 
   try {
-    // Check for "=>" chain with assignment: var = expr => result
+    // "=>" chain with assignment: var = expr => result
     const chainMatch = p.match(/^([a-zA-Z_]\w*)\s*=\s*(.+?)\s*=>\s*(.+)$/);
     if (chainMatch) {
-      const varName = chainMatch[1];
-      const lhsExpr = chainMatch[2];
-      const rhsExpr = chainMatch[3];
-      const lhsRes = evaluateExpression(
-        lhsExpr,
-        vars,
-        showSteps,
-        funcs,
-      );
-      const newVars = { ...vars, [varName]: lhsRes.value };
+      const [, varName, lhsExpr, rhsExpr] = chainMatch;
+      const lhsRes = evaluateExpression(lhsExpr, vars, showSteps, funcs);
+      if (lhsRes.type === "error") return lhsRes;
+      const newVars = { ...vars, [varName]: resultToValue(lhsRes) };
       return evaluateExpression(rhsExpr, newVars, showSteps, funcs);
     }
 
-    // Check for Equation Solving first
-
-    // Check for Equation Solving first
-    // Exclude if it looks like a function call e.g. solve(...) or f(...)
-    const isCall = p.match(/^[a-zA-Z_]\w*\s*\(/);
-    if (
-      p.includes("=") &&
-      !p.includes("=>") &&
-      !p.match(/^[a-zA-Z_]\w*\s*=/) &&
-      !isCall
-    ) {
-      const solved = solveEquation(p, vars);
-      if (solved)
-        return {
-          value: solved.value,
-          type: "number",
-          steps: [
-            {
-              latex: `${solved.name} = ${solved.value}`,
-              description: `Solved for ${solved.name}`,
-            },
-          ],
-        };
-    }
-
-    // NLP Pre-processing
-    // 50% of 200 -> 0.5 * 200
-    p = p.replace(/(\d+(?:\.\d+)?)%\s*of\s*/gi, "($1/100) * ");
-    // 50% -> 0.5 (if ambiguous, but usually 50% is 0.5)
-    // Be careful not to break "50 % 2" (mod).
-    // If % is followed by space and then non-operator, or end of string?
-    // Let's just handle "x% of y" specifically as requested.
-
-    // "what is 5% of 100" -> remove "what is"
+    // NLP pre-processing
     p = p.replace(/^what\s+is\s+/i, "");
-
-    // "20% tip on 50" -> 0.20 * 50 ?? No, tip on 50 usually means calculating the tip amount.
     p = p.replace(/(\d+(?:\.\d+)?)%\s*tip\s*on\s*/gi, "($1/100) * ");
 
-    // Generic percent: 10% -> (10/100)
-
-    // Date NLP: "X days from now", "X days ago"
-    // "5 days from now"
+    // Date NLP: "5 days from now", "3 days ago"
     const dateMatch = p.match(/^(\d+)\s+days?\s+(from\s+now|ago)$/i);
     if (dateMatch) {
       const days = Number(dateMatch[1]);
@@ -1540,23 +2408,14 @@ export function evaluateExpression(
     // "days until YYYY-MM-DD"
     const untilMatch = p.match(/^days\s+until\s+(.+)$/i);
     if (untilMatch) {
-      const tStr = untilMatch[1];
-      const tDate = new Date(tStr);
-      if (!isNaN(tDate.getTime())) {
-        const diff = tDate.getTime() - Date.now();
-        const days = Math.ceil(diff / (1000 * 60 * 60 * 24));
-        return { value: days, type: "number", steps: [] };
-      }
+      const tDate = new Date(untilMatch[1]);
+      if (isNaN(tDate.getTime())) throw new Error(`Couldn't read the date "${untilMatch[1]}"`);
+      const diff = tDate.getTime() - Date.now();
+      return { value: Math.ceil(diff / 86400000), type: "number", steps: [] };
     }
-    // Avoid double replace if "of" handled? Matches specific case first.
-    // If not "of", handle generic.
-    p = p.replace(/(\d+(?:\.\d+)?)%(?![\w%])/g, "($1/100)");
 
     // Geometry NLP
-    p = p.replace(
-      /area\s+(?:of\s+)?rectangle\s+([\d.]+)\s+by\s+([\d.]+)/gi,
-      "$1 * $2",
-    );
+    p = p.replace(/area\s+(?:of\s+)?rectangle\s+([\d.]+)\s+by\s+([\d.]+)/gi, "$1 * $2");
     p = p.replace(/area\s+(?:of\s+)?circle\s+radius\s+([\d.]+)/gi, "pi * $1^2");
     p = p.replace(/area\s+(?:of\s+)?square\s+side\s+([\d.]+)/gi, "$1^2");
     p = p.replace(/volume\s+(?:of\s+)?cube\s+side\s+([\d.]+)/gi, "$1^3");
@@ -1565,30 +2424,23 @@ export function evaluateExpression(
       "pi * $1^2 * $2",
     );
 
-    const u = parseUnitConversion(p);
-    if (u) {
-      const fromInfo = resolveUnit(u.fromUnit);
-      const toInfo = resolveUnit(u.toUnit);
-      if (!fromInfo) throw new Error(`Unknown unit: ${u.fromUnit}`);
-      if (!toInfo) throw new Error(`Unknown unit: ${u.toUnit}`);
-      if (fromInfo.type !== toInfo.type)
-        throw new Error(`Cannot convert ${u.fromUnit} to ${u.toUnit}`);
+    // `name = expr` / `name: expr` → value of the right-hand side
+    const assign = p.match(/^([a-zA-Z_]\w*)\s*(?:=(?![=>])|:)\s*(.+)$/);
+    if (assign) return evaluateExpression(assign[2], vars, showSteps, funcs);
 
-      let val = u.value;
-      if (fromInfo.type === "temperature") {
-        // Convert to C (base), then from C to target
-        if (fromInfo.base === "F") val = ((val - 32) * 5) / 9;
-        if (toInfo.base === "F") val = (val * 9) / 5 + 32;
-      } else {
-        val = (val * fromInfo.factor) / toInfo.factor;
-      }
+    // Equation: exactly one top-level "=" → solve for the unknown
+    const eqPos = findEquationSign(p);
+    if (eqPos >= 0) {
+      const { roots, name } = solveForRoots(p, vars, funcs);
+      const value = roots.length === 1 ? roots[0] : roots;
+      const shown = roots.map((r) => (isComplex(r) ? formatComplex(r) : String(r))).join(", ");
       return {
-        value: val,
-        type: "number",
-        steps: [],
-        unit: u.toUnit,
+        value,
+        type: classify(value),
+        steps: [{ latex: `${name} = ${shown}`, description: `Solved for ${name}` }],
       };
     }
+
     const ast = parseExpression(p);
 
     const ctx: ExecutionContext = {
@@ -1601,20 +2453,16 @@ export function evaluateExpression(
     };
 
     const res = evaluateAst(ast, ctx);
-    let type: any = typeof res;
-    if (res instanceof Date) type = "date";
-    if (Array.isArray(res))
-      type =
-        res.length > 0 && typeof res[0] === "object" && res[0] !== null
-          ? "table"
-          : "array";
-    if (res && res.__custom_type === "plot") type = "plot";
-    if (isComplex(res)) type = "complex";
-    if (isQuantity(res)) type = "quantity";
-    if (res instanceof DataFrame) type = "dataframe";
+    checkFinite(res, /infinity|∞/i.test(p));
+
+    // `X in unit` at the top level keeps the historical shape
+    if (ast.type === "convert" && isQuantity(res))
+      return { value: res.val, type: "number", unit: res.unit, steps: [] };
+    const type = classify(res);
+    if (type === "quantity") return { value: res, type, unit: res.unit, steps: [] };
     return { value: res, steps: [], type };
   } catch (e: any) {
-    return { value: e.message || "Error", type: "error", steps: [] } as any;
+    return { value: e?.message || "Error", type: "error", steps: [] };
   }
 }
 
@@ -1622,19 +2470,20 @@ export function evaluateExpression(
  * Parse `name = expr` (or +=, -=, *=, /=, :) and evaluate `expr` against the
  * given scope. `result` carries the full evaluation so callers can surface
  * errors instead of storing the error message as the variable's value.
+ * `value` keeps units: `d = 5 km in m` stores the quantity 5000 m.
  */
 export function parseVariableAssignment(
   text: string,
   vars: any = {},
   funcs?: any,
 ) {
-  const m = text.match(/^([a-zA-Z_]\w*)\s*([=:]|\+=|-=|\*=|\/=)\s*(.+)$/);
+  const m = text.match(/^([a-zA-Z_]\w*)\s*([=:](?![=>])|\+=|-=|\*=|\/=)\s*(.+)$/);
   if (!m) return null;
   try {
     const result = evaluateExpression(m[3], vars, false, funcs);
     return {
       name: m[1],
-      value: result.value,
+      value: resultToValue(result),
       operator: m[2],
       result,
     };
@@ -1647,28 +2496,56 @@ export function parseExpressionAssignment(text: string, vars: any, funcs: any) {
   return parseVariableAssignment(text, vars, funcs);
 }
 
+/**
+ * Combine an existing variable with a compound-assignment operand
+ * (`x += 2 km`). Throws on invalid combinations (undefined variable,
+ * division by zero, incompatible units).
+ */
+export function applyAssignmentOperator(prev: any, next: any, op: string): any {
+  if (op === "=" || op === ":") return next;
+  const bin = { "+=": "+", "-=": "-", "*=": "*", "/=": "/" }[op];
+  if (!bin) return next;
+  if (prev === undefined) throw new Error(`Can't use ${op} before the variable has a value`);
+  return evalBinary(bin, prev, next);
+}
+
+/** Display-only cleanup of float noise (0.1 + 0.2, sin(pi)); raw values are untouched. */
+function displayNumber(n: number): string {
+  if (!Number.isFinite(n)) return String(n);
+  const r = Number(n.toPrecision(12));
+  return String(Object.is(r, -0) ? 0 : r);
+}
+
+function formatComplex(c: Complex): string {
+  const re = Number(displayNumber(c.re));
+  const im = Number(displayNumber(c.im));
+  const imStr = (v: number) => (v === 1 ? "i" : `${displayNumber(v)}i`);
+  if (im === 0) return displayNumber(re);
+  if (re === 0) return im < 0 ? `-${imStr(-im)}` : imStr(im);
+  return `${displayNumber(re)} ${im > 0 ? "+" : "-"} ${imStr(Math.abs(im))}`;
+}
+
+function formatValue(v: any): string {
+  if (typeof v === "number") return displayNumber(v);
+  if (isQuantity(v)) return `${displayNumber(v.val)} ${v.unit}`;
+  if (isComplex(v)) return formatComplex(v);
+  if (Array.isArray(v)) {
+    if (v.length > 10) return `[${v.slice(0, 5).map(formatValue).join(", ")}, ... (${v.length})]`;
+    return `[${v.map(formatValue).join(", ")}]`;
+  }
+  if (v instanceof Date) return v.toDateString();
+  if (v && typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+
 export function formatResult(r: any) {
   if (!r.value && r.value !== 0) return "";
+  if (r.type === "error") return String(r.value);
   if (r.type === "plot") return "[Plot]";
   if (r.type === "table") return `[Table ${r.value.length}]`;
   if (r.type === "dataframe") return (r.value as DataFrame).toString();
-  if (isQuantity(r.value))
-    return `${r.value.val.toLocaleString()} ${r.value.unit}`;
-  if (isComplex(r.value)) {
-    const { re, im } = r.value;
-    return im === 0
-      ? String(re)
-      : re === 0
-        ? `${im}i`
-        : `${re} ${im > 0 ? "+" : "-"} ${Math.abs(im)}i`;
-  }
-  if (Array.isArray(r.value)) {
-    if (r.value.length > 10)
-      return `[${r.value.slice(0, 5).join(", ")}, ... (${r.value.length})]`;
-    return `[${r.value.join(", ")}]`;
-  }
-  if (typeof r.value === "object") return JSON.stringify(r.value);
-  return String(r.value);
+  if (typeof r.value === "number" && r.unit) return `${displayNumber(r.value)} ${r.unit}`;
+  return formatValue(r.value);
 }
 
 export function parseDocument(doc: string) {
@@ -1678,10 +2555,10 @@ export function parseDocument(doc: string) {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
-    if (!line || line.startsWith("//")) continue;
+    if (!line || line.startsWith("//") || line.startsWith("#")) continue;
 
     // Check function def start: f(...) = ...
-    const funcMatch = line.match(/^([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=\s*(.*)$/);
+    const funcMatch = line.match(/^([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=(?![=>])\s*(.*)$/);
     if (funcMatch) {
       const name = funcMatch[1];
       const params = parseParamList(funcMatch[2]);
@@ -1690,7 +2567,6 @@ export function parseDocument(doc: string) {
       let j = i + 1;
       while (j < lines.length) {
         const nextL = lines[j].trim();
-        // Stop if we see a new definition or assignment or 'end'
         if (
           nextL &&
           !nextL.startsWith("//") &&
@@ -1700,8 +2576,6 @@ export function parseDocument(doc: string) {
         ) {
           break;
         }
-
-        // Append line if it's not a comment
         if (nextL && !/^\s*\/\//.test(nextL)) {
           if (funcBody.length > 0) funcBody += "\n";
           funcBody += nextL;
@@ -1714,24 +2588,15 @@ export function parseDocument(doc: string) {
       continue;
     }
 
-    // Check variable assignment
-    const assignMatch = line.match(/^([a-zA-Z_]\w*)\s*=\s*(.+)$/);
+    const assignMatch = line.match(/^([a-zA-Z_]\w*)\s*=(?![=>])\s*(.+)$/);
     if (assignMatch) {
-      const [_, name, expr] = assignMatch;
-      try {
-        // We might need to look ahead for multiline expressions too?
-        // For now assume vars are single line or expression parser handles newlines if passed?
-        // Evaluating line-by-line is risky for multiline expressions.
-        // But let's stick to single line vars for now given tests.
-        const res = evaluateExpression(expr, variables, false, functions);
-        if (res.type !== "error") variables[name] = res.value;
-      } catch (e) {}
+      const [, name, expr] = assignMatch;
+      const res = evaluateExpression(expr, variables, false, functions);
+      if (res.type !== "error") variables[name] = resultToValue(res);
       continue;
     }
 
-    try {
-      evaluateExpression(line, variables, false, functions);
-    } catch (e) {}
+    evaluateExpression(line, variables, false, functions);
   }
 
   return { variables, functions };
@@ -1750,8 +2615,8 @@ export function parseFunctionDefinition(
   text: string,
 ): CustomFunctionDefinition | null {
   // Matches f(params) = body. Body can be anything including newlines.
-  // `=(?!>)` so that a call like `f(5) =>` is not read as a definition.
-  const m = text.match(/^([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=(?!>)\s*([\s\S]+)$/);
+  // `=(?![>=])` so that a call like `f(5) =>` / `f(2) == 4` is not a definition.
+  const m = text.match(/^([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=(?![>=])\s*([\s\S]+)$/);
   return m
     ? { name: m[1], params: parseParamList(m[2]), body: m[3].trim() }
     : null;

@@ -1,0 +1,165 @@
+/**
+ * Display formatting for engine results, plus student-friendly error copy.
+ * Pure functions — shared by the editor decorations, exports and tests.
+ */
+import type { EvaluationResult } from "@/lib/calculator"
+
+const SUPERSCRIPT: Record<string, string> = {
+  "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
+  "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
+}
+
+/** Round away float noise (0.1 + 0.2, sin(pi)) and normalize -0. */
+export function cleanNumber(n: number): number {
+  if (!Number.isFinite(n)) return n
+  // Relative rounding only: tiny constants (Planck's h) must survive.
+  const r = Number(n.toPrecision(12))
+  return Object.is(r, -0) ? 0 : r
+}
+
+/** 5600 → "5,600", 1.5e20 → "1.5 × 10²⁰", Infinity → "∞". */
+export function formatNumber(n: number): string {
+  if (Number.isNaN(n)) return "undefined"
+  if (n === Infinity) return "∞"
+  if (n === -Infinity) return "−∞"
+  const v = cleanNumber(n)
+  const abs = Math.abs(v)
+  if (abs !== 0 && (abs >= 1e15 || abs < 1e-6)) {
+    const [mantissa, exp] = v.toExponential(6).split("e")
+    const m = String(Number(mantissa))
+    const e = String(Number(exp)).replace(/./g, (c) => SUPERSCRIPT[c] ?? c)
+    return `${m.replace("-", "−")} × 10${e}`
+  }
+  // Students read answers, not floats: 4 decimals for everyday sizes,
+  // 4 significant digits for small values (0.0001234).
+  const shown = abs >= 0.01 ? Number(v.toFixed(4)) : Number(v.toPrecision(4))
+  return shown
+    .toLocaleString("en-US", { maximumFractionDigits: 10 })
+    .replace("-", "−")
+}
+
+const UNIT_LABELS: Record<string, string> = {
+  usd: "USD", eur: "EUR", gbp: "GBP", jpy: "JPY", brl: "BRL",
+  c: "°C", f: "°F", C: "°C", F: "°F", celsius: "°C", fahrenheit: "°F",
+}
+
+export function formatUnit(unit: string | undefined): string {
+  if (!unit) return ""
+  return UNIT_LABELS[unit] ?? UNIT_LABELS[unit.toLowerCase()] ?? unit
+}
+
+function isObj(v: unknown): v is Record<string, any> {
+  return typeof v === "object" && v !== null
+}
+
+/** Format any engine value (recursively for arrays). */
+export function formatValue(value: unknown, unit?: string): string {
+  if (typeof value === "number") {
+    const u = formatUnit(unit)
+    return u ? `${formatNumber(value)} ${u}` : formatNumber(value)
+  }
+  if (typeof value === "boolean") return value ? "true" : "false"
+  if (typeof value === "string") return value
+  if (value instanceof Date) {
+    return value.toLocaleDateString("en-US", {
+      weekday: "short",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    })
+  }
+  if (value === null || value === undefined) return "—"
+  if (Array.isArray(value)) {
+    if (value.length > 0 && Array.isArray(value[0])) {
+      return `[${value.map((row) => formatValue(row)).join(", ")}]`
+    }
+    const shown = value.slice(0, 8).map((v) => formatValue(v))
+    return `[${shown.join(", ")}${value.length > 8 ? `, … ${value.length} items` : ""}]`
+  }
+  if (isObj(value)) {
+    if (value.__custom_type === "quantity") {
+      return `${formatNumber(value.val)} ${formatUnit(value.unit)}`.trim()
+    }
+    if (value.__custom_type === "complex") {
+      const re = cleanNumber(value.re)
+      const im = cleanNumber(value.im)
+      if (im === 0) return formatNumber(re)
+      const imPart = `${Math.abs(im) === 1 ? "" : formatNumber(Math.abs(im))}i`
+      if (re === 0) return im < 0 ? `−${imPart}` : imPart
+      return `${formatNumber(re)} ${im < 0 ? "−" : "+"} ${imPart}`
+    }
+    if (value.__custom_type === "plot") return "graph"
+    if (typeof value.toString === "function" && value.toString !== Object.prototype.toString) {
+      return String(value)
+    }
+    const entries = Object.entries(value).slice(0, 4)
+    return `{ ${entries.map(([k, v]) => `${k}: ${formatValue(v)}`).join(", ")} }`
+  }
+  return String(value)
+}
+
+export function formatResult(result: EvaluationResult): string {
+  if (result.type === "plot") return "graph"
+  if (result.type === "table" && Array.isArray(result.value)) {
+    return `table · ${result.value.length} rows`
+  }
+  return formatValue(result.value, result.unit)
+}
+
+export interface FriendlyError {
+  title: string
+  hint?: string
+}
+
+/** Turn engine error messages into something a student can act on. */
+export function friendlyError(message: string): FriendlyError {
+  const msg = message.replace(/^Error:\s*/i, "").trim()
+  let m: RegExpMatchArray | null
+  if ((m = msg.match(/^Undefined variable: (.+)$/))) {
+    return {
+      title: `“${m[1]}” isn’t defined yet`,
+      hint: `Give it a value on a line above, like ${m[1]} = 5`,
+    }
+  }
+  if ((m = msg.match(/^Unknown function: (.+)$/))) {
+    return {
+      title: `There’s no function called “${m[1]}”`,
+      hint: "Check the spelling, or define it: f(x) = x^2",
+    }
+  }
+  if ((m = msg.match(/^Unknown unit: (.+)$/))) {
+    return {
+      title: `MathPad doesn’t know the unit “${m[1]}”`,
+      hint: "Try m, km, mi, ft, in, kg, g, lb, s, min, hr, day, C, F",
+    }
+  }
+  if ((m = msg.match(/^Cannot convert (.+) to (.+)$/))) {
+    return {
+      title: `Can’t convert ${m[1]} to ${m[2]}`,
+      hint: "Those units measure different things",
+    }
+  }
+  if (/division by zero/i.test(msg)) {
+    return { title: "Can’t divide by zero", hint: "Check the denominator" }
+  }
+  if (/^Unexpected token/i.test(msg)) {
+    return {
+      title: "MathPad couldn’t read this line",
+      hint: "Look for a missing bracket or operator",
+    }
+  }
+  if (/limit exceeded|stack overflow/i.test(msg)) {
+    return {
+      title: "That took too long to compute",
+      hint: "Is a function calling itself forever?",
+    }
+  }
+  // Engine messages are already specific; "problem — advice" splits into title + hint.
+  const dash = msg.indexOf(" — ")
+  if (dash > 0) return { title: msg.slice(0, dash), hint: capitalize(msg.slice(dash + 3)) }
+  return { title: msg || "Something’s off on this line" }
+}
+
+function capitalize(s: string) {
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}

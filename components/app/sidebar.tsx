@@ -1,0 +1,121 @@
+"use client"
+
+import { useMemo, useState } from "react"
+import { formatDistanceToNowStrict } from "date-fns"
+import { LayoutGrid, Moon, MoreHorizontal, Plus, Search, Sun, Trash2 } from "lucide-react"
+import { useTheme } from "next-themes"
+import type { Notebook } from "@/lib/notebook/storage"
+import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Logo } from "./logo"
+
+interface Props {
+  notebooks: Notebook[]
+  activeId: string | null
+  onOpen: (id: string) => void
+  onNew: () => void
+  onDelete: (id: string) => void
+  onTemplates: () => void
+}
+
+export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTemplates }: Props) {
+  const [query, setQuery] = useState("")
+  const { resolvedTheme, setTheme } = useTheme()
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return notebooks
+    return notebooks.filter(
+      (n) => n.title.toLowerCase().includes(q) || n.text.toLowerCase().includes(q),
+    )
+  }, [notebooks, query])
+
+  return (
+    <nav className="flex h-full flex-col gap-3 p-3" aria-label="Notebooks">
+      <div className="flex items-center justify-between px-1.5 pt-1">
+        <Logo />
+        <Button
+          variant="ghost"
+          size="icon"
+          className="press size-8"
+          aria-label="Toggle dark mode"
+          onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+        >
+          {resolvedTheme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </Button>
+      </div>
+
+      <div className="flex gap-2">
+        <Button onClick={onNew} className="press flex-1 justify-start gap-2">
+          <Plus className="size-4" />
+          New notebook
+        </Button>
+        <Button variant="outline" size="icon" className="press" onClick={onTemplates} aria-label="Templates">
+          <LayoutGrid className="size-4" />
+        </Button>
+      </div>
+
+      <label className="relative block">
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search notebooks"
+          className="h-9 w-full rounded-lg border bg-background pl-8 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring"
+        />
+      </label>
+
+      <ul className="-mx-1 min-h-0 flex-1 space-y-0.5 overflow-y-auto px-1">
+        {shown.map((n) => (
+          <li key={n.id} className="group relative">
+            <button
+              onClick={() => onOpen(n.id)}
+              aria-current={n.id === activeId ? "page" : undefined}
+              className={cn(
+                "w-full rounded-lg px-2.5 py-2 pr-9 text-left transition-colors",
+                "hover:bg-accent",
+                n.id === activeId && "bg-accent",
+              )}
+            >
+              <span className="block truncate text-sm font-medium">{n.title}</span>
+              <span className="block text-xs text-muted-foreground">
+                {formatDistanceToNowStrict(new Date(n.updatedAt), { addSuffix: true })}
+              </span>
+            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`More actions for ${n.title}`}
+                  className="absolute right-1 top-1/2 size-7 -translate-y-1/2 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100"
+                >
+                  <MoreHorizontal className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem variant="destructive" onClick={() => onDelete(n.id)}>
+                  <Trash2 className="size-4" />
+                  Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </li>
+        ))}
+        {shown.length === 0 && (
+          <li className="px-2.5 py-6 text-center text-sm text-muted-foreground">No notebooks match “{query}”</li>
+        )}
+      </ul>
+
+      <p className="px-1.5 text-xs leading-relaxed text-muted-foreground">
+        Saved on this device. Nothing is uploaded unless you share a link.
+      </p>
+    </nav>
+  )
+}

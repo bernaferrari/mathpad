@@ -1,70 +1,66 @@
 import type React from "react"
 import type { Metadata, Viewport } from "next"
-import { Geist, Geist_Mono } from "next/font/google"
-import { Analytics } from "@vercel/analytics/next"
+import { Fraunces, Geist, JetBrains_Mono } from "next/font/google"
 import "./globals.css"
+import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/sonner"
 
-const _geist = Geist({ subsets: ["latin"] })
-const _geistMono = Geist_Mono({ subsets: ["latin"] })
+const geist = Geist({ subsets: ["latin"], variable: "--font-geist" })
+const jetbrains = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains" })
+const fraunces = Fraunces({
+  subsets: ["latin"],
+  variable: "--font-fraunces",
+  axes: ["SOFT", "opsz"],
+})
+
+const description =
+  "A math notebook for students. Write math like on paper, end a line with => and see the answer. Units, graphs, statistics — private, no account."
+
+// Absolute URLs for social previews: Vercel's production URL, or SITE_URL anywhere else.
+const siteUrl =
+  process.env.SITE_URL ??
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : "http://localhost:3000")
 
 export const metadata: Metadata = {
-  title: "MathPad — Live math on paper",
-  description:
-    "Calca-inspired notebook. Write variables and expressions, end a line with => for instant results. Local-first, private by default.",
-  keywords: [
-    "calculator",
-    "math notebook",
-    "calca",
-    "live math",
-    "students",
-    "units",
-    "graphing",
-  ],
-  authors: [{ name: "MathPad" }],
-  manifest: "/manifest.json",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "black-translucent",
-    title: "MathPad",
-  },
+  metadataBase: new URL(siteUrl),
+  title: "MathPad — math that answers back",
+  description,
+  keywords: ["math notebook", "calculator", "students", "homework", "units", "graphing"],
+  appleWebApp: { capable: true, statusBarStyle: "default", title: "MathPad" },
+  icons: { icon: "/icons/icon.svg", apple: "/pwa-icon/apple" },
   openGraph: {
-    title: "MathPad — Live math on paper",
-    description: "Type naturally. Get inline results. Scrub numbers. Export or keep it local.",
+    title: "MathPad — math that answers back",
+    description,
     type: "website",
-    images: [{ url: "/og-mathpad.svg", width: 1200, height: 630, alt: "MathPad" }],
   },
-  twitter: {
-    card: "summary_large_image",
-    title: "MathPad — Live math on paper",
-    description: "Type naturally. Get inline results. Scrub numbers. Export or keep it local.",
-  },
+  twitter: { card: "summary_large_image", title: "MathPad", description },
 }
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  themeColor: "#8b5cf6",
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f8f5ee" },
+    { media: "(prefers-color-scheme: dark)", color: "#1c1e24" },
+  ],
 }
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode
-}>) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <head>
-        <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon.svg" />
-        <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
-        <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="mobile-web-app-capable" content="yes" />
-      </head>
-      <body className="font-sans antialiased">
-        {children}
-        <Toaster richColors position="bottom-right" />
-        <Analytics />
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${geist.variable} ${jetbrains.variable} ${fraunces.variable}`}
+    >
+      <body className="font-sans">
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+          {children}
+          <Toaster position="bottom-center" />
+        </ThemeProvider>
       </body>
     </html>
   )

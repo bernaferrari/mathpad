@@ -1,54 +1,64 @@
-# MathPad language notes
+# What MathPad understands
 
-MathPad is **Calca-first**: line-oriented notes with live `=>` results in TipTap (web). Flutter mobile is a **preview subset**.
+A notebook is plain lines. Each line is one of:
 
-## Product lane (award / demos)
+| Line | Meaning |
+|---|---|
+| `# Title` | Heading. The first `# ` line names the notebook. |
+| `## Section` | Section heading |
+| `// anything` | A note — ignored by the math |
+| `x = 5` | Give a name a value (no answer shown) |
+| `x * 2 =>` | Show the answer after `=>` |
+| `total = a + b =>` | Assign **and** show |
+| `f(x) = x^2 + 1` | Define a function |
 
-**Web is the product surface.** Mobile does not claim full parity. Engine alignment is tracked via:
+Lines run top to bottom: a name must be defined above the line that uses it.
+Anything MathPad can't do confidently is shown as an error with a hint — it
+never guesses.
 
-- Web: `test/golden_native.test.ts` + `test/golden_native_extended.test.ts`
-- Mobile VM: `mathpad_mobile/tool/run_goldens.dart` (`pnpm test:mobile-goldens`)
+## Numbers and operators
 
-## Engines (web)
+`+ - * /`, `^` (power, right-associative: `2^3^2 = 512`), `%` modulo when spaced
+(`17 % 5`), `mod`, `!` factorial (`5!`), brackets, implicit multiplication
+(`2x`, `3(4 + 1)`), scientific notation (`6.02e23`). `-2^2` is `-4`, like on paper.
 
-| Engine | Implementation | Best for |
-|---|---|---|
-| **Native (default)** | `lib/calculator.ts` | Units, algebra, matrices, Calca functions, plots |
-| **Starlark (optional)** | `starlark-rust` WASM | Deterministic Python-like snippets |
+## Percent
 
-Import Native helpers from `@/lib/calculator` (or `@/lib/math`, which re-exports the calculator façade).
+`20% of 150`, `150 + 10%` (= 165), `price * (1 - 25%)`.
 
-### Native line semantics
+## Units
 
-- Comments: `//` or `#` at line start ignored in document parse.
-- Assignment: `x = 2`, compounds via reassignment in document order.
-- Live result: suffix `=>`.
-- Functions: `f(x) = x * 2` or multi-line body ending with `end`.
+Write a unit after a number (`5 km`, `3 hours`) and convert with `in` or `to`:
 
-### Starlark
+```
+5 km in miles =>
+(2 km + 300 m) in m =>
+100 km / 2 hr =>
+68 F in C =>
+```
 
-- Toolbar **Starlark** mode: every line evaluated as Starlark.
-- **Fenced cells**: code block language `starlark` / `star` / `bzl` runs under WASM even in Native mode; variables merge into the doc env when numeric.
-- Builtins: `sqrt`, `sin`, `cos`, … — not full Calca units/matrices.
-- Recompute: **Mod-Enter** forces decoration refresh.
+Length (m, km, cm, mm, mi, ft, in, yd), mass (kg, g, lb, oz), time (s, min,
+hr, day, week, month, year), temperature (C, F, K), volume (L, mL, gal), speed
+(m/s, km/h, mph, knot), angles (deg, rad) and currency (usd, eur, gbp, jpy, brl —
+approximate rates). Plurals and full names work (`miles`, `hours`, `kilograms`).
+Adding different kinds of unit (`5 km + 3 kg`) is an error.
 
-### Keyboard
+## Functions
 
-| Shortcut | Action |
-|----------|--------|
-| `=>` at EOL | Show inline result (Native) |
-| `/` | Slash insert menu |
-| Mod-Enter | Force math recompute (`calca-refresh`) |
+Math: `sqrt cbrt nthroot abs round floor ceil exp ln log sin cos tan asin acos atan`
+(radians; `sin(30 deg)` for degrees). Lists: `[1, 2, 3]`, `sum mean median mode
+stdev variance min max len sort`. Calculus: `deriv(f, x)`, `integrate(f, a, b)`.
+Algebra: `solve("2x + 3 = 11")`, `solve("x^2 - 9 = 0")` (both roots).
+Dates: `today + 3 days`.
 
-## Persistence & security
+## Show your work
 
-Local library is default. Remote Turso actions require `requireUserId()` — documents include `user_id`. Use `MATHPAD_ALLOW_ANON=1` only for local development remote sync.
+Click any answer to unfold the steps: the formula, the formula with values
+plugged in, and the result. Calls to your own functions are expanded through
+their definition. **Print** (⌘P) unfolds every answer, so a printed or PDF
+notebook shows the working.
 
-## Mobile
+## Drag to explore
 
-Preview only. Settings About string states subset status. Prefer Dart VM goldens over `flutter test` when the Flutter SDK is mismatched.
-
-## Incremental evaluation (web)
-
-`MathEngine.process(doc, cache)` stores line keys + variable snapshots on TipTap `storage.mathCache`. Unchanged prefix lines reuse prior variable state; only the dirty suffix is re-evaluated (Native mode). Identical `doc.textContent` returns the previous cache object entirely.
-
+Any number you typed is underlined: drag it left or right and every answer that
+depends on it updates (Shift = 10× steps, Alt = finer).

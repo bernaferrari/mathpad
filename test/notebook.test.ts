@@ -1,0 +1,161 @@
+import { beforeEach, describe, expect, it } from "vitest"
+import { evaluateExpression, type CustomFunctionDefinition } from "../lib/calculator"
+import { explainLine, prettyMath } from "../lib/notebook/explain"
+import { formatNumber, formatValue, friendlyError } from "../lib/notebook/format"
+import { textWithAnswers } from "../lib/notebook/export"
+import { lineKind } from "../lib/notebook/lines"
+import { decodeNotebook, encodeNotebook, readSharedFromHash } from "../lib/notebook/share"
+
+describe("formatNumber", () => {
+  it.each([
+    [5600, "5,600"],
+    [0.1 + 0.2, "0.3"],
+    [Math.PI, "3.1416"],
+    [-2.5, "−2.5"],
+    [0, "0"],
+    [-0, "0"],
+    [1.5e20, "1.5 × 10²⁰"],
+    [6.62607015e-34, "6.62607 × 10⁻³⁴"],
+    [0.00012346, "0.0001235"],
+    [Infinity, "∞"],
+  ])("%s → %s", (n, shown) => {
+    expect(formatNumber(n)).toBe(shown)
+  })
+
+  it("formats quantities, complex numbers and lists", () => {
+    expect(formatValue({ val: 3.10686, unit: "miles", __custom_type: "quantity" })).toBe("3.1069 miles")
+    expect(formatValue({ re: 0, im: 2, __custom_type: "complex" })).toBe("2i")
+    expect(formatValue({ re: 1, im: -1, __custom_type: "complex" })).toBe("1 − i")
+    expect(formatValue([1, 2, 3])).toBe("[1, 2, 3]")
+    expect(formatValue(5, "F")).toBe("5 °F")
+  })
+})
+
+describe("friendlyError", () => {
+  it("explains undefined names with a fix", () => {
+    const e = friendlyError("Undefined variable: speed")
+    expect(e.title).toBe("“speed” isn’t defined yet")
+    expect(e.hint).toContain("speed = 5")
+  })
+
+  it("splits engine advice into title and hint", () => {
+    const e = friendlyError("Can't add km and kg — they measure different things")
+    expect(e.title).toBe("Can't add km and kg")
+    expect(e.hint).toBe("They measure different things")
+  })
+
+  it("keeps specific engine messages", () => {
+    expect(friendlyError("Missing closing parenthesis )").title).toBe("Missing closing parenthesis )")
+  })
+})
+
+describe("show your work", () => {
+  const fns: Record<string, CustomFunctionDefinition> = {
+    f: { name: "f", params: ["x"], body: "x^2 + 1" },
+    area: { name: "area", params: ["w", "h"], body: "w * h" },
+  }
+
+  it("substitutes values into an assignment", () => {
+    const scope = { price: 12.5, qty: 4 }
+    const result = evaluateExpression("price * qty", scope)
+    expect(explainLine("total = price * qty =>", scope, fns, result)).toEqual({
+      label: "total",
+      steps: ["price × qty", "12.5 × 4", "50"],
+    })
+  })
+
+  it("expands a function call through its definition", () => {
+    const result = evaluateExpression("f(5)", {}, false, fns)
+    expect(explainLine("f(5) =>", {}, fns, result)?.steps).toEqual(["f(5)", "5^2 + 1", "26"])
+  })
+
+  it("plugs variables into function arguments", () => {
+    const scope = { a: 3, b: 4 }
+    const result = evaluateExpression("area(a, b)", scope, false, fns)
+    expect(explainLine("area(a, b) =>", scope, fns, result)?.steps).toEqual(["area(a, b)", "3 × 4", "12"])
+  })
+
+  it("wraps negative values in brackets", () => {
+    const scope = { x: -3 }
+    const result = evaluateExpression("x^2", scope)
+    expect(explainLine("x^2 =>", scope, fns, result)?.steps).toEqual(["x^2", "(−3)^2", "9"])
+  })
+
+  it("has nothing to explain for errors", () => {
+    const result = evaluateExpression("nope + 1", {})
+    expect(explainLine("nope + 1 =>", {}, fns, result)).toBeNull()
+  })
+
+  it("typesets operators like on paper", () => {
+    expect(prettyMath("a*b/c - -2")).toBe("a × b ÷ c − −2")
+    expect(prettyMath("-x + 3")).toBe("−x + 3")
+  })
+})
+
+describe("share links", () => {
+  it("round-trips a notebook through the URL fragment", async () => {
+    const nb = { title: "Lab 3 · café ☕", text: "# Lab 3\nv = 12 m\nv * 2 =>" }
+    const payload = await encodeNotebook(nb)
+    expect(payload).toMatch(/^[01][A-Za-z0-9_-]+$/)
+    expect(await decodeNotebook(payload)).toEqual(nb)
+    expect(await readSharedFromHash(`#nb=${payload}`)).toEqual(nb)
+  })
+
+  it("ignores garbage", async () => {
+    expect(await decodeNotebook("1!!!")).toBeNull()
+    expect(await readSharedFromHash("#other=1")).toBeNull()
+  })
+})
+
+describe("notebook lines", () => {
+  it("classifies lines", () => {
+    expect(lineKind("# Title")).toBe("heading")
+    expect(lineKind("## Part")).toBe("subheading")
+    expect(lineKind("// note")).toBe("note")
+    expect(lineKind("  ")).toBe("blank")
+    expect(lineKind("x = 2")).toBe("math")
+    expect(lineKind("#hashtag")).toBe("math")
+  })
+
+  it("appends answers for homework export", () => {
+    const text = "x = 2\nx * 3 =>\ny =>"
+    const out = textWithAnswers(text, [
+      { line: 0, kind: "math" },
+      { line: 1, kind: "math", result: { type: "number", value: 6 } },
+      { line: 2, kind: "math", error: "Undefined variable: y" },
+    ])
+    expect(out).toBe("x = 2\nx * 3 => 6\ny => (“y” isn’t defined yet)")
+  })
+})
+
+describe("storage", () => {
+  beforeEach(() => {
+    const data = new Map<string, string>()
+    ;(globalThis as any).window = globalThis
+    ;(globalThis as any).localStorage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    }
+  })
+
+  it("migrates the old HTML library", async () => {
+    localStorage.setItem(
+      "mathpad_documents_v1",
+      JSON.stringify([{ id: "a", title: "Old", content: "<p>x = 1</p><p>x &gt; 0</p>", lastModified: "2026-01-01T00:00:00Z" }]),
+    )
+    const { listNotebooks } = await import("../lib/notebook/storage")
+    expect(listNotebooks()).toEqual([{ id: "a", title: "Old", text: "x = 1\nx > 0", updatedAt: "2026-01-01T00:00:00Z" }])
+  })
+
+  it("creates, renames from heading, and deletes", async () => {
+    const s = await import("../lib/notebook/storage")
+    const nb = s.createNotebook({ title: "Untitled", text: "" })
+    expect(s.titleFromText("# Chem lab\nx = 1")).toBe("Chem lab")
+    expect(s.titleFromText("x = 1")).toBeNull()
+    s.updateNotebook(nb.id, { text: "# Chem lab", title: "Chem lab" })
+    expect(s.getNotebook(nb.id)?.title).toBe("Chem lab")
+    s.deleteNotebook(nb.id)
+    expect(s.getNotebook(nb.id)).toBeUndefined()
+  })
+})

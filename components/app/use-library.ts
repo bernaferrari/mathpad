@@ -1,0 +1,167 @@
+"use client"
+
+import { useCallback, useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
+import {
+  createNotebook,
+  deleteNotebook,
+  getActiveNotebookId,
+  listNotebooks,
+  setActiveNotebookId,
+  titleFromText,
+  updateNotebook,
+  type Notebook,
+} from "@/lib/notebook/storage"
+import { readSharedFromHash } from "@/lib/notebook/share"
+import { WELCOME } from "@/lib/notebook/templates"
+
+const SAVE_DELAY_MS = 400
+
+/** Notebook library state with debounced autosave to localStorage. */
+export function useLibrary() {
+  const [notebooks, setNotebooks] = useState<Notebook[]>([])
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [ready, setReady] = useState(false)
+  const pending = useRef<{ id: string; text: string } | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const refresh = useCallback(() => setNotebooks(listNotebooks()), [])
+
+  const flush = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    const p = pending.current
+    pending.current = null
+    if (p) {
+      const title = titleFromText(p.text)
+      updateNotebook(p.id, title ? { text: p.text, title } : { text: p.text })
+      refresh()
+    }
+  }, [refresh])
+
+  const open = useCallback(
+    (id: string) => {
+      flush()
+      setActiveNotebookId(id)
+      setActiveId(id)
+    },
+    [flush],
+  )
+
+  // Boot: shared link → existing active → first notebook → welcome.
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const shared = await readSharedFromHash(window.location.hash)
+      if (cancelled) return
+      let id: string | null = null
+      if (shared) {
+        id = createNotebook({ title: shared.title, text: shared.text }).id
+        history.replaceState(null, "", window.location.pathname + window.location.search)
+        toast.success(`“${shared.title}” was added to your notebooks`)
+      }
+      const all = listNotebooks()
+      id ??= getActiveNotebookId()
+      if (!id || !all.some((n) => n.id === id)) id = all[0]?.id ?? null
+      if (!id) id = createNotebook({ title: WELCOME.title, text: WELCOME.text }).id
+      setActiveNotebookId(id)
+      setNotebooks(listNotebooks())
+      setActiveId(id)
+      setReady(true)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // A share link pasted into an already-open tab only changes the hash.
+  useEffect(() => {
+    if (!ready) return
+    const onHash = async () => {
+      const shared = await readSharedFromHash(window.location.hash)
+      if (!shared) return
+      history.replaceState(null, "", window.location.pathname + window.location.search)
+      flush()
+      const nb = createNotebook({ title: shared.title, text: shared.text })
+      setNotebooks(listNotebooks())
+      setActiveNotebookId(nb.id)
+      setActiveId(nb.id)
+      toast.success(`“${shared.title}” was added to your notebooks`)
+    }
+    window.addEventListener("hashchange", onHash)
+    return () => window.removeEventListener("hashchange", onHash)
+  }, [ready, flush])
+
+  // Save before the tab goes away.
+  useEffect(() => {
+    const onHide = () => flush()
+    window.addEventListener("pagehide", onHide)
+    document.addEventListener("visibilitychange", onHide)
+    return () => {
+      window.removeEventListener("pagehide", onHide)
+      document.removeEventListener("visibilitychange", onHide)
+    }
+  }, [flush])
+
+  const saveText = useCallback(
+    (text: string) => {
+      if (!activeId) return
+      pending.current = { id: activeId, text }
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = setTimeout(flush, SAVE_DELAY_MS)
+    },
+    [activeId, flush],
+  )
+
+  const rename = useCallback(
+    (id: string, title: string) => {
+      flush()
+      updateNotebook(id, { title })
+      refresh()
+    },
+    [flush, refresh],
+  )
+
+  const create = useCallback(
+    (input: { title: string; text: string }) => {
+      flush()
+      const nb = createNotebook(input)
+      refresh()
+      open(nb.id)
+      return nb
+    },
+    [flush, refresh, open],
+  )
+
+  const remove = useCallback(
+    (id: string) => {
+      flush()
+      const removed = listNotebooks().find((n) => n.id === id)
+      deleteNotebook(id)
+      let rest = listNotebooks()
+      if (rest.length === 0) {
+        createNotebook({ title: "Untitled", text: "" })
+        rest = listNotebooks()
+      }
+      setNotebooks(rest)
+      if (id === activeId) open(rest[0].id)
+      if (removed) {
+        toast(`Deleted “${removed.title}”`, {
+          action: {
+            label: "Undo",
+            onClick: () => {
+              const restored = createNotebook({ title: removed.title, text: removed.text })
+              refresh()
+              open(restored.id)
+            },
+          },
+        })
+      }
+    },
+    [activeId, flush, open, refresh],
+  )
+
+  const active = notebooks.find((n) => n.id === activeId) ?? null
+
+  return { ready, notebooks, active, open, create, rename, remove, saveText, flush }
+}

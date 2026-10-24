@@ -106,6 +106,7 @@ export class LinearAlgebra {
     if (m.length !== m[0].length)
       throw new Error("Determinant requires square matrix");
     const n = m.length;
+    if (n === 1) return m[0][0];
     if (n === 2) return m[0][0] * m[1][1] - m[0][1] * m[1][0];
     if (n === 3) {
       return (
@@ -134,6 +135,7 @@ export class LinearAlgebra {
       throw new Error("Matrix is singular (not invertible)");
 
     const n = m.length;
+    if (n === 1) return [[1 / m[0][0]]];
     if (n === 2) {
       return [
         [m[1][1] / d, -m[0][1] / d],

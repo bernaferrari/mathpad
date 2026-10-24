@@ -8,7 +8,38 @@ export interface AlgebraResult {
   steps: Step[];
 }
 
+/** Linear terms in a single one-letter variable: 2x + 3x - 4, x, -x, 2*x. */
+const LINEAR_TERM = String.raw`(?:\d+(?:\.\d*)?|\.\d+)?(?:\*?[a-zA-Z])?`;
+const LINEAR_EXPR = new RegExp(String.raw`^[+-]?${LINEAR_TERM}(?:[+-]${LINEAR_TERM})*$`);
+/** Polynomial terms up to x^2 in a single one-letter variable. */
+const QUAD_TERM = String.raw`(?:\d+(?:\.\d*)?|\.\d+)?(?:\*?[a-zA-Z](?:\^[12])?)?`;
+const QUAD_EXPR = new RegExp(String.raw`^[+-]?${QUAD_TERM}(?:[+-]${QUAD_TERM})*$`);
+
+function singleVariable(s: string): boolean {
+  return new Set(s.match(/[a-zA-Z]/g) ?? []).size <= 1;
+}
+
 export class Algebra {
+  /** True when `simplify` can handle the expression exactly. */
+  static canSimplify(expr: string): boolean {
+    const clean = expr.replace(/\s+/g, "");
+    if (!clean) return true;
+    if (/[+-]{2}|[+-]$/.test(clean)) return false;
+    return LINEAR_EXPR.test(clean) && singleVariable(clean);
+  }
+
+  /** True when `solve` can handle the equation exactly (ax^2 + bx + c = number). */
+  static canSolve(eq: string): boolean {
+    const parts = eq.split("=");
+    if (parts.length !== 2) return false;
+    const lhs = parts[0].replace(/\s+/g, "");
+    const rhs = parts[1].trim();
+    if (!lhs || !/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(rhs)) return false;
+    if (/^([a-z]+)\(([a-zA-Z])\)$/.test(lhs)) return true;
+    if (/[+-]{2}|[+-]$/.test(lhs)) return false;
+    return QUAD_EXPR.test(lhs) && singleVariable(lhs);
+  }
+
   /**
    * Simplifies simple algebraic expressions like "2x + 3x" -> "5.0x"
    */
@@ -21,14 +52,9 @@ export class Algebra {
       const trimmed = expr.trim();
       if (!trimmed) return { result: "", steps };
 
-      // Check for invalid characters
-      if (/[*/^()]/.test(trimmed.replace(/\s/g, ""))) {
-        // Contains operators we can't simplify - try partial simplification
-        // but if there are syntax errors, return original
-        if (/\*\s*\*/.test(trimmed) || /\+\s*\*/.test(trimmed) || /\*\s*\+/.test(trimmed)) {
-          return { result: expr, steps };
-        }
-      }
+      // Anything beyond linear terms in one variable is returned unchanged
+      // (never a wrong "simplification" such as x^2 + x → 2.0x + 2.0).
+      if (!Algebra.canSimplify(trimmed)) return { result: expr, steps };
 
       // 1. Identify variable (x, y, a, etc.)
       const match = /[a-zA-Z]/.exec(trimmed);
@@ -106,6 +132,7 @@ export class Algebra {
     try {
       const parts = eq.split("=");
       if (parts.length !== 2) return { result: "Invalid equation", steps };
+      if (!Algebra.canSolve(eq)) return { result: "Unsupported equation", steps };
 
       const lhs = parts[0].trim();
       const rhsVal = parseFloat(parts[1].trim());

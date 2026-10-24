@@ -1,2 +1,0 @@
-dist/*.wasm
-# keep dist/SIZES.txt and wasm_exec.js optional

@@ -1,101 +1,97 @@
 /**
- * Golden suite — the shipped welcome notebook and templates evaluate end to
- * end through MathEngine (the same path the editor uses). Guards against
- * assignments evaluated without scope and `f(x) =>` read as a definition.
+ * Golden suite — every starter notebook and every cheatsheet example evaluates
+ * end to end through MathEngine (the same path the editor uses). A template
+ * that shows an error or a wrong number is a broken first impression.
  */
 import { describe, expect, it } from "vitest"
 import { MathEngine } from "../lib/math-engine"
-import { KILLER_TEMPLATES } from "../lib/documents/templates"
-import { WELCOME_HTML } from "../lib/documents/welcome"
+import { TEMPLATES, WELCOME } from "../lib/notebook/templates"
+import { CHEATSHEET } from "../lib/notebook/cheatsheet"
+import { formatResult } from "../lib/notebook/format"
 
-function fakeDoc(paragraphs: string[]) {
-  const nodes = paragraphs.map((text) => ({
-    type: { name: "paragraph" },
-    textContent: text,
-    attrs: {},
-  }))
+function fakeDoc(lines: string[]) {
+  const nodes = lines.map((text) => ({ type: { name: "paragraph" }, textContent: text }))
   return {
-    textContent: paragraphs.join("\n"),
+    textContent: lines.join("\n"),
     descendants(fn: (node: any, pos: number) => void) {
       let pos = 0
       for (const n of nodes) {
         fn(n, pos)
-        pos += n.textContent.length + 1
+        pos += n.textContent.length + 2
       }
     },
   }
 }
 
-function htmlLines(html: string) {
-  return html
-    .split(/<\/p>|<br\s*\/?>|<\/h\d>|<\/li>|<\/pre>/)
-    .map((s) =>
-      s
-        .replace(/<[^>]+>/g, "")
-        .replace(/&gt;/g, ">")
-        .replace(/&lt;/g, "<")
-        .replace(/&amp;/g, "&")
-        .trim(),
-    )
-    .filter(Boolean)
-}
-
-/** Map of `=>` line text → evaluated result for a document. */
-function evalHtml(html: string) {
-  const lines = htmlLines(html)
-  const engine = new MathEngine({
-    showSteps: false,
-    normalizeToSI: false,
-    engine: "native",
-  })
-  const { doc } = engine.process(fakeDoc(lines))
-  const out = new Map<string, any>()
+/** `=>` line → shown answer (or `ERROR: …`). */
+function run(text: string) {
+  const lines = text.split("\n")
+  const { doc } = new MathEngine({ showSteps: false }).process(fakeDoc(lines))
+  const out = new Map<string, string>()
   let pos = 0
   for (const line of lines) {
-    if (line.includes("=>") && !line.startsWith("//"))
-      out.set(line, doc.results.get(pos) ?? doc.errors.get(pos) ?? null)
-    pos += line.length + 1
+    const err = doc.errors.get(pos)
+    const res = doc.results.get(pos)
+    if (err) out.set(line, `ERROR: ${err}`)
+    else if (line.includes("=>") && !line.trim().startsWith("//")) {
+      out.set(line, !res ? "MISSING" : res.type === "error" ? `ERROR: ${res.value}` : formatResult(res))
+    }
+    pos += line.length + 2
   }
   return out
 }
 
-function valueOf(results: Map<string, any>, prefix: string) {
-  const key = [...results.keys()].find((k) => k.startsWith(prefix))
+function answer(results: Map<string, string>, prefix: string) {
+  const key = [...results.keys()].find((k) => k.trim().startsWith(prefix))
   expect(key, `line starting with "${prefix}"`).toBeDefined()
-  const r = results.get(key!)
-  expect(r?.type, `${key} → ${JSON.stringify(r)}`).toBe("number")
-  return r.value as number
+  return results.get(key!)
 }
 
-describe("golden templates — every => line produces a number", () => {
-  const docs: [string, string][] = [
-    ["welcome", WELCOME_HTML],
-    ...KILLER_TEMPLATES.map((t) => [t.id, t.html] as [string, string]),
-  ]
-
-  it.each(docs)("%s", (_id, html) => {
-    const results = evalHtml(html)
-    expect(results.size).toBeGreaterThan(0)
-    for (const [line, r] of results) {
-      expect(r?.type, `${line} → ${JSON.stringify(r)}`).toBe("number")
+describe("templates — no line shows an error", () => {
+  it.each(TEMPLATES.map((t) => [t.id, t.text]))("%s", (_id, text) => {
+    for (const [line, shown] of run(text)) {
+      expect(shown, line).not.toMatch(/^(ERROR|MISSING)/)
     }
   })
 })
 
-describe("golden templates — known values", () => {
-  it("welcome notebook", () => {
-    const r = evalHtml(WELCOME_HTML)
-    expect(valueOf(r, "total =")).toBe(50)
-    expect(valueOf(r, "avg =")).toBe(88.5)
-    expect(valueOf(r, "f(5)")).toBe(26)
+describe("cheatsheet — every example works when inserted", () => {
+  const examples = CHEATSHEET.flatMap((s) => s.examples.map((e) => [`${s.title}: ${e.code}`, e.code]))
+  it.each(examples)("%s", (_label, code) => {
+    for (const [line, shown] of run(code)) {
+      expect(shown, line).not.toMatch(/^(ERROR|MISSING)/)
+    }
+  })
+})
+
+describe("templates — known answers", () => {
+  it("welcome", () => {
+    const r = run(WELCOME.text)
+    expect(answer(r, "total =")).toBe("50")
+    expect(answer(r, "mean(scores)")).toBe("88.5")
+    expect(answer(r, "f(5)")).toBe("26")
+    expect(answer(r, "5 km in miles")).toBe("3.1069 miles")
+    expect(answer(r, "20% of 150")).toBe("30")
   })
 
-  it("monthly budget", () => {
-    const tpl = KILLER_TEMPLATES.find((t) => t.id === "monthly-budget")!
-    const r = evalHtml(tpl.html)
-    expect(valueOf(r, "income =")).toBe(5600)
-    expect(valueOf(r, "spend =")).toBe(2520)
-    expect(valueOf(r, "left =")).toBe(3080)
-    expect(valueOf(r, "save_rate =")).toBeCloseTo(0.55)
+  it("budget", () => {
+    const r = run(TEMPLATES.find((t) => t.id === "budget")!.text)
+    expect(answer(r, "income =")).toBe("1,400")
+    expect(answer(r, "spending =")).toBe("1,145")
+    expect(answer(r, "left =")).toBe("255")
+  })
+
+  it("algebra", () => {
+    const r = run(TEMPLATES.find((t) => t.id === "algebra")!.text)
+    expect(answer(r, "f(10)")).toBe("23")
+    expect(answer(r, 'solve("2x + 3 = 11")')).toBe("4")
+    expect(answer(r, "root1 =")).toBe("2")
+    expect(answer(r, "root2 =")).toBe("1")
+  })
+
+  it("units", () => {
+    const r = run(TEMPLATES.find((t) => t.id === "units")!.text)
+    expect(answer(r, "100 C in F")).toBe("212 °F")
+    expect(answer(r, "90 minutes in hours")).toBe("1.5 hours")
   })
 })
