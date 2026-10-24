@@ -178,9 +178,23 @@ export const SuggestExtension = Extension.create<Options>({
             last = key
             options.onChange(next)
           }
+          // Screen readers: the editor acts as a combobox over the popup's listbox.
+          const aria = (view: EditorView, active: SuggestState | null) => {
+            const dom = view.dom
+            dom.setAttribute("aria-autocomplete", "list")
+            dom.setAttribute("aria-expanded", String(!!active))
+            if (active) {
+              dom.setAttribute("aria-controls", "np-suggest-list")
+              dom.setAttribute("aria-activedescendant", `np-suggest-${active.index}`)
+            } else {
+              dom.removeAttribute("aria-controls")
+              dom.removeAttribute("aria-activedescendant")
+            }
+          }
           return {
             update(view) {
               const active = suggestPluginKey.getState(view.state)?.active
+              aria(view, active && view.hasFocus() ? active : null)
               if (!active || !view.hasFocus()) return emit(null)
               const coords = view.coordsAtPos(active.from)
               emit({

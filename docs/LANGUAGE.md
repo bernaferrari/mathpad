@@ -67,7 +67,8 @@ as typed.
 
 Click any answer to unfold the steps: the formula, the formula with values
 plugged in, and the result. Calls to your own functions are expanded through
-their definition. **Print** (⌘P) unfolds every answer, so a printed or PDF
+their definition. **Copy LaTeX** under the steps copies them as an `aligned`
+block for Overleaf or a lab report. **Print** (⌘P) unfolds every answer, so a printed or PDF
 notebook shows the working.
 
 ## Drag to explore

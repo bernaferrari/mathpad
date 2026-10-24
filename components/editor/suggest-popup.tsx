@@ -64,7 +64,6 @@ export function SuggestPopup({
   return createPortal(
     <div
       ref={ref}
-      role="listbox"
       aria-label="Suggestions"
       className="np-suggest fixed z-50 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg"
       style={{
@@ -78,13 +77,14 @@ export function SuggestPopup({
       onMouseDown={(e) => e.preventDefault()}
       onPointerDown={(e) => e.preventDefault()}
     >
-      <ul className="max-h-72 overflow-y-auto p-1">
+      <ul id="np-suggest-list" role="listbox" aria-label="Suggestions" className="max-h-72 overflow-y-auto p-1">
         {view.items.map((s, i) => {
           const kind = KIND[s.kind]
           const Icon = kind.icon
           return (
             <li
               key={`${s.kind}:${s.label}`}
+              id={`np-suggest-${i}`}
               role="option"
               aria-selected={i === view.index}
               onMouseEnter={() => onHover(i)}

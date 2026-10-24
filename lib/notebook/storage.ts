@@ -35,15 +35,21 @@ function writeAll(notebooks: Notebook[]) {
   localStorage.setItem(LIBRARY_KEY, JSON.stringify(notebooks))
 }
 
-/** A notebook is named by its first line when that line is a `# ` heading. */
+/**
+ * A notebook is named by its first `# ` heading, or else its first line
+ * (`// ` stripped). Empty notebooks have no name.
+ */
 export function titleFromText(text: string): string | null {
   const first = text.split("\n").find((l) => l.trim() !== "")?.trim()
-  if (!first?.startsWith("# ")) return null
-  return first.slice(2).trim().slice(0, 80) || null
+  if (!first) return null
+  const name = first.replace(/^#{1,2}\s+/, "").replace(/^\/\/\s*/, "").trim()
+  return name ? (name.length > 48 ? `${name.slice(0, 47)}…` : name) : null
 }
 
 export function listNotebooks(): Notebook[] {
-  return readAll().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  return readAll()
+    .map((n) => ({ ...n, title: titleFromText(n.text) ?? n.title }))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 }
 
 export function getNotebook(id: string): Notebook | undefined {

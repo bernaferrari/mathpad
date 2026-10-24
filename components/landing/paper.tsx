@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { typeset } from "@/lib/notebook/typeset"
 import { cn } from "@/lib/utils"
 
 /** Static notebook snippets for the landing page, styled exactly like the editor. */
@@ -45,7 +46,9 @@ export function Work({ label, steps }: { label?: string; steps: string[] }) {
       {steps.map((step, i) => (
         <span key={i} className="np-work-row">
           <span className="np-work-lhs">{i === 0 ? (label ? `${label} =` : "") : "="}</span>
-          <span className={i === steps.length - 1 ? "np-work-rhs np-work-final" : "np-work-rhs"}>{step}</span>
+          <span className={i === steps.length - 1 ? "np-work-rhs np-work-final" : "np-work-rhs"}>
+            {typeset(step).map((seg, j) => (seg.sup ? <sup key={j}>{seg.text}</sup> : seg.text))}
+          </span>
         </span>
       ))}
     </span>

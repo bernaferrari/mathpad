@@ -22,6 +22,9 @@ export function useLibrary() {
   const [notebooks, setNotebooks] = useState<Notebook[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
+  // Read inside callbacks without re-creating them on every switch.
+  const activeIdRef = useRef<string | null>(null)
+  activeIdRef.current = activeId
   const pending = useRef<{ id: string; text: string } | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -33,19 +36,27 @@ export function useLibrary() {
     const p = pending.current
     pending.current = null
     if (p) {
-      const title = titleFromText(p.text)
-      updateNotebook(p.id, title ? { text: p.text, title } : { text: p.text })
+      updateNotebook(p.id, { text: p.text, title: titleFromText(p.text) ?? "Untitled" })
       refresh()
     }
   }, [refresh])
 
+  /** Leaving a notebook that was never written in removes it (like Notes). */
+  const discardIfEmpty = useCallback((id: string | null) => {
+    if (!id) return
+    const nb = listNotebooks().find((n) => n.id === id)
+    if (nb && nb.text.trim() === "" && listNotebooks().length > 1) deleteNotebook(id)
+  }, [])
+
   const open = useCallback(
     (id: string) => {
       flush()
+      if (id !== activeIdRef.current) discardIfEmpty(activeIdRef.current)
       setActiveNotebookId(id)
       setActiveId(id)
+      setNotebooks(listNotebooks())
     },
-    [flush],
+    [flush, discardIfEmpty],
   )
 
   // Boot: shared link → existing active → first notebook → welcome.
@@ -75,6 +86,9 @@ export function useLibrary() {
       id ??= getActiveNotebookId()
       if (!id || !all.some((n) => n.id === id)) id = all[0]?.id ?? null
       if (!id) id = createNotebook({ title: WELCOME.title, text: WELCOME.text }).id
+      for (const n of listNotebooks()) {
+        if (n.id !== id && n.text.trim() === "") deleteNotebook(n.id)
+      }
       setActiveNotebookId(id)
       setNotebooks(listNotebooks())
       setActiveId(id)

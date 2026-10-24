@@ -6,6 +6,8 @@ import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { MathEngine, type MathEngineCache } from "@/lib/math-engine"
 import { explainLine, type Work } from "@/lib/notebook/explain"
 import { formatResult, friendlyError } from "@/lib/notebook/format"
+import { workToLatex } from "@/lib/notebook/latex"
+import { typesetInto } from "@/lib/notebook/typeset"
 import { lineKind, type LineOutcome, type NotebookSnapshot } from "@/lib/notebook/lines"
 
 export type { LineOutcome, NotebookSnapshot }
@@ -204,10 +206,22 @@ function workEl(work: Work) {
     lhs.textContent = i === 0 ? (work.label ? `${work.label} =` : "") : "="
     const rhs = document.createElement("span")
     rhs.className = i === work.steps.length - 1 ? "np-work-rhs np-work-final" : "np-work-rhs"
-    rhs.textContent = step
+    typesetInto(rhs, step)
     row.append(lhs, rhs)
     el.appendChild(row)
   })
+
+  const copy = document.createElement("button")
+  copy.type = "button"
+  copy.className = "np-work-copy"
+  copy.textContent = "Copy LaTeX"
+  copy.addEventListener("mousedown", (e) => e.preventDefault())
+  copy.addEventListener("click", () => {
+    void navigator.clipboard?.writeText(workToLatex(work))
+    copy.textContent = "Copied"
+    setTimeout(() => (copy.textContent = "Copy LaTeX"), 1200)
+  })
+  el.appendChild(copy)
   return el
 }
 

@@ -42,7 +42,8 @@ answer that depends on it move.
 - Units and conversions (`5 km in miles`, `100 km / 2 hr`, `68 F in C`)
 - Percent the way people say it (`150 + 10%`, `20% of 150`)
 - `solve("x^2 - 9 = 0")`, derivatives, integrals
-- Click an answer for step-by-step working; print with all work shown
+- Click an answer for step-by-step working (typeset: x², √) — copy it as
+  LaTeX for a lab report, or print with all work shown
 - Graph any function you define
 - Starter notebooks for physics, statistics, algebra, geometry, chemistry, money
 - Cheatsheet with one-click examples

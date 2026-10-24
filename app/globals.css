@@ -324,6 +324,37 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   color: var(--ink);
   font-weight: 650;
 }
+.np-work sup {
+  font-size: 0.72em;
+  line-height: 0;
+  vertical-align: 0.55em;
+}
+.np-work-copy {
+  all: unset;
+  grid-column: 2;
+  justify-self: start;
+  margin-top: 2px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--ink-soft);
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0 4px;
+  margin-left: -4px;
+  opacity: 0.7;
+  transition: opacity 150ms ease, background-color 150ms ease;
+}
+.np-work-copy:hover,
+.np-work-copy:focus-visible {
+  opacity: 1;
+  background: color-mix(in oklch, var(--ink-soft) 12%, transparent);
+}
+@media print {
+  .np-work-copy {
+    display: none;
+  }
+}
 @keyframes np-unfold {
   from {
     opacity: 0;

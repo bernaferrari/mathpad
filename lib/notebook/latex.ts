@@ -1,0 +1,53 @@
+/**
+ * LaTeX for work steps — paste into Overleaf, Google Docs (with an equation
+ * add-on), Notion, or a lab report.
+ */
+import type { Work } from "./explain"
+import { GREEK } from "./greek"
+
+const GLYPH_TO_TEX: Record<string, string> = {
+  "×": "\\times",
+  "÷": "\\div",
+  "−": "-",
+  "∞": "\\infty",
+  "°": "^{\\circ}",
+}
+
+// θ → \theta (built from the Greek name table so both stay in sync)
+for (const [name, glyph] of Object.entries(GREEK)) GLYPH_TO_TEX[glyph] = `\\${name}`
+
+function texName(name: string) {
+  return name.length > 1 ? `\\mathrm{${name.replace(/_/g, "\\_")}}` : name
+}
+
+/** One expression (as shown in a work step) to LaTeX. */
+export function toLatex(step: string): string {
+  let s = step
+    // Thousands separators would read as list commas in LaTeX.
+    .replace(/(\d),(?=\d{3}\b)/g, "$1")
+    .replace(/\bsqrt\(([^()]*)\)/g, "\\sqrt{$1}")
+    .replace(/\bcbrt\(([^()]*)\)/g, "\\sqrt[3]{$1}")
+    .replace(/(\d(?:\.\d+)?) × 10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g, (_, m, sup: string) => {
+      const exp = sup.replace(/./g, (c) => "⁻⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c) === 0 ? "-" : String("⁻⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c) - 1))
+      return `${m} \\times 10^{${exp}}`
+    })
+  // Exponents: x^2, x^(n+1), x^-1 → x^{…}
+  s = s.replace(/\^(\((?:[^()]|\([^()]*\))*\)|[−-]?[\p{L}\p{N}_.]+)/gu, (_, e: string) => {
+    const inner = e.startsWith("(") ? e.slice(1, -1) : e
+    return `^{${inner}}`
+  })
+  s = s.replace(/[×÷−∞°]|\p{Script=Greek}/gu, (c) => (GLYPH_TO_TEX[c] ? ` ${GLYPH_TO_TEX[c]} ` : c))
+  // Multi-letter names upright: speed → \mathrm{speed}; keep TeX commands intact.
+  s = s.replace(/\\[a-zA-Z]+|\b[a-zA-Z_][a-zA-Z0-9_]*\b/g, (w) => (w.startsWith("\\") ? w : texName(w)))
+  return s.replace(/\s+/g, " ").replace(/\{ /g, "{").replace(/ \}/g, "}").trim()
+}
+
+/** A whole worked answer as an aligned block. */
+export function workToLatex(work: Work): string {
+  const lines = work.steps.map((step, i) => {
+    const lhs = i === 0 ? (work.label ? toLatex(work.label) : "") : ""
+    return `${lhs} &= ${toLatex(step)}`
+  })
+  if (!work.label) lines[0] = lines[0].replace(/^ &= /, "& ")
+  return `\\begin{aligned}\n${lines.map((l) => `  ${l.trim()}`).join(" \\\\\n")}\n\\end{aligned}`
+}
