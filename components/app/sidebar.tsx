@@ -13,8 +13,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { getNumberStyle, type DecimalPreference } from "@/lib/notebook/locale"
 import { IconButton } from "./icon-button"
 import { Logo } from "./logo"
 
@@ -25,9 +29,11 @@ interface Props {
   onNew: () => void
   onDelete: (id: string) => void
   onTemplates: () => void
+  decimalPref: DecimalPreference
+  onDecimalChange: (pref: DecimalPreference) => void
 }
 
-export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTemplates }: Props) {
+export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTemplates, decimalPref, onDecimalChange }: Props) {
   const [query, setQuery] = useState("")
   const { resolvedTheme, setTheme } = useTheme()
 
@@ -117,9 +123,26 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
         )}
       </ul>
 
-      <p className="px-1.5 text-xs leading-relaxed text-muted-foreground">
-        Saved on this device. Nothing is uploaded unless you share a link.
-      </p>
+      <div className="flex items-center justify-between gap-2 px-1.5">
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Saved on this device. Nothing is uploaded unless you share a link.
+        </p>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="press h-7 shrink-0 px-2 font-mono text-xs" aria-label="Number format">
+              {getNumberStyle().decimal === "," ? "3,5" : "3.5"}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" side="top" className="w-56">
+            <DropdownMenuLabel>Decimal mark</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={decimalPref} onValueChange={(v) => onDecimalChange(v as DecimalPreference)}>
+              <DropdownMenuRadioItem value="auto">Automatic (from your language)</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value=".">Point · 3.5 · lists with ,</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value=",">Comma · 3,5 · lists with ;</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </nav>
   )
 }

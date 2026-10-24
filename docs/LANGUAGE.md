@@ -22,6 +22,18 @@ never guesses.
 (`17 % 5`), `mod`, `!` factorial (`5!`), brackets, implicit multiplication
 (`2x`, `3(4 + 1)`), scientific notation (`6.02e23`). `-2^2` is `-4`, like on paper.
 
+## Decimal point or comma
+
+MathPad follows your language: `3.5` in point countries, `3,5` in comma
+countries (switch any time with the `3.5` / `3,5` button at the bottom of the
+notebook list).
+
+In **comma mode**, a comma between two digits is a decimal (`12,50`), and `;`
+separates list items and arguments: `[7,5; 8; 9,25]`, `round(x; 2)`. A comma
+followed by a space still separates (`[1, 2]`). Answers group digits with a
+thin space — `12 345,5` — so they can't be misread. A point always works as a
+decimal too.
+
 ## Percent
 
 `20% of 150`, `150 + 10%` (= 165), `price * (1 - 25%)`.

@@ -13,6 +13,7 @@ import {
   type Notebook,
 } from "@/lib/notebook/storage"
 import { readSharedFromHash } from "@/lib/notebook/share"
+import { localizeSource } from "@/lib/notebook/locale"
 import { templateById, WELCOME } from "@/lib/notebook/templates"
 
 const SAVE_DELAY_MS = 400
@@ -75,7 +76,7 @@ export function useLibrary() {
       const params = new URLSearchParams(window.location.search)
       const template = templateById(params.get("template") ?? "")
       if (!id && template) {
-        id = createNotebook({ title: titleFromText(template.text) ?? template.title, text: template.text }).id
+        id = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) }).id
       } else if (!id && params.has("new")) {
         id = createNotebook({ title: "Untitled", text: "" }).id
       }
@@ -85,7 +86,7 @@ export function useLibrary() {
       const all = listNotebooks()
       id ??= getActiveNotebookId()
       if (!id || !all.some((n) => n.id === id)) id = all[0]?.id ?? null
-      if (!id) id = createNotebook({ title: WELCOME.title, text: WELCOME.text }).id
+      if (!id) id = createNotebook({ title: WELCOME.title, text: localizeSource(WELCOME.text) }).id
       for (const n of listNotebooks()) {
         if (n.id !== id && n.text.trim() === "") deleteNotebook(n.id)
       }

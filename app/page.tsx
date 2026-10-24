@@ -58,8 +58,9 @@ export default function LandingPage() {
       <main>
         {/* Hero */}
         <section className="np-sheet-fade relative overflow-hidden">
-          <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-14 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
-            <div>
+          {/* Top-aligned: the demo grows when its work unfolds; the headline must not jump. */}
+          <div className="mx-auto grid max-w-6xl items-start gap-12 px-5 pb-20 pt-14 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
+            <div className="lg:pt-16">
               <p className="mb-5 inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1 text-sm text-muted-foreground">
                 <span className="size-1.5 rounded-full bg-[color:var(--highlight-ink)]" />
                 Free · no account · open source

@@ -49,6 +49,9 @@ answer that depends on it move.
 - Cheatsheet with one-click examples
 - Share a notebook as a link — the whole notebook lives in the URL fragment,
   so nothing is uploaded
+- Numbers the way you write them: decimal point (3.5) or comma (3,5),
+  detected from your language — in comma mode lists use `;`, answers use
+  your style, and starter notebooks are written in it too
 - Works on phones (with a math key row), dark mode, offline
 
 See [docs/LANGUAGE.md](./docs/LANGUAGE.md) for everything MathPad understands.

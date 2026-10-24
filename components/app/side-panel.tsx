@@ -5,6 +5,7 @@ import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { CHEATSHEET } from "@/lib/notebook/cheatsheet"
 import { formatValue } from "@/lib/notebook/format"
 import { prettyName } from "@/lib/notebook/greek"
+import { localizeSource } from "@/lib/notebook/locale"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { IconButton } from "./icon-button"
 import { FunctionGraph } from "./function-graph"
@@ -118,7 +119,7 @@ function Cheatsheet({ onInsert }: { onInsert: (code: string) => void }) {
                   onClick={() => onInsert(ex.code)}
                   className="press group w-full rounded-xl border bg-paper px-3 py-2 text-left hover:border-primary/40"
                 >
-                  <pre className="whitespace-pre-wrap font-mono text-[13px] leading-5 text-ink">{ex.code}</pre>
+                  <pre className="whitespace-pre-wrap font-mono text-[13px] leading-5 text-ink">{localizeSource(ex.code)}</pre>
                   <span className="mt-1 block text-xs text-muted-foreground group-hover:text-foreground">{ex.note}</span>
                 </button>
               </li>

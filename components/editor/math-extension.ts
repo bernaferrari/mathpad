@@ -9,6 +9,7 @@ import { formatResult, friendlyError } from "@/lib/notebook/format"
 import { workToLatex } from "@/lib/notebook/latex"
 import { typesetInto } from "@/lib/notebook/typeset"
 import { lineKind, type LineOutcome, type NotebookSnapshot } from "@/lib/notebook/lines"
+import { delocalize, getNumberStyle, localizeNumberText, type DecimalMark } from "@/lib/notebook/locale"
 
 export type { LineOutcome, NotebookSnapshot }
 
@@ -27,12 +28,43 @@ interface PluginState {
   showAll: boolean
 }
 
-type WorkMeta = { toggle: number } | { showAll: boolean }
+type WorkMeta = { toggle: number } | { showAll: boolean } | { refresh: true }
 
 export const mathPluginKey = new PluginKey<PluginState>("mathpad")
 
-const NUMBER_RE = /(?<![\w.])\d+(?:\.\d+)?(?![\w.])/g
+// In comma mode `12,5` is one number; in point mode `1,2` is two (a list).
+const NUMBER_RE = {
+  ".": /(?<![\w.])\d+(?:\.\d+)?(?![\w.])/g,
+  ",": /(?<![\w.,])\d+(?:[.,]\d+)?(?![\w.])/g,
+}
 const IDENT_RE = /\b[a-zA-Z_]\w*\b/g
+
+/** Unfold or fold the work under the answer on line `lineIndex`. */
+export function toggleWorkOnLine(view: EditorView, lineIndex: number) {
+  let pos = -1
+  view.state.doc.forEach((_node, offset, index) => {
+    if (index === lineIndex) pos = offset
+  })
+  if (pos >= 0) view.dispatch(view.state.tr.setMeta(mathPluginKey, { toggle: pos } satisfies WorkMeta))
+}
+
+/** Re-render answers after the number style changes. */
+export function refreshMath(view: EditorView) {
+  view.dispatch(view.state.tr.setMeta(mathPluginKey, { refresh: true } satisfies WorkMeta))
+}
+
+/**
+ * The engine reads lines in point notation. This view of the document is
+ * length-preserving, so engine positions match editor positions.
+ */
+function engineView(doc: PMNode) {
+  return {
+    textContent: delocalize(doc.textContent),
+    descendants(fn: (node: { type: { name: string }; textContent: string }, pos: number) => void) {
+      doc.descendants((node, pos) => fn({ type: node.type, textContent: delocalize(node.textContent) }, pos))
+    },
+  }
+}
 
 /** Toggle "show all work" from outside the editor (e.g. before printing). */
 export function setShowAllWork(view: EditorView, showAll: boolean) {
@@ -45,7 +77,8 @@ function build(
   onEvaluate: MathOptions["onEvaluate"],
 ): PluginState {
   const engine = new MathEngine({ showSteps: false })
-  const { doc: processed, cache } = engine.process(doc, prev.cache)
+  const { doc: processed, cache } = engine.process(engineView(doc), prev.cache)
+  const numberRe = NUMBER_RE[getNumberStyle().decimal]
   const decorations: Decoration[] = []
   const lines: LineOutcome[] = []
   const open = new Set(prev.open)
@@ -74,7 +107,7 @@ function build(
     const arrow = text.indexOf("=>")
     const input = arrow === -1 ? text : text.slice(0, arrow)
 
-    for (const m of input.matchAll(NUMBER_RE)) {
+    for (const m of input.matchAll(numberRe)) {
       const start = from + m.index!
       decorations.push(
         Decoration.inline(start, start + m[0].length, { class: "np-num", "data-np-num": "" }),
@@ -128,7 +161,7 @@ function build(
 
     if (isOpen) {
       const scope = (cache.varSnapshots[lineIndex - 1] ?? {}) as Record<string, unknown>
-      const work = explainLine(text, scope, processed.functions, result)
+      const work = explainLine(delocalize(text), scope, processed.functions, result)
       if (work) {
         decorations.push(
           Decoration.widget(end, () => workEl(work), {
@@ -228,12 +261,14 @@ function workEl(work: Work) {
 /** Drag a number horizontally to change it. Click without dragging places the caret. */
 function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) {
   const original = target.textContent ?? ""
-  const initial = Number.parseFloat(original)
+  const initial = Number.parseFloat(original.replace(",", "."))
   if (!Number.isFinite(initial)) return false
   const from = view.posAtDOM(target, 0)
   if (from < 0) return false
 
-  const decimals = original.split(".")[1]?.length ?? 0
+  // Write back with the mark the student used (12,50 stays 12,xx).
+  const mark: DecimalMark = original.includes(",") ? "," : original.includes(".") ? "." : getNumberStyle().decimal
+  const decimals = original.split(/[.,]/)[1]?.length ?? 0
   const baseStep = decimals === 0 ? 1 : 10 ** -Math.min(decimals, 1)
   const startX = event.clientX
   let length = original.length
@@ -250,7 +285,7 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
     if (e.altKey) step /= 10
     const next = Math.max(0, initial + Math.round(dx / 6) * step)
     const shownDecimals = e.altKey ? decimals + 1 : decimals
-    const text = next.toFixed(Math.min(shownDecimals, 6))
+    const text = localizeNumberText(next.toFixed(Math.min(shownDecimals, 6)), mark)
     if (text === view.state.doc.textBetween(from, from + length)) return
     view.dispatch(view.state.tr.insertText(text, from, from + length))
     length = text.length
@@ -312,6 +347,7 @@ export const MathExtension = Extension.create<MathOptions>({
                 ? open.filter((p) => p !== meta.toggle)
                 : [...open, meta.toggle]
             }
+            // { refresh } just rebuilds: answers re-format in the new style.
             if (meta && "showAll" in meta) {
               showAll = meta.showAll
               open = []

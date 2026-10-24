@@ -5,6 +5,7 @@ import {
   Copy,
   Download,
   FileText,
+  Hash,
   LayoutGrid,
   LineChart,
   Link2,
@@ -35,6 +36,7 @@ export type CommandAction =
   | "graph"
   | "cheatsheet"
   | "theme"
+  | "decimal"
 
 const ACTIONS: { group: string; items: { id: CommandAction; label: string; icon: typeof Plus; hint?: string }[] }[] = [
   {
@@ -60,6 +62,7 @@ const ACTIONS: { group: string; items: { id: CommandAction; label: string; icon:
       { id: "graph", label: "Show graph", icon: LineChart },
       { id: "cheatsheet", label: "Open cheatsheet", icon: BookOpen },
       { id: "theme", label: "Toggle dark mode", icon: Moon },
+      { id: "decimal", label: "Switch decimal point / comma (3.5 ↔ 3,5)", icon: Hash },
     ],
   },
 ]

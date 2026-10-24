@@ -3,6 +3,7 @@
  * Pure functions — shared by the editor decorations, exports and tests.
  */
 import type { EvaluationResult } from "@/lib/calculator"
+import { formatDecimal, listSeparator } from "./locale"
 
 const SUPERSCRIPT: Record<string, string> = {
   "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
@@ -26,16 +27,14 @@ export function formatNumber(n: number): string {
   const abs = Math.abs(v)
   if (abs !== 0 && (abs >= 1e15 || abs < 1e-6)) {
     const [mantissa, exp] = v.toExponential(6).split("e")
-    const m = String(Number(mantissa))
+    const m = formatDecimal(Number(mantissa))
     const e = String(Number(exp)).replace(/./g, (c) => SUPERSCRIPT[c] ?? c)
-    return `${m.replace("-", "−")} × 10${e}`
+    return `${m} × 10${e}`
   }
   // Students read answers, not floats: 4 decimals for everyday sizes,
   // 4 significant digits for small values (0.0001234).
   const shown = abs >= 0.01 ? Number(v.toFixed(4)) : Number(v.toPrecision(4))
-  return shown
-    .toLocaleString("en-US", { maximumFractionDigits: 10 })
-    .replace("-", "−")
+  return formatDecimal(shown)
 }
 
 const UNIT_LABELS: Record<string, string> = {
@@ -70,11 +69,12 @@ export function formatValue(value: unknown, unit?: string): string {
   }
   if (value === null || value === undefined) return "—"
   if (Array.isArray(value)) {
+    const sep = listSeparator()
     if (value.length > 0 && Array.isArray(value[0])) {
-      return `[${value.map((row) => formatValue(row)).join(", ")}]`
+      return `[${value.map((row) => formatValue(row)).join(sep)}]`
     }
     const shown = value.slice(0, 8).map((v) => formatValue(v))
-    return `[${shown.join(", ")}${value.length > 8 ? `, … ${value.length} items` : ""}]`
+    return `[${shown.join(sep)}${value.length > 8 ? `${sep}… ${value.length} items` : ""}]`
   }
   if (isObj(value)) {
     if (value.__custom_type === "quantity") {
@@ -93,7 +93,7 @@ export function formatValue(value: unknown, unit?: string): string {
       return String(value)
     }
     const entries = Object.entries(value).slice(0, 4)
-    return `{ ${entries.map(([k, v]) => `${k}: ${formatValue(v)}`).join(", ")} }`
+    return `{ ${entries.map(([k, v]) => `${k}: ${formatValue(v)}`).join(listSeparator())} }`
   }
   return String(value)
 }

@@ -8,7 +8,7 @@ import Text from "@tiptap/extension-text"
 import { Placeholder, UndoRedo } from "@tiptap/extensions"
 import type { JSONContent } from "@tiptap/core"
 import { GreekExtension } from "./greek-extension"
-import { MathExtension, setShowAllWork, type NotebookSnapshot } from "./math-extension"
+import { MathExtension, refreshMath, setShowAllWork, toggleWorkOnLine, type NotebookSnapshot } from "./math-extension"
 import { SuggestExtension, acceptSuggestion, suggestPluginKey, type SuggestView } from "./suggest-extension"
 import { SuggestPopup } from "./suggest-popup"
 
@@ -36,6 +36,12 @@ export interface NotebookEditorHandle {
   insertText: (text: string, caretOffset?: number) => void
   /** Unfold the work under every answer (used for printing). */
   showAllWork: (show: boolean) => void
+  /** Re-render answers (after the number style changes). */
+  refresh: () => void
+  /** Replace the whole text (landing demo). */
+  setText: (text: string) => void
+  /** Unfold/fold the work under the answer on a line (landing demo). */
+  toggleWork: (lineIndex: number) => void
   getText: () => string
 }
 
@@ -114,6 +120,15 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         getText: () => (editor ? docToText(editor) : initialText),
         showAllWork: (show: boolean) => {
           if (editor) setShowAllWork(editor.view, show)
+        },
+        refresh: () => {
+          if (editor) refreshMath(editor.view)
+        },
+        setText: (text: string) => {
+          editor?.commands.setContent(textToDoc(text), { emitUpdate: false })
+        },
+        toggleWork: (lineIndex: number) => {
+          if (editor) toggleWorkOnLine(editor.view, lineIndex)
         },
         insertText: (text: string, caretOffset = 0) => {
           if (!editor) return

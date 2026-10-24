@@ -6,6 +6,13 @@ import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import { buildShareUrl } from "@/lib/notebook/share"
 import { titleFromText } from "@/lib/notebook/storage"
+import {
+  applyDecimalPreference,
+  getNumberStyle,
+  localizeSource,
+  readDecimalPreference,
+  type DecimalPreference,
+} from "@/lib/notebook/locale"
 import { downloadText, slugify, textWithAnswers } from "@/lib/notebook/export"
 import type { NotebookSnapshot } from "@/lib/notebook/lines"
 import type { Template } from "@/lib/notebook/templates"
@@ -43,6 +50,19 @@ export function MathPadApp() {
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [commandsOpen, setCommandsOpen] = useState(false)
   const isDesktop = useMediaQuery("(min-width: 1024px)")
+  // Applied during the first render, before the editor evaluates anything.
+  const [decimalPref, setDecimalPref] = useState<DecimalPreference>(() => {
+    const pref = readDecimalPreference()
+    applyDecimalPreference(pref, false)
+    return pref
+  })
+  const changeDecimal = (pref: DecimalPreference) => {
+    applyDecimalPreference(pref)
+    setDecimalPref(pref)
+    editorRef.current?.refresh()
+    const { decimal } = getNumberStyle()
+    toast(decimal === "," ? "Decimal comma: 3,5 — separate lists with ;" : "Decimal point: 3.5")
+  }
   const { resolvedTheme, setTheme } = useTheme()
 
   const openPanel = useCallback((tab: PanelTab) => {
@@ -93,13 +113,13 @@ export function MathPadApp() {
   }
 
   const fromTemplate = (t: Template) => {
-    library.create({ title: titleFromText(t.text) ?? t.title, text: t.text })
+    library.create({ title: titleFromText(t.text) ?? t.title, text: localizeSource(t.text) })
     setTemplatesOpen(false)
     setNavOpen(false)
   }
 
   const insert = (code: string) => {
-    editorRef.current?.insertLines(code)
+    editorRef.current?.insertLines(localizeSource(code))
     if (!isDesktop) setPanelOpen(false)
   }
 
@@ -115,8 +135,14 @@ export function MathPadApp() {
       case "graph":
       case "cheatsheet": return openPanel(action)
       case "theme": return setTheme(resolvedTheme === "dark" ? "light" : "dark")
+      case "decimal": return changeDecimal(getNumberStyle().decimal === "," ? "." : ",")
     }
   }
+
+  // The tab shows the notebook's name.
+  useEffect(() => {
+    document.title = active ? `${active.title} · MathPad` : "MathPad"
+  }, [active])
 
   // Offline support (production builds only — dev assets change constantly).
   useEffect(() => {
@@ -155,6 +181,8 @@ export function MathPadApp() {
       onNew={newNotebook}
       onDelete={library.remove}
       onTemplates={() => setTemplatesOpen(true)}
+      decimalPref={decimalPref}
+      onDecimalChange={changeDecimal}
     />
   )
 

@@ -4,6 +4,7 @@
  */
 import type { Work } from "./explain"
 import { GREEK } from "./greek"
+import { getNumberStyle } from "./locale"
 
 const GLYPH_TO_TEX: Record<string, string> = {
   "×": "\\times",
@@ -22,9 +23,12 @@ function texName(name: string) {
 
 /** One expression (as shown in a work step) to LaTeX. */
 export function toLatex(step: string): string {
+  const comma = getNumberStyle().decimal === ","
   let s = step
-    // Thousands separators would read as list commas in LaTeX.
-    .replace(/(\d),(?=\d{3}\b)/g, "$1")
+    // Digit groups: drop "," (point mode) or keep a thin space (comma mode).
+    .replace(comma ? /(\d)\u202F(?=\d{3})/g : /(\d),(?=\d{3}\b)/g, comma ? "$1\\," : "$1")
+    // A decimal comma needs braces, or LaTeX adds a space after it.
+    .replace(comma ? /(\d),(\d)/g : /$^/g, "$1{,}$2")
     .replace(/\bsqrt\(([^()]*)\)/g, "\\sqrt{$1}")
     .replace(/\bcbrt\(([^()]*)\)/g, "\\sqrt[3]{$1}")
     .replace(/(\d(?:\.\d+)?) × 10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g, (_, m, sup: string) => {
