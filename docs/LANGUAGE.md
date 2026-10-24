@@ -51,6 +51,18 @@ stdev variance min max len sort`. Calculus: `deriv(f, x)`, `integrate(f, a, b)`.
 Algebra: `solve("2x + 3 = 11")`, `solve("x^2 - 9 = 0")` (both roots).
 Dates: `today + 3 days`.
 
+## Suggestions and Greek letters
+
+Start typing a word and MathPad suggests functions, units, constants and the
+names you've defined — by spelling or by meaning (`average` finds `mean`,
+`root` finds `sqrt`). Each shows a live example. ↑↓ to choose, Enter or Tab to
+insert, Esc to close, or just keep typing. After a number or `in`, units come
+first.
+
+Greek names are shown as symbols: `theta = 30` displays as θ = 30. The text
+stays plain, so you can type it on any keyboard; the name you're editing shows
+as typed.
+
 ## Show your work
 
 Click any answer to unfold the steps: the formula, the formula with values

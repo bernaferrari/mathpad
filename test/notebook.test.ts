@@ -150,3 +150,24 @@ describe("storage", () => {
     expect(s.getNotebook(nb.id)).toBeUndefined()
   })
 })
+
+describe("greek names", () => {
+  it("shows names as symbols, leaves text alone", async () => {
+    const { greekify, findGreek, prettyName } = await import("../lib/notebook/greek")
+    expect(prettyName("theta")).toBe("θ")
+    expect(prettyName("Delta")).toBe("Δ")
+    expect(prettyName("speed")).toBe("speed")
+    expect(greekify('sin(theta) + solve("theta = 1")')).toBe('sin(θ) + solve("theta = 1")')
+    expect(findGreek("omega = 2 * pi * f")).toEqual([[0, 5, "ω"], [12, 14, "π"]])
+    expect(findGreek("thetas = 1")).toEqual([])
+  })
+
+  it("work steps use the symbols", () => {
+    const scope = { theta: 0.5 }
+    const result = evaluateExpression("2 * theta", scope)
+    expect(explainLine("w = 2 * theta =>", scope, {}, result)).toEqual({
+      label: "w",
+      steps: ["2 × θ", "2 × 0.5", "1"],
+    })
+  })
+})

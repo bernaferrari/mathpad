@@ -35,6 +35,10 @@ answer that depends on it move.
 ## Features
 
 - Live answers with `=>`, variables, functions, lists and statistics
+- Typing works like search: start a word and MathPad suggests functions,
+  units and your own names — by spelling or meaning (`root` finds `sqrt`),
+  each with a live example; Enter/Tab to insert, Space to ignore
+- Greek names show as symbols (`theta` → θ) while the text stays plain
 - Units and conversions (`5 km in miles`, `100 km / 2 hr`, `68 F in C`)
 - Percent the way people say it (`150 + 10%`, `20% of 150`)
 - `solve("x^2 - 9 = 0")`, derivatives, integrals

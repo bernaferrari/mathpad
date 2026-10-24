@@ -4,6 +4,7 @@ import { BookOpen, LineChart, Variable, X } from "lucide-react"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { CHEATSHEET } from "@/lib/notebook/cheatsheet"
 import { formatValue } from "@/lib/notebook/format"
+import { prettyName } from "@/lib/notebook/greek"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { IconButton } from "./icon-button"
 import { FunctionGraph } from "./function-graph"
@@ -80,7 +81,7 @@ function Values({
           <dl className="divide-y rounded-xl border bg-paper">
             {vars.map(([name, value]) => (
               <div key={name} className="flex items-baseline justify-between gap-4 px-3 py-2 font-mono text-sm">
-                <dt className="truncate font-semibold text-[color:var(--var-ink)]">{name}</dt>
+                <dt className="truncate font-semibold text-[color:var(--var-ink)]">{prettyName(name)}</dt>
                 <dd className="truncate text-right tabular-nums">{formatValue(value)}</dd>
               </div>
             ))}

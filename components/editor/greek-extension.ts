@@ -1,0 +1,41 @@
+import { Extension } from "@tiptap/core"
+import { Plugin, PluginKey } from "@tiptap/pm/state"
+import { Decoration, DecorationSet } from "@tiptap/pm/view"
+import { findGreek } from "@/lib/notebook/greek"
+import { lineKind } from "@/lib/notebook/lines"
+
+/**
+ * Show `theta` as θ. The text underneath stays plain; the name the caret is
+ * touching shows as typed so it can be edited.
+ */
+export const GreekExtension = Extension.create({
+  name: "mathpad-greek",
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey("mathpad-greek"),
+        props: {
+          decorations(state) {
+            const caret = state.selection.empty ? state.selection.from : -1
+            const decorations: Decoration[] = []
+            state.doc.forEach((node, pos) => {
+              const text = node.textContent
+              if (lineKind(text) !== "math") return
+              const arrow = text.indexOf("=>")
+              for (const [start, end, glyph] of findGreek(arrow === -1 ? text : text.slice(0, arrow))) {
+                const from = pos + 1 + start
+                const to = pos + 1 + end
+                if (caret >= from && caret <= to) continue
+                decorations.push(
+                  Decoration.inline(from, to, { class: "np-greek", "data-glyph": glyph }),
+                )
+              }
+            })
+            return DecorationSet.create(state.doc, decorations)
+          },
+        },
+      }),
+    ]
+  },
+})

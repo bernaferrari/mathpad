@@ -156,8 +156,9 @@
 }
 
 .np-editor .np-paper {
+  --np-font-size: 15.5px;
   font-family: var(--font-mono);
-  font-size: 15.5px;
+  font-size: var(--np-font-size);
   line-height: 32px;
   color: var(--ink);
   outline: none;
@@ -211,6 +212,16 @@
 .np-marker {
   opacity: 0.28;
   font-weight: 400;
+}
+
+/* Greek names drawn as symbols; the plain text stays underneath */
+.np-greek {
+  font-size: 0;
+  letter-spacing: 0;
+}
+.np-greek::after {
+  content: attr(data-glyph);
+  font-size: var(--np-font-size, 15.5px);
 }
 
 /* Tokens */
@@ -382,6 +393,7 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
 
 @media (max-width: 640px) {
   .np-editor .np-paper {
+    --np-font-size: 15px;
     font-size: 15px;
     line-height: 34px;
   }

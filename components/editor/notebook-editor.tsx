@@ -1,13 +1,16 @@
 "use client"
 
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react"
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react"
 import { EditorContent, useEditor, type Editor } from "@tiptap/react"
 import Document from "@tiptap/extension-document"
 import Paragraph from "@tiptap/extension-paragraph"
 import Text from "@tiptap/extension-text"
 import { Placeholder, UndoRedo } from "@tiptap/extensions"
 import type { JSONContent } from "@tiptap/core"
+import { GreekExtension } from "./greek-extension"
 import { MathExtension, setShowAllWork, type NotebookSnapshot } from "./math-extension"
+import { SuggestExtension, acceptSuggestion, suggestPluginKey, type SuggestView } from "./suggest-extension"
+import { SuggestPopup } from "./suggest-popup"
 
 export function textToDoc(text: string): JSONContent {
   return {
@@ -53,10 +56,11 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
     const onEvaluateRef = useRef(onEvaluate)
     onChangeRef.current = onChange
     onEvaluateRef.current = onEvaluate
+    const [suggest, setSuggest] = useState<SuggestView | null>(null)
 
-    const editor = useEditor({
-      immediatelyRender: false,
-      extensions: [
+    // Built once: TipTap re-applies options when they change identity.
+    const extensions = useMemo(
+      () => [
         Document,
         Paragraph,
         Text,
@@ -68,9 +72,13 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         MathExtension.configure({
           onEvaluate: (snapshot) => onEvaluateRef.current(snapshot),
         }),
+        SuggestExtension.configure({ onChange: setSuggest }),
+        GreekExtension,
       ],
-      content: textToDoc(initialText),
-      editorProps: {
+      [],
+    )
+    const editorProps = useMemo(
+      () => ({
         attributes: {
           class: compact ? "np-paper np-compact" : "np-paper",
           spellcheck: "false",
@@ -78,7 +86,15 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
           autocorrect: "off",
           "aria-label": "Notebook",
         },
-      },
+      }),
+      [compact],
+    )
+
+    const editor = useEditor({
+      immediatelyRender: false,
+      extensions,
+      content: textToDoc(initialText),
+      editorProps,
       onUpdate: ({ editor }) => onChangeRef.current(docToText(editor)),
     })
 
@@ -135,6 +151,29 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
       [editor, initialText],
     )
 
-    return <EditorContent editor={editor} className="np-editor" />
+    // The popup is positioned in viewport space; hide it when anything scrolls.
+    useEffect(() => {
+      if (!suggest) return
+      const hide = () => setSuggest(null)
+      window.addEventListener("scroll", hide, true)
+      window.addEventListener("resize", hide)
+      return () => {
+        window.removeEventListener("scroll", hide, true)
+        window.removeEventListener("resize", hide)
+      }
+    }, [suggest])
+
+    return (
+      <>
+        <EditorContent editor={editor} className="np-editor" />
+        {editor && suggest && (
+          <SuggestPopup
+            view={suggest}
+            onPick={(i) => acceptSuggestion(editor.view, i)}
+            onHover={(index) => editor.view.dispatch(editor.state.tr.setMeta(suggestPluginKey, { index }))}
+          />
+        )}
+      </>
+    )
   },
 )

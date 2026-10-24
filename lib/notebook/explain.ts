@@ -11,6 +11,7 @@
  */
 import type { CustomFunctionDefinition, EvaluationResult } from "@/lib/calculator"
 import { formatResult, formatValue } from "./format"
+import { greekify, prettyName } from "./greek"
 
 export interface Work {
   /** Left-hand label, e.g. `total` (absent for bare expressions). */
@@ -24,7 +25,7 @@ const IDENT_RE = /\b[a-zA-Z_]\w*\b(?!\s*\()/g
 
 /** Typeset operators the way they're written on paper. */
 export function prettyMath(expr: string): string {
-  return expr
+  return greekify(expr)
     .trim()
     .replace(/\s*\*\s*/g, " × ")
     .replace(/(?<![/])\s*\/\s*(?![/])/g, " ÷ ")
@@ -115,5 +116,5 @@ export function explainLine(
   const answer = formatResult(result)
   if (steps[steps.length - 1] !== answer) steps.push(answer)
   if (steps.length < 2) return null
-  return { label, steps }
+  return { label: label && prettyName(label), steps }
 }

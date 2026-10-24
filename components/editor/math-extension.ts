@@ -2,6 +2,7 @@ import { Extension } from "@tiptap/core"
 import type { Node as PMNode } from "@tiptap/pm/model"
 import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
+import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { MathEngine, type MathEngineCache } from "@/lib/math-engine"
 import { explainLine, type Work } from "@/lib/notebook/explain"
 import { formatResult, friendlyError } from "@/lib/notebook/format"
@@ -16,6 +17,9 @@ interface MathOptions {
 interface PluginState {
   decorations: DecorationSet
   cache: MathEngineCache | null
+  /** Names defined in the notebook (read by the suggestions plugin). */
+  variables: Record<string, unknown>
+  functions: Record<string, CustomFunctionDefinition>
   /** Start positions of lines whose work is unfolded. */
   open: number[]
   showAll: boolean
@@ -147,6 +151,8 @@ function build(
   return {
     decorations: DecorationSet.create(doc, decorations),
     cache,
+    variables: processed.variables as Record<string, unknown>,
+    functions: processed.functions,
     open: [...open],
     showAll: prev.showAll,
   }
@@ -267,6 +273,8 @@ function mapOpen(open: number[], tr: Transaction) {
 
 export const MathExtension = Extension.create<MathOptions>({
   name: "mathpad",
+  // Runs before the suggestions plugin, which reads the names it defines.
+  priority: 1100,
 
   addOptions() {
     return { onEvaluate: () => {} }
