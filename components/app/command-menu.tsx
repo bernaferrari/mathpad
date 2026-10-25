@@ -15,6 +15,7 @@ import {
   Moon,
   Plus,
   Printer,
+  Sigma,
   Variable,
   Workflow,
 } from "lucide-react"
@@ -41,6 +42,7 @@ export type CommandAction =
   | "cheatsheet"
   | "theme"
   | "decimal"
+  | "notation"
   | "diagram"
   | "image"
   | "backup"
@@ -74,6 +76,7 @@ const ACTIONS: { group: string; items: { id: CommandAction; label: string; icon:
       { id: "graph", label: "Show graph", icon: LineChart },
       { id: "cheatsheet", label: "Open cheatsheet", icon: BookOpen },
       { id: "theme", label: "Toggle dark mode", icon: Moon },
+      { id: "notation", label: "Switch math between notation and plain text (x² ↔ x^2)", icon: Sigma },
       { id: "decimal", label: "Switch decimal point / comma (3.5 ↔ 3,5)", icon: Hash },
     ],
   },

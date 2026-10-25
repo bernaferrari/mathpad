@@ -490,6 +490,39 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   transition: transform 140ms var(--ease-out);
 }
 
+/* ───────────────────────── Live notation ───────────────────────── */
+
+.np-raw-hidden {
+  display: none;
+}
+.np-typeset {
+  cursor: text;
+}
+.np-typeset math {
+  font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math;
+  font-size: 1.14em;
+  color: var(--ink);
+  math-style: normal;
+}
+.np-typeset .np-tunit {
+  font-family: var(--font-sans);
+  font-size: 0.86em;
+  color: var(--ink-soft);
+}
+.np-typeset mfrac {
+  padding: 0 0.12em;
+}
+.np-typeset mn.np-num {
+  color: var(--num-ink);
+  text-decoration: underline dotted color-mix(in oklch, var(--num-ink) 45%, transparent);
+  text-underline-offset: 4px;
+  cursor: ew-resize;
+}
+.np-typeset mn.np-num:hover {
+  background: color-mix(in oklch, var(--num-ink) 12%, transparent);
+  border-radius: 3px;
+}
+
 /* ───────────────────────── Diagrams (Pele) ───────────────────────── */
 
 .np-diagram {

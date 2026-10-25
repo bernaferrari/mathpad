@@ -41,8 +41,9 @@ export const mathPluginKey = new PluginKey<PluginState>("mathpad")
 
 // In comma mode `12,5` is one number; in point mode `1,2` is two (a list).
 const NUMBER_RE = {
-  ".": /(?<![\w.])\d+(?:\.\d+)?(?![\w.])/g,
-  ",": /(?<![\w.,])\d+(?:[.,]\d+)?(?![\w.])/g,
+  // A letter may follow (2x = 2·x); 6.02e23 is one number.
+  ".": /(?<![\w.])\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\d.])/g,
+  ",": /(?<![\w.,])\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?(?![\d.])/g,
 }
 const IDENT_RE = /\b[a-zA-Z_]\w*\b/g
 
@@ -386,7 +387,8 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
   const original = target.textContent ?? ""
   const initial = Number.parseFloat(original.replace(",", "."))
   if (!Number.isFinite(initial)) return false
-  const from = view.posAtDOM(target, 0)
+  // Typeset numbers carry their source position; plain ones are found in the DOM.
+  const from = target.dataset.npFrom !== undefined ? Number(target.dataset.npFrom) : view.posAtDOM(target, 0)
   if (from < 0) return false
 
   // Write back with the mark the student used (12,50 stays 12,xx).
@@ -500,6 +502,7 @@ export const MathExtension = Extension.create<MathOptions>({
             pointerdown(view, event) {
               if (event.button !== 0) return false
               const el = event.target as HTMLElement
+              if (!el.closest) return false
               const answer = el.closest<HTMLElement>("[data-np-answer]")
               if (answer) {
                 event.preventDefault()

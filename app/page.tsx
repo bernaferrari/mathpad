@@ -1,5 +1,6 @@
 import Link from "next/link"
 import {
+  Radical,
   Activity,
   ArrowRight,
   BookOpen,
@@ -13,7 +14,6 @@ import {
   ShieldCheck,
   Sigma,
   SpellCheck,
-  WifiOff,
   Workflow,
 } from "lucide-react"
 import { Logo } from "@/components/app/logo"
@@ -25,6 +25,7 @@ import { site } from "@/lib/site"
 import { TEMPLATES } from "@/lib/notebook/templates"
 
 const FEATURES = [
+  { icon: Radical, title: "Reads like the textbook", body: "Type a / b and see a real fraction, x^2 a superscript, sqrt a radical. Click a line to edit the plain text." },
   { icon: Ruler, title: "Units that check themselves", body: "5 km in miles, 100 km / 2 hr, 68 F in C. Mixing km and kg is caught, not computed." },
   { icon: LineChart, title: "Graph what you define", body: "Write f(x) = x^2 − 3 and it’s on the graph. Drag to pan, scroll to zoom." },
   { icon: Sigma, title: "Statistics built in", body: "mean, median, stdev, sum on any list — perfect for lab data and grades." },
@@ -34,8 +35,7 @@ const FEATURES = [
   { icon: Activity, title: "A graph on every function", body: "Write f(x) = x² − 4 and a tiny graph of its shape appears right on the line." },
   { icon: Printer, title: "Print with the work", body: "⌘P prints every answer with its steps unfolded. Ready to hand in." },
   { icon: Link2, title: "Share as a link", body: "The whole notebook lives inside the link. Your friend gets their own copy." },
-  { icon: Keyboard, title: "Made for phones too", body: "A math key row puts =>, ^ and brackets one tap away." },
-  { icon: WifiOff, title: "Works offline", body: "Once it has loaded, MathPad keeps working on the bus, in class, anywhere." },
+  { icon: Keyboard, title: "Phones, and offline", body: "A math key row puts =>, ^ and brackets one tap away. Once loaded, it works on the bus, in class, anywhere." },
   { icon: ShieldCheck, title: "Photos, backups, privacy", body: "Snap your handwritten work into a notebook. Back up everything to one file. Nothing is uploaded." },
 ]
 

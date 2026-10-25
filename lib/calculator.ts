@@ -253,6 +253,11 @@ function unitKey(name: string): string | null {
  * Resolve a unit name (case-insensitive, plural/spelled-out OK, compound
  * "a/b" OK) or null. Used for conversion targets and quantity unit strings.
  */
+/** Is `name` a unit MathPad knows (km, miles, hours, usd…)? Used for display. */
+export function isUnitName(name: string): boolean {
+  return resolveUnit(name) !== null;
+}
+
 function resolveUnit(name: string): UnitInfo | null {
   if (!name) return null;
   if (name.includes("/")) {

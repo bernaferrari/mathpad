@@ -81,7 +81,7 @@ export function LiveDemo() {
       await wait(400, signal)
 
       // 1. Drag "pizzas" from 3 to 6 — every answer follows.
-      const num = center(line(PIZZAS_LINE)?.querySelector("[data-np-num]"))
+      const num = center(line(PIZZAS_LINE)?.querySelector("[data-np-num]:not(.np-raw-hidden)"))
       if (!num) return
       moveTo(num, 900)
       await wait(1000, signal)

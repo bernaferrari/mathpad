@@ -29,6 +29,7 @@ import {
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { NotebookEditor, type NotebookEditorHandle } from "@/components/editor/notebook-editor"
+import { typesetEnabled } from "@/components/editor/typeset-extension"
 import { CommandMenu, type CommandAction } from "./command-menu"
 import { IconButton } from "./icon-button"
 import { SidePanel, type PanelTab } from "./side-panel"
@@ -149,6 +150,11 @@ export function MathPadApp() {
       case "cheatsheet": return openPanel(action)
       case "theme": return setTheme(resolvedTheme === "dark" ? "light" : "dark")
       case "decimal": return changeDecimal(getNumberStyle().decimal === "," ? "." : ",")
+      case "notation": {
+        const on = !typesetEnabled()
+        editorRef.current?.setTypeset(on)
+        return void toast(on ? "Math shows as notation — click a line to edit it" : "Math shows as plain text")
+      }
       case "diagram": return insert("```mermaid\nflowchart LR\n  A[Start] --> B[Next]\n```")
       case "image": return imageInput.current?.click()
       case "backup": return void backupApi.backup()

@@ -34,7 +34,7 @@ test.describe("landing page", () => {
   test("the demo plays: a number is dragged and an answer unfolds", async ({ page }) => {
     await page.goto("/")
     const demo = page.locator(".np-sheet.relative")
-    await expect(demo.locator(".np-paper > p").nth(1)).toHaveText("pizzas = 6", { timeout: 10_000 })
+    await expect(demo.locator(".np-paper > p").nth(1).locator("[data-np-num]:visible")).toHaveText("6", { timeout: 10_000 })
     await expect(demo.locator(".np-work")).toContainText("48 ÷ 5", { timeout: 10_000 })
   })
 
@@ -43,7 +43,7 @@ test.describe("landing page", () => {
     const page = await context.newPage()
     await page.goto("/")
     await page.waitForTimeout(3500)
-    await expect(page.locator(".np-sheet.relative .np-paper > p").nth(1)).toHaveText("pizzas = 3")
+    await expect(page.locator(".np-sheet.relative .np-paper > p").nth(1).locator("[data-np-num]:visible")).toHaveText("3")
     await context.close()
   })
 })
@@ -150,15 +150,16 @@ test.describe("keyboard", () => {
 test.describe("drag to explore", () => {
   test("dragging a number updates every answer", async ({ page }) => {
     await page.goto("/app#template=welcome")
-    const qty = page.locator(".np-paper > p", { hasText: "qty = 4" }).locator("[data-np-num]")
+    const qty = page.locator(".np-paper > p", { hasText: "qty = 4" }).locator("[data-np-num]:visible")
     const box = (await qty.boundingBox())!
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await page.mouse.down()
     await page.mouse.move(box.x + 30, box.y + box.height / 2, { steps: 6 })
     await page.mouse.up()
     // Dragging right raised qty; the total follows (price is 12.50).
-    const qtyLine = page.locator(".np-paper > p", { hasText: /^qty = / })
-    const newQty = Number((await qtyLine.textContent())!.replace("qty = ", ""))
+    const qtyNow = page.locator(".np-paper > p").filter({ hasText: /qty = \d/ }).first().locator("[data-np-num]:visible")
+    await expect(qtyNow).not.toHaveText("4")
+    const newQty = Number(await qtyNow.textContent())
     expect(newQty).toBeGreaterThan(4)
     await expect(page.locator(".np-paper > p", { hasText: "total = price" }).locator(".np-answer-value")).toHaveText(
       String(12.5 * newQty),

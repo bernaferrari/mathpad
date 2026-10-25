@@ -22,7 +22,7 @@ test("a template's pie chart follows the numbers", async ({ page }) => {
   await expect(page.locator(".np-paper > p", { hasText: "pie title Monthly spending" })).toBeHidden()
   const before = await pie.textContent()
 
-  const rent = page.locator(".np-paper > p", { hasText: /^rent = / }).locator("[data-np-num]")
+  const rent = page.locator(".np-paper > p", { hasText: "rent = 650" }).locator("[data-np-num]:visible")
   const box = (await rent.boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.down()

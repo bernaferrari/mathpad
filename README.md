@@ -35,6 +35,10 @@ answer that depends on it move.
 ## Features
 
 - Live answers with `=>`, variables, functions, lists and statistics
+- Live notation: lines you aren't editing read like a textbook — `a / b`
+  becomes a fraction, `x^2` a superscript, `sqrt` a radical, `v0` is v₀ —
+  and numbers stay draggable. Click a line to edit the plain text (switch it
+  off from the command menu)
 - Typing works like search: start a word and MathPad suggests functions,
   units and your own names — by spelling or meaning (`root` finds `sqrt`),
   each with a live example; Enter/Tab to insert, Space to ignore

@@ -10,6 +10,7 @@ import type { JSONContent } from "@tiptap/core"
 import { DiagramExtension } from "./diagram-extension"
 import { GreekExtension } from "./greek-extension"
 import { ImageExtension, insertImageFiles } from "./image-extension"
+import { TypesetExtension, setTypeset } from "./typeset-extension"
 import { MathExtension, refreshMath, setShowAllWork, toggleWorkOnLine, type NotebookSnapshot } from "./math-extension"
 import { SuggestExtension, acceptSuggestion, suggestPluginKey, type SuggestView } from "./suggest-extension"
 import { SuggestPopup } from "./suggest-popup"
@@ -46,6 +47,8 @@ export interface NotebookEditorHandle {
   hasFocus: () => boolean
   /** Add pictures after the caret's line. */
   insertImages: (files: File[]) => Promise<boolean>
+  /** Show math as notation (true) or exactly as typed (false). */
+  setTypeset: (on: boolean) => void
   /** Unfold/fold the work under the answer on a line (landing demo). */
   toggleWork: (lineIndex: number) => void
   getText: () => string
@@ -93,6 +96,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         GreekExtension,
         DiagramExtension,
         ImageExtension,
+        TypesetExtension,
       ],
       [],
     )
@@ -145,6 +149,9 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         },
         hasFocus: () => !!editor?.view.hasFocus(),
         insertImages: (files: File[]) => (editor ? insertImageFiles(editor.view, files) : Promise.resolve(false)),
+        setTypeset: (on: boolean) => {
+          if (editor) setTypeset(editor.view, on)
+        },
         setText: (text: string) => {
           editor?.commands.setContent(textToDoc(text), { emitUpdate: false })
         },
