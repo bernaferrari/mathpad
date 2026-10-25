@@ -93,3 +93,17 @@ test("two tabs stay in sync", async ({ context }) => {
   await a.keyboard.type("# From the other tab")
   await expect(b.getByRole("navigation", { name: "Notebooks" })).toContainText("From the other tab", { timeout: 5000 })
 })
+
+test("comparisons answer true/false and matrices show their values", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("0.1 + 0.2 == 0.3 =>")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("A = [[4, -1], [-1, 4]]")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("b = [[3], [3]]")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("matmul(inv(A), b) =>")
+  await page.keyboard.press("Escape")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("true")
+  await expect(line(page, 3).locator(".np-answer-value")).toHaveText("[1, 1]ᵀ")
+})

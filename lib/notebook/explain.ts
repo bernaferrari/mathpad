@@ -10,7 +10,7 @@
  *   f(5)  with f(x) = x^2 + 1  →  f(5)  = 5^2 + 1  = 26
  */
 import type { CustomFunctionDefinition, EvaluationResult } from "@/lib/calculator"
-import { formatResult, formatValue } from "./format"
+import { formatResult, formatValue, isComparison } from "./format"
 import { greekify, prettyName } from "./greek"
 import { explainSolve } from "./solve-steps"
 
@@ -125,7 +125,8 @@ export function explainLine(
     push(substitute(expr, scope))
   }
 
-  const answer = formatResult(result)
+  const answer =
+    isComparison(expr) && (result.value === 0 || result.value === 1) ? (result.value ? "true" : "false") : formatResult(result)
   if (steps[steps.length - 1] !== answer) steps.push(answer)
   if (steps.length < 2) return null
   return { label: label && prettyName(label), steps }

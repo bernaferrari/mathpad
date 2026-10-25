@@ -455,3 +455,22 @@ describe("follow-ups found while probing", () => {
     expect(formatResult(res("h * 2"))).not.toBe("0")
   })
 })
+
+describe("golden: equality is mathematical", () => {
+  const v = (e: string) => evaluateExpression(e, {}).value
+  it("0.1 + 0.2 == 0.3, as on paper", () => {
+    expect(v("0.1 + 0.2 == 0.3")).toBe(1)
+    expect(v("0.1 + 0.2 != 0.3")).toBe(0)
+    expect(v("0.1 + 0.2 <= 0.3")).toBe(1)
+    expect(v("0.1 + 0.2 > 0.3")).toBe(0)
+    expect(v("sqrt(2)^2 == 2")).toBe(1)
+  })
+  it("still tells genuinely different numbers apart", () => {
+    expect(v("1 == 1.000001")).toBe(0)
+    expect(v("1e-20 == 0")).toBe(0)
+    expect(v("2 > 1")).toBe(1)
+  })
+  it("the floating-point error itself stays visible", () => {
+    expect(v("0.1 + 0.2 - 0.3")).toBeCloseTo(5.551115123125783e-17, 30)
+  })
+})

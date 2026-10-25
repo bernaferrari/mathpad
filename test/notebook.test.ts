@@ -173,3 +173,23 @@ describe("greek names", () => {
     })
   })
 })
+
+describe("readable results", async () => {
+  const { formatResult, isComparison } = await import("../lib/notebook/format")
+  it("matrices show their values; column vectors read as transposed rows", () => {
+    expect(formatResult({ type: "table", value: [[1, 2], [3, 4]] } as any)).toBe("[[1, 2], [3, 4]]")
+    expect(formatResult({ type: "table", value: [[0.5], [1.5], [0.5]] } as any)).toBe("[0.5, 1.5, 0.5]ᵀ")
+    expect(formatResult({ type: "table", value: [{ a: 1 }, { a: 2 }] } as any)).toBe("table · 2 rows")
+  })
+  it("hides helper functions inside results", () => {
+    expect(formatResult({ type: "object", value: { slope: 2.5, intercept: 1, predict: () => 0 } } as any)).toBe("{ slope: 2.5, intercept: 1 }")
+  })
+  it("spots comparisons at the top level only", () => {
+    expect(isComparison("0.1 + 0.2 == 0.3")).toBe(true)
+    expect(isComparison("x > 3")).toBe(true)
+    expect(isComparison("a != b")).toBe(true)
+    expect(isComparison("if(x > 3, 1, 2)")).toBe(false)
+    expect(isComparison('solve("x = 3")')).toBe(false)
+    expect(isComparison("total")).toBe(false)
+  })
+})

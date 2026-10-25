@@ -70,7 +70,9 @@ export function formatValue(value: unknown, unit?: string): string {
   if (value === null || value === undefined) return "—"
   if (Array.isArray(value)) {
     const sep = listSeparator()
-    if (value.length > 0 && Array.isArray(value[0])) {
+    if (value.length > 0 && value.every(Array.isArray)) {
+      // A column vector reads better as a transposed row: [1, 2, 3]ᵀ
+      if (value.every((row) => row.length === 1)) return `${formatValue(value.map((row) => row[0]))}ᵀ`
       return `[${value.map((row) => formatValue(row)).join(sep)}]`
     }
     const shown = value.slice(0, 8).map((v) => formatValue(v))
@@ -92,7 +94,10 @@ export function formatValue(value: unknown, unit?: string): string {
     if (typeof value.toString === "function" && value.toString !== Object.prototype.toString) {
       return String(value)
     }
-    const entries = Object.entries(value).slice(0, 4)
+    // Results like linreg's carry helper functions; show only the values.
+    const entries = Object.entries(value)
+      .filter(([, v]) => typeof v !== "function")
+      .slice(0, 6)
     return `{ ${entries.map(([k, v]) => `${k}: ${formatValue(v)}`).join(listSeparator())} }`
   }
   return String(value)
@@ -100,10 +105,28 @@ export function formatValue(value: unknown, unit?: string): string {
 
 export function formatResult(result: EvaluationResult): string {
   if (result.type === "plot") return "graph"
-  if (result.type === "table" && Array.isArray(result.value)) {
+  // A list of records is a table; a list of lists is a matrix and shows its values.
+  if (result.type === "table" && Array.isArray(result.value) && !result.value.every(Array.isArray)) {
     return `table · ${result.value.length} rows`
   }
   return formatValue(result.value, result.unit)
+}
+
+/**
+ * Does the expression end in a comparison (`a == b`, `x > 3`)? The engine
+ * answers those with 1/0; the notebook shows true/false.
+ */
+export function isComparison(expr: string): boolean {
+  let depth = 0
+  const s = expr.replace(/"[^"]*"/g, '""').replace(/=>/g, "  ")
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (c === "(" || c === "[") depth++
+    else if (c === ")" || c === "]") depth--
+    else if (depth === 0 && (c === "<" || c === ">")) return true
+    else if (depth === 0 && (c === "=" || c === "!") && s[i + 1] === "=") return true
+  }
+  return false
 }
 
 export interface FriendlyError {

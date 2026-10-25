@@ -7,7 +7,7 @@ import { MathEngine, type MathEngineCache } from "@/lib/math-engine"
 import { explainLine, type Work } from "@/lib/notebook/explain"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { closestName } from "@/lib/notebook/did-you-mean"
-import { formatResult, friendlyError } from "@/lib/notebook/format"
+import { formatResult, friendlyError, isComparison } from "@/lib/notebook/format"
 import { prettyName } from "@/lib/notebook/greek"
 import { SPARK_H, SPARK_W, cachedSparkline, type Sparkline } from "@/lib/notebook/sparkline"
 import { CATALOG } from "@/lib/notebook/suggestions"
@@ -194,7 +194,14 @@ function build(
 
     if (arrow === -1 || !result) return
     outcome.result = result
-    const shown = formatResult(result)
+    // `x > 3 =>` and `a == b =>` read as true/false, not 1/0.
+    const asked = input.replace(/^\s*[a-zA-Z_]\w*\s*=(?!=)/, "")
+    const shown =
+      isComparison(asked) && (result.value === 0 || result.value === 1 || typeof result.value === "boolean")
+        ? result.value
+          ? "true"
+          : "false"
+        : formatResult(result)
     const isOpen = prev.showAll || open.has(pos)
     decorations.push(
       Decoration.widget(end, () => answerEl(shown, pos, isOpen), {

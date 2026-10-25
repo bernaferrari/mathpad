@@ -433,14 +433,25 @@ function ensureSameDimension(op: string, l: Quantity, r: Quantity, li: UnitInfo,
 
 const COMPARISON_OPS = new Set([">", "<", ">=", "<=", "==", "!="]);
 
+/**
+ * Mathematical equality: 0.1 + 0.2 == 0.3 is true, as on paper. Values agree
+ * to ~12 significant digits — the precision answers are shown with. (The
+ * floating-point error itself stays visible: 0.1 + 0.2 - 0.3 is 5.55e-17.)
+ */
+export function nearlyEqual(l: number, r: number): boolean {
+  if (l === r) return true;
+  if (!Number.isFinite(l) || !Number.isFinite(r)) return false;
+  return Math.abs(l - r) <= 1e-12 * Math.max(Math.abs(l), Math.abs(r));
+}
+
 function compareNumbers(op: string, l: number, r: number): number {
   switch (op) {
-    case ">": return l > r ? 1 : 0;
-    case "<": return l < r ? 1 : 0;
-    case ">=": return l >= r ? 1 : 0;
-    case "<=": return l <= r ? 1 : 0;
-    case "==": return l === r ? 1 : 0;
-    case "!=": return l !== r ? 1 : 0;
+    case ">": return l > r && !nearlyEqual(l, r) ? 1 : 0;
+    case "<": return l < r && !nearlyEqual(l, r) ? 1 : 0;
+    case ">=": return l >= r || nearlyEqual(l, r) ? 1 : 0;
+    case "<=": return l <= r || nearlyEqual(l, r) ? 1 : 0;
+    case "==": return nearlyEqual(l, r) ? 1 : 0;
+    case "!=": return nearlyEqual(l, r) ? 0 : 1;
   }
   return 0;
 }
@@ -631,9 +642,9 @@ function complexBinary(op: string, left: any, right: any): any {
       }
       return complexPow(l, r);
     case "==":
-      return l.re === r.re && l.im === r.im ? 1 : 0;
+      return nearlyEqual(l.re, r.re) && nearlyEqual(l.im, r.im) ? 1 : 0;
     case "!=":
-      return l.re !== r.re || l.im !== r.im ? 1 : 0;
+      return nearlyEqual(l.re, r.re) && nearlyEqual(l.im, r.im) ? 0 : 1;
   }
   throw new Error(`Complex numbers can't be used with "${op}"`);
 }
