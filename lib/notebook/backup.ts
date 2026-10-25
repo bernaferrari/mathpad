@@ -25,28 +25,29 @@ export function buildBackup(notebooks: Notebook[], images: Record<string, Backup
 }
 
 const isString = (v: unknown): v is string => typeof v === "string"
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v)
 
 /** Validate a backup file; anything malformed is rejected or dropped, never trusted. */
 export function parseBackup(text: string): BackupFile | null {
-  let data: any
-  try {
-    data = JSON.parse(text)
-  } catch {
-    return null
-  }
-  if (!data || data.app !== "mathpad" || data.version !== 1 || !Array.isArray(data.notebooks)) return null
-  const notebooks: Notebook[] = data.notebooks
-    .filter((n: any) => n && isString(n.id) && isString(n.text))
-    .map((n: any) => ({
+  let data: unknown
+  try { data = JSON.parse(text) } catch { return null }
+  if (!isRecord(data) || data.app !== "mathpad" || data.version !== 1 || !Array.isArray(data.notebooks)) return null
+  const notebooks: Notebook[] = []
+  const now = new Date().toISOString()
+  for (const n of data.notebooks) {
+    if (!isRecord(n) || !isString(n.id) || !n.id.trim() || !isString(n.text)) continue
+    notebooks.push({
       id: n.id,
       title: isString(n.title) ? n.title : "Untitled",
       text: n.text,
-      updatedAt: isString(n.updatedAt) && !Number.isNaN(Date.parse(n.updatedAt)) ? n.updatedAt : new Date().toISOString(),
-    }))
-  const images: Record<string, BackupImage> = {}
-  if (data.images && typeof data.images === "object") {
-    for (const [id, img] of Object.entries<any>(data.images)) {
-      if (/^[\w-]+$/.test(id) && img && isString(img.data) && isString(img.type) && /^image\/[\w.+-]+$/.test(img.type)) {
+      updatedAt: isString(n.updatedAt) && Number.isFinite(Date.parse(n.updatedAt)) ? new Date(n.updatedAt).toISOString() : now,
+    })
+  }
+  const images: Record<string, BackupImage> = Object.create(null)
+  if (isRecord(data.images)) {
+    for (const [id, img] of Object.entries(data.images)) {
+      if (/^[\w-]+$/.test(id) && isRecord(img) && isString(img.data) && isString(img.type) && /^image\/[\w.+-]+$/.test(img.type) &&
+          /^[A-Za-z0-9+/]*={0,2}$/.test(img.data) && img.data.replace(/=+$/, "").length % 4 !== 1) {
         images[id] = { type: img.type, data: img.data }
       }
     }
@@ -64,6 +65,15 @@ export interface ImportPlan {
 
 export function planImport(existing: Notebook[], incoming: Notebook[], newId: () => string): ImportPlan {
   const byId = new Map(existing.map((n) => [n.id, n]))
+  // Reserve incoming ids too: generated copy ids must not collide with a later entry.
+  const reserved = new Set([...existing, ...incoming].map((n) => n.id))
+  const freshId = () => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const id = newId()
+      if (id.trim() && !reserved.has(id)) { reserved.add(id); return id }
+    }
+    throw new Error("Couldn't give the imported notebook a unique id. Retry importing.")
+  }
   const plan: ImportPlan = { add: [], skipped: 0, copies: 0 }
   for (const nb of incoming) {
     const here = byId.get(nb.id)
@@ -73,7 +83,9 @@ export function planImport(existing: Notebook[], incoming: Notebook[], newId: ()
     } else if (here.text === nb.text) {
       plan.skipped++
     } else {
-      plan.add.push({ ...nb, id: newId() })
+      const copy = { ...nb, id: freshId() }
+      plan.add.push(copy)
+      byId.set(copy.id, copy)
       plan.copies++
     }
   }

@@ -1,11 +1,11 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { BookOpen, Copy, Download, ImagePlus, Link2, Menu, PanelRight, Printer } from "lucide-react"
+import { AlertCircle, BookOpen, Copy, Download, ImagePlus, Link2, Menu, PanelRight, Printer } from "lucide-react"
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import { buildShareUrl } from "@/lib/notebook/share"
-import { titleFromText } from "@/lib/notebook/storage"
+import { readLibraryData, titleFromText } from "@/lib/notebook/storage"
 import { parseImageLine } from "@/lib/notebook/lines"
 import {
   applyDecimalPreference,
@@ -54,7 +54,7 @@ export function MathPadApp() {
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [commandsOpen, setCommandsOpen] = useState(false)
   const isDesktop = useMediaQuery("(min-width: 1024px)")
-  const backupApi = useBackup({ flush: library.flush, onImported: library.reload })
+  const backupApi = useBackup({ flush: library.flush, onImported: library.reload, notebooks: library.notebooks })
   const importInput = useRef<HTMLInputElement>(null)
   const imageInput = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
@@ -84,7 +84,12 @@ export function MathPadApp() {
     if (!active) return
     library.flush()
     const text = currentText()
-    const url = await buildShareUrl({ title: active.title, text }, window.location.origin)
+    let url: string
+    try { url = await buildShareUrl({ title: active.title, text }, window.location.origin) }
+    catch (error) {
+      toast.error("Couldn't create a share link", { description: error instanceof Error ? error.message : "Download the notebook as text instead." })
+      return
+    }
     const photos = text.split("\n").filter((l) => parseImageLine(l)?.kind === "local").length
     try {
       await navigator.clipboard.writeText(url)
@@ -102,6 +107,15 @@ export function MathPadApp() {
   const copyWithAnswers = async () => {
     await navigator.clipboard.writeText(textWithAnswers(currentText(), snapshot.lines))
     toast.success("Copied with answers")
+  }
+
+  const downloadRecovery = () => {
+    try {
+      if (active) downloadText(`${slugify(active.title)}.txt`, currentText())
+      else downloadText("mathpad-recovery.json", readLibraryData() ?? "[]")
+    } catch (error) {
+      toast.error("Couldn't download saved data", { description: error instanceof Error ? error.message : "Allow storage for this site and retry." })
+    }
   }
 
   const download = () => {
@@ -257,6 +271,7 @@ export function MathPadApp() {
       decimalPref={decimalPref}
       onDecimalChange={changeDecimal}
       backup={{
+        saveError: library.saveError,
         lastBackup: backupApi.lastBackup,
         needsBackup: backupApi.needsBackup,
         safariWarning: backupApi.safariWarning,
@@ -332,6 +347,23 @@ export function MathPadApp() {
           </IconButton>
         </header>
 
+        {library.saveError && (
+          <div role="alert" className="no-print flex flex-wrap items-start gap-3 border-b border-destructive/30 bg-card px-5 py-4 text-sm">
+            <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-medium">{active ? "Your latest edits haven't been saved" : "Your notebooks couldn't be opened"}</p>
+              <p className="max-w-prose text-muted-foreground">{library.saveError}</p>
+              {active && <p className="text-muted-foreground">Keep this tab open until you save or download your work.</p>}
+              <div className="flex flex-wrap gap-2 pt-2">
+                <Button size="sm" onClick={library.retrySave}>Retry saving</Button>
+                <Button size="sm" variant="outline" onClick={downloadRecovery}>
+                  {active ? "Download latest notebook" : "Download saved data"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="np-print-root min-h-0 flex-1 overflow-y-auto bg-background">
           <div className="mx-auto max-w-[860px] px-0 sm:px-6 sm:py-8">
             <div className="np-sheet min-h-[calc(100dvh-3.5rem)] px-5 py-8 sm:min-h-0 sm:rounded-2xl sm:border sm:px-14 sm:py-12 sm:shadow-[0_1px_0_var(--border),0_12px_40px_-24px_oklch(0.3_0.05_260/25%)]">
@@ -344,6 +376,8 @@ export function MathPadApp() {
                   onEvaluate={setSnapshot}
                   onOpenGraph={() => openPanel("graph")}
                 />
+              ) : library.saveError ? (
+                <p className="max-w-prose text-sm text-muted-foreground">Your saved data has been preserved. Use the recovery options above to continue.</p>
               ) : (
                 <div className="h-[60vh]" aria-busy="true" />
               )}

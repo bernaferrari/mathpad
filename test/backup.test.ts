@@ -64,3 +64,21 @@ describe("image lines", () => {
     expect([...referencedImageIds([nb("a", "![p](local:one)\nx = 1\n![q](https://e.org/x.png)"), nb("b", "![r](local:two)")])]).toEqual(["one", "two"])
   })
 })
+
+describe("backup validation and id collisions", () => {
+  it("reserves incoming ids while generating copies", () => {
+    const candidates = ["a", "b", "copy"]
+    const plan = planImport([nb("a", "old")], [nb("a", "new"), nb("b", "other")], () => candidates.shift()!)
+    expect(plan.add.map((n) => n.id)).toEqual(["copy", "b"])
+  })
+  it("does not silently accept a broken id generator", () => {
+    expect(() => planImport([nb("a", "old")], [nb("a", "new")], () => "a")).toThrow(/unique id/)
+  })
+  it("drops empty notebook ids and malformed image encodings", () => {
+    const backup = parseBackup(JSON.stringify({ app: "mathpad", version: 1,
+      notebooks: [nb("", "bad"), nb("valid", "good")], images: { bad: { type: "image/png", data: "!!!" } },
+    }))!
+    expect(backup.notebooks.map((n) => n.id)).toEqual(["valid"])
+    expect(Object.keys(backup.images)).toEqual([])
+  })
+})

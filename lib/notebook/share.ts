@@ -11,6 +11,9 @@ export interface SharedNotebook {
 }
 
 const PARAM = "nb"
+const MAX_SHARED_BYTES = 1_000_000
+const MAX_PAYLOAD_LENGTH = Math.ceil(MAX_SHARED_BYTES * 4 / 3) + 1
+const TOO_LARGE = "This notebook is too large for a share link. Download it or make a backup instead."
 
 function toBase64Url(bytes: Uint8Array): string {
   let bin = ""
@@ -25,20 +28,40 @@ function fromBase64Url(s: string): Uint8Array {
 }
 
 async function pipe(bytes: Uint8Array, stream: GenericTransformStream) {
-  const out = new Blob([bytes as BlobPart]).stream().pipeThrough(stream)
-  return new Uint8Array(await new Response(out).arrayBuffer())
+  const reader = new Blob([bytes as BlobPart]).stream().pipeThrough(stream).getReader()
+  const chunks: Uint8Array[] = []
+  let length = 0
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      length += value.length
+      if (length > MAX_SHARED_BYTES) {
+        await reader.cancel()
+        throw new Error(TOO_LARGE)
+      }
+      chunks.push(value)
+    }
+  } finally { reader.releaseLock() }
+  const out = new Uint8Array(length)
+  let offset = 0
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length }
+  return out
 }
 
 export async function encodeNotebook(nb: SharedNotebook): Promise<string> {
   const json = new TextEncoder().encode(JSON.stringify({ t: nb.title, x: nb.text }))
+  if (json.length > MAX_SHARED_BYTES) throw new Error(TOO_LARGE)
   if (typeof CompressionStream !== "undefined") {
-    return "1" + toBase64Url(await pipe(json, new CompressionStream("deflate-raw")))
+    try { return "1" + toBase64Url(await pipe(json, new CompressionStream("deflate-raw"))) }
+    catch { /* Some browsers expose CompressionStream without raw deflate. */ }
   }
   return "0" + toBase64Url(json)
 }
 
 export async function decodeNotebook(payload: string): Promise<SharedNotebook | null> {
   try {
+    if (payload.length > MAX_PAYLOAD_LENGTH || !/^[01][A-Za-z0-9_-]+$/.test(payload)) return null
     const version = payload[0]
     let bytes = fromBase64Url(payload.slice(1))
     if (version === "1") {
@@ -47,9 +70,12 @@ export async function decodeNotebook(payload: string): Promise<SharedNotebook | 
     } else if (version !== "0") {
       return null
     }
-    const data = JSON.parse(new TextDecoder().decode(bytes))
-    if (typeof data?.x !== "string") return null
-    return { title: String(data.t ?? "Shared notebook"), text: data.x }
+    if (bytes.length > MAX_SHARED_BYTES) return null
+    const data: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))
+    if (!data || typeof data !== "object") return null
+    const record = data as Record<string, unknown>
+    if (typeof record.x !== "string" || (record.t !== undefined && typeof record.t !== "string")) return null
+    return { title: typeof record.t === "string" ? record.t : "Shared notebook", text: record.x }
   } catch {
     return null
   }

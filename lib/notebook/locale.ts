@@ -97,8 +97,10 @@ const PREF_KEY = "mathpad.decimal"
 
 export function readDecimalPreference(): DecimalPreference {
   if (typeof window === "undefined") return "auto"
-  const v = localStorage.getItem(PREF_KEY)
-  return v === "." || v === "," ? v : "auto"
+  try {
+    const v = localStorage.getItem(PREF_KEY)
+    return v === "." || v === "," ? v : "auto"
+  } catch { return "auto" }
 }
 
 /** Apply (and remember) the student's preference. Returns the resolved style. */
@@ -106,8 +108,10 @@ export function applyDecimalPreference(pref: DecimalPreference, persist = true):
   const style = resolveNumberStyle(pref, typeof navigator === "undefined" ? "en-US" : navigator.language)
   setNumberStyle(style)
   if (persist && typeof window !== "undefined") {
-    if (pref === "auto") localStorage.removeItem(PREF_KEY)
-    else localStorage.setItem(PREF_KEY, pref)
+    try {
+      if (pref === "auto") localStorage.removeItem(PREF_KEY)
+      else localStorage.setItem(PREF_KEY, pref)
+    } catch { /* Preference still applies for this session. */ }
   }
   return style
 }

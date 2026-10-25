@@ -10,8 +10,10 @@ import {
   setActiveNotebookId,
   titleFromText,
   updateNotebook,
+  LIBRARY_KEY,
   type Notebook,
 } from "@/lib/notebook/storage"
+import { NotebookAutosave } from "@/lib/notebook/autosave"
 import { readSharedFromHash } from "@/lib/notebook/share"
 import { localizeSource } from "@/lib/notebook/locale"
 import { templateById, WELCOME } from "@/lib/notebook/templates"
@@ -26,7 +28,12 @@ export function useLibrary() {
   // Read inside callbacks without re-creating them on every switch.
   const activeIdRef = useRef<string | null>(null)
   activeIdRef.current = activeId
-  const pending = useRef<{ id: string; text: string } | null>(null)
+  const [autosave] = useState(() => new NotebookAutosave())
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [bootRevision, setBootRevision] = useState(0)
+  const reportError = useCallback((error: unknown) => {
+    setSaveError(error instanceof Error ? error.message : "Your notebook couldn't be saved. Download your edits and retry.")
+  }, [])
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const refresh = useCallback(() => setNotebooks(listNotebooks()), [])
@@ -34,13 +41,16 @@ export function useLibrary() {
   const flush = useCallback(() => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = null
-    const p = pending.current
-    pending.current = null
-    if (p) {
-      updateNotebook(p.id, { text: p.text, title: titleFromText(p.text) ?? "Untitled" })
+    try {
+      autosave.flush()
       refresh()
+      setSaveError(null)
+      return true
+    } catch (error) {
+      reportError(error)
+      return false
     }
-  }, [refresh])
+  }, [autosave, refresh, reportError])
 
   /** Leaving a notebook that was never written in removes it (like Notes). */
   const discardIfEmpty = useCallback((id: string | null) => {
@@ -51,168 +61,203 @@ export function useLibrary() {
 
   const open = useCallback(
     (id: string) => {
-      flush()
-      if (id !== activeIdRef.current) discardIfEmpty(activeIdRef.current)
-      setActiveNotebookId(id)
-      setActiveId(id)
-      setNotebooks(listNotebooks())
+      if (!flush()) return
+      try {
+        if (id !== activeIdRef.current) discardIfEmpty(activeIdRef.current)
+        setActiveNotebookId(id)
+        activeIdRef.current = id
+        setActiveId(id)
+        setNotebooks(listNotebooks())
+      } catch (error) { reportError(error) }
     },
-    [flush, discardIfEmpty],
+    [flush, discardIfEmpty, reportError],
   )
 
   // Boot: shared link → existing active → first notebook → welcome.
   useEffect(() => {
     let cancelled = false
     void (async () => {
-      // Everything the app reads from the URL lives in the #fragment:
-      // #nb=… (share link), #template=projectile, #new. Changing the query
-      // string would make Next remount the page; the fragment never does.
-      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
-      const shared = await readSharedFromHash(window.location.hash)
-      if (cancelled) return
-      let id: string | null = null
-      if (shared) {
-        id = createNotebook({ title: shared.title, text: shared.text }).id
-        toast.success(`“${shared.title}” was added to your notebooks`)
+      try {
+        // Everything the app reads from the URL lives in the #fragment:
+        // #nb=… (share link), #template=projectile, #new. Changing the query
+        // string would make Next remount the page; the fragment never does.
+        const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
+        const shared = await readSharedFromHash(window.location.hash)
+        if (cancelled) return
+        let id: string | null = null
+        if (shared) {
+          id = createNotebook({ title: shared.title, text: shared.text }).id
+          toast.success(`“${shared.title}” was added to your notebooks`)
+        }
+        const template = templateById(hash.get("template") ?? "")
+        if (!id && template) {
+          id = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) }).id
+        } else if (!id && hash.has("new")) {
+          id = createNotebook({ title: "Untitled", text: "" }).id
+        }
+        if (window.location.hash) history.replaceState(null, "", window.location.pathname)
+        const all = listNotebooks()
+        id ??= getActiveNotebookId()
+        if (!id || !all.some((n) => n.id === id)) id = all[0]?.id ?? null
+        if (!id) id = createNotebook({ title: WELCOME.title, text: localizeSource(WELCOME.text) }).id
+        for (const n of listNotebooks()) {
+          if (n.id !== id && n.text.trim() === "") deleteNotebook(n.id)
+        }
+        setActiveNotebookId(id)
+        setNotebooks(listNotebooks())
+        setActiveId(id)
+        setSaveError(null)
+        setReady(true)
+      } catch (error) {
+        if (!cancelled) { reportError(error); setReady(true) }
       }
-      const template = templateById(hash.get("template") ?? "")
-      if (!id && template) {
-        id = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) }).id
-      } else if (!id && hash.has("new")) {
-        id = createNotebook({ title: "Untitled", text: "" }).id
-      }
-      if (window.location.hash) history.replaceState(null, "", window.location.pathname)
-      const all = listNotebooks()
-      id ??= getActiveNotebookId()
-      if (!id || !all.some((n) => n.id === id)) id = all[0]?.id ?? null
-      if (!id) id = createNotebook({ title: WELCOME.title, text: localizeSource(WELCOME.text) }).id
-      for (const n of listNotebooks()) {
-        if (n.id !== id && n.text.trim() === "") deleteNotebook(n.id)
-      }
-      setActiveNotebookId(id)
-      setNotebooks(listNotebooks())
-      setActiveId(id)
-      setReady(true)
     })()
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [bootRevision, reportError])
 
   // A link followed in an already-open tab only changes the #fragment:
   // share links, #template=…, #new all work without a reload.
   useEffect(() => {
     if (!ready) return
+    let revision = 0
     const onHash = async () => {
-      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
-      const shared = await readSharedFromHash(window.location.hash)
-      const template = templateById(hash.get("template") ?? "")
-      let nb: { id: string } | null = null
-      if (shared) {
-        nb = createNotebook({ title: shared.title, text: shared.text })
-        toast.success(`“${shared.title}” was added to your notebooks`)
-      } else if (template) {
-        nb = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) })
-      } else if (hash.has("new")) {
-        nb = createNotebook({ title: "Untitled", text: "" })
-      }
-      if (!nb) return
-      history.replaceState(null, "", window.location.pathname)
-      flush()
-      discardIfEmpty(activeIdRef.current)
-      setNotebooks(listNotebooks())
-      setActiveNotebookId(nb.id)
-      setActiveId(nb.id)
+      const request = ++revision
+      if (!flush()) return
+      try {
+        const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
+        const shared = await readSharedFromHash(window.location.hash)
+        // Decompression yields to the editor; preserve any edits made while waiting.
+        if (request !== revision || !flush()) return
+        const template = templateById(hash.get("template") ?? "")
+        let nb: { id: string } | null = null
+        if (shared) {
+          nb = createNotebook({ title: shared.title, text: shared.text })
+          toast.success(`“${shared.title}” was added to your notebooks`)
+        } else if (template) {
+          nb = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) })
+        } else if (hash.has("new")) {
+          nb = createNotebook({ title: "Untitled", text: "" })
+        }
+        if (!nb) return
+        history.replaceState(null, "", window.location.pathname)
+        discardIfEmpty(activeIdRef.current)
+        setNotebooks(listNotebooks())
+        setActiveNotebookId(nb.id)
+        setActiveId(nb.id)
+      } catch (error) { reportError(error) }
     }
     window.addEventListener("hashchange", onHash)
-    return () => window.removeEventListener("hashchange", onHash)
-  }, [ready, flush, discardIfEmpty])
+    return () => { revision++; window.removeEventListener("hashchange", onHash) }
+  }, [ready, flush, discardIfEmpty, reportError])
 
   // Another tab changed the library: pick it up (the list, and the open
   // notebook's text when this tab isn't the one being typed in).
   const [external, setExternal] = useState<{ id: string; text: string } | null>(null)
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key !== null && e.key !== "mathpad.notebooks") return
-      if (pending.current) return // our own unsaved edits win
-      const all = listNotebooks()
-      setNotebooks(all)
-      const current = all.find((n) => n.id === activeIdRef.current)
-      if (current) setExternal({ id: current.id, text: current.text })
-      else if (all[0]) open(all[0].id) // deleted elsewhere
+      if (e.key !== null && e.key !== LIBRARY_KEY) return
+      if (autosave.pending) return // our own unsaved edits win
+      try {
+        const all = listNotebooks()
+        setNotebooks(all)
+        const current = all.find((n) => n.id === activeIdRef.current)
+        if (current) setExternal({ id: current.id, text: current.text })
+        else if (all[0]) open(all[0].id) // deleted elsewhere
+        else setBootRevision((n) => n + 1)
+      } catch (error) { reportError(error) }
     }
     window.addEventListener("storage", onStorage)
     return () => window.removeEventListener("storage", onStorage)
-  }, [open])
+  }, [open, autosave, reportError])
 
   // Save before the tab goes away — or this view unmounts.
-  useEffect(() => () => flush(), [flush])
+  useEffect(() => () => { flush() }, [flush])
   useEffect(() => {
     const onHide = () => flush()
     window.addEventListener("pagehide", onHide)
     document.addEventListener("visibilitychange", onHide)
+    const onUnload = (event: BeforeUnloadEvent) => {
+      if (autosave.pending && !flush()) {
+        event.preventDefault()
+        event.returnValue = ""
+      }
+    }
+    window.addEventListener("beforeunload", onUnload)
     return () => {
       window.removeEventListener("pagehide", onHide)
       document.removeEventListener("visibilitychange", onHide)
+      window.removeEventListener("beforeunload", onUnload)
     }
-  }, [flush])
+  }, [flush, autosave])
 
   const saveText = useCallback(
     (text: string) => {
       if (!activeId) return
-      pending.current = { id: activeId, text }
+      autosave.queue(activeId, text)
+      // Keep the in-memory library current so a backup can rescue failed saves.
+      setNotebooks((all) => all.map((nb) => nb.id === activeId
+        ? { ...nb, text, title: titleFromText(text) ?? "Untitled", updatedAt: new Date().toISOString() }
+        : nb))
       if (timer.current) clearTimeout(timer.current)
       timer.current = setTimeout(flush, SAVE_DELAY_MS)
     },
-    [activeId, flush],
+    [activeId, flush, autosave],
   )
 
   const rename = useCallback(
     (id: string, title: string) => {
-      flush()
-      updateNotebook(id, { title })
-      refresh()
+      if (!flush()) return
+      try { updateNotebook(id, { title }); refresh() }
+      catch (error) { reportError(error) }
     },
-    [flush, refresh],
+    [flush, refresh, reportError],
   )
 
   const create = useCallback(
     (input: { title: string; text: string }) => {
-      flush()
-      const nb = createNotebook(input)
-      refresh()
-      open(nb.id)
-      return nb
+      if (!flush()) return
+      try {
+        const nb = createNotebook(input)
+        refresh()
+        open(nb.id)
+        return nb
+      } catch (error) { reportError(error) }
     },
-    [flush, refresh, open],
+    [flush, refresh, open, reportError],
   )
 
   const remove = useCallback(
     (id: string) => {
-      flush()
-      const removed = listNotebooks().find((n) => n.id === id)
-      deleteNotebook(id)
-      let rest = listNotebooks()
-      if (rest.length === 0) {
-        createNotebook({ title: "Untitled", text: "" })
-        rest = listNotebooks()
-      }
-      setNotebooks(rest)
-      if (id === activeId) open(rest[0].id)
-      if (removed) {
-        toast(`Deleted “${removed.title}”`, {
-          action: {
-            label: "Undo",
-            onClick: () => {
-              const restored = createNotebook({ title: removed.title, text: removed.text })
-              refresh()
-              open(restored.id)
+      if (!flush()) return
+      try {
+        const removed = listNotebooks().find((n) => n.id === id)
+        deleteNotebook(id)
+        let rest = listNotebooks()
+        if (rest.length === 0) {
+          createNotebook({ title: "Untitled", text: "" })
+          rest = listNotebooks()
+        }
+        setNotebooks(rest)
+        if (id === activeId) open(rest[0].id)
+        if (removed) {
+          toast(`Deleted “${removed.title}”`, {
+            action: {
+              label: "Undo",
+              onClick: () => {
+                try {
+                  const restored = createNotebook({ title: removed.title, text: removed.text })
+                  refresh()
+                  open(restored.id)
+                } catch (error) { reportError(error) }
+              },
             },
-          },
-        })
-      }
+          })
+        }
+      } catch (error) { reportError(error) }
     },
-    [activeId, flush, open, refresh],
+    [activeId, flush, open, refresh, reportError],
   )
 
   const active = notebooks.find((n) => n.id === activeId) ?? null
@@ -220,11 +265,17 @@ export function useLibrary() {
   /** After an import: refresh the list and open the first new notebook. */
   const reload = useCallback(
     (openId: string | null) => {
+      if (!flush()) return
       setNotebooks(listNotebooks())
       if (openId) open(openId)
     },
-    [open],
+    [open, flush],
   )
 
-  return { ready, notebooks, active, open, create, rename, remove, saveText, flush, external, reload }
+  const retrySave = useCallback(() => {
+    if (activeIdRef.current) flush()
+    else setBootRevision((n) => n + 1)
+  }, [flush])
+
+  return { ready, notebooks, saveError, retrySave, active, open, create, rename, remove, saveText, flush, external, reload }
 }

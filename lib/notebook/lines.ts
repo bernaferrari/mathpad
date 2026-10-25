@@ -51,3 +51,21 @@ export function parseImageLine(text: string): ImageLine | null {
 export function isPictureLine(text: string): boolean {
   return parseImageLine(text) !== null
 }
+
+/** Locate a notebook answer marker, ignoring strings, nested expressions and comments. */
+export function answerArrowIndex(text: string): number {
+  let quote = ""
+  let depth = 0
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (quote) {
+      if (ch === "\\") i++
+      else if (ch === quote) quote = ""
+    } else if (ch === '"' || ch === "'") quote = ch
+    else if (ch === "#" || (ch === "/" && text[i + 1] === "/")) return -1
+    else if ("([{".includes(ch)) depth++
+    else if (")]}".includes(ch)) depth--
+    else if (depth === 0 && ch === "=" && text[i + 1] === ">") return i
+  }
+  return -1
+}

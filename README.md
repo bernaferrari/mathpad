@@ -84,7 +84,8 @@ pnpm build
 
 | Path | What lives there |
 |---|---|
-| `lib/calculator.ts` | The math engine: parser, units, functions |
+| `lib/calculator.ts` | Expression evaluation, units, functions |
+| `lib/math/` | Syntax parser and complete-result validation |
 | `lib/math-engine.ts` | Evaluates a notebook line by line (incremental) |
 | `lib/notebook/` | Formatting, show-your-work, storage, sharing, templates, cheatsheet |
 | `components/editor/` | TipTap editor and the decorations that draw answers |
@@ -97,6 +98,16 @@ pnpm build
 
 Engine changes need a golden test (`test/golden_*.test.ts`) — a wrong answer is
 the worst bug MathPad can have.
+
+The notebook engine also has cache-equivalence tests: editing a document with
+cached results must produce the same answers and errors as evaluating it fresh.
+Function definitions are hoisted, so changing or removing one invalidates earlier
+calls too. Failed assignments invalidate the variable until it is defined again.
+
+Storage errors are recoverable: failed autosaves retain the latest draft in the
+open tab, prevent switching away, and offer retry and download actions. Backups
+include that draft even when browser storage is full. Damaged saved data is never
+replaced with an empty library; its original contents can be downloaded for recovery.
 
 `mathpad_mobile/` is an early Flutter experiment and is not maintained
 alongside the web app.

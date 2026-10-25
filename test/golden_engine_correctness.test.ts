@@ -430,7 +430,7 @@ describe("MathEngine compound assignment", () => {
   it("+= keeps units and /= 0 is an error, not a silent no-op", () => {
     const doc = run(["d = 5 km", "d += 1 mile", "n = 10", "n /= 0"])
     expect((doc.variables.d as any).val).toBeCloseTo(6.609344)
-    expect(doc.variables.n).toBe(10)
+    expect(doc.variables.n).toBeUndefined() // Failed reassignments invalidate downstream values.
     expect(doc.errors.get("d = 5 km\nd += 1 mile\nn = 10\n".length)).toMatch(/zero/i)
   })
   it("+= on an undefined variable is an error", () => {

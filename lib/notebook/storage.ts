@@ -13,26 +13,61 @@ export interface Notebook {
   updatedAt: string
 }
 
-const LIBRARY_KEY = "mathpad.notebooks"
+export const LIBRARY_KEY = "mathpad.notebooks"
 const ACTIVE_KEY = "mathpad.active"
+
+export class NotebookStorageError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = "NotebookStorageError"
+  }
+}
+
+export function isNotebook(value: unknown): value is Notebook {
+  if (!value || typeof value !== "object") return false
+  const n = value as Record<string, unknown>
+  return typeof n.id === "string" && n.id.trim().length > 0 &&
+    typeof n.title === "string" && typeof n.text === "string" &&
+    typeof n.updatedAt === "string" && Number.isFinite(Date.parse(n.updatedAt))
+}
 
 export function uid() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID()
   return `nb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`
 }
 
+function storageFailure(error: unknown): NotebookStorageError {
+  const name = error instanceof Error ? error.name : ""
+  return new NotebookStorageError(
+    name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED"
+      ? "Browser storage is full. Download a backup before freeing space, then retry saving."
+      : "Browser storage is unavailable. Allow storage for this site, then retry.",
+    { cause: error },
+  )
+}
+
+/** Return the original bytes for recovery even if the library can't be parsed. */
+export function readLibraryData(): string | null {
+  try { return localStorage.getItem(LIBRARY_KEY) }
+  catch (error) { throw storageFailure(error) }
+}
+
 function readAll(): Notebook[] {
   if (typeof window === "undefined") return []
-  try {
-    const parsed = JSON.parse(localStorage.getItem(LIBRARY_KEY) ?? "[]")
-    return Array.isArray(parsed) ? (parsed as Notebook[]) : []
-  } catch {
-    return []
+  const raw = readLibraryData()
+  if (raw === null) return []
+  let parsed: unknown
+  try { parsed = JSON.parse(raw) } catch { /* handled as damaged data below */ }
+  if (!Array.isArray(parsed) || !parsed.every(isNotebook) || new Set(parsed.map((n) => n.id)).size !== parsed.length) {
+    throw new NotebookStorageError("Your saved notebooks couldn't be read. Download the saved data for recovery; it hasn't been changed.")
   }
+  return parsed
 }
 
 function writeAll(notebooks: Notebook[]) {
-  localStorage.setItem(LIBRARY_KEY, JSON.stringify(notebooks))
+  if (!notebooks.every(isNotebook)) throw new NotebookStorageError("The notebook data is invalid; nothing was saved.")
+  try { localStorage.setItem(LIBRARY_KEY, JSON.stringify(notebooks)) }
+  catch (error) { throw storageFailure(error) }
 }
 
 /**
@@ -49,7 +84,7 @@ export function titleFromText(text: string): string | null {
 export function listNotebooks(): Notebook[] {
   return readAll()
     .map((n) => ({ ...n, title: titleFromText(n.text) ?? n.title }))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
 }
 
 export function getNotebook(id: string): Notebook | undefined {
@@ -87,7 +122,14 @@ export function updateNotebook(
 
 /** Add notebooks as they are (import), keeping their ids and dates. */
 export function addNotebooks(notebooks: Notebook[]) {
-  if (notebooks.length) writeAll([...notebooks, ...readAll()])
+  if (!notebooks.length) return
+  const existing = readAll()
+  const ids = new Set(existing.map((n) => n.id))
+  for (const notebook of notebooks) {
+    if (ids.has(notebook.id)) throw new NotebookStorageError("An imported notebook id already exists; nothing was overwritten.")
+    ids.add(notebook.id)
+  }
+  writeAll([...notebooks, ...existing])
 }
 
 export function deleteNotebook(id: string) {
@@ -97,10 +139,13 @@ export function deleteNotebook(id: string) {
 
 export function getActiveNotebookId(): string | null {
   if (typeof window === "undefined") return null
-  return localStorage.getItem(ACTIVE_KEY)
+  try { return localStorage.getItem(ACTIVE_KEY) } catch { return null }
 }
 
 export function setActiveNotebookId(id: string | null) {
-  if (id) localStorage.setItem(ACTIVE_KEY, id)
-  else localStorage.removeItem(ACTIVE_KEY)
+  // This preference is optional; failure must never turn a successful save into an error.
+  try {
+    if (id) localStorage.setItem(ACTIVE_KEY, id)
+    else localStorage.removeItem(ACTIVE_KEY)
+  } catch { /* Notebook data remains durable without a remembered selection. */ }
 }

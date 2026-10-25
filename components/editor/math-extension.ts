@@ -13,7 +13,7 @@ import { SPARK_H, SPARK_W, cachedSparkline, type Sparkline } from "@/lib/noteboo
 import { CATALOG } from "@/lib/notebook/suggestions"
 import { workToLatex } from "@/lib/notebook/latex"
 import { typesetInto } from "@/lib/notebook/typeset"
-import { isPictureLine, lineKind, type LineOutcome, type NotebookSnapshot } from "@/lib/notebook/lines"
+import { answerArrowIndex, isPictureLine, lineKind, type LineOutcome, type NotebookSnapshot } from "@/lib/notebook/lines"
 import { delocalize, getNumberStyle, localizeNumberText, type DecimalMark } from "@/lib/notebook/locale"
 
 export type { LineOutcome, NotebookSnapshot }
@@ -127,7 +127,7 @@ function build(
     }
     if (kind === "blank") return
 
-    const arrow = text.indexOf("=>")
+    const arrow = answerArrowIndex(text)
     const input = arrow === -1 ? text : text.slice(0, arrow)
 
     for (const m of input.matchAll(numberRe)) {

@@ -1,4 +1,4 @@
-import type { LineOutcome } from "./lines"
+import { answerArrowIndex, type LineOutcome } from "./lines"
 import { formatResult, friendlyError } from "./format"
 
 /** Notebook text with each `=>` followed by its answer — for pasting into homework. */
@@ -7,8 +7,9 @@ export function textWithAnswers(text: string, outcomes: LineOutcome[]): string {
     .split("\n")
     .map((line, i) => {
       const o = outcomes[i]
-      if (!o || !line.includes("=>")) return line
-      const base = line.replace(/\s*$/, "")
+      const arrow = answerArrowIndex(line)
+      if (!o || o.kind !== "math" || arrow < 0) return line
+      const base = line.slice(0, arrow + 2).trimEnd()
       if (o.error) return `${base} (${friendlyError(o.error).title})`
       if (o.result) return `${base} ${formatResult(o.result)}`
       return line

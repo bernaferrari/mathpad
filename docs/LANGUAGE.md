@@ -103,6 +103,19 @@ device and resized to a sensible size; web images load only after you click,
 so a shared notebook can't track who opens it. Share links can't carry photos
 — back up instead.
 
+## Evaluation limits
+
+Calculations run locally. `fetch(...)` and remote `read_csv(...)` requests are
+unsupported; they report an error without contacting a server. `read_csv(...)`
+can still read CSV text pasted into its argument. Define constants as notebook
+variables (`gravity = 9.81`); `const(...)` and `unit(...)` cannot change vocabulary
+shared by other notebooks. Share links contain at most
+1 MB of notebook data; use a text download or backup for larger notebooks.
+
+An assignment with an error clears that variable for the lines below it. For
+example, after `x = 5` followed by `x = missing`, `x * 2 =>` reports an undefined
+variable instead of quietly showing an answer based on the old value of `x`.
+
 ## Backups
 
 The shield at the bottom of the notebook list backs up every notebook and

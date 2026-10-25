@@ -33,6 +33,7 @@ interface Props {
   decimalPref: DecimalPreference
   onDecimalChange: (pref: DecimalPreference) => void
   backup: {
+    saveError: string | null
     lastBackup: string | null
     needsBackup: boolean
     safariWarning: boolean
@@ -136,11 +137,11 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm" className="press -ml-2 h-auto min-w-0 flex-1 justify-start gap-2 px-2 py-1.5 text-left">
               <span className="relative shrink-0">
-                <ShieldCheck className="size-4 text-muted-foreground" />
+                <ShieldCheck className={cn("size-4", backup.saveError ? "text-destructive" : "text-muted-foreground")} />
                 {backup.needsBackup && <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-[color:var(--error-ink)]" />}
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-xs font-medium">Saved on this device</span>
+                <span className="block truncate text-xs font-medium">{backup.saveError ? "Changes not saved" : "Saved on this device"}</span>
                 <span className="block truncate text-[11px] text-muted-foreground">
                   {backup.lastBackup
                     ? `Backed up ${formatDistanceToNowStrict(new Date(backup.lastBackup), { addSuffix: true })}`

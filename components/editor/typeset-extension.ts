@@ -14,7 +14,9 @@ import { docLines, mathPluginKey } from "./math-extension"
  */
 
 const PREF_KEY = "mathpad.typeset"
-let enabled = typeof window === "undefined" ? true : localStorage.getItem(PREF_KEY) !== "off"
+let enabled = true
+try { if (typeof window !== "undefined") enabled = localStorage.getItem(PREF_KEY) !== "off" }
+catch { /* Notation remains available when browser storage is blocked. */ }
 
 export function typesetEnabled() {
   return enabled
@@ -25,7 +27,7 @@ export const typesetPluginKey = new PluginKey("mathpad-typeset")
 /** Switch between notation and plain text; re-renders the editor. */
 export function setTypeset(view: EditorView, on: boolean) {
   enabled = on
-  localStorage.setItem(PREF_KEY, on ? "on" : "off")
+  try { localStorage.setItem(PREF_KEY, on ? "on" : "off") } catch { /* Session preference. */ }
   view.dispatch(view.state.tr.setMeta(typesetPluginKey, { on }))
 }
 

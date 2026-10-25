@@ -40,6 +40,51 @@ describe("MathEngine incremental cache", () => {
     expect(r2.cache.lineKeys[0]).toBe(r1.cache.lineKeys[0])
   })
 
+  it("recomputes earlier calls when a later hoisted function changes", () => {
+    const first = new MathEngine().process(fakeDoc(["a = f(3)", "a =>", "f(x) = x * 2"]))
+    const next = new MathEngine().process(fakeDoc(["a = f(3)", "a =>", "f(x) = x * 4"]), first.cache)
+    expect(next.doc.variables.a).toBe(12)
+    expect([...next.doc.results.values()][0].value).toBe(12)
+  })
+
+  it("forgets removed functions instead of merging them back from cache", () => {
+    const first = new MathEngine().process(fakeDoc(["x = 1", "f(t) = t * 2", "f(x) =>"]))
+    const next = new MathEngine().process(fakeDoc(["x = 1", "// removed", "f(x) =>"]), first.cache)
+    expect(next.doc.functions.f).toBeUndefined()
+    expect([...next.doc.results.values()][0].type).toBe("error")
+  })
+
+  it("invalidates cached positions even if combined document text is unchanged", () => {
+    const first = new MathEngine().process(fakeDoc(["x = 1", "x =>"]))
+    const shifted = fakeDoc(["x = 1", "x =>"])
+    const visit = shifted.descendants
+    shifted.descendants = (fn) => visit((node, pos) => fn(node, pos + 10))
+    const next = new MathEngine().process(shifted, first.cache)
+    expect([...next.doc.results.keys()]).toEqual([16])
+  })
+
+  it("does not treat a comparison as an assignment when displaying its answer", () => {
+    const { doc } = new MathEngine().process(fakeDoc(["x = 5", "x == 5 =>", "x == 6 =>"]))
+    expect([...doc.results.values()].map((r) => r.value)).toEqual([1, 0])
+  })
+
+  it("reports incomplete assignments instead of silently keeping an old value", () => {
+    const { doc } = new MathEngine().process(fakeDoc(["x = 5", "x =", "x =>"]))
+    expect(doc.errors.size).toBe(1)
+    expect([...doc.results.values()][0].type).toBe("error")
+  })
+
+  it("does not leak a previous value after a failed reassignment", () => {
+    const { doc } = new MathEngine().process(fakeDoc(["x = 5", "x = missing + 1", "x * 2 =>"]))
+    expect(doc.variables.x).toBeUndefined()
+    expect([...doc.results.values()][0].type).toBe("error")
+  })
+
+  it("reports unfinished function bodies", () => {
+    const { doc } = new MathEngine().process(fakeDoc(["f(x) =", "x * 2"]))
+    expect([...doc.errors.values()].join(" ")).toMatch(/end/i)
+  })
+
   it("returns same snapshot when fullText unchanged", () => {
     const engine = new MathEngine({
       showSteps: false,
@@ -52,4 +97,20 @@ describe("MathEngine incremental cache", () => {
     const r2 = engine2.process(d, r1.cache)
     expect(r2.cache).toBe(r1.cache)
   })
+})
+
+it("keeps cached and fresh evaluations identical through a deterministic edit sequence", () => {
+  const lines = ["x = 2", "a = f(x)", "a =>", "f(t) = t * 2", "// note"]
+  let cached = new MathEngine().process(fakeDoc(lines))
+  const choices = ["x = 3", "a = f(x)", "a =>", "f(t) = t * 4", "// note", "x = missing", "x == 3 =>", "f(t) =", "end", "x += 2"]
+  let seed = 12345
+  const random = () => { seed = (1664525 * seed + 1013904223) >>> 0; return seed }
+  for (let i = 0; i < 150; i++) {
+    lines[random() % lines.length] = choices[random() % choices.length]
+    const doc = fakeDoc(lines)
+    cached = new MathEngine().process(doc, cached.cache)
+    const fresh = new MathEngine().process(doc)
+    expect(cached.doc, `edit ${i}: ${lines.join(" | ")}`).toEqual(fresh.doc)
+    expect(cached.cache.varSnapshots).toEqual(fresh.cache.varSnapshots)
+  }
 })

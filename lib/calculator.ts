@@ -1,63 +1,22 @@
 // =============================================================================
-// FROZEN SURFACE (see lib/CALCULATOR_OWNED.md)
-// Canonical Native Calca engine. Prefer UI/templates/math-engine changes.
-// Product imports: @/lib/calculator or @/lib/math (re-exports).
+// Calculator entry point. Syntax parsing lives in math/parser.ts; complete
+// result validation lives in math/values.ts. Notebook execution and caching
+// live in math-engine.ts. Product imports remain @/lib/calculator.
 //
 // Correctness contract (test/golden_*.test.ts): the engine never returns a
 // confidently wrong answer. Anything it cannot evaluate correctly throws an
 // Error with a student-friendly message, surfaced as `type: "error"`.
 // =============================================================================
 
+import { assertFiniteValue as checkFinite } from "./math/values";
+import { parseExpression as parseMathExpression, tokenize, type AstNode } from "./math/parser";
+export type { AstNode } from "./math/parser";
+
 import { DataFrame, GroupedDataFrame } from "./dataframe";
 import * as Papa from "papaparse";
 import * as ss from "simple-statistics";
 import { Algebra, Step } from "./algebra";
 import { LinearAlgebra } from "./matrix";
-
-// Simple LRU Cache implementation
-class LRUCache<K, V> {
-  private cache = new Map<K, V>();
-  private maxSize: number;
-
-  constructor(maxSize: number = 50) {
-    this.maxSize = maxSize;
-  }
-
-  get(key: K): V | undefined {
-    const value = this.cache.get(key);
-    if (value !== undefined) {
-      this.cache.delete(key);
-      this.cache.set(key, value);
-    }
-    return value;
-  }
-
-  set(key: K, value: V): void {
-    if (this.cache.has(key)) {
-      this.cache.delete(key);
-    } else if (this.cache.size >= this.maxSize) {
-      const firstKey = this.cache.keys().next().value;
-      if (firstKey !== undefined) this.cache.delete(firstKey);
-    }
-    this.cache.set(key, value);
-  }
-
-  has(key: K): boolean {
-    return this.cache.has(key);
-  }
-
-  delete(key: K): boolean {
-    return this.cache.delete(key);
-  }
-
-  clear(): void {
-    this.cache.clear();
-  }
-
-  get size(): number {
-    return this.cache.size;
-  }
-}
 
 export interface EvaluationResult {
   value: any;
@@ -95,33 +54,14 @@ export interface Quantity {
   __custom_type: "quantity";
 }
 
-// Registries for expansibility (with size limits)
-const MAX_DYNAMIC_ENTRIES = 100;
-let DYNAMIC_UNITS: Record<
-  string,
-  { factor: number; type: string; base: string }
-> = {};
-let DYNAMIC_CONSTANTS: Record<string, number> = {};
-
-function cleanupDynamicRegistries() {
-  const unitKeys = Object.keys(DYNAMIC_UNITS);
-  const constKeys = Object.keys(DYNAMIC_CONSTANTS);
-  if (unitKeys.length > MAX_DYNAMIC_ENTRIES) {
-    const toKeep = unitKeys.slice(-MAX_DYNAMIC_ENTRIES / 2);
-    DYNAMIC_UNITS = Object.fromEntries(toKeep.map((k) => [k, DYNAMIC_UNITS[k]]));
-  }
-  if (constKeys.length > MAX_DYNAMIC_ENTRIES) {
-    const toKeep = constKeys.slice(-MAX_DYNAMIC_ENTRIES / 2);
-    DYNAMIC_CONSTANTS = Object.fromEntries(
-      toKeep.map((k) => [k, DYNAMIC_CONSTANTS[k]]),
-    );
-  }
-}
+// Host integrations can register vocabulary explicitly. Notebook expressions
+// cannot mutate this shared vocabulary, because it outlives any one notebook.
+let DYNAMIC_UNITS: Record<string, { factor: number; type: string; base: string }> = Object.create(null);
+let DYNAMIC_CONSTANTS: Record<string, number> = Object.create(null);
 
 export function clearCaches() {
-  DYNAMIC_UNITS = {};
-  DYNAMIC_CONSTANTS = {};
-  FETCH_CACHE.clear();
+  DYNAMIC_UNITS = Object.create(null);
+  DYNAMIC_CONSTANTS = Object.create(null);
 }
 
 export function registerUnit(
@@ -757,9 +697,6 @@ function negate(v: any): any {
   return -toNum(v, "Negation");
 }
 
-// LRU cache for fetch/read_csv results (max 20 entries, ~5MB assuming 250KB per entry)
-const FETCH_CACHE = new LRUCache<string, any>(20);
-
 // Helper to convert array of arrays to list of objects for DataFrame
 function toDataFrameData(data: any[]): any[] {
   if (!Array.isArray(data)) throw new Error("dataframe needs a list of rows");
@@ -784,30 +721,6 @@ function toDataFrameData(data: any[]): any[] {
   return data;
 }
 
-// URL safety check - blocks private networks and localhost to prevent SSRF
-function isUrlAllowed(urlString: string): boolean {
-  try {
-    const url = new URL(urlString);
-    if (!["http:", "https:"].includes(url.protocol)) return false;
-    const hostname = url.hostname.toLowerCase();
-    if (["localhost", "127.0.0.1", "0.0.0.0", "::1"].includes(hostname)) return false;
-    const privateIpPatterns = [
-      /^10\./,
-      /^172\.(1[6-9]|2[0-9]|3[0-1])\./,
-      /^192\.168\./,
-      /^169\.254\./,
-      /^fc00:/i,
-      /^fe80:/i,
-      /\.local$/i,
-      /\.internal$/i,
-    ];
-    if (privateIpPatterns.some((pattern) => pattern.test(hostname))) return false;
-    if (hostname === "169.254.169.254") return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** Flatten function arguments into a list: f([1,2,3]) or f(1, 2, 3). */
 function argList(a: any[]): any[] {
@@ -904,33 +817,14 @@ function exactTan(x: number): number {
 }
 
 const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
-  fetch: (a) => {
-    const url = String(a[0]);
-    if (!isUrlAllowed(url)) {
-      return `Error: URL not allowed (private networks blocked)`;
-    }
-    const cached = FETCH_CACHE.get(url);
-    if (cached !== undefined) return cached;
-    FETCH_CACHE.set(url, "Loading...");
-    fetch(url)
-      .then((r) => r.json())
-      .then((data) => {
-        FETCH_CACHE.set(url, data);
-      })
-      .catch((e) => {
-        FETCH_CACHE.set(url, `Error: ${e.message}`);
-      });
-    return FETCH_CACHE.get(url);
+  fetch: () => {
+    throw new Error("Network requests aren't supported in notebooks — paste the data instead");
   },
-  unit: (a) => {
-    registerUnit(String(a[0]), toNum(a[1], "unit"), String(a[2] || "custom"));
-    cleanupDynamicRegistries();
-    return `Unit ${a[0]} ok`;
+  unit: () => {
+    throw new Error("Custom units aren't supported in notebooks — use a built-in unit, e.g. distance = 5 m");
   },
-  const: (a) => {
-    registerConstant(String(a[0]), toNum(a[1], "const"));
-    cleanupDynamicRegistries();
-    return `Const ${a[0]} ok`;
+  const: () => {
+    throw new Error("Define a notebook constant with name = value, e.g. gravity = 9.81");
   },
   complex: (a) => complex(toNum(a[0] ?? 0, "complex"), toNum(a[1] ?? 0, "complex")),
   sin: (a: any[]) =>
@@ -1145,37 +1039,12 @@ const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
       toNum(a[2], "integrate"),
     ),
   read_csv: (a: any[]) => {
-    const url = String(a[0]);
-    const cached = FETCH_CACHE.get(url);
-    if (cached instanceof DataFrame) return cached;
-    if (cached !== undefined) return cached;
-
-    if (url.startsWith("http://") || url.startsWith("https://")) {
-      if (!isUrlAllowed(url)) {
-        return `Error: URL not allowed (private networks blocked)`;
-      }
-    }
-
-    FETCH_CACHE.set(url, "Loading...");
-
-    if (url.startsWith("http://") || url.startsWith("https://")) {
-      Papa.parse(url, {
-        download: true,
-        header: true,
-        dynamicTyping: true,
-        complete: (results) => {
-          FETCH_CACHE.set(url, new DataFrame(results.data));
-        },
-        error: (err) => {
-          FETCH_CACHE.set(url, `Error: ${err.message}`);
-        },
-      });
-    } else {
-      const parsed = Papa.parse(url, { header: true, dynamicTyping: true });
-      FETCH_CACHE.set(url, new DataFrame(parsed.data));
-      return FETCH_CACHE.get(url);
-    }
-    return FETCH_CACHE.get(url);
+    const source = String(a[0]);
+    if (/^\s*(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(source))
+      throw new Error("Remote CSV isn't supported — pass CSV text to read_csv instead");
+    const parsed = Papa.parse(source, { header: true, dynamicTyping: true });
+    if (parsed.errors.length) throw new Error(`Couldn't read CSV: ${parsed.errors[0].message}`);
+    return new DataFrame(parsed.data);
   },
   dataframe: (a: any[]) => new DataFrame(toDataFrameData(a[0])),
   linreg: (a: any[]) => {
@@ -1322,7 +1191,7 @@ function lookupCallable(name: string, ctx: any): RealFn | null {
 /** Callable from an unevaluated argument: f, sin, "x^2", x^2, sin(x). */
 function callableFromAst(node: AstNode, ctx: ExecutionContext, where: string): RealFn {
   if (node.type === "identifier") {
-    const userVal = ctx.variables?.[node.name];
+    const userVal = Object.hasOwn(ctx.variables ?? {}, node.name) ? ctx.variables[node.name] : undefined;
     if (userVal !== undefined && !(userVal && userVal.__customFn))
       throw new Error(`${where} needs a function — ${node.name} is a value`);
     const fn = lookupCallable(userVal?.__customFn ?? node.name, ctx);
@@ -1359,455 +1228,13 @@ function integral(f: RealFn, a: number, b: number): number {
   return finite((h / 3) * sum, "integrate");
 }
 
-// Parser
-type TokenType =
-  | "number"
-  | "string"
-  | "identifier"
-  | "operator"
-  | "lparen"
-  | "rparen"
-  | "lbracket"
-  | "rbracket"
-  | "lbrace"
-  | "rbrace"
-  | "comma"
-  | "colon"
-  | "pipe"
-  | "dot"
-  | "eof";
-interface Token {
-  type: TokenType;
-  value?: string;
-  num?: number;
-  /** whitespace immediately before this token */
-  spaced?: boolean;
-}
-export type AstNode =
-  | { type: "number"; value: number }
-  | { type: "string"; value: string }
-  | { type: "identifier"; name: string; /** written right after a value: prefer unit meaning */ unit?: boolean }
-  | { type: "binary"; op: string; left: AstNode; right: AstNode }
-  | { type: "unary"; op: string; expr: AstNode }
-  | { type: "postfix"; op: "!" | "%"; expr: AstNode }
-  | { type: "convert"; expr: AstNode; unit: string; keyword: string }
-  | { type: "call"; name: string; args: AstNode[] }
-  | { type: "array"; elements: AstNode[] }
-  | { type: "object"; properties: { key: string; value: AstNode }[] }
-  | { type: "pipe"; left: AstNode; right: AstNode }
-  | { type: "member"; object: AstNode; property: string }
-  | { type: "index"; object: AstNode; index: AstNode }
-  | { type: "invocation"; callee: AstNode; args: AstNode[] };
-
-const OPERATOR_ALIASES: Record<string, string> = {
-  "·": "*",
-  "×": "*",
-  "÷": "/",
-  "−": "-",
-  "≥": ">=",
-  "≤": "<=",
-  "≠": "!=",
-};
-
-function tokenize(input: string): Token[] {
-  const tokens: Token[] = [];
-  let i = 0;
-  const last = () => tokens[tokens.length - 1];
-  let pendingSpace = false;
-  const push = (t: Token) => {
-    if (pendingSpace) t.spaced = true;
-    pendingSpace = false;
-    tokens.push(t);
-  };
-  while (i < input.length) {
-    const ch = input[i];
-    if (/\s/.test(ch)) {
-      pendingSpace = true;
-      i++;
-      continue;
-    }
-    const two = input.substr(i, 2);
-    // Trailing comments
-    if (two === "//" || ch === "#") break;
-    if (two === "..") {
-      push({ type: "operator", value: ".." });
-      i += 2;
-      continue;
-    }
-    if (two === "**") {
-      push({ type: "operator", value: "^" });
-      i += 2;
-      continue;
-    }
-    if (["==", "!=", ">=", "<=", "=>", "&&", "||"].includes(two)) {
-      push({ type: "operator", value: two });
-      i += 2;
-      continue;
-    }
-    const startsNumber =
-      /[0-9]/.test(ch) ||
-      (ch === "." &&
-        /[0-9]/.test(input[i + 1] ?? "") &&
-        !(last() && ["identifier", "rparen", "rbracket"].includes(last().type)));
-    if (startsNumber) {
-      let v = "";
-      let dots = 0;
-      while (i < input.length && /[0-9._]/.test(input[i])) {
-        if (input[i] === ".") {
-          if (input[i + 1] === ".") break; // range operator
-          dots++;
-        }
-        if (input[i] !== "_") v += input[i];
-        i++;
-      }
-      if (dots > 1) throw new Error(`Invalid number "${v}"`);
-      // Scientific notation: 1e3, 2.5e-3, 1E+5
-      const exp = input.slice(i).match(/^[eE][+-]?[0-9]+/);
-      if (exp) {
-        v += exp[0];
-        i += exp[0].length;
-      }
-      const num = parseFloat(v);
-      if (!Number.isFinite(num)) throw new Error(`The number ${v} is too large (overflow)`);
-      push({ type: "number", num });
-      continue;
-    }
-    if (ch === ".") {
-      push({ type: "dot", value: "." });
-      i++;
-      continue;
-    }
-    if ("()[]{}|:,".includes(ch)) {
-      const types: Record<string, TokenType> = {
-        "(": "lparen", ")": "rparen", "[": "lbracket", "]": "rbracket",
-        "{": "lbrace", "}": "rbrace", "|": "pipe", ":": "colon", ",": "comma",
-      };
-      push({ type: types[ch], value: ch });
-      i++;
-      continue;
-    }
-    if ("$€£".includes(ch)) {
-      push({ type: "identifier", value: ch });
-      i++;
-      continue;
-    }
-    if (ch === "°") {
-      // °C / °F / °K, or a bare degree sign (angle)
-      const m = input.slice(i + 1).match(/^([CFK])(?![A-Za-z0-9_])/);
-      if (m) {
-        push({ type: "identifier", value: m[1] });
-        i += 2;
-      } else {
-        push({ type: "identifier", value: "deg" });
-        i++;
-      }
-      continue;
-    }
-    if (ch === "√") {
-      push({ type: "operator", value: "√" });
-      i++;
-      continue;
-    }
-    if (OPERATOR_ALIASES[ch]) {
-      push({ type: "operator", value: OPERATOR_ALIASES[ch] });
-      i++;
-      continue;
-    }
-    if ("+-*/^%><=!".includes(ch)) {
-      push({ type: "operator", value: ch });
-      i++;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      let v = "";
-      i++;
-      while (i < input.length && input[i] !== ch) v += input[i++];
-      if (i >= input.length) throw new Error("Missing closing quote");
-      i++;
-      push({ type: "string", value: v });
-      continue;
-    }
-    if (ch === "π" || ch === "∞") {
-      push({ type: "identifier", value: ch });
-      i++;
-      continue;
-    }
-    if (/[a-zA-Z_]/.test(ch)) {
-      let v = "";
-      while (i < input.length && /[a-zA-Z0-9_]/.test(input[i])) v += input[i++];
-      const lv = v.toLowerCase();
-      if (lv === "and") push({ type: "operator", value: "&&" });
-      else if (lv === "or") push({ type: "operator", value: "||" });
-      else if (lv === "xor") push({ type: "operator", value: "xor" });
-      else if (lv === "not") push({ type: "operator", value: "not" });
-      else if (lv === "mod") push({ type: "operator", value: "mod" });
-      else push({ type: "identifier", value: v });
-      continue;
-    }
-    throw new Error(`Unexpected character "${ch}"`);
-  }
-  push({ type: "eof" });
-  return tokens;
-}
-
-const CONVERSION_WORDS = new Set(["in", "to", "as"]);
-const TERMINATORS = new Set<TokenType>(["eof", "rparen", "rbracket", "rbrace", "comma", "pipe"]);
-
-function precedence(op: string): number | null {
-  switch (op) {
-    case "=>": return 0.01;
-    case "=": return 0.05;
-    case "||": return 0.1;
-    case "xor": return 0.15;
-    case "&&": return 0.2;
-    case "==": case "!=": case ">": case "<": case ">=": case "<=": return 0.5;
-    case "..": return 0.6;
-    case "+": case "-": return 2;
-    case "*": case "/": case "%": case "mod": return 3;
-    case "^": return 4;
-  }
-  return null;
-}
-
-function describeToken(t: Token): string {
-  if (t.type === "eof") return "end of line";
-  if (t.type === "number") return String(t.num);
-  return `"${t.value}"`;
-}
-
+/** Public parser entry point, retaining the calculator's unit vocabulary. */
 export function parseExpression(input: string): AstNode {
-  const tokens = tokenize(input);
-  let idx = 0;
-  const curr = () => tokens[idx] || { type: "eof" as TokenType };
-  const peek = (k: number) => tokens[idx + k] || { type: "eof" as TokenType };
-  const next = () => tokens[idx++];
-  const match = (t: string) => curr().type === t || curr().value === t;
-  const consume = (t: string) => (match(t) ? next() : null);
-  const expect = (t: TokenType, what: string) => {
-    if (curr().type === t) return next();
-    if (curr().type === "eof") throw new Error(`Missing ${what}`);
-    throw new Error(`Expected ${what} but found ${describeToken(curr())}`);
-  };
-  const isTerminator = (t: Token) =>
-    TERMINATORS.has(t.type) || (t.type === "operator" && t.value === "=>");
-
-  /** `in miles`, `to km/h` ahead (followed by end of expression)? */
-  const conversionLength = (): number => {
-    const t = curr();
-    if (t.type !== "identifier" || !CONVERSION_WORDS.has(t.value!.toLowerCase())) return 0;
-    if (peek(1).type !== "identifier") return 0;
-    if (isTerminator(peek(2))) return 2;
-    if (
-      peek(2).type === "operator" &&
-      peek(2).value === "/" &&
-      peek(3).type === "identifier" &&
-      isTerminator(peek(4))
-    )
-      return 4;
-    return 0;
-  };
-
-  const parseArgs = (closer: TokenType, what: string): AstNode[] => {
-    const args: AstNode[] = [];
-    if (curr().type !== closer) {
-      do args.push(pipe());
-      while (consume("comma"));
-    }
-    expect(closer, what);
-    return args;
-  };
-
-  /**
-   * `%` attached to a value (`10%`) is a percent sign — unless an operand
-   * directly follows (`10%3`). A spaced `%` (`7 % 3`, `7 % -3`) is modulo.
-   * `of` always makes it a percent: `20 % of 150`.
-   */
-  const percentAhead = () => {
-    if (!(curr().type === "operator" && curr().value === "%")) return false;
-    const n = peek(1);
-    if (n.type === "identifier" && n.value!.toLowerCase() === "of") return true;
-    if (curr().spaced) return false;
-    if (n.type === "identifier") return CONVERSION_WORDS.has(n.value!.toLowerCase());
-    return !["number", "lparen", "lbracket", "string"].includes(n.type);
-  };
-
-  const prim = (): AstNode => {
-    const t = curr();
-    let node: AstNode;
-    if (t.type === "number") {
-      next();
-      node = { type: "number", value: t.num! };
-    } else if (t.type === "string") {
-      next();
-      node = { type: "string", value: t.value! };
-    } else if (t.type === "identifier") {
-      const name = next().value!;
-      if ("$€£".includes(name) && curr().type === "number") {
-        // $5 → 5 usd
-        const amount = next().num!;
-        node = {
-          type: "binary",
-          op: "*",
-          left: { type: "number", value: amount },
-          right: { type: "identifier", name, unit: true },
-        };
-      } else if (consume("lparen")) {
-        node = { type: "call", name, args: parseArgs("rparen", `closing parenthesis ) for ${name}(`) };
-      } else node = { type: "identifier", name };
-    } else if (consume("lparen")) {
-      node = pipe();
-      expect("rparen", "closing parenthesis )");
-    } else if (consume("lbracket")) {
-      node = { type: "array", elements: parseArgs("rbracket", "closing bracket ]") };
-    } else if (consume("lbrace")) {
-      const props: { key: string; value: AstNode }[] = [];
-      if (!match("rbrace"))
-        do {
-          const k = next();
-          if (k.type !== "identifier" && k.type !== "string")
-            throw new Error(`Expected a property name but found ${describeToken(k)}`);
-          expect("colon", `":" after ${k.value}`);
-          props.push({ key: k.value!, value: pipe() });
-        } while (consume("comma"));
-      expect("rbrace", "closing brace }");
-      node = { type: "object", properties: props };
-    } else if (t.type === "eof") {
-      throw new Error("Incomplete expression — a value is missing at the end");
-    } else if (t.type === "rparen") {
-      throw new Error("Unexpected ) — there's no matching (");
-    } else {
-      throw new Error(`Unexpected ${describeToken(t)}`);
-    }
-    while (true) {
-      if (match("dot")) {
-        consume("dot");
-        const m = next();
-        if (!m || m.type !== "identifier") throw new Error("Expected a property name after \".\"");
-        node = { type: "member", object: node, property: m.value! };
-      } else if (curr().type === "lbracket") {
-        next();
-        const index = pipe();
-        expect("rbracket", "closing bracket ]");
-        node = { type: "index", object: node, index };
-      } else if (
-        curr().type === "lparen" &&
-        (node.type === "member" || node.type === "call" || node.type === "invocation" || node.type === "index")
-      ) {
-        // (f)(x), obj.method(x) — but `2(3)` is implicit multiplication
-        next();
-        node = { type: "invocation", callee: node, args: parseArgs("rparen", "closing parenthesis )") };
-      } else if (curr().type === "operator" && curr().value === "!") {
-        next();
-        node = { type: "postfix", op: "!", expr: node };
-      } else if (percentAhead()) {
-        next();
-        node = { type: "postfix", op: "%", expr: node };
-        if (curr().type === "identifier" && curr().value!.toLowerCase() === "of") {
-          next();
-          // `20% of 150` — binds like multiplication
-          const right = binary(precedence("^")!, unary());
-          node = { type: "binary", op: "*", left: node, right };
-        }
-      } else break;
-    }
-    return node;
-  };
-
-  // Unary +/- bind looser than ^ so that -2^2 = -(2^2) = -4.
-  const unary = (): AstNode => {
-    if (curr().type === "operator" && ["+", "-", "!", "not", "√"].includes(curr().value!)) {
-      const raw = next().value!;
-      const op = raw === "not" ? "!" : raw;
-      const operand = unary();
-      if (op === "√") return { type: "call", name: "sqrt", args: [binary(precedence("^")!, operand)] };
-      return {
-        type: "unary",
-        op,
-        expr: op === "!" ? operand : binary(precedence("^")!, operand),
-      };
-    }
-    return prim();
-  };
-
-  /** Operator at the current position (including implicit multiplication). */
-  const peekOp = (): { op: string; prec: number; implicit: boolean } | null => {
-    const t = curr();
-    if (t.type === "operator") {
-      const p = precedence(t.value!);
-      return p === null ? null : { op: t.value!, prec: p, implicit: false };
-    }
-    // Implicit multiplication: 2x, 2 km, 2(3), (1+2)(3+4), pi rad
-    const prev = tokens[idx - 1];
-    if (!prev) return null;
-    if (conversionLength()) return null;
-    if (t.type === "identifier" && t.value!.toLowerCase() === "of") return null;
-    const prevOk = prev.type === "number" || prev.type === "rparen" || prev.type === "identifier";
-    if (!prevOk) return null;
-    if (t.type === "identifier" && prev.type === "number" && expressionUnit(t.value!, true))
-      return { op: "*", prec: 3.5, implicit: true }; // `100 km / 2 hr`: 2 hr is one quantity
-    if (t.type === "identifier" || (t.type === "lparen" && prev.type !== "identifier"))
-      return { op: "*", prec: 3, implicit: true };
-    return null;
-  };
-
-  const endsWithUnit = (n: AstNode): boolean =>
-    (n.type === "identifier" && !!n.unit) ||
-    (n.type === "binary" && n.op === "*" && endsWithUnit(n.right));
-
-  const binary = (lev: number, left: AstNode): AstNode => {
-    while (true) {
-      const o = peekOp();
-      if (!o || o.prec < lev) break;
-      if (!o.implicit) next();
-      let right = unary();
-      if (right.type === "identifier" && (o.implicit || (o.op === "/" && endsWithUnit(left))))
-        right = { ...right, unit: true }; // `5 km/h`: h means hours here
-      // ^ is right-associative: 2^3^2 = 2^(3^2)
-      while (true) {
-        const n = peekOp();
-        if (!n) break;
-        if (n.prec > o.prec) right = binary(n.prec, right);
-        else if (n.op === "^" && o.op === "^" && !n.implicit) right = binary(n.prec, right);
-        else break;
-      }
-      left = { type: "binary", op: o.op, left, right };
-    }
-    return left;
-  };
-
-  const conversion = (): AstNode => {
-    let node = binary(0, unary());
-    let len: number;
-    while ((len = conversionLength())) {
-      const keyword = next().value!.toLowerCase();
-      let unit = next().value!;
-      if (len === 4) {
-        next();
-        unit += "/" + next().value!;
-      }
-      node = { type: "convert", expr: node, unit, keyword };
-    }
-    return node;
-  };
-
-  const pipe = (): AstNode => {
-    let left = conversion();
-    while (match("pipe")) {
-      next();
-      const right = conversion();
-      left = { type: "pipe", left, right };
-    }
-    return left;
-  };
-
-  const ast = pipe();
-  if (curr().type !== "eof") {
-    const t = curr();
-    if (t.type === "rparen") throw new Error("Unexpected ) — there's no matching (");
-    throw new Error(`Unexpected ${describeToken(t)} — check for a missing operator`);
-  }
-  return ast;
+  return parseMathExpression(input, expressionUnit);
 }
+
+const DATAFRAME_METHODS = new Set(["head", "tail", "select", "filter", "sort", "groupBy", "col", "describe"]);
+const isSafeProperty = (name: string) => !["constructor", "prototype", "__proto__"].includes(name);
 
 function convertNode(value: any, unit: string, keyword: string): any {
   if (Array.isArray(value)) return value.map((v) => convertNode(v, unit, keyword));
@@ -1852,7 +1279,7 @@ export function evaluateAst(
         return Array.isArray(idx) ? idx.map(pick) : pick(idx);
       }
       if (obj !== null && typeof obj === "object" && (typeof idx === "string" || typeof idx === "number")) {
-        if (!(idx in obj)) throw new Error(`No entry ${JSON.stringify(idx)}`);
+        if (!Object.hasOwn(obj, idx) || !isSafeProperty(String(idx))) throw new Error(`No entry ${JSON.stringify(idx)}`);
         return obj[idx];
       }
       if (typeof obj === "string") {
@@ -1864,7 +1291,7 @@ export function evaluateAst(
       throw new Error(`Can't index into ${describe(obj)}`);
     }
     case "object": {
-      const res: any = {};
+      const res: any = Object.create(null);
       for (const p of node.properties) {
         res[p.key] = evaluateAst(p.value, ctx, item);
       }
@@ -1873,10 +1300,10 @@ export function evaluateAst(
     case "identifier": {
       const n = node.name,
         nl = n.toLowerCase();
-      if (item && typeof item === "object" && n in item) return item[n];
+      if (item && typeof item === "object" && Object.hasOwn(item, n)) return item[n];
       if (n === "it" && item !== undefined) return item;
       // User variables win over constants, units and i/e
-      if (ctx.variables && ctx.variables[n] !== undefined) return ctx.variables[n];
+      if (ctx.variables && Object.hasOwn(ctx.variables, n) && ctx.variables[n] !== undefined) return ctx.variables[n];
       if (node.unit) {
         const u = expressionUnit(n, true);
         if (u) return quantity(1, u);
@@ -1901,7 +1328,7 @@ export function evaluateAst(
       const prop = node.property;
       if (obj === null || obj === undefined) throw new Error(`Can't read .${prop} of nothing`);
       if (Array.isArray(obj) && prop === "length") return obj.length;
-      if (typeof obj !== "object" || !(prop in obj))
+      if (typeof obj !== "object" || !isSafeProperty(prop) || !Object.hasOwn(obj, prop))
         throw new Error(`${describe(obj)} has no property "${prop}"`);
       return obj[prop];
     }
@@ -1971,7 +1398,7 @@ export function evaluateAst(
       }
 
       // `x(3)` where x is a number variable → implicit multiplication
-      const userVal = ctx.variables?.[node.name];
+      const userVal = Object.hasOwn(ctx.variables ?? {}, node.name) ? ctx.variables[node.name] : undefined;
       if (!custom && userVal !== undefined && !(userVal && userVal.__customFn)) {
         if (typeof userVal === "number" || isQuantity(userVal) || isComplex(userVal)) {
           if (node.args.length !== 1)
@@ -2018,7 +1445,10 @@ export function evaluateAst(
       if (node.callee.type === "member") {
         const obj = evaluateAst(node.callee.object, ctx, item);
         const prop = node.callee.property;
-        const func = obj?.[prop];
+        const allowed = isSafeProperty(prop) && (Object.hasOwn(obj ?? {}, prop) ||
+          (obj instanceof DataFrame && DATAFRAME_METHODS.has(prop)) ||
+          (obj instanceof GroupedDataFrame && prop === "agg"));
+        const func = allowed ? obj?.[prop] : undefined;
         const args = node.args.map((a) => evaluateAst(a, ctx, item));
         if (typeof func !== "function")
           throw new Error(`${describe(obj)} has no method "${prop}"`);
@@ -2088,7 +1518,7 @@ function unknownsIn(src: string, vars: any, funcs: any): string[] {
     if (t.type !== "identifier") return;
     const v = t.value!;
     if (tokens[k + 1]?.type === "lparen") return; // function call
-    if (vars && vars[v] !== undefined) return;
+    if (vars && Object.hasOwn(vars, v) && vars[v] !== undefined) return;
     if (MATH_CONSTANTS[v] !== undefined || DYNAMIC_CONSTANTS[v] !== undefined) return;
     if (v === "i" || v === "π" || v === "∞" || v.toLowerCase() === "pi") return;
     if (expressionUnit(v, false)) return;
@@ -2362,22 +1792,6 @@ function classify(res: any): EvaluationResult["type"] {
   return "object";
 }
 
-/** Final sanity check — non-finite numbers are errors, never silent values. */
-function checkFinite(res: any, allowInfinity: boolean): void {
-  const check = (n: number) => {
-    if (Number.isNaN(n)) throw new Error("The result is undefined (not a real number)");
-    if (!Number.isFinite(n) && !allowInfinity)
-      throw new Error("The result is too large to represent (overflow)");
-  };
-  if (typeof res === "number") check(res);
-  else if (isQuantity(res)) check(res.val);
-  else if (isComplex(res)) {
-    check(res.re);
-    check(res.im);
-  } else if (res === undefined) throw new Error("This expression doesn't produce a value");
-  else if (res instanceof Date && Number.isNaN(res.getTime())) throw new Error("Invalid date");
-}
-
 export function evaluateExpression(
   expr: string,
   variables: any = {},
@@ -2387,11 +1801,13 @@ export function evaluateExpression(
   // Support passing context object as second argument: { variables, customFunctions }
   let vars = variables;
   let funcs = customFunctions;
-  if (variables && typeof variables === "object" && "customFunctions" in variables) {
+  if (variables && typeof variables === "object" && Object.hasOwn(variables, "customFunctions") && Object.hasOwn(variables, "variables")) {
     vars = variables.variables || {};
     funcs = variables.customFunctions;
   }
-  vars = vars || {};
+  // Only own names belong to a notebook scope; JavaScript prototypes aren't math.
+  vars = Object.assign(Object.create(null), vars || {});
+  funcs = Object.assign(Object.create(null), funcs || {});
 
   let p = expr.trim();
   if (!p) throw new Error("Empty");
@@ -2469,7 +1885,7 @@ export function evaluateExpression(
     };
 
     const res = evaluateAst(ast, ctx);
-    checkFinite(res, /infinity|∞/i.test(p));
+    checkFinite(res, tokenize(p).some((t) => t.type === "identifier" && /^(?:infinity|∞)$/i.test(t.value!)));
 
     // `X in unit` at the top level keeps the historical shape
     if (ast.type === "convert" && isQuantity(res))
@@ -2522,7 +1938,9 @@ export function applyAssignmentOperator(prev: any, next: any, op: string): any {
   const bin = { "+=": "+", "-=": "-", "*=": "*", "/=": "/" }[op];
   if (!bin) return next;
   if (prev === undefined) throw new Error(`Can't use ${op} before the variable has a value`);
-  return evalBinary(bin, prev, next);
+  const value = evalBinary(bin, prev, next);
+  checkFinite(value, false);
+  return value;
 }
 
 /** Display-only cleanup of float noise (0.1 + 0.2, sin(pi)); raw values are untouched. */
@@ -2642,4 +2060,9 @@ export function parseFunctionHeader(
 ): Omit<CustomFunctionDefinition, "body"> | null {
   const m = text.match(/^([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=\s*$/);
   return m ? { name: m[1], params: parseParamList(m[2]) } : null;
+}
+
+// Vocabulary registries contain only explicitly registered names.
+for (const registry of [FUNCTIONS, UNIT_CONVERSIONS, UNIT_ALIASES, MATH_CONSTANTS, EXCHANGE_RATES, DYNAMIC_CONSTANTS, DYNAMIC_UNITS]) {
+  Object.setPrototypeOf(registry, null);
 }

@@ -1,3 +1,4 @@
+import { toast } from "sonner"
 import { Extension } from "@tiptap/core"
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
@@ -69,6 +70,10 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
         frame.textContent = "This image isn’t on this device (images stay where they were added — restore a backup to bring them back)"
         frame.classList.add("np-image-missing")
       }
+    }).catch(() => {
+      frame.classList.remove("np-image-loading")
+      frame.classList.add("np-image-missing")
+      frame.textContent = "Image storage couldn't be opened. Allow storage for this site and retry."
     })
   } else {
     const host = new URL(image.src).host
@@ -136,18 +141,24 @@ export async function insertImageFiles(view: EditorView, files: File[], atPos?: 
   const images = files.filter((f) => f.type.startsWith("image/"))
   if (images.length === 0) return false
   const lines: string[] = []
-  for (const file of images) {
-    const id = await saveImageFile(file)
-    const caption = file.name ? file.name.replace(/\.[^.]+$/, "").replace(/[[\]()]/g, "") : "image"
-    lines.push(`![${caption}](local:${id})`)
+  try {
+    for (const file of images) {
+      const id = await saveImageFile(file)
+      const caption = file.name ? file.name.replace(/\.[^.]+$/, "").replace(/[[\]()]/g, "") : "image"
+      lines.push(`![${caption}](local:${id})`)
+    }
+    if (view.isDestroyed) return false
+    const { state } = view
+    const $pos = state.doc.resolve(Math.min(atPos ?? state.selection.from, state.doc.content.size))
+    const after = $pos.depth >= 1 ? $pos.after(1) : state.doc.content.size
+    const paragraph = state.schema.nodes.paragraph
+    const nodes = lines.map((l) => paragraph.create(null, state.schema.text(l)))
+    view.dispatch(state.tr.insert(after, nodes))
+    return true
+  } catch (error) {
+    toast.error("Couldn't add the image", { description: error instanceof Error ? error.message : "Allow browser storage and retry." })
+    return false
   }
-  const { state } = view
-  const $pos = state.doc.resolve(Math.min(atPos ?? state.selection.from, state.doc.content.size))
-  const after = $pos.depth >= 1 ? $pos.after(1) : state.doc.content.size
-  const paragraph = state.schema.nodes.paragraph
-  const nodes = lines.map((l) => paragraph.create(null, state.schema.text(l)))
-  view.dispatch(state.tr.insert(after, nodes))
-  return true
 }
 
 export const ImageExtension = Extension.create({

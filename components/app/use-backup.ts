@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import {
   backupFileName,
@@ -41,72 +41,95 @@ const isInstalled = () => typeof window !== "undefined" && window.matchMedia("(d
  * Backups, imports and keeping storage safe. `flush` saves pending edits,
  * `onImported` refreshes the library and opens the first new notebook.
  */
-export function useBackup({ flush, onImported }: { flush: () => void; onImported: (firstId: string | null) => void }) {
+export function useBackup({ flush, onImported, notebooks }: {
+  flush: () => boolean
+  onImported: (firstId: string | null) => void
+  notebooks: Notebook[]
+}) {
   const [lastBackup, setLastBackup] = useState<string | null>(null)
+  const busy = useRef(false)
+  const requestPersistence = () => { void navigator.storage?.persist?.().catch(() => {}) }
 
   useEffect(() => {
-    setLastBackup(localStorage.getItem(LAST_BACKUP_KEY))
+    try {
+      const saved = localStorage.getItem(LAST_BACKUP_KEY)
+      if (saved && Number.isFinite(Date.parse(saved))) setLastBackup(saved)
+    } catch { /* Optional preference. */ }
     // Ask the browser not to evict our storage. Firefox would show a prompt
     // out of nowhere, so there we only ask when the student backs up.
     const firefox = navigator.userAgent.includes("Firefox")
-    if (!firefox) void navigator.storage?.persist?.()
+    if (!firefox) requestPersistence()
   }, [])
 
   const backup = useCallback(async () => {
-    flush()
-    const notebooks = listNotebooks()
-    const images = await exportImages(referencedImageIds(notebooks))
-    download(backupFileName(), JSON.stringify(buildBackup(notebooks, images)))
-    const now = new Date().toISOString()
-    localStorage.setItem(LAST_BACKUP_KEY, now)
-    setLastBackup(now)
-    void navigator.storage?.persist?.()
-    const n = Object.keys(images).length
-    toast.success(`Backed up ${notebooks.length} notebook${notebooks.length === 1 ? "" : "s"}${n ? ` and ${n} image${n === 1 ? "" : "s"}` : ""}`, {
-      description: "Keep the file somewhere safe — import it any time to restore.",
-    })
-  }, [flush])
+    if (busy.current) return
+    busy.current = true
+    try {
+      // Backups remain available when a quota failure prevents the draft saving.
+      const saved = flush()
+      const latest = saved ? listNotebooks() : notebooks
+      if (!latest.length) throw new Error("No notebooks are available. Download the saved data from the recovery message.")
+      const ids = referencedImageIds(latest)
+      const images = ids.size ? await exportImages(ids) : {}
+      download(backupFileName(), JSON.stringify(buildBackup(latest, images)))
+      const now = new Date().toISOString()
+      try { localStorage.setItem(LAST_BACKUP_KEY, now) } catch { /* The downloaded file is still a valid backup. */ }
+      setLastBackup(now)
+      requestPersistence()
+      const n = Object.keys(images).length
+      toast.success(`Backed up ${latest.length} notebook${latest.length === 1 ? "" : "s"}${n ? ` and ${n} image${n === 1 ? "" : "s"}` : ""}`, {
+        description: "Keep the file somewhere safe — import it any time to restore.",
+      })
+    } catch (error) {
+      toast.error("Couldn't back up notebooks", { description: error instanceof Error ? error.message : "Try downloading the current notebook as text." })
+    } finally { busy.current = false }
+  }, [flush, notebooks])
 
   const importFiles = useCallback(
     async (files: File[]) => {
-      flush()
+      if (busy.current || !flush()) return
+      busy.current = true
       let added: Notebook[] = []
-      let skipped = 0
-      let copies = 0
-      let images = 0
-      const rejected: string[] = []
-      for (const file of files) {
-        const text = await file.text()
-        // Decide by content, not name: chat apps and phones rename files.
-        const backup = parseBackup(text)
-        if (backup) {
-          images += await importImages(backup.images)
-          const plan = planImport(listNotebooks(), backup.notebooks, uid)
-          addNotebooks(plan.add)
-          added = [...added, ...plan.add]
-          skipped += plan.skipped
-          copies += plan.copies
-        } else if (!/\.json$/i.test(file.name) && file.type !== "application/json" && looksLikeText(text)) {
-          const { title, text: body } = notebookFromFile(file.name, text)
-          added.push(createNotebook({ title: titleFromText(body) ?? title, text: body }))
-        } else {
-          rejected.push(file.name)
+      try {
+        let skipped = 0
+        let copies = 0
+        let images = 0
+        const rejected: string[] = []
+        for (const file of files) {
+          const text = await file.text()
+          // Decide by content, not name: chat apps and phones rename files.
+          const backup = parseBackup(text)
+          if (backup) {
+            images += await importImages(backup.images)
+            const plan = planImport(listNotebooks(), backup.notebooks, uid)
+            addNotebooks(plan.add)
+            added = [...added, ...plan.add]
+            skipped += plan.skipped
+            copies += plan.copies
+          } else if (!/\.json$/i.test(file.name) && file.type !== "application/json" && looksLikeText(text)) {
+            const { title, text: body } = notebookFromFile(file.name, text)
+            added.push(createNotebook({ title: titleFromText(body) ?? title, text: body }))
+          } else {
+            rejected.push(file.name)
+          }
         }
-      }
-      if (added.length || skipped) {
-        const parts = [`${added.length} notebook${added.length === 1 ? "" : "s"} added`]
-        if (skipped) parts.push(`${skipped} already here`)
-        if (copies) parts.push(`${copies} kept as a copy`)
-        if (images) parts.push(`${images} image${images === 1 ? "" : "s"}`)
-        toast.success("Imported", { description: parts.join(" · ") })
-      }
-      if (rejected.length) toast.error(`Couldn’t import ${rejected.join(", ")}`, { description: "Use a MathPad backup (.json) or a text file (.md, .txt)." })
-      onImported(added[0]?.id ?? null)
+        if (added.length || skipped) {
+          const parts = [`${added.length} notebook${added.length === 1 ? "" : "s"} added`]
+          if (skipped) parts.push(`${skipped} already here`)
+          if (copies) parts.push(`${copies} kept as a copy`)
+          if (images) parts.push(`${images} image${images === 1 ? "" : "s"}`)
+          toast.success("Imported", { description: parts.join(" · ") })
+        }
+        if (rejected.length) toast.error(`Couldn’t import ${rejected.join(", ")}`, { description: "Use a MathPad backup (.json) or a text file (.md, .txt)." })
+        onImported(added[0]?.id ?? null)
+      } catch (error) {
+        toast.error("Couldn't finish importing", { description: error instanceof Error ? error.message : "Your existing notebooks are unchanged." })
+        if (added.length) onImported(added[0].id)
+      } finally { busy.current = false }
     },
     [flush, onImported],
   )
 
-  const notebooks = typeof window === "undefined" ? [] : listNotebooks()
   const written = notebooks.reduce((n, nb) => n + nb.text.length, 0)
   const age = lastBackup ? Date.now() - Date.parse(lastBackup) : Infinity
   // Gentle: only once there's real work to lose.

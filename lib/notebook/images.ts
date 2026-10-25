@@ -13,24 +13,34 @@ const MAX_SIDE = 1600
 let dbPromise: Promise<IDBDatabase> | null = null
 
 function db(): Promise<IDBDatabase> {
-  dbPromise ??= new Promise((resolve, reject) => {
+  dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1)
+    let blocked = false
     req.onupgradeneeded = () => req.result.createObjectStore(STORE)
-    req.onsuccess = () => resolve(req.result)
+    req.onsuccess = () => {
+      const database = req.result
+      if (blocked) { database.close(); return }
+      database.onversionchange = () => { database.close(); dbPromise = null }
+      resolve(database)
+    }
     req.onerror = () => reject(req.error)
-  })
+    req.onblocked = () => {
+      blocked = true
+      reject(new Error("Image storage is busy in another tab. Close that tab and retry."))
+    }
+  }).catch((error) => { dbPromise = null; throw error })
   return dbPromise
 }
 
 function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  return db().then(
-    (d) =>
-      new Promise<T>((resolve, reject) => {
-        const req = run(d.transaction(STORE, mode).objectStore(STORE))
-        req.onsuccess = () => resolve(req.result)
-        req.onerror = () => reject(req.error)
-      }),
-  )
+  return db().then((database) => new Promise<T>((resolve, reject) => {
+    const transaction = database.transaction(STORE, mode)
+    const request = run(transaction.objectStore(STORE))
+    // Request success precedes commit; quota failures may still abort the transaction.
+    transaction.oncomplete = () => resolve(request.result)
+    transaction.onabort = () => reject(transaction.error ?? new Error("The image couldn't be saved. Retry or free browser storage."))
+    transaction.onerror = () => reject(transaction.error ?? request.error ?? new Error("Image storage failed"))
+  }))
 }
 
 export function putImage(id: string, blob: Blob) {

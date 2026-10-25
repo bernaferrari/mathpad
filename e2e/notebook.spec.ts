@@ -197,7 +197,7 @@ test.describe("sharing", () => {
     await page.keyboard.press("Enter")
     await page.keyboard.type("answer = 6 * 7 =>")
     await page.keyboard.press("Escape")
-    await page.getByRole("button", { name: "Share" }).click()
+    await page.getByRole("button", { name: "Share", exact: true }).click()
     await expect(page.getByText("Share link copied")).toBeVisible()
     const url = await page.evaluate(() => navigator.clipboard.readText())
     expect(url).toMatch(/\/app#nb=/)

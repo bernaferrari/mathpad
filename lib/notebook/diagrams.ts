@@ -65,12 +65,21 @@ export function interpolate(source: string, evaluate: (expr: string) => { value?
       return "?"
     }
     const v = r.value
-    if (typeof v === "number") return Number.isFinite(v) ? String(Number(v.toPrecision(12))) : "?"
+    if (v === undefined || v === null || (typeof v === "number" && !Number.isFinite(v))) {
+      problems.push({ expr, message: "This expression needs a finite value" })
+      return "?"
+    }
+    if (typeof v === "number") return String(Number(v.toPrecision(12)))
     if (v && typeof v === "object" && (v as any).__custom_type === "quantity") {
-      return `${Number((v as any).val.toPrecision(12))} ${(v as any).unit}`
+      const q = v as { val: unknown; unit: unknown }
+      if (typeof q.val !== "number" || !Number.isFinite(q.val) || typeof q.unit !== "string") {
+        problems.push({ expr, message: "This quantity needs a finite value and a unit" })
+        return "?"
+      }
+      return `${Number(q.val.toPrecision(12))} ${q.unit.replace(/["`\r\n]/g, " ")}`
     }
     // Text goes into labels: keep it on one line and free of quotes/fences.
-    return String(v).replace(/["`\n]/g, " ")
+    return String(v).replace(/["`\r\n]/g, " ")
   })
   return { source: out, problems }
 }
