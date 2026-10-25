@@ -1,0 +1,132 @@
+/**
+ * Images live in IndexedDB (localStorage holds ~5 MB; one phone photo can
+ * be more). Notebooks refer to them as `![caption](local:<id>)`.
+ * Photos are scaled to at most 1600 px and re-encoded, so a 4 MB camera
+ * shot becomes a few hundred KB.
+ */
+import type { BackupImage } from "./backup"
+
+const DB_NAME = "mathpad"
+const STORE = "images"
+const MAX_SIDE = 1600
+
+let dbPromise: Promise<IDBDatabase> | null = null
+
+function db(): Promise<IDBDatabase> {
+  dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1)
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE)
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+  return dbPromise
+}
+
+function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return db().then(
+    (d) =>
+      new Promise<T>((resolve, reject) => {
+        const req = run(d.transaction(STORE, mode).objectStore(STORE))
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error)
+      }),
+  )
+}
+
+export function putImage(id: string, blob: Blob) {
+  return tx("readwrite", (s) => s.put(blob, id))
+}
+
+export function getImage(id: string): Promise<Blob | undefined> {
+  return tx("readonly", (s) => s.get(id) as IDBRequest<Blob | undefined>)
+}
+
+export function hasImage(id: string): Promise<boolean> {
+  return tx("readonly", (s) => s.count(id)).then((n) => n > 0)
+}
+
+const urls = new Map<string, string>()
+
+/** An object URL for a stored image, or null if it isn't on this device. */
+export async function imageURL(id: string): Promise<string | null> {
+  const hit = urls.get(id)
+  if (hit) return hit
+  const blob = await getImage(id)
+  if (!blob) return null
+  const url = URL.createObjectURL(blob)
+  urls.set(id, url)
+  return url
+}
+
+function newImageId() {
+  return `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+async function downscale(file: Blob): Promise<Blob> {
+  let bitmap: ImageBitmap
+  try {
+    bitmap = await createImageBitmap(file)
+  } catch {
+    return file // not decodable here (e.g. some SVGs) — keep as is; <img> never runs scripts
+  }
+  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
+  if (scale === 1 && file.size < 400_000) {
+    bitmap.close()
+    return file
+  }
+  const canvas = document.createElement("canvas")
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  const encode = (type: string) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, 0.85))
+  const webp = await encode("image/webp")
+  if (webp && webp.type === "image/webp") return webp
+  return (await encode("image/jpeg")) ?? file
+}
+
+/** Store a picked/pasted/dropped image; returns its id for `local:<id>`. */
+export async function saveImageFile(file: Blob): Promise<string> {
+  if (!file.type.startsWith("image/")) throw new Error("Not an image")
+  const id = newImageId()
+  await putImage(id, await downscale(file))
+  return id
+}
+
+export function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "")
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+}
+
+export function base64ToBlob(data: string, type: string): Blob {
+  const bin = atob(data)
+  return new Blob([Uint8Array.from(bin, (c) => c.charCodeAt(0))], { type })
+}
+
+/** Images for a backup (only the ids given — the ones notebooks use). */
+export async function exportImages(ids: Iterable<string>): Promise<Record<string, BackupImage>> {
+  const out: Record<string, BackupImage> = {}
+  for (const id of ids) {
+    const blob = await getImage(id)
+    if (blob) out[id] = { type: blob.type || "image/png", data: await blobToBase64(blob) }
+  }
+  return out
+}
+
+/** Restore images from a backup; existing ones are kept. Returns how many were added. */
+export async function importImages(images: Record<string, BackupImage>): Promise<number> {
+  let added = 0
+  for (const [id, img] of Object.entries(images)) {
+    if (await hasImage(id)) continue
+    await putImage(id, base64ToBlob(img.data, img.type))
+    added++
+  }
+  return added
+}
+
+/** Hostnames the student allowed to load this session (click-to-load). */
+export const allowedImageHosts = new Set<string>()

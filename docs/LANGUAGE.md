@@ -94,6 +94,22 @@ fills in its current value, so dragging a number redraws the chart. Diagram
 lines are never evaluated as math. In comma-decimal mode, diagram text is left
 exactly as you wrote it.
 
+## Images
+
+An image is a line of its own: `![caption](local:…)` for pictures added to
+this notebook, or `![caption](https://…)` for web images. Paste, drop, or use
+the image button (on phones it offers the camera). Pictures are stored on your
+device and resized to a sensible size; web images load only after you click,
+so a shared notebook can't track who opens it. Share links can't carry photos
+— back up instead.
+
+## Backups
+
+The shield at the bottom of the notebook list backs up every notebook and
+image to one `.json` file, and imports backups or `.md`/`.txt` files — or drop
+them anywhere on the page. Importing never overwrites: notebooks already here
+are skipped and changed ones are kept as copies.
+
 ## Show your work
 
 Click any answer to unfold the steps: the formula, the formula with values

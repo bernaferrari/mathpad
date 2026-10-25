@@ -16,7 +16,7 @@ export interface Notebook {
 const LIBRARY_KEY = "mathpad.notebooks"
 const ACTIVE_KEY = "mathpad.active"
 
-function uid() {
+export function uid() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID()
   return `nb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`
 }
@@ -83,6 +83,11 @@ export function updateNotebook(
   all[idx] = next
   writeAll(all)
   return next
+}
+
+/** Add notebooks as they are (import), keeping their ids and dates. */
+export function addNotebooks(notebooks: Notebook[]) {
+  if (notebooks.length) writeAll([...notebooks, ...readAll()])
 }
 
 export function deleteNotebook(id: string) {

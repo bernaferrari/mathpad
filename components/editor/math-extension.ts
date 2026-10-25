@@ -13,7 +13,7 @@ import { SPARK_H, SPARK_W, cachedSparkline, type Sparkline } from "@/lib/noteboo
 import { CATALOG } from "@/lib/notebook/suggestions"
 import { workToLatex } from "@/lib/notebook/latex"
 import { typesetInto } from "@/lib/notebook/typeset"
-import { lineKind, type LineOutcome, type NotebookSnapshot } from "@/lib/notebook/lines"
+import { isPictureLine, lineKind, type LineOutcome, type NotebookSnapshot } from "@/lib/notebook/lines"
 import { delocalize, getNumberStyle, localizeNumberText, type DecimalMark } from "@/lib/notebook/locale"
 
 export type { LineOutcome, NotebookSnapshot }
@@ -95,7 +95,9 @@ function build(
   options: MathOptions,
 ): PluginState {
   const engine = new MathEngine({ showSteps: false })
-  const fenced = fencedLines(docLines(doc))
+  const allLines = docLines(doc)
+  const fenced = fencedLines(allLines)
+  allLines.forEach((line, i) => isPictureLine(line) && fenced.add(i)) // images aren't math either
   const { doc: processed, cache } = engine.process(engineView(doc, fenced), prev.cache)
   const numberRe = NUMBER_RE[getNumberStyle().decimal]
   const decorations: Decoration[] = []

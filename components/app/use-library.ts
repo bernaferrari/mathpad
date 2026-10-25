@@ -119,13 +119,14 @@ export function useLibrary() {
       if (!nb) return
       history.replaceState(null, "", window.location.pathname)
       flush()
+      discardIfEmpty(activeIdRef.current)
       setNotebooks(listNotebooks())
       setActiveNotebookId(nb.id)
       setActiveId(nb.id)
     }
     window.addEventListener("hashchange", onHash)
     return () => window.removeEventListener("hashchange", onHash)
-  }, [ready, flush])
+  }, [ready, flush, discardIfEmpty])
 
   // Another tab changed the library: pick it up (the list, and the open
   // notebook's text when this tab isn't the one being typed in).
@@ -216,5 +217,14 @@ export function useLibrary() {
 
   const active = notebooks.find((n) => n.id === activeId) ?? null
 
-  return { ready, notebooks, active, open, create, rename, remove, saveText, flush, external }
+  /** After an import: refresh the list and open the first new notebook. */
+  const reload = useCallback(
+    (openId: string | null) => {
+      setNotebooks(listNotebooks())
+      if (openId) open(openId)
+    },
+    [open],
+  )
+
+  return { ready, notebooks, active, open, create, rename, remove, saveText, flush, external, reload }
 }

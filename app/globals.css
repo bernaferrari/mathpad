@@ -584,6 +584,104 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   }
 }
 
+/* ───────────────────────── Images ───────────────────────── */
+
+.np-editor .np-paper .np-image-hidden {
+  display: none;
+}
+.np-editor .np-paper .np-image-source {
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+.np-image {
+  display: block;
+  margin: 8px 0 12px;
+  cursor: pointer;
+  user-select: none;
+  white-space: normal;
+  line-height: normal;
+}
+.np-image:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
+  border-radius: 12px;
+}
+.np-image-frame {
+  display: flex;
+  justify-content: center;
+  min-height: 48px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: color-mix(in oklch, var(--ink-soft) 6%, transparent);
+}
+.np-image-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 520px;
+  object-fit: contain;
+  border-radius: 12px;
+}
+.np-image-loading {
+  min-height: 160px;
+  animation: np-pulse 1.2s ease-in-out infinite;
+}
+@keyframes np-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+.np-image-missing,
+.np-image-remote {
+  align-items: center;
+  padding: 18px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--ink-soft);
+  border: 1px dashed var(--border);
+  text-align: center;
+}
+.np-image-load {
+  all: unset;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 8px;
+  color: var(--primary-foreground);
+  background: var(--primary);
+  cursor: pointer;
+}
+.np-image-load:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.np-image figcaption {
+  margin-top: 6px;
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+.np-image-preview {
+  cursor: default;
+}
+@media print {
+  .np-image {
+    break-inside: avoid;
+  }
+  .np-image-frame {
+    background: none;
+  }
+  .np-image-load {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .np-image-loading {
+    animation: none;
+  }
+}
+
 /* Static notebook snippets (landing page) */
 .np-static {
   font-family: var(--font-mono);

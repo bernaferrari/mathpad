@@ -1,11 +1,12 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { BookOpen, Copy, Download, Link2, Menu, PanelRight, Printer } from "lucide-react"
+import { BookOpen, Copy, Download, ImagePlus, Link2, Menu, PanelRight, Printer } from "lucide-react"
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import { buildShareUrl } from "@/lib/notebook/share"
 import { titleFromText } from "@/lib/notebook/storage"
+import { parseImageLine } from "@/lib/notebook/lines"
 import {
   applyDecimalPreference,
   getNumberStyle,
@@ -35,6 +36,7 @@ import { MathKeys } from "./math-keys"
 import { Sidebar } from "./sidebar"
 import { TemplatesDialog } from "./templates-dialog"
 import { useLibrary } from "./use-library"
+import { useBackup } from "./use-backup"
 import { useDocumentTitle } from "./use-document-title"
 import { useMediaQuery } from "./use-media-query"
 
@@ -51,6 +53,10 @@ export function MathPadApp() {
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [commandsOpen, setCommandsOpen] = useState(false)
   const isDesktop = useMediaQuery("(min-width: 1024px)")
+  const backupApi = useBackup({ flush: library.flush, onImported: library.reload })
+  const importInput = useRef<HTMLInputElement>(null)
+  const imageInput = useRef<HTMLInputElement>(null)
+  const [dragging, setDragging] = useState(false)
   // Applied during the first render, before the editor evaluates anything.
   const [decimalPref, setDecimalPref] = useState<DecimalPreference>(() => {
     const pref = readDecimalPreference()
@@ -76,10 +82,16 @@ export function MathPadApp() {
   const share = useCallback(async () => {
     if (!active) return
     library.flush()
-    const url = await buildShareUrl({ title: active.title, text: currentText() }, window.location.origin)
+    const text = currentText()
+    const url = await buildShareUrl({ title: active.title, text }, window.location.origin)
+    const photos = text.split("\n").filter((l) => parseImageLine(l)?.kind === "local").length
     try {
       await navigator.clipboard.writeText(url)
-      toast.success("Share link copied", { description: "Anyone with the link gets their own copy." })
+      toast.success("Share link copied", {
+        description: photos
+          ? `Anyone with the link gets their own copy. Your ${photos === 1 ? "image stays" : `${photos} images stay`} on this device — links can’t carry photos.`
+          : "Anyone with the link gets their own copy.",
+      })
     } catch {
       window.prompt("Copy this link", url)
     }
@@ -138,10 +150,54 @@ export function MathPadApp() {
       case "theme": return setTheme(resolvedTheme === "dark" ? "light" : "dark")
       case "decimal": return changeDecimal(getNumberStyle().decimal === "," ? "." : ",")
       case "diagram": return insert("```mermaid\nflowchart LR\n  A[Start] --> B[Next]\n```")
+      case "image": return imageInput.current?.click()
+      case "backup": return void backupApi.backup()
+      case "import": return importInput.current?.click()
     }
   }
 
   useDocumentTitle(active ? `${active.title} · MathPad` : "MathPad")
+
+  // Drop files anywhere: backups and text files import; images (outside the
+  // editor — the editor handles its own drops) go after the caret.
+  useEffect(() => {
+    let depth = 0
+    const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes("Files")
+    const onEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth++
+      setDragging(true)
+    }
+    const onLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDragging(false)
+    }
+    const onOver = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault()
+    }
+    const onDrop = (e: DragEvent) => {
+      depth = 0
+      setDragging(false)
+      if (e.defaultPrevented || !hasFiles(e)) return
+      e.preventDefault()
+      const files = [...(e.dataTransfer?.files ?? [])]
+      const images = files.filter((f) => f.type.startsWith("image/"))
+      const others = files.filter((f) => !f.type.startsWith("image/"))
+      if (images.length) void editorRef.current?.insertImages(images)
+      if (others.length) void backupApi.importFiles(others)
+    }
+    window.addEventListener("dragenter", onEnter)
+    window.addEventListener("dragleave", onLeave)
+    window.addEventListener("dragover", onOver)
+    window.addEventListener("drop", onDrop)
+    return () => {
+      window.removeEventListener("dragenter", onEnter)
+      window.removeEventListener("dragleave", onLeave)
+      window.removeEventListener("dragover", onOver)
+      window.removeEventListener("drop", onDrop)
+    }
+  }, [backupApi])
 
   // The same notebook was edited in another tab: show the newer text here,
   // unless this tab is the one being typed in.
@@ -194,6 +250,13 @@ export function MathPadApp() {
       onTemplates={() => setTemplatesOpen(true)}
       decimalPref={decimalPref}
       onDecimalChange={changeDecimal}
+      backup={{
+        lastBackup: backupApi.lastBackup,
+        needsBackup: backupApi.needsBackup,
+        safariWarning: backupApi.safariWarning,
+        onBackup: () => void backupApi.backup(),
+        onImport: () => importInput.current?.click(),
+      }}
     />
   )
 
@@ -227,6 +290,9 @@ export function MathPadApp() {
               <Kbd>K</Kbd>
             </KbdGroup>
           </Button>
+          <IconButton label="Add an image or photo" onClick={() => imageInput.current?.click()}>
+            <ImagePlus className="size-4" />
+          </IconButton>
           <Button variant="ghost" size="sm" className="press gap-2" onClick={() => void share()}>
             <Link2 className="size-4" />
             <span className="hidden sm:inline">Share</span>
@@ -305,6 +371,39 @@ export function MathPadApp() {
           {panel}
         </SheetContent>
       </Sheet>
+
+      {/* Pickers. image/* lets phones offer the camera. */}
+      <input
+        ref={importInput}
+        type="file"
+        accept=".json,.md,.markdown,.txt,application/json,text/markdown,text/plain"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])]
+          e.target.value = ""
+          if (files.length) void backupApi.importFiles(files)
+        }}
+      />
+      <input
+        ref={imageInput}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])]
+          e.target.value = ""
+          if (files.length) void editorRef.current?.insertImages(files)
+        }}
+      />
+      {dragging && (
+        <div className="no-print pointer-events-none fixed inset-3 z-50 grid place-items-center rounded-2xl border-2 border-dashed border-primary/60 bg-background/70 backdrop-blur-sm">
+          <p className="rounded-xl bg-card px-5 py-3 text-sm font-medium shadow">
+            Drop images to add them · drop a backup or .md/.txt to import
+          </p>
+        </div>
+      )}
 
       <TemplatesDialog open={templatesOpen} onOpenChange={setTemplatesOpen} onPick={fromTemplate} />
       <CommandMenu

@@ -9,6 +9,7 @@ import { Placeholder, UndoRedo } from "@tiptap/extensions"
 import type { JSONContent } from "@tiptap/core"
 import { DiagramExtension } from "./diagram-extension"
 import { GreekExtension } from "./greek-extension"
+import { ImageExtension, insertImageFiles } from "./image-extension"
 import { MathExtension, refreshMath, setShowAllWork, toggleWorkOnLine, type NotebookSnapshot } from "./math-extension"
 import { SuggestExtension, acceptSuggestion, suggestPluginKey, type SuggestView } from "./suggest-extension"
 import { SuggestPopup } from "./suggest-popup"
@@ -43,6 +44,8 @@ export interface NotebookEditorHandle {
   setText: (text: string) => void
   /** Is the student typing here right now? */
   hasFocus: () => boolean
+  /** Add pictures after the caret's line. */
+  insertImages: (files: File[]) => Promise<boolean>
   /** Unfold/fold the work under the answer on a line (landing demo). */
   toggleWork: (lineIndex: number) => void
   getText: () => string
@@ -89,6 +92,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         SuggestExtension.configure({ onChange: setSuggest }),
         GreekExtension,
         DiagramExtension,
+        ImageExtension,
       ],
       [],
     )
@@ -140,6 +144,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
           if (editor) refreshMath(editor.view)
         },
         hasFocus: () => !!editor?.view.hasFocus(),
+        insertImages: (files: File[]) => (editor ? insertImageFiles(editor.view, files) : Promise.resolve(false)),
         setText: (text: string) => {
           editor?.commands.setContent(textToDoc(text), { emitUpdate: false })
         },

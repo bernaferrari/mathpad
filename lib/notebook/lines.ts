@@ -1,6 +1,6 @@
 import type { CustomFunctionDefinition, EvaluationResult } from "@/lib/calculator"
 
-export type LineKind = "blank" | "heading" | "subheading" | "note" | "math"
+export type LineKind = "blank" | "heading" | "subheading" | "note" | "image" | "math"
 
 export interface LineOutcome {
   line: number
@@ -18,8 +18,36 @@ export interface NotebookSnapshot {
 export function lineKind(text: string): LineKind {
   const t = text.trim()
   if (!t) return "blank"
+  if (parseImageLine(t)) return "image"
   if (t.startsWith("## ")) return "subheading"
   if (t.startsWith("# ")) return "heading"
   if (t.startsWith("//")) return "note"
   return "math"
+}
+
+export interface ImageLine {
+  alt: string
+  /** `local:<id>` (stored on this device) or an http(s) URL. */
+  src: string
+  kind: "local" | "remote"
+}
+
+const IMAGE_LINE = /^\s*!\[([^\]]*)\]\(\s*([^)\s]+)\s*\)\s*$/
+
+/**
+ * `![caption](local:abc)` or `![caption](https://…)` on a line of its own.
+ * Anything else (javascript:, data:, relative paths) is not an image.
+ */
+export function parseImageLine(text: string): ImageLine | null {
+  const m = text.match(IMAGE_LINE)
+  if (!m) return null
+  const [, alt, src] = m
+  if (/^local:[\w-]+$/.test(src)) return { alt, src, kind: "local" }
+  if (/^https?:\/\/[^\s]+$/i.test(src)) return { alt, src, kind: "remote" }
+  return null
+}
+
+/** Lines that are pictures or diagrams — drawn, never evaluated as math. */
+export function isPictureLine(text: string): boolean {
+  return parseImageLine(text) !== null
 }

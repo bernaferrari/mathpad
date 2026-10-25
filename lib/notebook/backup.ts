@@ -1,0 +1,105 @@
+/**
+ * Backups: one file with every notebook and every image, so a student's
+ * semester survives a cleared browser. Importing never overwrites: notebooks
+ * already here are skipped, changed ones come in as copies.
+ */
+import { parseImageLine } from "./lines"
+import type { Notebook } from "./storage"
+
+export interface BackupImage {
+  type: string
+  /** base64 */
+  data: string
+}
+
+export interface BackupFile {
+  app: "mathpad"
+  version: 1
+  exportedAt: string
+  notebooks: Notebook[]
+  images: Record<string, BackupImage>
+}
+
+export function buildBackup(notebooks: Notebook[], images: Record<string, BackupImage>, now = new Date()): BackupFile {
+  return { app: "mathpad", version: 1, exportedAt: now.toISOString(), notebooks, images }
+}
+
+const isString = (v: unknown): v is string => typeof v === "string"
+
+/** Validate a backup file; anything malformed is rejected or dropped, never trusted. */
+export function parseBackup(text: string): BackupFile | null {
+  let data: any
+  try {
+    data = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (!data || data.app !== "mathpad" || data.version !== 1 || !Array.isArray(data.notebooks)) return null
+  const notebooks: Notebook[] = data.notebooks
+    .filter((n: any) => n && isString(n.id) && isString(n.text))
+    .map((n: any) => ({
+      id: n.id,
+      title: isString(n.title) ? n.title : "Untitled",
+      text: n.text,
+      updatedAt: isString(n.updatedAt) && !Number.isNaN(Date.parse(n.updatedAt)) ? n.updatedAt : new Date().toISOString(),
+    }))
+  const images: Record<string, BackupImage> = {}
+  if (data.images && typeof data.images === "object") {
+    for (const [id, img] of Object.entries<any>(data.images)) {
+      if (/^[\w-]+$/.test(id) && img && isString(img.data) && isString(img.type) && /^image\/[\w.+-]+$/.test(img.type)) {
+        images[id] = { type: img.type, data: img.data }
+      }
+    }
+  }
+  return { app: "mathpad", version: 1, exportedAt: isString(data.exportedAt) ? data.exportedAt : "", notebooks, images }
+}
+
+export interface ImportPlan {
+  add: Notebook[]
+  /** Already here, unchanged. */
+  skipped: number
+  /** Same notebook, different text: added as a copy. */
+  copies: number
+}
+
+export function planImport(existing: Notebook[], incoming: Notebook[], newId: () => string): ImportPlan {
+  const byId = new Map(existing.map((n) => [n.id, n]))
+  const plan: ImportPlan = { add: [], skipped: 0, copies: 0 }
+  for (const nb of incoming) {
+    const here = byId.get(nb.id)
+    if (!here) {
+      plan.add.push(nb)
+      byId.set(nb.id, nb)
+    } else if (here.text === nb.text) {
+      plan.skipped++
+    } else {
+      plan.add.push({ ...nb, id: newId() })
+      plan.copies++
+    }
+  }
+  return plan
+}
+
+/** A plain .md/.txt file becomes one notebook. */
+export function notebookFromFile(fileName: string, content: string): { title: string; text: string } {
+  const text = content.replace(/^﻿/, "").replace(/\r\n?/g, "\n").replace(/\n+$/, "")
+  const base = fileName.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim() || "Imported notebook"
+  return { title: base, text }
+}
+
+/** Image ids a set of notebooks refers to (`![…](local:id)`). */
+export function referencedImageIds(notebooks: { text: string }[]): Set<string> {
+  const ids = new Set<string>()
+  for (const nb of notebooks) {
+    for (const line of nb.text.split("\n")) {
+      const img = parseImageLine(line)
+      if (img?.kind === "local") ids.add(img.src.slice("local:".length))
+    }
+  }
+  return ids
+}
+
+/** "mathpad-backup-2026-10-24.json" */
+export function backupFileName(now = new Date()) {
+  return `mathpad-backup-${now.toISOString().slice(0, 10)}.json`
+}

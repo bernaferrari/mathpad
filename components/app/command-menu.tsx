@@ -5,7 +5,10 @@ import {
   Copy,
   Download,
   FileText,
+  FolderInput,
+  HardDriveDownload,
   Hash,
+  ImagePlus,
   LayoutGrid,
   LineChart,
   Link2,
@@ -39,6 +42,9 @@ export type CommandAction =
   | "theme"
   | "decimal"
   | "diagram"
+  | "image"
+  | "backup"
+  | "import"
 
 const ACTIONS: { group: string; items: { id: CommandAction; label: string; icon: typeof Plus; hint?: string }[] }[] = [
   {
@@ -47,6 +53,7 @@ const ACTIONS: { group: string; items: { id: CommandAction; label: string; icon:
       { id: "new", label: "New notebook", icon: Plus },
       { id: "templates", label: "Start from a template", icon: LayoutGrid },
       { id: "diagram", label: "Insert a diagram (flowchart, pie, sequence…)", icon: Workflow },
+      { id: "image", label: "Add an image or photo", icon: ImagePlus },
     ],
   },
   {
@@ -56,6 +63,8 @@ const ACTIONS: { group: string; items: { id: CommandAction; label: string; icon:
       { id: "copy", label: "Copy with answers", icon: Copy },
       { id: "download", label: "Download as text", icon: Download },
       { id: "print", label: "Print or save as PDF (with work)", icon: Printer, hint: "⌘P" },
+      { id: "backup", label: "Back up all notebooks", icon: HardDriveDownload },
+      { id: "import", label: "Import notebooks or text files", icon: FolderInput },
     ],
   },
   {

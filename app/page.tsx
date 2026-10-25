@@ -36,7 +36,7 @@ const FEATURES = [
   { icon: Link2, title: "Share as a link", body: "The whole notebook lives inside the link. Your friend gets their own copy." },
   { icon: Keyboard, title: "Made for phones too", body: "A math key row puts =>, ^ and brackets one tap away." },
   { icon: WifiOff, title: "Works offline", body: "Once it has loaded, MathPad keeps working on the bus, in class, anywhere." },
-  { icon: ShieldCheck, title: "Private by default", body: "No account, no tracking. Notebooks stay on your device." },
+  { icon: ShieldCheck, title: "Photos, backups, privacy", body: "Snap your handwritten work into a notebook. Back up everything to one file. Nothing is uploaded." },
 ]
 
 export default function LandingPage() {

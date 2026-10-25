@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react"
 import Link from "next/link"
 import { formatDistanceToNowStrict } from "date-fns"
-import { LayoutGrid, Moon, MoreHorizontal, Plus, Search, Sun, Trash2 } from "lucide-react"
+import { FolderInput, HardDriveDownload, LayoutGrid, Moon, MoreHorizontal, Plus, Search, ShieldCheck, Sun, Trash2 } from "lucide-react"
 import { useTheme } from "next-themes"
 import type { Notebook } from "@/lib/notebook/storage"
 import { cn } from "@/lib/utils"
@@ -16,6 +16,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { getNumberStyle, type DecimalPreference } from "@/lib/notebook/locale"
@@ -31,9 +32,16 @@ interface Props {
   onTemplates: () => void
   decimalPref: DecimalPreference
   onDecimalChange: (pref: DecimalPreference) => void
+  backup: {
+    lastBackup: string | null
+    needsBackup: boolean
+    safariWarning: boolean
+    onBackup: () => void
+    onImport: () => void
+  }
 }
 
-export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTemplates, decimalPref, onDecimalChange }: Props) {
+export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTemplates, decimalPref, onDecimalChange, backup }: Props) {
   const [query, setQuery] = useState("")
   const { resolvedTheme, setTheme } = useTheme()
 
@@ -124,9 +132,37 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
       </ul>
 
       <div className="flex items-center justify-between gap-2 px-1.5">
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Saved on this device. Nothing is uploaded unless you share a link.
-        </p>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="sm" className="press -ml-2 h-auto min-w-0 flex-1 justify-start gap-2 px-2 py-1.5 text-left">
+              <span className="relative shrink-0">
+                <ShieldCheck className="size-4 text-muted-foreground" />
+                {backup.needsBackup && <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-[color:var(--error-ink)]" />}
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-xs font-medium">Saved on this device</span>
+                <span className="block truncate text-[11px] text-muted-foreground">
+                  {backup.lastBackup
+                    ? `Backed up ${formatDistanceToNowStrict(new Date(backup.lastBackup), { addSuffix: true })}`
+                    : "Not backed up yet"}
+                </span>
+              </span>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" side="top" className="w-72">
+            <DropdownMenuItem onClick={backup.onBackup}>
+              <HardDriveDownload /> Back up all notebooks
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={backup.onImport}>
+              <FolderInput /> Import a backup or text files
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <p className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">
+              Notebooks and images stay on this device — nothing is uploaded unless you share a link.
+              {backup.safariWarning && " Safari can clear site data after 7 days without a visit: back up, or add MathPad to your Home Screen."}
+            </p>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
