@@ -45,6 +45,9 @@ answer that depends on it move.
   divide by 2…; quadratics via the discriminant), plus derivatives and integrals
 - Typos get "Did you mean speed?" with a one-click fix
 - Every `f(x) = …` line draws a mini graph of its shape
+- Diagrams: ```` ```mermaid ```` blocks render as themed SVG (flowcharts, pies,
+  sequence, timelines… everything Mermaid 12 supports), and `${rent}` puts a
+  live value in — drag the number and the chart redraws
 - Click an answer for step-by-step working (typeset: x², √) — copy it as
   LaTeX for a lab report, or print with all work shown
 - Graph any function you define
@@ -89,6 +92,13 @@ the worst bug MathPad can have.
 
 `mathpad_mobile/` is an early Flutter experiment and is not maintained
 alongside the web app.
+
+## Credits
+
+Diagrams are rendered by [Pele](https://pele.run) (MIT) by kepano — fast,
+dependency-free Mermaid to SVG. MathPad loads it only for notebooks that
+contain a diagram, with images disabled so shared notebooks can't fetch
+anything.
 
 ## License
 

@@ -137,6 +137,7 @@ export function MathPadApp() {
       case "cheatsheet": return openPanel(action)
       case "theme": return setTheme(resolvedTheme === "dark" ? "light" : "dark")
       case "decimal": return changeDecimal(getNumberStyle().decimal === "," ? "." : ",")
+      case "diagram": return insert("```mermaid\nflowchart LR\n  A[Start] --> B[Next]\n```")
     }
   }
 

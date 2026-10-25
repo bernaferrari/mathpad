@@ -75,6 +75,23 @@ export const CHEATSHEET: CheatSection[] = [
     ],
   },
   {
+    title: "Diagrams",
+    examples: [
+      {
+        code: "```mermaid\nflowchart LR\n  A[Question] --> B{Know the formula?}\n  B -- Yes --> C[Solve]\n  B -- No --> D[Cheatsheet]\n  D --> C\n```",
+        note: "A flowchart — click it later to edit",
+      },
+      {
+        code: 'a = 30\nb = 70\n```mermaid\npie title Live chart\n  "A" : ${a}\n  "B" : ${b}\n```',
+        note: "${value} puts your numbers in a chart",
+      },
+      {
+        code: "```mermaid\nsequenceDiagram\n  Student->>Teacher: Is x = 4?\n  Teacher-->>Student: Show your work!\n```",
+        note: "A sequence diagram",
+      },
+    ],
+  },
+  {
     title: "Notes & headings",
     examples: [
       { code: "# Lab report", note: "Big heading" },

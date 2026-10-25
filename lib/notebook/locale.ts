@@ -11,6 +11,8 @@
  * than a dot, so a copied answer can't be misread as a decimal elsewhere.
  */
 
+import { fencedLines } from "./diagrams"
+
 export type DecimalMark = "." | ","
 export type DecimalPreference = "auto" | DecimalMark
 
@@ -117,11 +119,12 @@ export function applyDecimalPreference(pref: DecimalPreference, persist = true):
  */
 export function localizeSource(text: string, decimal: DecimalMark = current.decimal): string {
   if (decimal === ".") return text
-  return text
-    .split("\n")
-    .map((line) => {
+  const lines = text.split("\n")
+  const fenced = fencedLines(lines) // Mermaid text is not ours to rewrite
+  return lines
+    .map((line, index) => {
       const t = line.trimStart()
-      if (t.startsWith("//") || t.startsWith("#")) return line
+      if (t.startsWith("//") || t.startsWith("#") || fenced.has(index)) return line
       let out = ""
       let inString = false
       for (let i = 0; i < line.length; i++) {

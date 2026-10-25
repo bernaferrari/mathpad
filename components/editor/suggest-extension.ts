@@ -3,7 +3,8 @@ import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/s
 import type { EditorView } from "@tiptap/pm/view"
 import { lineKind } from "@/lib/notebook/lines"
 import { expectsUnit, searchSuggestions, userSuggestions, type Suggestion } from "@/lib/notebook/suggestions"
-import { mathPluginKey } from "./math-extension"
+import { fencedLines } from "@/lib/notebook/diagrams"
+import { docLines, mathPluginKey } from "./math-extension"
 
 export interface SuggestState {
   /** Document range of the word being typed. */
@@ -43,6 +44,7 @@ function compute(state: EditorState, dismissedFrom: number | null): SuggestState
   const $pos = selection.$from
   const line = $pos.parent.textContent
   if (lineKind(line) !== "math") return null
+  if ($pos.depth >= 1 && fencedLines(docLines(state.doc)).has($pos.index(0))) return null // inside a diagram
   const before = line.slice(0, $pos.parentOffset)
   const after = line.slice($pos.parentOffset)
   if (before.includes("=>")) return null // answers side

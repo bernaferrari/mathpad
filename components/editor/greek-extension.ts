@@ -1,6 +1,7 @@
 import { Extension } from "@tiptap/core"
 import { Plugin, PluginKey } from "@tiptap/pm/state"
 import { Decoration, DecorationSet } from "@tiptap/pm/view"
+import { fencedLines } from "@/lib/notebook/diagrams"
 import { findGreek } from "@/lib/notebook/greek"
 import { lineKind } from "@/lib/notebook/lines"
 
@@ -19,9 +20,12 @@ export const GreekExtension = Extension.create({
           decorations(state) {
             const caret = state.selection.empty ? state.selection.from : -1
             const decorations: Decoration[] = []
-            state.doc.forEach((node, pos) => {
+            const lines: string[] = []
+            state.doc.forEach((n) => lines.push(n.textContent))
+            const fenced = fencedLines(lines)
+            state.doc.forEach((node, pos, index) => {
               const text = node.textContent
-              if (lineKind(text) !== "math") return
+              if (lineKind(text) !== "math" || fenced.has(index)) return
               const arrow = text.indexOf("=>")
               for (const [start, end, glyph] of findGreek(arrow === -1 ? text : text.slice(0, arrow))) {
                 const from = pos + 1 + start

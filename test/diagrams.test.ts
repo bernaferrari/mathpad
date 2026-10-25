@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest"
+import { evaluateExpression } from "../lib/calculator"
+import { fencedLines, findFences, interpolate } from "../lib/notebook/diagrams"
+
+describe("finding diagrams", () => {
+  const lines = ["x = 2", "```mermaid", "flowchart LR", "  A ==> B", "```", "y = x * 3 =>", "```diagram", "pie", '  "a" : 1']
+  it("finds closed and unclosed fences", () => {
+    expect(findFences(lines)).toEqual([
+      { start: 1, end: 4, closed: true, source: "flowchart LR\n  A ==> B" },
+      { start: 6, end: 8, closed: false, source: 'pie\n  "a" : 1' },
+    ])
+  })
+  it("marks fenced lines so they're never evaluated as math", () => {
+    expect([...fencedLines(lines)]).toEqual([1, 2, 3, 4, 6, 7, 8])
+  })
+  it("ignores other code fences", () => {
+    expect(findFences(["```js", "let a = 1", "```"])).toEqual([])
+  })
+})
+
+describe("live values in diagrams", () => {
+  const scope = { rent: 650, food: 280.5, name: 5 }
+  const ev = (expr: string) => {
+    const r = evaluateExpression(expr, scope)
+    return r.type === "error" ? { error: String(r.value) } : { value: r.value }
+  }
+  it("fills ${expr} with plain numbers Mermaid can parse", () => {
+    expect(interpolate('pie\n  "Rent" : ${rent}\n  "Food" : ${food}\n  "Both" : ${rent + food}', ev).source).toBe(
+      'pie\n  "Rent" : 650\n  "Food" : 280.5\n  "Both" : 930.5',
+    )
+  })
+  it("reports what it couldn't compute", () => {
+    const r = interpolate("A[${nope * 2}]", ev)
+    expect(r.source).toBe("A[?]")
+    expect(r.problems).toEqual([{ expr: "nope * 2", message: "Undefined variable: nope" }])
+  })
+})
+
+describe("every shipped diagram draws", async () => {
+  const { MathEngine } = await import("../lib/math-engine")
+  const { TEMPLATES } = await import("../lib/notebook/templates")
+  const { CHEATSHEET } = await import("../lib/notebook/cheatsheet")
+  const { renderAsync } = await import("pele/lazy")
+
+  const sources = [
+    ...TEMPLATES.map((t) => [`template ${t.id}`, t.text] as const),
+    ...CHEATSHEET.flatMap((s) => s.examples.map((e) => [`cheatsheet ${e.note}`, e.code] as const)),
+  ].filter(([, text]) => findFences(text.split("\n")).length > 0)
+
+  it("there are diagrams to check", () => expect(sources.length).toBeGreaterThan(2))
+
+  it.each(sources)("%s", async (_name, text) => {
+    const lines = text.split("\n")
+    const fenced = fencedLines(lines)
+    const nodes = lines.map((t, i) => ({ type: { name: "paragraph" }, textContent: fenced.has(i) ? "" : t }))
+    const doc = {
+      textContent: nodes.map((n) => n.textContent).join("\n"),
+      descendants(fn: (n: any, pos: number) => void) {
+        let pos = 0
+        for (const n of nodes) {
+          fn(n, pos)
+          pos += n.textContent.length + 2
+        }
+      },
+    }
+    const { doc: out, cache } = new MathEngine({ showSteps: false }).process(doc)
+    for (const fence of findFences(lines)) {
+      const scope = (cache.varSnapshots[fence.start - 1] ?? {}) as Record<string, unknown>
+      const { source, problems } = interpolate(fence.source, (expr) => {
+        const r = evaluateExpression(expr, scope as any, false, out.functions)
+        return r.type === "error" ? { error: String(r.value) } : { value: r.value }
+      })
+      expect(problems).toEqual([])
+      const r = await renderAsync(source, { images: false })
+      expect(r.svg).toContain("<svg")
+    }
+  })
+})

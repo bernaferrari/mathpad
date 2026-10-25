@@ -8,6 +8,7 @@ import { MathEngine } from "../lib/math-engine"
 import { TEMPLATES, WELCOME } from "../lib/notebook/templates"
 import { CHEATSHEET } from "../lib/notebook/cheatsheet"
 import { formatResult } from "../lib/notebook/format"
+import { fencedLines } from "../lib/notebook/diagrams"
 
 function fakeDoc(lines: string[]) {
   const nodes = lines.map((text) => ({ type: { name: "paragraph" }, textContent: text }))
@@ -25,7 +26,9 @@ function fakeDoc(lines: string[]) {
 
 /** `=>` line → shown answer (or `ERROR: …`). */
 function run(text: string) {
-  const lines = text.split("\n")
+  // Like the editor: diagram lines are drawn, not evaluated.
+  const fenced = fencedLines(text.split("\n"))
+  const lines = text.split("\n").map((l, i) => (fenced.has(i) ? "" : l))
   const { doc } = new MathEngine({ showSteps: false }).process(fakeDoc(lines))
   const out = new Map<string, string>()
   let pos = 0

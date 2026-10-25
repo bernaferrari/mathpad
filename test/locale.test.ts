@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { MathEngine } from "../lib/math-engine"
+import { fencedLines } from "../lib/notebook/diagrams"
 import { CHEATSHEET } from "../lib/notebook/cheatsheet"
 import { formatNumber, formatResult, formatValue } from "../lib/notebook/format"
 import { toLatex } from "../lib/notebook/latex"
@@ -82,7 +83,9 @@ describe("showing answers in comma mode", () => {
 
 function evaluateAll(text: string) {
   // As a comma-mode student sees it, then as the engine reads it.
-  const lines = localizeSource(text, ",").split("\n").map((l) => delocalize(l, ","))
+  const raw = localizeSource(text, ",").split("\n")
+  const fenced = fencedLines(raw)
+  const lines = raw.map((l, i) => (fenced.has(i) ? "" : delocalize(l, ",")))
   const nodes = lines.map((t) => ({ type: { name: "paragraph" }, textContent: t }))
   const doc = {
     textContent: lines.join("\n"),

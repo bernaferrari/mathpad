@@ -490,6 +490,100 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   transition: transform 140ms var(--ease-out);
 }
 
+/* ───────────────────────── Diagrams (Pele) ───────────────────────── */
+
+.np-diagram {
+  /* Pele theme from the notebook's own tokens — follows dark mode, no re-render */
+  --pele-bg: var(--paper);
+  --pele-fg: var(--ink);
+  --pele-muted: var(--ink-soft);
+  --pele-line: var(--ink-soft);
+  --pele-surface: var(--card);
+  --pele-surface-alt: var(--secondary);
+  --pele-border: color-mix(in oklch, var(--ink-soft) 45%, transparent);
+  --pele-accent: var(--primary);
+  --pele-critical: var(--error-ink);
+  --pele-error: var(--error-ink);
+  --pele-font: var(--font-sans);
+  --pele-font-mono: var(--font-mono);
+  --pele-title-weight: 650;
+  --pele-radius: 8px;
+  --pele-series-1: oklch(0.55 0.15 262);
+  --pele-series-2: oklch(0.75 0.15 85);
+  --pele-series-3: oklch(0.62 0.14 160);
+  --pele-series-4: oklch(0.6 0.17 28);
+  --pele-series-5: oklch(0.58 0.15 320);
+  --pele-series-6: oklch(0.65 0.12 210);
+  --pele-series-7: oklch(0.6 0.1 60);
+  --pele-series-8: oklch(0.5 0.05 260);
+  display: block;
+  margin: 6px 0 10px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--paper);
+  font-family: var(--font-sans);
+  line-height: normal;
+  white-space: normal;
+  user-select: none;
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+.np-diagram:hover,
+.np-diagram:focus-visible {
+  border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+  outline: none;
+}
+.np-diagram-preview {
+  cursor: default;
+  border-style: dashed;
+}
+.np-diagram-canvas {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  min-height: 40px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+.np-diagram-canvas > svg {
+  max-width: 100%;
+  height: auto;
+}
+.np-diagram-error {
+  justify-content: flex-start;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--error-ink);
+}
+.np-diagram-problem {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--error-ink);
+}
+/* Source lines: hidden while the diagram shows, quiet while editing */
+.np-editor .np-paper .np-fence-hidden {
+  display: none;
+}
+.np-editor .np-paper .np-fence-mark {
+  color: var(--ink-soft);
+  opacity: 0.55;
+}
+.np-editor .np-paper .np-fence-line {
+  font-size: 14px;
+  color: var(--ink);
+  background: color-mix(in oklch, var(--ink-soft) 6%, transparent);
+  padding-left: 10px;
+}
+@media print {
+  .np-diagram {
+    border: none;
+    padding: 0;
+    break-inside: avoid;
+  }
+}
+
 /* Static notebook snippets (landing page) */
 .np-static {
   font-family: var(--font-mono);

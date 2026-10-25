@@ -5,6 +5,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { MathEngine, type MathEngineCache } from "@/lib/math-engine"
 import { explainLine, type Work } from "@/lib/notebook/explain"
+import { fencedLines } from "@/lib/notebook/diagrams"
 import { closestName } from "@/lib/notebook/did-you-mean"
 import { formatResult, friendlyError } from "@/lib/notebook/format"
 import { prettyName } from "@/lib/notebook/greek"
@@ -63,13 +64,24 @@ export function refreshMath(view: EditorView) {
  * The engine reads lines in point notation. This view of the document is
  * length-preserving, so engine positions match editor positions.
  */
-function engineView(doc: PMNode) {
+function engineView(doc: PMNode, fenced: Set<number>) {
+  // Diagram lines are not math: the engine sees them as blank.
+  const lineText = (node: PMNode, index: number) => (fenced.has(index) ? "" : delocalize(node.textContent))
+  const lines: string[] = []
+  doc.forEach((node, _pos, index) => lines.push(lineText(node, index)))
   return {
-    textContent: delocalize(doc.textContent),
+    textContent: lines.join("\n"),
     descendants(fn: (node: { type: { name: string }; textContent: string }, pos: number) => void) {
-      doc.descendants((node, pos) => fn({ type: node.type, textContent: delocalize(node.textContent) }, pos))
+      doc.forEach((node, pos, index) => fn({ type: node.type, textContent: lineText(node, index) }, pos))
     },
   }
+}
+
+/** Lines of the document as plain text. */
+export function docLines(doc: PMNode): string[] {
+  const lines: string[] = []
+  doc.forEach((node) => lines.push(node.textContent))
+  return lines
 }
 
 /** Toggle "show all work" from outside the editor (e.g. before printing). */
@@ -83,7 +95,8 @@ function build(
   options: MathOptions,
 ): PluginState {
   const engine = new MathEngine({ showSteps: false })
-  const { doc: processed, cache } = engine.process(engineView(doc), prev.cache)
+  const fenced = fencedLines(docLines(doc))
+  const { doc: processed, cache } = engine.process(engineView(doc, fenced), prev.cache)
   const numberRe = NUMBER_RE[getNumberStyle().decimal]
   const decorations: Decoration[] = []
   const lines: LineOutcome[] = []
@@ -96,6 +109,7 @@ function build(
     const kind = lineKind(text)
     const outcome: LineOutcome = { line: lineIndex, kind }
     lines.push(outcome)
+    if (fenced.has(lineIndex)) return // diagrams are drawn by the diagram plugin
     const from = pos + 1
     const end = pos + node.nodeSize - 1
     const lead = text.length - text.trimStart().length

@@ -99,19 +99,29 @@ export function useLibrary() {
     }
   }, [])
 
-  // A share link pasted into an already-open tab only changes the hash.
+  // A link followed in an already-open tab only changes the #fragment:
+  // share links, #template=…, #new all work without a reload.
   useEffect(() => {
     if (!ready) return
     const onHash = async () => {
+      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
       const shared = await readSharedFromHash(window.location.hash)
-      if (!shared) return
+      const template = templateById(hash.get("template") ?? "")
+      let nb: { id: string } | null = null
+      if (shared) {
+        nb = createNotebook({ title: shared.title, text: shared.text })
+        toast.success(`“${shared.title}” was added to your notebooks`)
+      } else if (template) {
+        nb = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) })
+      } else if (hash.has("new")) {
+        nb = createNotebook({ title: "Untitled", text: "" })
+      }
+      if (!nb) return
       history.replaceState(null, "", window.location.pathname)
       flush()
-      const nb = createNotebook({ title: shared.title, text: shared.text })
       setNotebooks(listNotebooks())
       setActiveNotebookId(nb.id)
       setActiveId(nb.id)
-      toast.success(`“${shared.title}” was added to your notebooks`)
     }
     window.addEventListener("hashchange", onHash)
     return () => window.removeEventListener("hashchange", onHash)

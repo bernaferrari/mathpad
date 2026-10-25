@@ -1,5 +1,6 @@
 import Link from "next/link"
 import {
+  Activity,
   ArrowRight,
   BookOpen,
   Calculator,
@@ -11,7 +12,9 @@ import {
   Ruler,
   ShieldCheck,
   Sigma,
+  SpellCheck,
   WifiOff,
+  Workflow,
 } from "lucide-react"
 import { Logo } from "@/components/app/logo"
 import { LiveDemo } from "@/components/landing/live-demo"
@@ -25,7 +28,10 @@ const FEATURES = [
   { icon: Ruler, title: "Units that check themselves", body: "5 km in miles, 100 km / 2 hr, 68 F in C. Mixing km and kg is caught, not computed." },
   { icon: LineChart, title: "Graph what you define", body: "Write f(x) = x^2 − 3 and it’s on the graph. Drag to pan, scroll to zoom." },
   { icon: Sigma, title: "Statistics built in", body: "mean, median, stdev, sum on any list — perfect for lab data and grades." },
-  { icon: Calculator, title: "Solve equations", body: "solve(\"x^2 − 9 = 0\") gives both roots. Derivatives and integrals too." },
+  { icon: Calculator, title: "Solve, step by step", body: "solve(\"2x + 3 = 11\") shows the algebra: subtract 3, divide by 2. Quadratics too." },
+  { icon: Workflow, title: "Diagrams that follow your math", body: "Mermaid flowcharts, pies and timelines. Put ${rent} in a chart, drag the number, watch it redraw." },
+  { icon: SpellCheck, title: "Typos fixed in one click", body: "“sped” isn’t defined — did you mean speed? One tap rewrites the line." },
+  { icon: Activity, title: "A graph on every function", body: "Write f(x) = x² − 4 and a tiny graph of its shape appears right on the line." },
   { icon: Printer, title: "Print with the work", body: "⌘P prints every answer with its steps unfolded. Ready to hand in." },
   { icon: Link2, title: "Share as a link", body: "The whole notebook lives inside the link. Your friend gets their own copy." },
   { icon: Keyboard, title: "Made for phones too", body: "A math key row puts =>, ^ and brackets one tap away." },
@@ -224,6 +230,9 @@ export default function LandingPage() {
             <span className="flex items-center gap-1.5">
               <FlaskConical className="size-4" /> Inspired by Calca
             </span>
+            <a href="https://pele.run" className="hover:text-foreground">
+              Diagrams by Pele
+            </a>
             {site.repoUrl && (
               <a href={site.repoUrl} className="hover:text-foreground">
                 Source code

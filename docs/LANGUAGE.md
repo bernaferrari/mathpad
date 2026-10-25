@@ -75,6 +75,25 @@ Greek names are shown as symbols: `theta = 30` displays as θ = 30. The text
 stays plain, so you can type it on any keyboard; the name you're editing shows
 as typed.
 
+## Diagrams
+
+Write any Mermaid diagram in a fenced block (the same syntax GitHub and
+Obsidian use). It's drawn when the caret is elsewhere; click it to edit, with a
+live preview underneath.
+
+````
+```mermaid
+pie title Monthly spending
+  "Rent" : ${rent}
+  "Food" : ${food}
+```
+````
+
+`${…}` takes any expression from your notebook — `${rent}`, `${left / 2}` — and
+fills in its current value, so dragging a number redraws the chart. Diagram
+lines are never evaluated as math. In comma-decimal mode, diagram text is left
+exactly as you wrote it.
+
 ## Show your work
 
 Click any answer to unfold the steps: the formula, the formula with values

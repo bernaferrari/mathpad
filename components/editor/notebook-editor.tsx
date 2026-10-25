@@ -7,6 +7,7 @@ import Paragraph from "@tiptap/extension-paragraph"
 import Text from "@tiptap/extension-text"
 import { Placeholder, UndoRedo } from "@tiptap/extensions"
 import type { JSONContent } from "@tiptap/core"
+import { DiagramExtension } from "./diagram-extension"
 import { GreekExtension } from "./greek-extension"
 import { MathExtension, refreshMath, setShowAllWork, toggleWorkOnLine, type NotebookSnapshot } from "./math-extension"
 import { SuggestExtension, acceptSuggestion, suggestPluginKey, type SuggestView } from "./suggest-extension"
@@ -87,6 +88,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         }),
         SuggestExtension.configure({ onChange: setSuggest }),
         GreekExtension,
+        DiagramExtension,
       ],
       [],
     )

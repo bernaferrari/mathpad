@@ -13,6 +13,7 @@ import {
   Plus,
   Printer,
   Variable,
+  Workflow,
 } from "lucide-react"
 import type { Notebook } from "@/lib/notebook/storage"
 import {
@@ -37,6 +38,7 @@ export type CommandAction =
   | "cheatsheet"
   | "theme"
   | "decimal"
+  | "diagram"
 
 const ACTIONS: { group: string; items: { id: CommandAction; label: string; icon: typeof Plus; hint?: string }[] }[] = [
   {
@@ -44,6 +46,7 @@ const ACTIONS: { group: string; items: { id: CommandAction; label: string; icon:
     items: [
       { id: "new", label: "New notebook", icon: Plus },
       { id: "templates", label: "Start from a template", icon: LayoutGrid },
+      { id: "diagram", label: "Insert a diagram (flowchart, pie, sequence…)", icon: Workflow },
     ],
   },
   {

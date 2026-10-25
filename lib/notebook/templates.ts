@@ -117,7 +117,19 @@ savings_rate = left / income * 100 =>
 
 // Saving for a laptop?
 laptop = 900
-months = laptop / left =>`,
+months = laptop / left =>
+
+## Where it goes
+\`\`\`mermaid
+pie title Monthly spending
+  "Rent" : \${rent}
+  "Food" : \${food}
+  "Phone" : \${phone}
+  "Transport" : \${transport}
+  "Fun" : \${fun}
+  "Left over" : \${left}
+\`\`\`
+// Drag rent or fun above — the chart follows.`,
   },
   {
     id: "geometry",
