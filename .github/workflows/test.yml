@@ -24,4 +24,3 @@ jobs:
           cache: pnpm
       - run: pnpm install
       - run: pnpm test
-  # Dart goldens optional — only if dart available; skip by default on ubuntu without flutter

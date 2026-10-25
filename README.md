@@ -109,8 +109,9 @@ open tab, prevent switching away, and offer retry and download actions. Backups
 include that draft even when browser storage is full. Damaged saved data is never
 replaced with an empty library; its original contents can be downloaded for recovery.
 
-`mathpad_mobile/` is an early Flutter experiment and is not maintained
-alongside the web app.
+The Flutter experiment is kept separately at
+`~/Downloads/tiptap-editor-with-expressions/mathpad_mobile`. It retains its
+original Git history and is not maintained alongside the web app.
 
 ## Credits
 
