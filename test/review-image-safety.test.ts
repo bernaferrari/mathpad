@@ -1,0 +1,96 @@
+import {afterEach, beforeEach, expect, it, vi} from "vitest"
+import {parseBackup} from "../lib/notebook/backup"
+
+let images: Map<string, Blob>
+beforeEach(() => {
+  vi.resetModules()
+  images = new Map()
+  vi.stubGlobal("indexedDB", {
+    open() {
+      const request: any = {}
+      request.result = {transaction() {
+        const transaction: any = {objectStore: () => ({
+          get: (id: string) => ({result: images.get(id)}),
+          put: (blob: Blob, id: string) => {images.set(id, blob); return {result: id}},
+          add: (blob: Blob, id: string) => {
+            if (images.has(id)) {transaction.error = new DOMException("Key exists", "ConstraintError"); return {error: transaction.error}}
+            images.set(id, blob)
+            return {result: id}
+          },
+        })}
+        setTimeout(() => transaction.error ? transaction.onabort() : transaction.oncomplete(), 0)
+        return transaction
+      }}
+      queueMicrotask(() => request.onsuccess())
+      return request
+    },
+  })
+})
+afterEach(() => {vi.restoreAllMocks(); vi.unstubAllGlobals()})
+
+it("concurrent imports of different pictures with the same id keep both and remain idempotent", async () => {
+  const {importImages} = await import("../lib/notebook/images")
+  const first = {photo: {type: "image/png", data: btoa("first")}}
+  const second = {photo: {type: "image/png", data: btoa("second")}}
+  const [a, b] = await Promise.all([importImages(first), importImages(second)])
+  const aId = a.ids.get("photo")!, bId = b.ids.get("photo")!
+  expect(aId).not.toBe(bId)
+  expect(await images.get(aId)?.text()).toBe("first")
+  expect(await images.get(bId)?.text()).toBe("second")
+  expect((await importImages(first)).ids.get("photo")).toBe(aId)
+  expect((await importImages(second)).ids.get("photo")).toBe(bId)
+  expect(images.size).toBe(2)
+})
+
+it("never overwrites a saved image when a newly generated id collides", async () => {
+  const {saveImageFile} = await import("../lib/notebook/images")
+  images.set("img-collision", new Blob(["old"], {type: "image/png"}))
+  vi.stubGlobal("crypto", {randomUUID: vi.fn().mockReturnValueOnce("collision").mockReturnValue("fresh")})
+  const id = await saveImageFile(new Blob(["new"], {type: "image/png"}))
+  expect(id).toBe("img-fresh")
+  expect(await images.get("img-collision")?.text()).toBe("old")
+  expect(await images.get(id)?.text()).toBe("new")
+})
+
+it("retries legacy generated-id collisions without overwriting either photo", async () => {
+  const {saveImageFile} = await import("../lib/notebook/images")
+  vi.stubGlobal("crypto", {})
+  vi.spyOn(Date, "now").mockReturnValue(1000)
+  vi.spyOn(Math, "random").mockReturnValueOnce(0.5).mockReturnValue(0.75)
+  const oldId = `img-${(1000).toString(36)}-${(0.5).toString(36).slice(2, 8)}`
+  images.set(oldId, new Blob(["old"], {type: "image/png"}))
+  const id = await saveImageFile(new Blob(["new"], {type: "image/png"}))
+  expect(id).not.toBe(oldId)
+  expect(await images.get(oldId)?.text()).toBe("old")
+  expect(await images.get(id)?.text()).toBe("new")
+})
+
+it("backs up healthy photos when a different stored photo cannot be read", async () => {
+  const {exportImages} = await import("../lib/notebook/images")
+  images.set("bad", new Blob(["bad"], {type: "image/png"}))
+  images.set("good", new Blob(["good"], {type: "image/png"}))
+  vi.stubGlobal("FileReader", class {
+    result: string | null = null
+    error: Error | null = null
+    onload?: () => void
+    onerror?: () => void
+    readAsDataURL(blob: Blob) {
+      void blob.text().then(text => {
+        if (text === "bad") {this.error = new Error("Read failed"); this.onerror?.()}
+        else {this.result = `data:image/png;base64,${btoa(text)}`; this.onload?.()}
+      })
+    }
+  })
+  const missing: string[] = []
+  expect(await exportImages(["bad", "good"], missing)).toEqual({good: {type: "image/png", data: btoa("good")}})
+  expect(missing).toEqual(["bad"])
+})
+
+it("retains notebooks and reports images whose base64 padding is invalid", () => {
+  const backup = parseBackup(JSON.stringify({app: "mathpad", version: 1, notebooks: [{id: "n", text: "important work"}],
+    images: {bad: {type: "image/png", data: "AA="}, good: {type: "image/png", data: "AA=="}}}))!
+  expect(backup.notebooks[0].text).toBe("important work")
+  expect(backup.images.bad).toBeUndefined()
+  expect(backup.images.good.data).toBe("AA==")
+  expect(backup.missingImages).toContain("bad")
+})

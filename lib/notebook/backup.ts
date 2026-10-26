@@ -27,6 +27,16 @@ export function buildBackup(notebooks: Notebook[], images: Record<string, Backup
 
 const isString = (v: unknown): v is string => typeof v === "string"
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v)
+const imageId = (v: string) => /^[\w-]+$/.test(v)
+
+/** Accept valid padded or unpadded base64; atob rejects incorrect padding. */
+function isBase64(data: string) {
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return false
+  const unpadded = data.replace(/=+$/, "")
+  const remainder = unpadded.length % 4
+  const padding = data.length - unpadded.length
+  return remainder !== 1 && (padding === 0 || data.length % 4 === 0 && (padding === 1 && remainder === 3 || padding === 2 && remainder === 2))
+}
 
 /** Validate a backup file; anything malformed is rejected or dropped, never trusted. */
 export function parseBackup(text: string): BackupFile | null {
@@ -45,15 +55,17 @@ export function parseBackup(text: string): BackupFile | null {
     })
   }
   const images: Record<string, BackupImage> = Object.create(null)
+  const missing = new Set<string>()
+  if (Array.isArray(data.missingImages)) for (const id of data.missingImages) if (isString(id) && imageId(id)) missing.add(id)
   if (isRecord(data.images)) {
     for (const [id, img] of Object.entries(data.images)) {
-      if (/^[\w-]+$/.test(id) && isRecord(img) && isString(img.data) && isString(img.type) && /^image\/[\w.+-]+$/.test(img.type) &&
-          /^[A-Za-z0-9+/]*={0,2}$/.test(img.data) && img.data.replace(/=+$/, "").length % 4 !== 1) {
+      if (imageId(id) && isRecord(img) && isString(img.data) && isString(img.type) && /^image\/[\w.+-]+$/.test(img.type) && isBase64(img.data)) {
         images[id] = { type: img.type, data: img.data }
-      }
+      } else if (imageId(id)) missing.add(id)
     }
   }
-  return { app: "mathpad", version: 1, exportedAt: isString(data.exportedAt) ? data.exportedAt : "", notebooks, images }
+  return { app: "mathpad", version: 1, exportedAt: isString(data.exportedAt) ? data.exportedAt : "", notebooks, images,
+    ...(missing.size ? {missingImages: [...missing]} : {}) }
 }
 
 export interface ImportPlan {

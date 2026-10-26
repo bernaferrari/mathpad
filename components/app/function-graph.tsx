@@ -6,6 +6,7 @@ import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { MathWorkerClient } from "@/lib/math/worker-client"
 import type { GraphRequest } from "@/lib/math/notebook.worker"
 import { formatNumber } from "@/lib/notebook/format"
+import { formatDecimal } from "@/lib/notebook/locale"
 import { graphBounds, graphPosition } from "@/lib/notebook/graph-scale"
 import { IconButton } from "./icon-button"
 
@@ -127,7 +128,10 @@ export function FunctionGraph({
   }
 
   const hoverIdx =
-    hoverX === null ? null : Math.round(((hoverX - xMin) / (xMax - xMin)) * SAMPLES)
+    hoverX === null ? null : Math.max(0, Math.min(SAMPLES, Math.round(((hoverX - xMin) / (xMax - xMin)) * SAMPLES)))
+  const sampledX = hoverIdx === null ? null : xMin + ((xMax - xMin) * hoverIdx) / SAMPLES
+  const hoverLabel = sampledX === null ? "" : Math.abs(sampledX) >= 1e-6 && Math.abs(sampledX) < 1e15
+    ? formatDecimal(sampledX, 8) : formatNumber(sampledX)
 
   return (
     <div className="space-y-3">
@@ -181,13 +185,13 @@ export function FunctionGraph({
           {paths.map((p) => (
             <path key={p.name} d={p.d} fill="none" stroke={p.color} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
           ))}
-          {hoverIdx !== null && hoverX !== null && (
+          {hoverIdx !== null && sampledX !== null && (
             <g>
-              <line x1={sx(hoverX)} x2={sx(hoverX)} y1={0} y2={H} stroke="var(--ink-soft)" strokeOpacity={0.35} strokeDasharray="3 3" />
+              <line x1={sx(sampledX)} x2={sx(sampledX)} y1={0} y2={H} stroke="var(--ink-soft)" strokeOpacity={0.35} strokeDasharray="3 3" />
               {series.map((s) => {
                 const y = s.points[hoverIdx]
                 return y == null || y < yMin || y > yMax ? null : (
-                  <circle key={s.name} cx={sx(hoverX)} cy={sy(y)} r={4} fill={s.color} stroke="var(--paper)" strokeWidth={2} />
+                  <circle key={s.name} cx={sx(sampledX)} cy={sy(y)} r={4} fill={s.color} stroke="var(--paper)" strokeWidth={2} />
                 )
               })}
             </g>
@@ -215,9 +219,9 @@ export function FunctionGraph({
               <span className="truncate">
                 {s.name}({fn?.params[0]}) = {fn?.body}
               </span>
-              {hoverX !== null && y != null && (
+              {sampledX !== null && y != null && (
                 <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-                  {s.name}({formatNumber(Number(hoverX.toFixed(2)))}) = {formatNumber(Number(y.toPrecision(4)))}
+                  {s.name}({hoverLabel}) ≈ {formatNumber(Number(y.toPrecision(4)))}
                 </span>
               )}
             </li>

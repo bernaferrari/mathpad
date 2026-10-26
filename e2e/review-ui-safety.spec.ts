@@ -1,0 +1,125 @@
+import {expect, test, type Page} from "@playwright/test"
+
+async function openBlank(page: Page) {
+  await page.goto("/app#new")
+  await expect(page.locator(".np-paper[contenteditable]")).toBeVisible()
+}
+
+async function setLines(page: Page, lines: string[]) {
+  await page.locator(".np-paper[contenteditable]").evaluate((el, lines) => {
+    const editor = (el as any).editor
+    editor.commands.setContent({type: "doc", content: lines.map(text => ({type: "paragraph", ...(text ? {content: [{type: "text", text}]} : {})}))})
+  }, lines)
+}
+
+test("graph labels and crosshair identify the same sample as the displayed value", async ({page}) => {
+  await openBlank(page)
+  await setLines(page, ["f(x) = 1000*x"])
+  const spark = page.getByRole("button", {name: "Open the graph of f"})
+  await expect(spark).toBeVisible()
+  await spark.click()
+  const graph = page.getByRole("img", {name: "Graph of f"})
+  await expect(graph.locator("path")).toHaveCount(1)
+  const box = (await graph.boundingBox())!
+  // x=0.04 is nearest to the x=0 sample, whose y is 0.
+  await page.mouse.move(box.x + box.width * (10.04 / 20), box.y + box.height / 2)
+  await expect(page.getByText("f(0) ≈ 0", {exact: true})).toBeVisible()
+  await expect(graph.locator("line[stroke-dasharray]")).toHaveAttribute("x1", "160")
+})
+
+test("printing restores the previously open work, even when printing throws", async ({page}) => {
+  await openBlank(page)
+  await setLines(page, ["1+1 =>", "2+2 =>"])
+  const answers = page.locator("[data-np-answer]")
+  await expect(answers).toHaveCount(2)
+  await answers.first().click()
+  await expect(answers.first()).toHaveAttribute("aria-expanded", "true")
+  await page.evaluate(() => {
+    window.print = () => { (window as any).printed = true; window.dispatchEvent(new Event("afterprint")) }
+  })
+  await page.keyboard.press("ControlOrMeta+p")
+  await expect.poll(() => page.evaluate(() => (window as any).printed)).toBe(true)
+  await expect(answers.first()).toHaveAttribute("aria-expanded", "true")
+  await expect(answers.nth(1)).toHaveAttribute("aria-expanded", "false")
+  await page.evaluate(() => { window.print = () => {throw new Error("Print blocked")} })
+  await page.keyboard.press("ControlOrMeta+p")
+  await expect(page.getByText("Couldn't open the print dialog. Try again.")).toBeVisible()
+  await expect(answers.first()).toHaveAttribute("aria-expanded", "true")
+  await expect(answers.nth(1)).toHaveAttribute("aria-expanded", "false")
+})
+
+test("a photo picker cannot insert into a different notebook", async ({page}) => {
+  await openBlank(page)
+  await setLines(page, ["# Notebook A"])
+  await expect(page.getByRole("navigation", {name: "Notebooks"}).getByText("Notebook A", {exact: true})).toBeVisible()
+  await page.getByRole("button", {name: "New notebook", exact: true}).click()
+  await setLines(page, ["# Notebook B"])
+  const navigation = page.getByRole("navigation", {name: "Notebooks"})
+  await expect(navigation.getByText("Notebook B", {exact: true})).toBeVisible()
+  await navigation.getByText("Notebook A", {exact: true}).click()
+  await expect(page.getByRole("heading", {level: 1})).toHaveText("Notebook A")
+  const chooser = page.waitForEvent("filechooser")
+  await page.getByRole("button", {name: "Add an image or photo"}).click()
+  const pending = await chooser
+  await navigation.getByText("Notebook B", {exact: true}).click()
+  await expect(page.getByRole("heading", {level: 1})).toHaveText("Notebook B")
+  await pending.setFiles("e2e/fixtures/triangle.png")
+  await expect(page.getByText("The notebook changed while choosing the image. Choose it again.")).toBeVisible()
+  await expect(page.locator(".np-image")).toHaveCount(0)
+})
+
+test("a delayed photo stays with its original line through edits and caret moves", async ({page}) => {
+  await openBlank(page)
+  await setLines(page, ["FIRST", "SECOND"])
+  const editor = page.locator(".np-paper[contenteditable]")
+  await editor.evaluate(el => (el as any).editor.commands.setTextSelection(2))
+  await page.evaluate(() => {
+    const original = window.createImageBitmap
+    window.createImageBitmap = (async (...args: Parameters<typeof createImageBitmap>) => {
+      await new Promise<void>(resolve => { (window as any).finishPhoto = resolve })
+      return (original as any)(...args)
+    }) as typeof createImageBitmap
+  })
+  const chooser = page.waitForEvent("filechooser")
+  await page.getByRole("button", {name: "Add an image or photo"}).click()
+  await (await chooser).setFiles("e2e/fixtures/triangle.png")
+  await expect.poll(() => page.evaluate(() => typeof (window as any).finishPhoto)).toBe("function")
+  await editor.evaluate(el => {
+    const editor = (el as any).editor
+    editor.commands.insertContentAt(0, {type: "paragraph", content: [{type: "text", text: "BEFORE"}]})
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+  })
+  await page.evaluate(() => (window as any).finishPhoto())
+  await expect(page.locator(".np-image img")).toBeVisible()
+  const lines = await editor.evaluate(el => {
+    const lines: string[] = []
+    ;(el as any).editor.state.doc.forEach((node: any) => lines.push(node.textContent))
+    return lines
+  })
+  expect(lines[0]).toBe("BEFORE")
+  expect(lines[1]).toBe("FIRST")
+  expect(lines[2]).toMatch(/^!\[triangle\]\(local:/)
+  expect(lines[3]).toBe("SECOND")
+})
+
+test("a delayed photo does not attach to another line if its original line was deleted", async ({page}) => {
+  await openBlank(page)
+  await setLines(page, ["FIRST", "SECOND"])
+  const editor = page.locator(".np-paper[contenteditable]")
+  await editor.evaluate(el => (el as any).editor.commands.setTextSelection(2))
+  await page.evaluate(() => {
+    const original = window.createImageBitmap
+    window.createImageBitmap = (async (...args: Parameters<typeof createImageBitmap>) => {
+      await new Promise<void>(resolve => { (window as any).finishPhoto = resolve })
+      return (original as any)(...args)
+    }) as typeof createImageBitmap
+  })
+  const chooser = page.waitForEvent("filechooser")
+  await page.getByRole("button", {name: "Add an image or photo"}).click()
+  await (await chooser).setFiles("e2e/fixtures/triangle.png")
+  await expect.poll(() => page.evaluate(() => typeof (window as any).finishPhoto)).toBe("function")
+  await setLines(page, ["SECOND"])
+  await page.evaluate(() => (window as any).finishPhoto())
+  await expect(page.getByText("The insertion line was removed. Choose the image again at the new location.")).toBeVisible()
+  await expect(page.locator(".np-image")).toHaveCount(0)
+})

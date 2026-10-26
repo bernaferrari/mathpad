@@ -116,8 +116,10 @@ export function docLines(doc: PMNode): string[] {
 }
 
 /** Toggle "show all work" from outside the editor (e.g. before printing). */
-export function setShowAllWork(view: EditorView, showAll: boolean) {
+export function setShowAllWork(view: EditorView, showAll: boolean): boolean {
+  const previous = mathPluginKey.getState(view.state)?.showAll ?? false
   view.dispatch(view.state.tr.setMeta(mathPluginKey, { showAll } satisfies WorkMeta))
+  return previous
 }
 
 function build(
@@ -559,7 +561,6 @@ export const MathExtension = Extension.create<MathOptions>({
             // { refresh } just rebuilds: answers re-format in the new style.
             if (meta && "showAll" in meta) {
               showAll = meta.showAll
-              open = []
             }
             const evaluation = meta && "evaluation" in meta ? meta.evaluation : tr.docChanged || prev.decimal !== getNumberStyle().decimal ? undefined : prev.evaluation
             return build(tr.doc, { cache: prev.cache, open, showAll }, options, evaluation)

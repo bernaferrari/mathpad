@@ -9,7 +9,7 @@ import { Placeholder, UndoRedo } from "@tiptap/extensions"
 import type { JSONContent } from "@tiptap/core"
 import { DiagramExtension } from "./diagram-extension"
 import { GreekExtension } from "./greek-extension"
-import { ImageExtension, insertImageFiles } from "./image-extension"
+import { ImageExtension, insertImageFiles, prepareImageInsertion, type ImageInsertion } from "./image-extension"
 import { TypesetExtension, setTypeset } from "./typeset-extension"
 import { MathExtension, evaluatedSnapshot, type EvaluatedSnapshot, refreshMath, setShowAllWork, toggleWorkOnLine, type NotebookSnapshot } from "./math-extension"
 import { SuggestExtension, acceptSuggestion, suggestPluginKey, type SuggestView } from "./suggest-extension"
@@ -38,7 +38,7 @@ export interface NotebookEditorHandle {
   /** Insert text at the caret (mobile math keys). */
   insertText: (text: string, caretOffset?: number) => void
   /** Unfold the work under every answer (used for printing). */
-  showAllWork: (show: boolean) => void
+  showAllWork: (show: boolean) => boolean
   /** Re-render answers (after the number style changes). */
   refresh: () => void
   /** Replace the whole text (landing demo, other-tab edits). */
@@ -47,6 +47,8 @@ export interface NotebookEditorHandle {
   hasFocus: () => boolean
   /** Add pictures after the caret's line. */
   insertImages: (files: File[]) => Promise<boolean>
+  /** Capture the current notebook and position before opening a file picker. */
+  prepareImages: () => ImageInsertion | null
   /** Show math as notation (true) or exactly as typed (false). */
   setTypeset: (on: boolean) => void
   /** Unfold/fold the work under the answer on a line (landing demo). */
@@ -142,13 +144,14 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         getText: () => (editor ? docToText(editor) : initialText),
         evaluated: () => editor ? evaluatedSnapshot(editor.view) : Promise.reject(new Error("The notebook is still opening")),
         showAllWork: (show: boolean) => {
-          if (editor) setShowAllWork(editor.view, show)
+          return editor ? setShowAllWork(editor.view, show) : false
         },
         refresh: () => {
           if (editor) refreshMath(editor.view)
         },
         hasFocus: () => !!editor?.view.hasFocus(),
         insertImages: (files: File[]) => (editor ? insertImageFiles(editor.view, files) : Promise.resolve(false)),
+        prepareImages: () => editor ? prepareImageInsertion(editor.view) : null,
         setTypeset: (on: boolean) => {
           if (editor) setTypeset(editor.view, on)
         },

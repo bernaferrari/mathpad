@@ -84,6 +84,8 @@ export class LinearAlgebra {
           `Incompatible dimensions: ${rowsA}x${colsA} * ${rowsB}x${colsB}`,
         );
 
+      matrixDimensions(rowsA, colsB);
+
       const result = Array(rowsA)
         .fill(0)
         .map(() => Array(colsB).fill(0));
@@ -124,29 +126,72 @@ export class LinearAlgebra {
     return pivot;
   }
 
-  static det(m: Matrix): number {
-    this.validateMatrix(m, true);
+  private static determinantFactors(m: Matrix): number[] | null {
     const scale = m.map((row) => Math.max(...row.map(Math.abs)));
     const a = m.map((row) => [...row]);
-    let determinant = 1;
+    const factors: number[] = [];
     // Elimination with partial pivoting takes O(n³), unlike cofactor expansion.
     for (let col = 0; col < a.length; col++) {
       const pivot = this.pivotRow(a, col);
-      if (Math.abs(a[pivot][col]) <= Number.EPSILON * m.length * scale[pivot]) return 0;
+      if (Math.abs(a[pivot][col]) <= Number.EPSILON * m.length * scale[pivot]) return null;
       if (pivot !== col) {
         [a[pivot], a[col]] = [a[col], a[pivot]];
         [scale[pivot], scale[col]] = [scale[col], scale[pivot]];
-        determinant = -determinant;
+        factors.push(-1);
       }
       const diagonal = a[col][col];
-      determinant *= diagonal;
+      factors.push(diagonal);
       for (let row = col + 1; row < a.length; row++) {
         const factor = a[row][col] / diagonal;
         a[row][col] = 0;
         for (let k = col + 1; k < a.length; k++) a[row][k] -= factor * a[col][k];
       }
     }
-    return determinant;
+    return factors;
+  }
+
+  /** Equilibrate rows and columns so differently sized units do not look singular. */
+  private static equilibrate(m: Matrix): {matrix: Matrix; rows: number[]; columns: number[]} | null {
+    const rows = m.map(row => Math.max(...row.map(Math.abs)));
+    if (rows.some(scale => scale === 0)) return null;
+    const scaled = m.map((row, i) => row.map(value => value / rows[i]));
+    const columns = scaled[0].map((_, j) => Math.max(...scaled.map(row => Math.abs(row[j]))));
+    if (columns.some(scale => scale === 0)) return null;
+    return {matrix: scaled.map(row => row.map((value, j) => value / columns[j])), rows, columns};
+  }
+
+  private static product(factors: number[]): number {
+    let direct = 1;
+    for (const factor of factors) {
+      direct *= factor;
+      if (!Number.isFinite(direct) || direct === 0) {
+        // Accumulate binary exponents separately when an intermediate product
+        // overflows or underflows but the final determinant may be finite.
+        let sign = 1, mantissa = 1, exponent = 0;
+        for (const value of factors) {
+          if (value === 0) return 0;
+          if (value < 0) sign = -sign;
+          const power = Math.min(1023, Math.floor(Math.log2(Math.abs(value))));
+          mantissa *= Math.abs(value) / 2 ** power;
+          exponent += power;
+          if (mantissa >= 2) { mantissa /= 2; exponent++; }
+        }
+        if (exponent > 1023) return sign * Infinity;
+        if (exponent < -1074) return 0;
+        return sign * mantissa * 2 ** exponent;
+      }
+    }
+    return direct;
+  }
+
+  static det(m: Matrix): number {
+    this.validateMatrix(m, true);
+    const direct = this.determinantFactors(m);
+    if (direct) return this.product(direct);
+    const balanced = this.equilibrate(m);
+    if (!balanced) return 0;
+    const factors = this.determinantFactors(balanced.matrix);
+    return factors ? this.product([...factors, ...balanced.rows, ...balanced.columns]) : 0;
   }
 
   static minor(m: Matrix, row: number, col: number): Matrix {
@@ -155,8 +200,7 @@ export class LinearAlgebra {
       .map((r) => r.filter((_, j) => j !== col));
   }
 
-  static inv(m: Matrix): Matrix {
-    this.validateMatrix(m, true);
+  private static inverseElimination(m: Matrix): Matrix | null {
     const n = m.length;
     const scale = m.map((row) => Math.max(...row.map(Math.abs)));
     const a = m.map((row, i) => [...row, ...Array.from({ length: n }, (_, j) => i === j ? 1 : 0)]);
@@ -164,7 +208,7 @@ export class LinearAlgebra {
       const pivot = this.pivotRow(a, col);
       const diagonal = a[pivot][col];
       // An absolute determinant threshold incorrectly rejects scaled identities.
-      if (Math.abs(diagonal) <= Number.EPSILON * n * scale[pivot]) throw new Error("Matrix is singular (not invertible)");
+      if (Math.abs(diagonal) <= Number.EPSILON * n * scale[pivot]) return null;
       [a[pivot], a[col]] = [a[col], a[pivot]];
       [scale[pivot], scale[col]] = [scale[col], scale[pivot]];
       for (let k = 0; k < 2 * n; k++) a[col][k] /= diagonal;
@@ -175,5 +219,18 @@ export class LinearAlgebra {
       }
     }
     return a.map((row) => row.slice(n).map((v) => v === 0 ? 0 : v));
+  }
+
+  static inv(m: Matrix): Matrix {
+    this.validateMatrix(m, true);
+    const direct = this.inverseElimination(m);
+    if (direct && direct.every(row => row.every(Number.isFinite))) return direct;
+    const balanced = this.equilibrate(m);
+    const inverse = balanced && this.inverseElimination(balanced.matrix);
+    if (!balanced || !inverse) throw new Error("Matrix is singular (not invertible)");
+    return inverse.map((row, i) => row.map((value, j) => {
+      const divisor = balanced.columns[i] * balanced.rows[j];
+      return divisor !== 0 ? value / divisor : value / balanced.rows[j] / balanced.columns[i];
+    }));
   }
 }

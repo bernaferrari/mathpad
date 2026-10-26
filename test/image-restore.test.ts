@@ -13,8 +13,12 @@ beforeEach(() => {
           const transaction: any = {objectStore: () => ({
             get: (id: string) => ({result: saved.get(id)}),
             put: (blob: Blob, id: string) => { saved.set(id, blob); return {result: id} },
+            add: (blob: Blob, id: string) => {
+              if (saved.has(id)) { transaction.error = new DOMException("Already exists", "ConstraintError"); return {error: transaction.error} }
+              saved.set(id, blob); return {result: id}
+            },
           })}
-          setTimeout(() => transaction.oncomplete(), 0)
+          setTimeout(() => transaction.error ? transaction.onabort() : transaction.oncomplete(), 0)
           return transaction
         },
       }

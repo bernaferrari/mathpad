@@ -1,3 +1,6 @@
 allowBuilds:
   esbuild: true
   sharp: true
+overrides:
+  # Security fix for Next's optional styled-jsx/Babel toolchain.
+  browserslist: ^4.28.7

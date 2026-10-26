@@ -30,6 +30,7 @@ import {
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { NotebookEditor, type NotebookEditorHandle } from "@/components/editor/notebook-editor"
+import type { ImageInsertion } from "@/components/editor/image-extension"
 import { typesetEnabled } from "@/components/editor/typeset-extension"
 import { CommandMenu, type CommandAction } from "./command-menu"
 import { IconButton } from "./icon-button"
@@ -60,6 +61,8 @@ export function MathPadApp() {
   const backupApi = useBackup({ flush: library.flush, onImported: library.reload, notebooks: library.notebooks, getSnapshot: library.getSnapshot })
   const importInput = useRef<HTMLInputElement>(null)
   const imageInput = useRef<HTMLInputElement>(null)
+  const imagePicker = useRef<{editor: NotebookEditorHandle; insertion: ImageInsertion} | null>(null)
+  const printing = useRef(false)
   const [dragging, setDragging] = useState(false)
   // Applied during the first render, before the editor evaluates anything.
   const [decimalPref, setDecimalPref] = useState<DecimalPreference>(() => {
@@ -136,16 +139,22 @@ export function MathPadApp() {
   // Homework mode: print with every answer's work unfolded, then fold back.
   const print = async () => {
     const editor = editorRef.current
-    if (!editor) return
+    if (!editor || printing.current) return
+    printing.current = true
     let evaluated
     try { evaluated = await editor.evaluated() } catch (error) {
+      printing.current = false
       toast.error("Couldn't print the calculation", {description: error instanceof Error ? error.message : "Retry when the answers appear."})
       return
     }
-    if (editor !== editorRef.current) return
-    editor.showAllWork(true)
+    if (editor !== editorRef.current) { printing.current = false; return }
+    const previousShowAll = editor.showAllWork(true)
+    let restored = false
     const restore = () => {
-      if (editor === editorRef.current) editor.showAllWork(false)
+      if (restored) return
+      restored = true
+      printing.current = false
+      if (editor === editorRef.current) editor.showAllWork(previousShowAll)
       window.removeEventListener("afterprint", restore)
     }
     window.addEventListener("afterprint", restore)
@@ -156,9 +165,25 @@ export function MathPadApp() {
         toast("The notebook changed before printing. Retry with the current calculation.")
         return
       }
-      window.print()
+      try { window.print() }
+      catch { restore(); toast.error("Couldn't open the print dialog. Try again.") }
     }))
   }
+
+  const openImagePicker = () => {
+    imagePicker.current?.insertion.cancel()
+    const editor = editorRef.current
+    const insertion = editor?.prepareImages()
+    if (!editor || !insertion || !imageInput.current) return
+    imagePicker.current = {editor, insertion}
+    imageInput.current.click()
+  }
+  useEffect(() => {
+    const input = imageInput.current
+    const cancel = () => { imagePicker.current?.insertion.cancel(); imagePicker.current = null }
+    input?.addEventListener("cancel", cancel)
+    return () => { input?.removeEventListener("cancel", cancel); cancel() }
+  }, [])
 
   const newNotebook = () => {
     library.create({ title: "Untitled", text: "" })
@@ -195,7 +220,7 @@ export function MathPadApp() {
         return void toast(on ? "Math shows as notation — click a line to edit it" : "Math shows as plain text")
       }
       case "diagram": return insert("```mermaid\nflowchart LR\n  A[Start] --> B[Next]\n```")
-      case "image": return imageInput.current?.click()
+      case "image": return openImagePicker()
       case "backup": return void backupApi.backup()
       case "import": return importInput.current?.click()
     }
@@ -336,7 +361,7 @@ export function MathPadApp() {
           <Button variant="ghost" size="sm" className="press min-h-11 min-w-11 shrink-0 gap-1.5" aria-label="Examples" onClick={() => openPanel("cheatsheet")}>
             <BookOpen className="size-4" aria-hidden /><span className="hidden sm:inline">Examples</span>
           </Button>
-          <IconButton label="Add an image or photo" className="hidden sm:inline-flex" onClick={() => imageInput.current?.click()}>
+          <IconButton label="Add an image or photo" className="hidden sm:inline-flex" onClick={openImagePicker}>
             <ImagePlus className="size-4" />
           </IconButton>
           <Button variant="ghost" size="sm" className="press hidden gap-2 sm:flex" onClick={() => void share()}>
@@ -368,7 +393,7 @@ export function MathPadApp() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={() => void share()}><Link2 /> Share a copy</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => imageInput.current?.click()}><ImagePlus /> Add an image or photo</DropdownMenuItem>
+              <DropdownMenuItem onClick={openImagePicker}><ImagePlus /> Add an image or photo</DropdownMenuItem>
               <DropdownMenuItem onClick={download}><Download /> Download as text</DropdownMenuItem>
               <DropdownMenuItem onClick={() => void backupApi.backup()}><Download /> Back up all notebooks</DropdownMenuItem>
               <DropdownMenuItem onClick={() => setCommandsOpen(true)}><BookOpen /> All commands</DropdownMenuItem>
@@ -483,7 +508,16 @@ export function MathPadApp() {
         onChange={(e) => {
           const files = [...(e.target.files ?? [])]
           e.target.value = ""
-          if (files.length) void editorRef.current?.insertImages(files)
+          const picker = imagePicker.current
+          imagePicker.current = null
+          if (!picker) return
+          if (!files.length) { picker.insertion.cancel(); return }
+          if (picker.editor !== editorRef.current) {
+            picker.insertion.cancel()
+            toast.error("Couldn't add the image", {description: "The notebook changed while choosing the image. Choose it again."})
+            return
+          }
+          void picker.insertion.insert(files)
         }}
       />
       {dragging && (

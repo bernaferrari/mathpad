@@ -300,6 +300,19 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     sum: (a: any[]) => {
       const list = argList(a);
       if (!list.length) return 0;
+      if (list.every(v => !isQuantity(v))) {
+        const numbers = list.map(v => toNum(v, "sum"));
+        let total = 0, compensation = 0;
+        for (const value of numbers) {
+          const next = total + value;
+          // Preserve existing infinity/overflow behavior; correction is only
+          // defined for finite inputs and finite intermediate sums.
+          if (!Number.isFinite(next) || !Number.isFinite(value)) return numbers.reduce((sum, n) => sum + n, 0);
+          compensation += Math.abs(total) >= Math.abs(value) ? (total - next) + value : (value - next) + total;
+          total = next;
+        }
+        return total + compensation;
+      }
       let acc = list[0];
       if (!isQuantity(acc)) acc = toNum(acc, "sum");
       for (const v of list.slice(1)) acc = evalBinary("+", acc, v);
@@ -318,6 +331,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
         pv = toNum(a[2], "pmt");
       if (n === 0) throw new Error("pmt: number of periods can't be 0");
       if (r === 0) return -pv / n;
+      if (r > -1) return -pv * (r / -Math.expm1(-n * Math.log1p(r)));
       const pvif = Math.pow(1 + r, n);
       return -(r * pv * pvif) / (pvif - 1);
     },

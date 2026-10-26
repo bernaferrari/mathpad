@@ -14,7 +14,9 @@ import { parseImageLine, type ImageLine } from "@/lib/notebook/lines"
  * track whoever opens it.
  */
 
-export const imagePluginKey = new PluginKey("mathpad-image")
+type Anchors = Map<symbol, number | null>
+type ImageMeta = { anchor: { id: symbol; pos: number } } | { forget: symbol } | { refresh: true }
+export const imagePluginKey = new PluginKey<Anchors>("mathpad-image")
 const refreshMeta = { refresh: true }
 const cleanups = new WeakMap<Node, () => void>()
 
@@ -142,29 +144,59 @@ function build(state: EditorState): DecorationSet {
   return DecorationSet.create(state.doc, decorations)
 }
 
-/** Save image files and add a line for each after the caret's line (or at `atPos`). */
-export async function insertImageFiles(view: EditorView, files: File[], atPos?: number) {
-  const images = files.filter((f) => f.type.startsWith("image/"))
-  if (images.length === 0) return false
-  const lines: string[] = []
-  try {
-    for (const file of images) {
-      const id = await saveImageFile(file)
-      const caption = file.name ? file.name.replace(/\.[^.]+$/, "").replace(/[[\]()]/g, "") : "image"
-      lines.push(`![${caption}](local:${id})`)
-    }
-    if (view.isDestroyed) return false
-    const { state } = view
-    const $pos = state.doc.resolve(Math.min(atPos ?? state.selection.from, state.doc.content.size))
-    const after = $pos.depth >= 1 ? $pos.after(1) : state.doc.content.size
-    const paragraph = state.schema.nodes.paragraph
-    const nodes = lines.map((l) => paragraph.create(null, state.schema.text(l)))
-    view.dispatch(state.tr.insert(after, nodes))
-    return true
-  } catch (error) {
-    toast.error("Couldn't add the image", { description: error instanceof Error ? error.message : "Allow browser storage and retry." })
-    return false
+export interface ImageInsertion {
+  insert: (files: File[]) => Promise<boolean>
+  cancel: () => void
+}
+
+/** Track the original paragraph through edits while a picker or image decoding is pending. */
+export function prepareImageInsertion(view: EditorView, atPos?: number): ImageInsertion {
+  const id = Symbol("image insertion")
+  const doc = view.state.doc
+  const position = Math.max(0, Math.min(atPos ?? view.state.selection.from, doc.content.size))
+  let $pos = doc.resolve(position)
+  if ($pos.depth === 0) {
+    const inside = $pos.nodeAfter ? position + 1 : position - 1
+    $pos = doc.resolve(Math.max(1, Math.min(inside, doc.content.size - 1)))
   }
+  view.dispatch(view.state.tr.setMeta(imagePluginKey, {anchor: {id, pos: $pos.start(1)}} satisfies ImageMeta))
+  let pending = true
+  const cancel = () => {
+    if (!pending) return
+    pending = false
+    if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(imagePluginKey, {forget: id} satisfies ImageMeta))
+  }
+  return {cancel, async insert(files) {
+    if (!pending) return false
+    if (view.isDestroyed) { cancel(); return false }
+    const images = files.filter((f) => f.type.startsWith("image/"))
+    if (!images.length) { cancel(); return false }
+    const lines: string[] = []
+    try {
+      for (const file of images) {
+        const imageId = await saveImageFile(file)
+        if (!pending || view.isDestroyed) return false
+        const caption = file.name ? file.name.replace(/\.[^.]+$/, "").replace(/[[\]()]/g, "") : "image"
+        lines.push(`![${caption}](local:${imageId})`)
+      }
+      const state = view.state
+      const anchor = imagePluginKey.getState(state)?.get(id)
+      if (anchor == null) throw new Error("The insertion line was removed. Choose the image again at the new location.")
+      const resolved = state.doc.resolve(anchor)
+      if (resolved.depth < 1) throw new Error("The insertion line was removed. Choose the image again at the new location.")
+      const nodes = lines.map(line => state.schema.nodes.paragraph.create(null, state.schema.text(line)))
+      view.dispatch(state.tr.insert(resolved.after(1), nodes))
+      return view.state.doc !== state.doc
+    } catch (error) {
+      toast.error("Couldn't add the image", { description: error instanceof Error ? error.message : "Allow browser storage and retry." })
+      return false
+    } finally { cancel() }
+  }}
+}
+
+/** Save images after the original line even when the user moves the caret. */
+export function insertImageFiles(view: EditorView, files: File[], atPos?: number) {
+  return prepareImageInsertion(view, atPos).insert(files)
 }
 
 export const ImageExtension = Extension.create({
@@ -172,8 +204,24 @@ export const ImageExtension = Extension.create({
 
   addProseMirrorPlugins() {
     return [
-      new Plugin({
+      new Plugin<Anchors>({
         key: imagePluginKey,
+        state: {
+          init: () => new Map(),
+          apply(tr, previous) {
+            const meta = tr.getMeta(imagePluginKey) as ImageMeta | undefined
+            if (!tr.docChanged && (!meta || "refresh" in meta)) return previous
+            const anchors = new Map(previous)
+            if (tr.docChanged) for (const [id, pos] of anchors) {
+              if (pos === null) continue
+              const mapped = tr.mapping.mapResult(pos, 1)
+              anchors.set(id, mapped.deleted ? null : mapped.pos)
+            }
+            if (meta && "anchor" in meta) anchors.set(meta.anchor.id, meta.anchor.pos)
+            if (meta && "forget" in meta) anchors.delete(meta.forget)
+            return anchors
+          },
+        },
         props: {
           decorations: build,
           handlePaste(view, event) {
