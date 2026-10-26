@@ -157,3 +157,24 @@ it("rescue snapshots include the pending draft before React observes the failed 
   expect(() => autosave.flush()).toThrow()
   expect(autosave.snapshot(all)[0].text).toBe("latest")
 })
+
+it.each([true, false])("preserves corrupt cyclic revision data for recovery (v2: %s)", version2 => {
+  const records = [
+    {id: valid.id, revision: "cycle-a", parent: "cycle-b", notebook: valid, legacyRevisions: []},
+    {id: valid.id, revision: "cycle-b", parent: "cycle-a", notebook: {...valid, text: "other"}, legacyRevisions: []},
+  ]
+  if (version2) for (const record of records) data.set(`${KEY}.revision:v2:${record.revision}`, JSON.stringify({version: 2, ...record}))
+  else data.set(`${KEY}.revision:cycle`, JSON.stringify({version: 1, revisions: records}))
+  const before = [...data]
+  expect(() => listNotebooks()).toThrow(/revisions.*read/i)
+  expect(() => createNotebook({title: "New", text: "new"})).toThrow()
+  expect([...data]).toEqual(before)
+})
+
+it("rejects ambiguous duplicate revision identities without compacting away their text", () => {
+  for (const suffix of ["first", "second"])
+    data.set(`${KEY}.revision:${suffix}`, JSON.stringify({id: valid.id, revision: "duplicate", parent: null, notebook: {...valid, text: suffix}}))
+  const before = [...data]
+  expect(() => listNotebooks()).toThrow(/revisions.*read/i)
+  expect([...data]).toEqual(before)
+})

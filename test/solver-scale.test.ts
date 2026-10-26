@@ -1,5 +1,6 @@
 import { expect, it } from "vitest"
 import { evaluateExpression } from "../lib/calculator"
+import {explainSolve} from "../lib/notebook/solve-steps"
 
 it.each(['solve("x = 0.0000000001")', 'solve("0.00000000000000000001*x = 0.000000000000000000000000000001")'])("preserves small linear roots: %s", (source) => {
   const result = evaluateExpression(source)
@@ -28,4 +29,44 @@ it("keeps small coefficients in linear systems", () => {
 
 it.each(["1e-200*x^2 = 1e-200", "1e200*x^2 = 1e200"])("normalizes polynomial coefficients before the discriminant: %s", (equation) => {
   expect(evaluateExpression(`solve("${equation}")`).value).toEqual([-1, 1])
+})
+it.each([["1e308*x^2 = 1e-308", 1e-308], ["1e-200*x^2 = 1e200", 1e200]])("preserves roots across extreme coefficient scales: %s", (equation, magnitude) => {
+  const result = evaluateExpression(`solve("${equation}")`)
+  expect(result.type, String(result.value)).not.toBe("error")
+  expect(result.value).toHaveLength(2)
+  expect(result.value[0] / Number(magnitude)).toBeCloseTo(-1, 10)
+  expect(result.value[1] / Number(magnitude)).toBeCloseTo(1, 10)
+})
+it("does not collapse two representable nearby roots into one", () => {
+  const result = evaluateExpression('solve("x^2 - 2*x + 0.9999999999999999 = 0")')
+  expect(result.type).not.toBe("error")
+  expect(result.value).toHaveLength(2)
+  expect(result.value[0]).toBeLessThan(1)
+  expect(result.value[1]).toBeGreaterThan(1)
+})
+it("rejects coefficient normalization that discards a nonzero term", () => {
+  const result = evaluateExpression('solve("1e308*x^2 + x = 1e-308")')
+  expect(result.type).toBe("error")
+  expect(result.value).toMatch(/precision|scale|represent/i)
+})
+it("preserves complex roots across extreme coefficient scales", () => {
+  const result = evaluateExpression('solve("1e308*x^2 + 1e-308 = 0")')
+  expect(result.type).not.toBe("error")
+  expect(result.value.map((root: any) => root.im / 1e-308)).toEqual([-1, 1])
+})
+it("does not turn a small negative discriminant into a real repeated root", () => {
+  const result = evaluateExpression('solve("x^2 - 2*x + 1.0000000000000002 = 0")')
+  expect(result.type).not.toBe("error")
+  expect(result.value).toHaveLength(2)
+  expect(result.value[0].im).toBeLessThan(0)
+  expect(result.value[1].im).toBeGreaterThan(0)
+})
+it("declines work that would discard coefficients or conceal almost repeated roots", () => {
+  expect(explainSolve("1e308*x^2 = 1e-308")).toBeNull()
+  expect(explainSolve("x^2 - 2*x + 0.9999999999999999 = 0")).toBeNull()
+})
+it("rejects a linear root smaller than the representable range", () => {
+  const result = evaluateExpression('solve("1e308*x = 1e-308")')
+  expect(result.type).toBe("error")
+  expect(result.value).toMatch(/representable/)
 })

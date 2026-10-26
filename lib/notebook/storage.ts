@@ -77,6 +77,27 @@ interface Revision {
   notebook: Notebook | null
 }
 
+/** Missing parents are normal after compaction; cycles and duplicate identities are not. */
+function validateRevisions(records: Revision[]) {
+  const byRevision = new Map<string, Revision>()
+  const corrupt = () => new NotebookStorageError("Your saved notebook revisions couldn't be read. Download the saved data for recovery; it hasn't been changed.")
+  for (const record of records) {
+    if (!record.id.trim() || !record.revision.trim() || byRevision.has(record.revision)) throw corrupt()
+    byRevision.set(record.revision, record)
+  }
+  const done = new Set<string>()
+  for (const record of records) {
+    const path = new Set<string>()
+    let current: Revision | undefined = record
+    while (current && !done.has(current.revision)) {
+      if (path.has(current.revision)) throw corrupt()
+      path.add(current.revision)
+      current = current.parent ? byRevision.get(current.parent) : undefined
+    }
+    for (const revision of path) done.add(revision)
+  }
+}
+
 /** Append-only revisions use distinct keys, so simultaneous tab writes cannot erase each other. */
 function readLegacyState(): { notebooks: Notebook[]; heads: Map<string, Revision> } {
   if (typeof window === "undefined") return { notebooks: [], heads: new Map() }
@@ -102,6 +123,7 @@ function readLegacyState(): { notebooks: Notebook[]; heads: Map<string, Revision
       }
     }
   } catch (error) { throw new NotebookStorageError("Your saved notebook revisions couldn't be read. Download the saved data for recovery; it hasn't been changed.", {cause: error}) }
+  validateRevisions(revisions)
   const superseded = new Set(revisions.map((r) => r.parent).filter(Boolean))
   const leaves = revisions.filter((r) => !superseded.has(r.revision))
   const heads = new Map<string, Revision>()
@@ -157,6 +179,7 @@ function headRecords(): HeadRevision[] {
       records.push({...record, storageKey: key})
     }
   } catch (error) { throw new NotebookStorageError("Your saved notebook revisions couldn't be read. Download the saved data for recovery; it hasn't been changed.", {cause: error}) }
+  validateRevisions(records)
   return records
 }
 
@@ -175,6 +198,7 @@ function readState(): {notebooks: Notebook[]; heads: Map<string, HeadRevision>} 
   for (const [id, record] of legacy.heads) {
     if (!covered.has(record.revision)) records.push({...record, id, legacyRevisions: [record.revision, `legacy:${record.id}`]})
   }
+  validateRevisions(records)
   const parents = new Set(records.map(r => r.parent))
   const groups = new Map<string, HeadRevision[]>()
   for (const record of records) {

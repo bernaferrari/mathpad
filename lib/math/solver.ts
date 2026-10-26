@@ -173,17 +173,35 @@ function solveForRoots(
     } catch (error) { if (error instanceof ExecutionLimitError) throw error; return null; }
   });
   if (coefficients) {
-    const coefficientScale = Math.max(...coefficients.map(Math.abs)) || 1;
-    const [c = 0, b = 0, a = 0] = coefficients.map((v) => v / coefficientScale);
-    if (a === 0) {
-      if (b === 0) {
-        if (c === 0) throw new Error(`Every value of ${name} is a solution`);
+    const [rawC = 0, rawB = 0, rawA = 0] = coefficients;
+    if (rawA === 0) {
+      if (rawB === 0) {
+        if (rawC === 0) throw new Error(`Every value of ${name} is a solution`);
         throw new Error("No solution — the two sides can never be equal");
       }
-      return { roots: [cleanRoot(-c / b)], name };
+      const root = -rawC / rawB;
+      if (!Number.isFinite(root) || root === 0 && rawC !== 0) throw new Error("The solution is outside the representable numeric range");
+      return {roots: [cleanRoot(root)], name};
     }
+    if (rawB === 0) {
+      if (rawC === 0) return {roots: [0], name};
+      // Taking square roots first avoids overflowing or underflowing c/a.
+      const magnitude = Math.sqrt(Math.abs(rawC)) / Math.sqrt(Math.abs(rawA));
+      if (!Number.isFinite(magnitude) || magnitude === 0) throw new Error("The solutions are outside the representable numeric range");
+      if (Math.sign(rawA) === Math.sign(rawC)) return {roots: [complex(0, -cleanRoot(magnitude)), complex(0, cleanRoot(magnitude))], name};
+      const roots = [-cleanRoot(magnitude), cleanRoot(magnitude)];
+      if (guess !== undefined) {
+        roots.sort((a,b) => Math.abs(a - guess) - Math.abs(b - guess));
+        return {roots: [roots[0]], name};
+      }
+      return {roots, name};
+    }
+    const coefficientScale = Math.max(...coefficients.map(Math.abs)) || 1;
+    const scaled = coefficients.map((v) => v / coefficientScale);
+    if (scaled.some((value, i) => value === 0 && coefficients[i] !== 0)) throw new Error("The coefficient scales exceed numeric precision — rescale the equation");
+    const [c = 0, b = 0, a = 0] = scaled;
     const disc = b * b - 4 * a * c;
-    if (Math.abs(disc) <= Number.EPSILON * Math.max(b * b, Math.abs(4 * a * c)))
+    if (disc === 0)
       return { roots: [cleanRoot(-b / (2 * a))], name };
     if (disc < 0) {
       const re = cleanRoot(-b / (2 * a)), im = cleanRoot(Math.sqrt(-disc) / (2 * Math.abs(a)));

@@ -63,14 +63,18 @@ export function explainSolve(equation: string, scope: Record<string, unknown> = 
   let l: number[] | null, r: number[] | null
   try { l = coefficients(lhs); r = coefficients(rhs) } catch { return null }
   if (!l || !r) return null
-  let c = clean((l[0] ?? 0) - (r[0] ?? 0))
-  let b = clean((l[1] ?? 0) - (r[1] ?? 0))
-  let a = clean((l[2] ?? 0) - (r[2] ?? 0))
+  let c = (l[0] ?? 0) - (r[0] ?? 0)
+  let b = (l[1] ?? 0) - (r[1] ?? 0)
+  let a = (l[2] ?? 0) - (r[2] ?? 0)
 
   if (![a,b,c].every(Number.isFinite)) return null
   const coefficientScale = Math.max(Math.abs(a), Math.abs(b), Math.abs(c))
   const normalize = a !== 0 && (coefficientScale > 1e100 || coefficientScale < 1e-100)
-  if (normalize) { a /= coefficientScale; b /= coefficientScale; c /= coefficientScale }
+  if (normalize) {
+    const original = [a,b,c]
+    a /= coefficientScale; b /= coefficientScale; c /= coefficientScale
+    if ([a,b,c].some((value, i) => value === 0 && original[i] !== 0)) return null
+  }
   const original = pretty(equation)
   const steps: string[] = [original]
   const notes: (string | undefined)[] = [undefined]
@@ -109,7 +113,9 @@ export function explainSolve(equation: string, scope: Record<string, unknown> = 
     .join(" ")
   push(`${standard} = 0`, normalize ? `divide both sides by ${num(coefficientScale)}` : "standard form")
   push(`a = ${num(a)}, b = ${num(b)}, c = ${num(c)}`)
-  const disc = clean(b * b - 4 * a * c)
+  const disc = b * b - 4 * a * c
+  // Rounded work cannot honestly distinguish almost repeated roots.
+  if (disc !== 0 && Math.abs(disc) <= Number.EPSILON * Math.max(b*b, Math.abs(4*a*c))) return null
   const sq = (n: number) => (n < 0 ? `(${num(n)})²` : `${num(n)}²`)
   push(`Δ = b² − 4ac = ${sq(b)} − 4 × ${num(a)} × ${c < 0 ? `(${num(c)})` : num(c)} = ${num(disc)}`, "discriminant")
   if (disc < 0) {

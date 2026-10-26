@@ -17,6 +17,22 @@ self.addEventListener("activate", (event) => {
   )
 })
 
+// Cache storage is optional. Its quota or permission failures must not hide a
+// successful network response; writes still need to outlive the fetch handler.
+function cached(key) {
+  return caches.open(CACHE).then((cache) => cache.match(key)).catch(() => undefined)
+}
+
+function network(event, key) {
+  return fetch(event.request).then((response) => {
+    if (response.ok) {
+      const copy = response.clone()
+      event.waitUntil(caches.open(CACHE).then((cache) => cache.put(key, copy)).catch(() => {}))
+    }
+    return response
+  })
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event
   if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return
@@ -25,32 +41,15 @@ self.addEventListener("fetch", (event) => {
     // Cache each page by path (ignoring query/hash) so /app works offline.
     const key = new URL(request.url).pathname
     event.respondWith(
-      fetch(request)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone()
-            caches.open(CACHE).then((c) => c.put(key, copy))
-          }
-          return res
-        })
-        .catch(() => caches.match(key).then((hit) => hit || caches.match("/app"))),
+      network(event, key)
+        .catch(async () => await cached(key) || await cached("/app") || Response.error()),
     )
     return
   }
 
   if (/\/_next\/static\/|\.(?:js|css|woff2?|svg|png|ico|json)$/.test(new URL(request.url).pathname)) {
     event.respondWith(
-      caches.match(request).then(
-        (hit) =>
-          hit ||
-          fetch(request).then((res) => {
-            if (res.ok) {
-              const copy = res.clone()
-              caches.open(CACHE).then((c) => c.put(request, copy))
-            }
-            return res
-          }),
-      ),
+      cached(request).then((hit) => hit || network(event, request)),
     )
   }
 })
