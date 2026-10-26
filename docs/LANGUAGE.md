@@ -101,7 +101,10 @@ this notebook, or `![caption](https://…)` for web images. Paste, drop, or use
 the image button (on phones it offers the camera). Pictures are stored on your
 device and resized to a sensible size; web images load only after you click,
 so a shared notebook can't track who opens it. Share links can't carry photos
-— back up instead.
+— back up instead. A photo absent from a share or backup is marked
+`![caption](missing:id)` so it cannot be mistaken for a different photo on
+the receiving device. Restore the original notebook from a complete backup,
+or edit the source to reconnect a photo you recognize.
 
 ## Evaluation limits
 

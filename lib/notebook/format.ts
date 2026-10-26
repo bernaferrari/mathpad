@@ -39,6 +39,42 @@ export function formatNumber(n: number): string {
   return formatDecimal(shown)
 }
 
+/** Extra precision is used only when ordinary formatting merges distinct list values. */
+function formatSignificant(n: number, precision: number): string {
+  const abs = Math.abs(n)
+  const decimals = Math.max(0, precision - 1 - Math.floor(Math.log10(abs || 1)))
+  if (abs !== 0 && (abs >= 1e15 || abs < 1e-6 || decimals > 20)) {
+    const [mantissa, exponent] = n.toExponential(precision - 1).split("e")
+    const shownExponent = String(Number(exponent)).replace(/./g, c => SUPERSCRIPT[c] ?? c)
+    return `${formatDecimal(Number(mantissa), precision - 1)} × 10${shownExponent}`
+  }
+  return formatDecimal(n, decimals)
+}
+
+function distinguishNumbers(values: unknown[], displayed: string[], tick: () => void = () => {}): void {
+  const groups = new Map<string, number[]>()
+  values.forEach((value, index) => {
+    tick()
+    if (displayed[index] === "…" || typeof value !== "number" || !Number.isFinite(value)) return
+    const group = groups.get(displayed[index]) ?? []
+    group.push(index)
+    groups.set(displayed[index], group)
+  })
+  for (const group of groups.values()) {
+    const originals = group.map(index => values[index] as number)
+    if (new Set(originals).size < 2) continue
+    for (let precision = 5; precision <= 17; precision++) {
+      // Don't display a non-integer as an exact-looking integer when this
+      // extra precision is needed to distinguish it from a nearby result.
+      if (originals.some(n => !Number.isInteger(n) && Number.isInteger(Number(n.toPrecision(precision))))) continue
+      const candidates = originals.map(n => { tick(); return formatSignificant(n, precision) })
+      if (new Set(candidates).size !== new Set(originals).size) continue
+      group.forEach((index, i) => { displayed[index] = candidates[i] })
+      break
+    }
+  }
+}
+
 const UNIT_LABELS: Record<string, string> = {
   usd: "USD", eur: "EUR", gbp: "GBP", jpy: "JPY", brl: "BRL",
   c: "°C", f: "°F", C: "°C", F: "°F", celsius: "°C", fahrenheit: "°F",
@@ -63,18 +99,34 @@ function isObj(v: unknown): v is Record<string, any> {
 
 /** Format any engine value (recursively for arrays). */
 export function formatValue(value: unknown, unit?: string): string {
-  return renderValue(value, unit, {items: 0}, 0)
+  return renderValue(value, unit, {items: 0, characters: 0, work: 0}, 0)
 }
 
-function renderValue(value: unknown, unit: string | undefined, budget: {items: number}, depth: number): string {
-  if (++budget.items > 128 || depth > 8) return "…"
+interface RenderBudget {items: number; characters: number; work: number; deadline?: number}
+
+function tick(budget: RenderBudget) {
+  budget.work++
+  if (budget.deadline !== undefined && budget.work % 128 === 0 && performance.now() > budget.deadline)
+    throw new Error("Export took too long. Split the notebook into smaller parts and try again.")
+}
+
+function renderValue(value: unknown, unit: string | undefined, budget: RenderBudget, depth: number): string {
+  const complete = budget.deadline !== undefined
+  tick(budget)
+  if (++budget.items > (complete ? 100_000 : 128) || depth > (complete ? 100 : 8)) {
+    if (complete) throw new Error("The answer is too large or deeply nested to export in full.")
+    return "…"
+  }
   const child = (item: unknown) => renderValue(item, undefined, budget, depth+1)
   if (typeof value === "number") {
     const u = formatUnit(unit)
     return u ? `${formatAmount(value, unit)} ${u}` : formatNumber(value)
   }
   if (typeof value === "boolean") return value ? "true" : "false"
-  if (typeof value === "string") return value.length > 500 ? value.slice(0,497) + "…" : value
+  if (typeof value === "string") {
+    if (complete && (budget.characters += value.length) > 4_000_000) throw new Error("Export is too large. Split the notebook into smaller parts and try again.")
+    return !complete && value.length > 500 ? value.slice(0,497) + "…" : value
+  }
   if (value instanceof Date) {
     return value.toLocaleDateString("en-US", {
       weekday: "short",
@@ -87,12 +139,15 @@ function renderValue(value: unknown, unit: string | undefined, budget: {items: n
   if (Array.isArray(value)) {
     const sep = listSeparator()
     if (value.length > 0 && value.every(Array.isArray)) {
+      const rows = complete ? value : value.slice(0, 8)
       // A column vector reads better as a transposed row: [1, 2, 3]ᵀ
-      if (value.every((row) => row.length === 1)) return `${child(value.map((row) => row[0]))}ᵀ`
-      return `[${value.map((row) => child(row)).join(sep)}]`
+      if (value.every((row) => row.length === 1)) return `${child(rows.map((row) => row[0]))}ᵀ${rows.length < value.length ? ` (${value.length} rows)` : ""}`
+      return `[${rows.map((row) => child(row)).join(sep)}${rows.length < value.length ? `${sep}… ${value.length} rows` : ""}]`
     }
-    const shown = value.slice(0, 8).map((v) => child(v))
-    return `[${shown.join(sep)}${value.length > 8 ? `${sep}… ${value.length} items` : ""}]`
+    const entries = complete ? value : value.slice(0, 8)
+    const shown = entries.map((v) => child(v))
+    distinguishNumbers(entries, shown, complete ? () => tick(budget) : undefined)
+    return `[${shown.join(sep)}${entries.length < value.length ? `${sep}… ${value.length} items` : ""}]`
   }
   if (isObj(value)) {
     if (value.__custom_type === "display") return String(value.text)
@@ -112,9 +167,12 @@ function renderValue(value: unknown, unit: string | undefined, budget: {items: n
       return String(value)
     }
     // Results like linreg's carry helper functions; show only the values.
-    const entries = Object.entries(value)
-      .filter(([, v]) => typeof v !== "function")
-      .slice(0, 6)
+    const allEntries = Object.entries(value).filter(([, v]) => typeof v !== "function")
+    const entries = complete ? allEntries : allEntries.slice(0, 6)
+    if (complete) for (const [key] of entries) {
+      budget.characters += key.length
+      if (budget.characters > 4_000_000) throw new Error("Export is too large. Split the notebook into smaller parts and try again.")
+    }
     return `{ ${entries.map(([k, v]) => `${k}: ${child(v)}`).join(listSeparator())} }`
   }
   return String(value)
@@ -144,6 +202,17 @@ export function isComparison(expr: string): boolean {
     else if (depth === 0 && (c === "=" || c === "!") && s[i + 1] === "=") return true
   }
   return false
+}
+
+/** The same answer text is used for on-screen results and exported notebooks. */
+export function formatAnswer(expression: string, result: EvaluationResult, options: {complete?: boolean; deadline?: number} = {}): string {
+  const asked = expression.replace(/^\s*[a-zA-Z_]\w*\s*=(?!=)/, "")
+  if (isComparison(asked) && (result.value === 0 || result.value === 1 || typeof result.value === "boolean"))
+    return result.value ? "true" : "false"
+  if (!options.complete) return formatResult(result)
+  if (result.type === "dataframe") return `${formatResult(result)} (table contents omitted)`
+  if (result.type === "plot") return "graph (visualization omitted)"
+  return renderValue(result.value, result.unit, {items: 0, characters: 0, work: 0, deadline: options.deadline ?? performance.now() + 1000}, 0)
 }
 
 export interface FriendlyError {

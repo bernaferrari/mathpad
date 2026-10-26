@@ -1,0 +1,56 @@
+import {expect, it} from "vitest"
+import {textWithAnswers} from "../lib/notebook/export"
+import {formatResult} from "../lib/notebook/format"
+
+it("exports comparison answers as shown in the notebook without changing non-comparisons", () => {
+  const text = ['x == 5 =>', 'x == 6 =>', 'flag = x > 3 =>', 'if(x > 0, 1, 0) =>', '"a>b" =>'].join("\n")
+  const values = [1, 0, 1, 1, "a>b"]
+  const outcomes = values.map((value, line) => ({line, kind: "math" as const, result: {type: typeof value === "string" ? "string" as const : "number" as const, value}}))
+  expect(textWithAnswers(text, outcomes)).toBe(['x == 5 => true', 'x == 6 => false', 'flag = x > 3 => true', 'if(x > 0, 1, 0) => 1', '"a>b" => a>b'].join("\n"))
+})
+
+it("keeps trailing comments while ignoring comment markers inside quotes", () => {
+  const text = ['2 + 2 => // checked', '3 + 4 => 99    # corrected', '"https://example.com/#top" => // link', 'x => "not // a comment" # actual', 'x => "not # a comment"'].join("\n")
+  const values = [4, 7, "https://example.com/#top", 3, 3]
+  const outcomes = values.map((value, line) => ({line, kind: "math" as const, result: {type: typeof value === "string" ? "string" as const : "number" as const, value}}))
+  expect(textWithAnswers(text, outcomes)).toBe(['2 + 2 => 4 // checked', '3 + 4 => 7    # corrected', '"https://example.com/#top" => https://example.com/#top // link', 'x => 3 # actual', 'x => 3'].join("\n"))
+})
+
+it("exports complete long text, lists and table rows while keeping screen previews abbreviated", () => {
+  const longText = "x".repeat(700)
+  const list = Array.from({length: 12}, (_, i) => i + 1)
+  const rows = [{name: "a", count: 1}, {name: "b", count: 2}]
+  const textResult = {type: "string" as const, value: longText}
+  const listResult = {type: "array" as const, value: list}
+  const tableResult = {type: "table" as const, value: rows}
+  expect(formatResult(textResult)).toContain("…")
+  expect(formatResult(listResult)).toContain("…")
+  expect(formatResult(tableResult)).toBe("table · 2 rows")
+  const exported = textWithAnswers("long =>\nlist =>\nrows =>", [
+    {line: 0, kind: "math", result: textResult},
+    {line: 1, kind: "math", result: listResult},
+    {line: 2, kind: "math", result: tableResult},
+  ])
+  expect(exported).toBe(`long => ${longText}\nlist => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]\nrows => [{ name: a, count: 1 }, { name: b, count: 2 }]`)
+})
+
+it("labels dataframe summaries when full table contents are unavailable", () => {
+  const result = {type: "dataframe" as const, value: {__custom_type: "display", text: "DataFrame(2 rows)"}}
+  expect(textWithAnswers("df =>", [{line: 0, kind: "math", result}])).toBe("df => DataFrame(2 rows) (table contents omitted)")
+})
+
+it("rejects exports above the total output budget with a clear error", () => {
+  const result = {type: "string" as const, value: "x".repeat(800_000)}
+  expect(() => textWithAnswers(Array(6).fill("x =>").join("\n"), Array.from({length: 6}, (_, line) => ({line, kind: "math" as const, result})))).toThrow(/export.*too large/i)
+})
+
+it("bounds matrix previews while preserving all rows in exports", () => {
+  const matrix = Array.from({length: 20}, (_, i) => [i, i + 1])
+  const result = {type: "table" as const, value: matrix}
+  const preview = formatResult(result)
+  expect(preview).toContain("20 rows")
+  expect(preview).not.toContain("[19, 20]")
+  const exported = textWithAnswers("matrix =>", [{line: 0, kind: "math", result}])
+  expect(exported).toContain("[19, 20]")
+  expect(exported).not.toContain("…")
+})

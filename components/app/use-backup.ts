@@ -8,10 +8,12 @@ import {
   parseBackup,
   planImport,
   referencedImageIds,
+  referencedMissingImageIds,
   remapNotebookImages,
 } from "@/lib/notebook/backup"
 import { MAX_IMPORT_BYTES } from "@/lib/math/limits"
 import { importImages } from "@/lib/notebook/images"
+import {backupBlob, streamBackup} from "@/lib/notebook/large-backup"
 import { addNotebooks, createNotebook, listNotebooks, titleFromText, uid, type Notebook } from "@/lib/notebook/storage"
 
 const LAST_BACKUP_KEY = "mathpad.lastBackup"
@@ -72,17 +74,18 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
       const latest = saved ? listNotebooks() : getSnapshot()
       if (!latest.length) throw new Error("No notebooks are available. Download the saved data from the recovery message.")
       const ids = referencedImageIds(latest)
-      const missing: string[] = []
-      const {backupBlob} = await import("@/lib/notebook/large-backup")
+      const missing = [...referencedMissingImageIds(latest)]
+      const alreadyMissing = missing.length
       const file = await backupBlob(latest, ids, missing)
       download(backupFileName(), file)
       const now = new Date().toISOString()
       try { if (!missing.length) localStorage.setItem(LAST_BACKUP_KEY, now) } catch { /* The downloaded file is still a valid backup. */ }
       if (!missing.length) setLastBackup(now)
       requestPersistence()
-      const n = ids.size - missing.length
+      const n = ids.size - missing.slice(alreadyMissing).filter(id => ids.has(id)).length
+      const missingCount = new Set(missing).size
       toast.success(`Backed up ${latest.length} notebook${latest.length === 1 ? "" : "s"}${n ? ` and ${n} image${n === 1 ? "" : "s"}` : ""}`, {
-        description: missing.length ? `All notebook text was saved. ${missing.length} unavailable image(s) are listed in the backup; their references are preserved.` : "Keep the file somewhere safe — import it any time to restore.",
+        description: missingCount ? `All notebook text was saved. ${missingCount} unavailable image(s) are listed in the backup; their references are preserved.` : "Keep the file somewhere safe — import it any time to restore.",
       })
     } catch (error) {
       toast.error("Couldn't back up notebooks", { description: error instanceof Error ? error.message : "Try downloading the current notebook as text." })
@@ -102,15 +105,16 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
         const rejected: string[] = []
         for (const file of files) {
           if (file.size > MAX_IMPORT_BYTES) {
-            const {streamBackup} = await import("@/lib/notebook/large-backup")
             const ids = new Map<string, string>()
             const backup = await streamBackup(file, async (id, image) => {
               const restored = await importImages({[id]: image})
               images += restored.added
               ids.set(id, restored.ids.get(id)!)
             })
-            for (const id of backup.missingImages) missingImages.add(id)
-            const plan = planImport(listNotebooks(), remapNotebookImages(backup.notebooks, ids), uid)
+            const unavailable = new Set([...backup.missingImages, ...referencedImageIds(backup.notebooks)].filter(id => !ids.has(id)))
+            for (const id of referencedMissingImageIds(backup.notebooks)) missingImages.add(id)
+            for (const id of unavailable) missingImages.add(id)
+            const plan = planImport(listNotebooks(), remapNotebookImages(backup.notebooks, ids, unavailable), uid)
             addNotebooks(plan.add)
             added = [...added, ...plan.add]
             skipped += plan.skipped
@@ -121,10 +125,12 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
           // Decide by content, not name: chat apps and phones rename files.
           const backup = parseBackup(text)
           if (backup) {
-            for (const id of backup.missingImages ?? []) missingImages.add(id)
             const restored = await importImages(backup.images)
             images += restored.added
-            const plan = planImport(listNotebooks(), remapNotebookImages(backup.notebooks, restored.ids), uid)
+            const unavailable = new Set([...(backup.missingImages ?? []), ...referencedImageIds(backup.notebooks)].filter(id => !restored.ids.has(id)))
+            for (const id of referencedMissingImageIds(backup.notebooks)) missingImages.add(id)
+            for (const id of unavailable) missingImages.add(id)
+            const plan = planImport(listNotebooks(), remapNotebookImages(backup.notebooks, restored.ids, unavailable), uid)
             addNotebooks(plan.add)
             added = [...added, ...plan.add]
             skipped += plan.skipped

@@ -20,7 +20,7 @@ export async function backupBlob(notebooks: Notebook[], ids: Iterable<string>, m
     parts.push(new Blob([`${first ? "" : ","}${JSON.stringify(id)}:${JSON.stringify(image)}`]))
     first = false
   }
-  parts.push(`}${missing.length ? `,"missingImages":${JSON.stringify(missing)}` : ""}}`)
+  parts.push(`}${missing.length ? `,"missingImages":${JSON.stringify([...new Set(missing)])}` : ""}}`)
   return new Blob(parts, {type: "application/json"})
 }
 

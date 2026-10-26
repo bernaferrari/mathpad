@@ -139,20 +139,33 @@ export function referencedImageIds(notebooks: { text: string }[]): Set<string> {
   return ids
 }
 
+/** Missing markers retain the original ID for later backup recovery. */
+export function referencedMissingImageIds(notebooks: { text: string }[]): Set<string> {
+  const ids = new Set<string>()
+  for (const nb of notebooks) for (const line of nb.text.split("\n")) {
+    const img = parseImageLine(line)
+    if (img?.kind === "missing") ids.add(img.src.slice("missing:".length))
+  }
+  return ids
+}
+
 /** "mathpad-backup-2026-10-24.json" */
 export function backupFileName(now = new Date()) {
   return `mathpad-backup-${now.toISOString().slice(0, 10)}.json`
 }
 
 /** Rewrite complete local-image lines after resolving image id collisions. */
-export function remapNotebookImages(notebooks: Notebook[], ids: Map<string, string>): Notebook[] {
+export function remapNotebookImages<T extends {text: string}>(notebooks: T[], ids: Map<string, string>, unavailable: Set<string> = new Set()): T[] {
   return notebooks.map((nb) => ({ ...nb, text: nb.text.split("\n").map((line) => {
     const image = parseImageLine(line)
-    if (image?.kind !== "local") return line
+    // A missing marker has no photo identity to compare: never silently bind
+    // it to a different notebook's coincidentally matching image ID.
+    if (!image || image.kind !== "local") return line
     const oldId = image.src.slice(6)
     const newId = ids.get(oldId)
-    if (!newId || newId === oldId) return line
-    const at = line.lastIndexOf(`local:${oldId}`)
-    return line.slice(0, at) + `local:${newId}` + line.slice(at + oldId.length + 6)
+    const replacement = newId ? `local:${newId}` : unavailable.has(oldId) ? `missing:${oldId}` : image.src
+    if (replacement === image.src) return line
+    const at = line.lastIndexOf(image.src)
+    return line.slice(0, at) + replacement + line.slice(at + image.src.length)
   }).join("\n") }))
 }

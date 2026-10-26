@@ -1,5 +1,7 @@
 import {describe, expect, it} from "vitest"
 import {evaluateExpression} from "../lib/calculator"
+import {formatValue} from "../lib/notebook/format"
+import {getNumberStyle, setNumberStyle} from "../lib/notebook/locale"
 
 describe("math review regressions", () => {
   it.each(["deriv(1e-9*abs(x),0)", "deriv(1+1e-9*abs(x),0)", "deriv(1+1e-12*abs(x),0)"])("rejects a small but genuine corner: %s", source => {
@@ -21,6 +23,17 @@ describe("math review regressions", () => {
     const result = evaluateExpression("integrate(1e-12*x^4,0,1)")
     expect(result.type).not.toBe("error")
     expect(result.value / 2e-13).toBeCloseTo(1, 8)
+  })
+  it.each([
+    ["integrate(abs(x),-1,1)", 1],
+    ["integrate(abs(x-0.123),-1,1)", 1.015129],
+    ["integrate(sqrt(x),0,1)", 2/3],
+    ["integrate(sqrt(x),1,0)", -2/3],
+    ["integrate(1e-12*sqrt(x),0,1)", 2e-12/3],
+  ])("integrates nonsmooth endpoints and corners: %s", (source, expected) => {
+    const result = evaluateExpression(source as string)
+    expect(result.type, String(result.value)).not.toBe("error")
+    expect(result.value / Number(expected)).toBeCloseTo(1, 8)
   })
   it.each(["integrate(cos(2*pi*95904*x),0,1)", "integrate(1e-12*cos(4000*x),0,1)"])("does not accept aliased quadrature: %s", source => {
     const result = evaluateExpression(source)
@@ -59,5 +72,24 @@ describe("math review regressions", () => {
     expect(evaluateExpression("sum([10000000000000000,1,-10000000000000000])").value).toBe(1)
     expect(evaluateExpression("sum([1e308,1e308,-1e308])").value / 1e308).toBeCloseTo(1, 12)
     expect(evaluateExpression("avg([1e308,1e308])").value / 1e308).toBeCloseTo(1, 12)
+  })
+  it("shows enough digits to distinguish nearby numerical roots", () => {
+    const roots = evaluateExpression('solve("x^2 - 2.00003*x + 1.0000300002 = 0")')
+    expect(roots.type).not.toBe("error")
+    expect(formatValue(roots.value)).toBe("[1.00001, 1.00002]")
+    expect(formatValue([1, 2, 3])).toBe("[1, 2, 3]")
+  })
+  it("distinguishes nearby roots in comma locales and at scientific scales", () => {
+    const previous = getNumberStyle()
+    try {
+      setNumberStyle({locale: "de-DE", decimal: ","})
+      expect(formatValue([1.00000999998,1.00002000002])).toBe("[1,00001; 1,00002]")
+      setNumberStyle({locale: "en-US", decimal: "."})
+      for (const values of [[1e20, 1e20 + 16384], [1e-6, 1e-6 + Number.EPSILON * 1e-6]]) {
+        const rendered = formatValue(values).slice(1, -1).split(", ")
+        expect(rendered).toHaveLength(2)
+        expect(rendered[0]).not.toBe(rendered[1])
+      }
+    } finally { setNumberStyle(previous) }
   })
 })

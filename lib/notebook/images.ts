@@ -11,6 +11,7 @@ import type { BackupImage } from "./backup"
 const DB_NAME = "mathpad"
 const STORE = "images"
 const MAX_SIDE = 1600
+const IMAGE_IO_CHUNK_SIZE = 256 * 1024
 
 let dbPromise: Promise<IDBDatabase> | null = null
 
@@ -113,16 +114,19 @@ async function downscale(file: Blob): Promise<Blob> {
   } catch {
     return file // not decodable here (e.g. some SVGs) — keep as is; <img> never runs scripts
   }
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
-  if (scale === 1 && file.size < 400_000) {
+  let canvas: HTMLCanvasElement
+  try {
+    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
+    if (scale === 1 && file.size < 400_000) return file
+    canvas = document.createElement("canvas")
+    canvas.width = Math.round(bitmap.width * scale)
+    canvas.height = Math.round(bitmap.height * scale)
+    const context = canvas.getContext("2d")
+    if (!context) throw new Error("Image resizing is unavailable on this device")
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  } finally {
     bitmap.close()
-    return file
   }
-  const canvas = document.createElement("canvas")
-  canvas.width = Math.round(bitmap.width * scale)
-  canvas.height = Math.round(bitmap.height * scale)
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  bitmap.close()
   const encode = (type: string) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, 0.85))
   const webp = await encode("image/webp")
   if (webp && webp.type === "image/webp") return webp
@@ -130,11 +134,12 @@ async function downscale(file: Blob): Promise<Blob> {
 }
 
 /** Store a picked/pasted/dropped image; returns its id for `local:<id>`. */
-export async function saveImageFile(file: Blob): Promise<string> {
+export async function saveImageFile(file: Blob, stillNeeded: () => boolean = () => true): Promise<string> {
   if (file.size > MAX_IMAGE_BYTES) throw new Error("This image is too large (max 20 MB). Resize it before adding it.")
   if (!file.type.startsWith("image/")) throw new Error("Not an image")
   const image = await downscale(file)
   for (let attempt = 0; attempt < 10; attempt++) {
+    if (!stillNeeded()) throw new Error("The insertion line was removed. Choose the image again at the new location.")
     const id = newImageId()
     if (await addImage(id, image)) return id
   }
@@ -152,8 +157,21 @@ export function blobToBase64(blob: Blob): Promise<string> {
 }
 
 export function base64ToBlob(data: string, type: string): Blob {
-  const bin = atob(data)
-  return new Blob([Uint8Array.from(bin, (c) => c.charCodeAt(0))], { type })
+  // Decode whole Base64 groups in small pieces instead of retaining a binary
+  // string the size of the photo alongside the decoded bytes.
+  const normalized = /[\t\n\f\r ]/.test(data) ? data.replace(/[\t\n\f\r ]/g, "") : data
+  const chunks: Uint8Array<ArrayBuffer>[] = []
+  const chunkLength = IMAGE_IO_CHUNK_SIZE // divisible by four
+  for (let offset = 0; offset < normalized.length; offset += chunkLength) {
+    const end = Math.min(offset + chunkLength, normalized.length)
+    const part = normalized.slice(offset, end)
+    if (end < normalized.length && part.includes("=")) throw new DOMException("Invalid base64 padding", "InvalidCharacterError")
+    const binary = atob(part)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+    chunks.push(bytes)
+  }
+  return new Blob(chunks, { type })
 }
 
 /** Images for a backup (only the ids given — the ones notebooks use). */
@@ -169,18 +187,24 @@ export async function exportImages(ids: Iterable<string>, missing: string[] = []
   return out
 }
 
+/** Compare content without holding two full-size image buffers in memory. */
+async function sameImage(first: Blob, second: Blob): Promise<boolean> {
+  if (first.type !== second.type || first.size !== second.size) return false
+  for (let offset = 0; offset < first.size; offset += IMAGE_IO_CHUNK_SIZE) {
+    const end = Math.min(offset + IMAGE_IO_CHUNK_SIZE, first.size)
+    const left = new Uint8Array(await first.slice(offset, end).arrayBuffer())
+    const right = new Uint8Array(await second.slice(offset, end).arrayBuffer())
+    for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return false
+  }
+  return true
+}
+
 /** Restore images without letting an id collision change an existing notebook's photo. */
 export async function importImages(images: Record<string, BackupImage>): Promise<{ added: number; ids: Map<string, string> }> {
   let added = 0
   const ids = new Map<string, string>()
   for (const [id, img] of Object.entries(images)) {
     const blob = base64ToBlob(img.data, img.type)
-    const bytes = new Uint8Array(await blob.arrayBuffer())
-    const same = async (other: Blob) => {
-      if (other.type !== blob.type || other.size !== blob.size) return false
-      const existing = new Uint8Array(await other.arrayBuffer())
-      return bytes.every((v, i) => v === existing[i])
-    }
     // Try the requested id with an atomic add, then inspect an existing value
     // only after a collision. Another tab cannot replace it between those steps.
     const place = async (target: string) => {
@@ -188,7 +212,7 @@ export async function importImages(images: Record<string, BackupImage>): Promise
         if (await addImage(target, blob)) return "added" as const
         const existing = await getImage(target)
         if (!existing) continue // Storage was cleared between the add and read.
-        return await same(existing) ? "same" as const : "conflict" as const
+        return await sameImage(blob, existing) ? "same" as const : "conflict" as const
       }
       throw new Error("Image storage changed while importing. Retry the import.")
     }

@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright"
 import {expect, test, type Page} from "@playwright/test"
 
 async function openBlank(page: Page) {
@@ -123,21 +124,34 @@ test("a delayed photo does not attach to another line if its original line was d
   await page.evaluate(() => (window as any).finishPhoto())
   await expect(page.getByText("The insertion line was removed. Choose the image again at the new location.")).toBeVisible()
   await expect(page.locator(".np-image")).toHaveCount(0)
+  const count = await page.evaluate(async () => {
+    const open = indexedDB.open("mathpad", 1)
+    open.onupgradeneeded = () => open.result.createObjectStore("images")
+    const db: IDBDatabase = await new Promise((resolve, reject) => {open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error)})
+    const request = db.transaction("images", "readonly").objectStore("images").count()
+    const count = await new Promise<number>((resolve, reject) => {request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error)})
+    db.close()
+    return count
+  })
+  expect(count).toBe(0)
 })
 
-test("image figures support Space and remote image controls do not activate the figure", async ({page}) => {
+test("image actions are separately accessible and support keyboard activation", async ({page}) => {
   await page.route("https://images.example.org/**", route => route.fulfill({status: 200, contentType: "image/png", path: "e2e/fixtures/triangle.png"}))
   await openBlank(page)
   await setLines(page, ["![chart](https://images.example.org/chart.png)", "after = 1"])
   const editor = page.locator(".np-paper[contenteditable]")
   await editor.evaluate(el => (el as any).editor.commands.setTextSelection((el as any).editor.state.doc.content.size - 1))
   const load = page.getByRole("button", {name: "Load image from images.example.org"})
+  await expect(load).toBeVisible()
+  const accessibility = await new AxeBuilder({page}).include(".np-image").analyze()
+  expect(accessibility.violations).toEqual([])
   await load.focus()
   await page.keyboard.press("Enter")
   await expect(page.locator(".np-image img")).toBeVisible()
   await expect(page.locator(".np-image-hidden")).toHaveCount(1)
-  const figure = page.locator("figure.np-image").first()
-  await figure.focus()
+  const edit = page.getByRole("button", {name: "Edit chart source"})
+  await edit.focus()
   await page.keyboard.press("Space")
   await expect(page.locator(".np-image-source")).toHaveCount(1)
 })

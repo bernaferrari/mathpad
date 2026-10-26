@@ -27,15 +27,15 @@ export function lineKind(text: string): LineKind {
 
 export interface ImageLine {
   alt: string
-  /** `local:<id>` (stored on this device) or an http(s) URL. */
+  /** `local:<id>`, `missing:<id>`, or an http(s) URL. */
   src: string
-  kind: "local" | "remote"
+  kind: "local" | "missing" | "remote"
 }
 
 const IMAGE_LINE = /^\s*!\[([^\]]*)\]\(\s*([^)\s]+)\s*\)\s*$/
 
 /**
- * `![caption](local:abc)` or `![caption](https://…)` on a line of its own.
+ * `![caption](local:abc)`, `![caption](missing:abc)`, or an https URL on its own line.
  * Anything else (javascript:, data:, relative paths) is not an image.
  */
 export function parseImageLine(text: string): ImageLine | null {
@@ -43,6 +43,7 @@ export function parseImageLine(text: string): ImageLine | null {
   if (!m) return null
   const [, alt, src] = m
   if (/^local:[\w-]+$/.test(src)) return { alt, src, kind: "local" }
+  if (/^missing:[\w-]+$/.test(src)) return { alt, src, kind: "missing" }
   if (/^https?:\/\//i.test(src)) {
     try {
       const url = new URL(src)

@@ -83,6 +83,9 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
       frame.classList.add("np-image-missing")
       frame.textContent = "Image storage couldn't be opened. Allow storage for this site and retry."
     })
+  } else if (image.kind === "missing") {
+    frame.textContent = "This photo wasn't included. Restore its original notebook from backup, or edit this image source to reconnect it."
+    frame.classList.add("np-image-missing")
   } else {
     const host = new URL(image.src).host
     if (allowedImageHosts.has(host)) showImage(image.src)
@@ -111,9 +114,25 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
   }
 
   if (!editing) {
-    figure.tabIndex = 0
-    figure.setAttribute("role", "button")
-    figure.setAttribute("aria-label", `${image.alt || "Image"} — press Enter or Space to edit`)
+    // Keep the edit action separate from the remote-image button: nested
+    // interactive roles hide the load action from some screen readers.
+    const edit = document.createElement("button")
+    edit.type = "button"
+    edit.className = "np-image-edit"
+    edit.textContent = `Edit ${image.alt || "image"} source`
+    edit.addEventListener("mousedown", (e) => e.preventDefault())
+    edit.addEventListener("click", (e) => {
+      e.stopPropagation()
+      revealLine(view, lineIndexAt(view, figure))
+    })
+    edit.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault()
+        e.stopPropagation()
+        edit.click()
+      }
+    })
+    figure.appendChild(edit)
     figure.addEventListener("mousedown", (e) => {
       if ((e.target as HTMLElement).closest("button")) return
       e.preventDefault()
@@ -121,15 +140,6 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
     figure.addEventListener("click", (e) => {
       if ((e.target as HTMLElement).closest("button")) return
       revealLine(view, lineIndexAt(view, figure))
-    })
-    figure.addEventListener("keydown", (e) => {
-      // Let the nested remote-image button receive its own keyboard activation.
-      if ((e.target as HTMLElement).closest("button")) return
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault()
-        e.stopPropagation()
-        revealLine(view, lineIndexAt(view, figure))
-      }
     })
   }
   return figure
@@ -186,7 +196,7 @@ export function prepareImageInsertion(view: EditorView, atPos?: number): ImageIn
     const lines: string[] = []
     try {
       for (const file of images) {
-        const imageId = await saveImageFile(file)
+        const imageId = await saveImageFile(file, () => pending && !view.isDestroyed && imagePluginKey.getState(view.state)?.get(id) != null)
         if (!pending || view.isDestroyed) return false
         const caption = file.name ? file.name.replace(/\.[^.]+$/, "").replace(/[[\]()]/g, "") : "image"
         lines.push(`![${caption}](local:${imageId})`)
@@ -201,6 +211,7 @@ export function prepareImageInsertion(view: EditorView, atPos?: number): ImageIn
       view.dispatch(state.tr.insert(anchor + paragraph.nodeSize, nodes))
       return view.state.doc !== state.doc
     } catch (error) {
+      if (!pending || view.isDestroyed) return false
       toast.error("Couldn't add the image", { description: error instanceof Error ? error.message : "Allow browser storage and retry." })
       return false
     } finally { cancel() }

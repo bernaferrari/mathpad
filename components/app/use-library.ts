@@ -16,6 +16,7 @@ import {
 import { NotebookAutosave } from "@/lib/notebook/autosave"
 import { readSharedFromHash } from "@/lib/notebook/share"
 import { localizeSource } from "@/lib/notebook/locale"
+import {referencedImageIds, remapNotebookImages} from "@/lib/notebook/backup"
 import { templateById, WELCOME } from "@/lib/notebook/templates"
 
 const SAVE_DELAY_MS = 400
@@ -101,7 +102,8 @@ export function useLibrary() {
         if (cancelled) return
         let id: string | null = null
         if (shared) {
-          id = createNotebook({ title: shared.title, text: shared.text }).id
+          const text = remapNotebookImages([shared], new Map(), referencedImageIds([shared]))[0].text
+          id = createNotebook({ title: shared.title, text }).id
           toast.success(`“${shared.title}” was added to your notebooks`)
         }
         const template = templateById(hash.get("template") ?? "")
@@ -145,7 +147,8 @@ export function useLibrary() {
         const template = templateById(hash.get("template") ?? "")
         let nb: { id: string } | null = null
         if (shared) {
-          nb = createNotebook({ title: shared.title, text: shared.text })
+          const text = remapNotebookImages([shared], new Map(), referencedImageIds([shared]))[0].text
+          nb = createNotebook({ title: shared.title, text })
           toast.success(`“${shared.title}” was added to your notebooks`)
         } else if (template) {
           nb = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) })

@@ -62,11 +62,11 @@ function diagramEl(
     el.appendChild(note)
   }
 
-  // Click (or Enter) on a rendered diagram opens its source for editing.
+  // Clicking or activating the diagram opens its source for editing.
   if (!editable) {
     el.tabIndex = 0
     el.setAttribute("role", "button")
-    el.setAttribute("aria-label", "Diagram — press Enter to edit its source")
+    el.setAttribute("aria-label", "Diagram — press Enter or Space to edit its source")
     const reveal = () => {
       const target = findLineStart(view, firstSourceLine(view, el))
       if (target === null) return
@@ -82,8 +82,13 @@ function diagramEl(
       reveal()
     })
     el.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
+      if ((e.target as HTMLElement).closest("button, a")) {
+        e.stopPropagation() // Keep the editor's shortcuts away from zoom controls and links.
+        return
+      }
+      if (e.key === "Enter" || e.key === " ") {
         e.preventDefault()
+        e.stopPropagation()
         reveal()
       }
     })

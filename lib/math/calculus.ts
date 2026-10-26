@@ -97,6 +97,86 @@ export function integral(f: RealFn, a: number, b: number): number {
     }
     previous = result;
   }
+  // A corner or an endpoint such as sqrt(0) converges slowly on a uniform
+  // grid. Refine only the intervals that contribute the largest error, then
+  // verify against a second, independently partitioned adaptive estimate.
+  const first = adaptiveIntegral(f, a, b, 0.3819660112501051);
+  const second = adaptiveIntegral(f, a, b, 0.6180339887498949);
+  if (first && second) {
+    const scale = Math.max(first.magnitude, second.magnitude, Math.abs(first.value), Math.abs(second.value), Number.MIN_VALUE);
+    if (Math.abs(first.value - second.value) <= 1e-10 * scale) return first.value;
+  }
   throw new Error("integrate could not verify its accuracy — the function may oscillate too quickly or have a discontinuity");
+}
+
+interface Panel {
+  from: number; to: number; first: number; middle: number; last: number;
+  quarter: number; threeQuarter: number; value: number; error: number; magnitude: number;
+}
+
+/** Largest-error-first adaptive Simpson integration with bounded work. */
+function adaptiveIntegral(f: RealFn, a: number, b: number, fraction: number): {value: number; magnitude: number} | null {
+  const sample = (x: number) => finite(f(x), "integrate");
+  const makePanel = (from: number, to: number, first: number, middle: number, last: number): Panel | null => {
+    const half = from + (to - from) / 2;
+    const q1 = from + (half - from) / 2, q3 = half + (to - half) / 2;
+    if (q1 === from || q3 === to || half === from || half === to) return null;
+    const quarter = sample(q1), threeQuarter = sample(q3), width = to - from;
+    const whole = width / 6 * (first + 4 * middle + last);
+    const left = width / 12 * (first + 4 * quarter + middle);
+    const right = width / 12 * (middle + 4 * threeQuarter + last);
+    const refined = left + right;
+    const error = Math.abs(refined - whole) / 15;
+    const value = finite(refined + (refined - whole) / 15, "integrate");
+    const magnitude = finite(Math.abs(width) / 12 * (Math.abs(first) + 4*Math.abs(quarter) + 2*Math.abs(middle) + 4*Math.abs(threeQuarter) + Math.abs(last)), "integrate");
+    return {from, to, first, middle, last, quarter, threeQuarter, value, error, magnitude};
+  };
+  const heap: Panel[] = [];
+  const push = (panel: Panel) => {
+    let i = heap.length;
+    heap.push(panel);
+    while (i > 0) {
+      const parent = Math.floor((i - 1) / 2);
+      if (heap[parent].error >= panel.error) break;
+      heap[i] = heap[parent]; i = parent;
+    }
+    heap[i] = panel;
+  };
+  const pop = (): Panel => {
+    const result = heap[0], last = heap.pop()!;
+    if (heap.length) {
+      let i = 0;
+      while (2*i + 1 < heap.length) {
+        let child = 2*i + 1;
+        if (child + 1 < heap.length && heap[child + 1].error > heap[child].error) child++;
+        if (heap[child].error <= last.error) break;
+        heap[i] = heap[child]; i = child;
+      }
+      heap[i] = last;
+    }
+    return result;
+  };
+  const split = a + (b - a) * fraction;
+  const fa = sample(a), fs = sample(split), fb = sample(b);
+  const first = makePanel(a, split, fa, sample(a + (split - a)/2), fs);
+  const second = makePanel(split, b, fs, sample(split + (b - split)/2), fb);
+  if (!first || !second) return null;
+  push(first); push(second);
+  let value = first.value + second.value, magnitude = first.magnitude + second.magnitude, error = first.error + second.error;
+  while (heap.length < 4096) {
+    const scale = Math.max(Math.abs(value), magnitude, Number.MIN_VALUE);
+    // Require several subdivisions even for apparently exact coarse samples;
+    // this reduces the chance that a periodic waveform aliases the probes.
+    if (heap.length >= 16 && error <= 1e-12 * scale) return {value, magnitude};
+    const current = pop(), middle = current.from + (current.to - current.from) / 2;
+    const left = makePanel(current.from, middle, current.first, current.quarter, current.middle);
+    const right = makePanel(middle, current.to, current.middle, current.threeQuarter, current.last);
+    if (!left || !right) return null;
+    value += left.value + right.value - current.value;
+    magnitude += left.magnitude + right.magnitude - current.magnitude;
+    error = Math.max(0, error + left.error + right.error - current.error);
+    push(left); push(right);
+  }
+  return null;
 }
 

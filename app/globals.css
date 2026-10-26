@@ -642,10 +642,32 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   white-space: normal;
   line-height: normal;
 }
-.np-image:focus-visible {
+.np-image-edit {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.np-image-edit:focus-visible {
+  position: static;
+  display: block;
+  width: auto;
+  height: auto;
+  margin: 6px auto 0;
+  padding: 6px 12px;
+  overflow: visible;
+  clip: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--foreground);
   outline: 2px solid var(--ring);
-  outline-offset: 4px;
-  border-radius: 12px;
+  outline-offset: 2px;
 }
 .np-image-frame {
   display: flex;
