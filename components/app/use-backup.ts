@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import {
   backupFileName,
-  buildBackup,
   notebookFromFile,
   parseBackup,
   planImport,
@@ -12,14 +11,14 @@ import {
   remapNotebookImages,
 } from "@/lib/notebook/backup"
 import { MAX_IMPORT_BYTES } from "@/lib/math/limits"
-import { exportImages, importImages } from "@/lib/notebook/images"
+import { importImages } from "@/lib/notebook/images"
 import { addNotebooks, createNotebook, listNotebooks, titleFromText, uid, type Notebook } from "@/lib/notebook/storage"
 
 const LAST_BACKUP_KEY = "mathpad.lastBackup"
 const DAY = 86_400_000
 
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }))
+function download(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob)
   const a = Object.assign(document.createElement("a"), { href: url, download: name })
   document.body.appendChild(a)
   a.click()
@@ -74,13 +73,14 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
       if (!latest.length) throw new Error("No notebooks are available. Download the saved data from the recovery message.")
       const ids = referencedImageIds(latest)
       const missing: string[] = []
-      const images = ids.size ? await exportImages(ids, missing) : {}
-      download(backupFileName(), JSON.stringify(buildBackup(latest, images, new Date(), missing)))
+      const {backupBlob} = await import("@/lib/notebook/large-backup")
+      const file = await backupBlob(latest, ids, missing)
+      download(backupFileName(), file)
       const now = new Date().toISOString()
       try { if (!missing.length) localStorage.setItem(LAST_BACKUP_KEY, now) } catch { /* The downloaded file is still a valid backup. */ }
       if (!missing.length) setLastBackup(now)
       requestPersistence()
-      const n = Object.keys(images).length
+      const n = ids.size - missing.length
       toast.success(`Backed up ${latest.length} notebook${latest.length === 1 ? "" : "s"}${n ? ` and ${n} image${n === 1 ? "" : "s"}` : ""}`, {
         description: missing.length ? `All notebook text was saved. ${missing.length} unavailable image(s) are listed in the backup; their references are preserved.` : "Keep the file somewhere safe — import it any time to restore.",
       })
@@ -98,13 +98,30 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
         let skipped = 0
         let copies = 0
         let images = 0
+        const missingImages = new Set<string>()
         const rejected: string[] = []
         for (const file of files) {
-          if (file.size > MAX_IMPORT_BYTES) throw new Error(`${file.name} is too large to import (max 32 MB). Split the backup or notebook into smaller files.`)
+          if (file.size > MAX_IMPORT_BYTES) {
+            const {streamBackup} = await import("@/lib/notebook/large-backup")
+            const ids = new Map<string, string>()
+            const backup = await streamBackup(file, async (id, image) => {
+              const restored = await importImages({[id]: image})
+              images += restored.added
+              ids.set(id, restored.ids.get(id)!)
+            })
+            for (const id of backup.missingImages) missingImages.add(id)
+            const plan = planImport(listNotebooks(), remapNotebookImages(backup.notebooks, ids), uid)
+            addNotebooks(plan.add)
+            added = [...added, ...plan.add]
+            skipped += plan.skipped
+            copies += plan.copies
+            continue
+          }
           const text = await file.text()
           // Decide by content, not name: chat apps and phones rename files.
           const backup = parseBackup(text)
           if (backup) {
+            for (const id of backup.missingImages ?? []) missingImages.add(id)
             const restored = await importImages(backup.images)
             images += restored.added
             const plan = planImport(listNotebooks(), remapNotebookImages(backup.notebooks, restored.ids), uid)
@@ -127,6 +144,7 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
           toast.success("Imported", { description: parts.join(" · ") })
         }
         if (rejected.length) toast.error(`Couldn’t import ${rejected.join(", ")}`, { description: "Use a MathPad backup (.json) or a text file (.md, .txt)." })
+        if (missingImages.size) toast.warning("Some photos are missing from the backup", {description: `${missingImages.size} image reference(s) could not be restored.`})
         onImported(added[0]?.id ?? null)
       } catch (error) {
         toast.error("Couldn't finish importing", { description: error instanceof Error ? error.message : "Your existing notebooks are unchanged." })

@@ -4,6 +4,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
 import { findFences, interpolate, type Fence } from "@/lib/notebook/diagrams"
 import { friendlyError } from "@/lib/notebook/format"
 import { docLines, mathPluginKey } from "./math-extension"
+import { DiagramRenderer, type RenderedDiagram } from "@/lib/notebook/diagram-renderer"
 
 /*
  * Diagrams, rendered by Pele (https://pele.run): ```mermaid fences become
@@ -16,54 +17,22 @@ import { docLines, mathPluginKey } from "./math-extension"
  * fetch anything.
  */
 
-type Pele = typeof import("pele/lazy")
-
-let pele: Pele | null = null
-let loading: Promise<Pele> | null = null
-/** Pele is ~230 kB: only loaded once a notebook actually has a diagram. */
-function loadPele() {
-  loading ??= import("pele/lazy").then((m) => (pele = m))
-  return loading
-}
-
-interface Rendered {
-  svg?: string
-  width?: number
-  error?: string
-}
-
-const cache = new Map<string, Rendered>()
+const renderer = new DiagramRenderer()
+const cache = new Map<string, RenderedDiagram>()
 const CACHE_LIMIT = 120
 let idCounter = 0
 
-function remember(key: string, r: Rendered) {
+function remember(key: string, r: RenderedDiagram) {
   if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value!)
   cache.set(key, r)
 }
 
-async function renderDiagram(source: string, maxWidth: number, fontFamily: string): Promise<Rendered> {
-  const p = await loadPele()
-  try {
-    const r = await p.renderAsync(source, {
-      images: false,
-      linkRel: "noopener nofollow",
-      maxWidth,
-      fontFamily,
-      idPrefix: `np-d${++idCounter}-`,
-    })
-    return { svg: r.svg, width: r.width }
-  } catch (error) {
-    if (error instanceof p.PeleError) return { error: error.message }
-    return { error: "This diagram couldn’t be drawn" }
-  }
-}
-
-function paint(el: HTMLElement, r: Rendered, maxWidth: number) {
+function paint(el: HTMLElement, r: RenderedDiagram, maxWidth: number) {
   const canvas = el.querySelector<HTMLElement>(".np-diagram-canvas")!
   if (r.svg) {
     canvas.innerHTML = r.svg // Pele's output: escaped text, no scripts, images disabled
     canvas.classList.remove("np-diagram-error")
-    if (pele && (r.width ?? 0) > maxWidth) pele.enableZoom(canvas)
+    if ((r.width ?? 0) > maxWidth) renderer.enableZoom(canvas)
   } else {
     canvas.textContent = r.error ?? "" // error text can quote the diagram: text only
     canvas.classList.add("np-diagram-error")
@@ -133,8 +102,8 @@ function diagramEl(
   const hit = cache.get(key)
   if (hit) paint(el, hit, maxWidth)
   else
-    void renderDiagram(source, maxWidth, fontFamily).then((r) => {
-      remember(key, r)
+    void renderer.render(source, maxWidth, fontFamily, `np-d${++idCounter}-`).then((r) => {
+      if (!r.retryable) remember(key, r)
       paint(el, r, maxWidth)
     })
   return el

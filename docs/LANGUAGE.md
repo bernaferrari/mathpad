@@ -210,7 +210,8 @@ wait for answers belonging to the current text; an intervening edit cancels expo
 
 Resource limits include 100,000 characters and 10,000 tokens per expression,
 128 bracket levels, 100,000 expanded value entries, 1,000,000 result characters,
-and 40,000 matrix cells. Notebooks accept up to 1,000,000 characters; imports
-accept files up to 32 MB and new photos up to 20 MB. Large result previews are
+and 40,000 matrix cells. Notebooks accept up to 1,000,000 characters; text-file
+imports accept up to 32 MB and new photos up to 20 MB. Larger JSON backups are
+read incrementally, with a 32 MB limit per entry. Large result previews are
 abbreviated. These limits complement the notebook's shared time/operation budget
 and the worker deadline; browser storage still has its own capacity limit.

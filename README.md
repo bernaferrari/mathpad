@@ -85,7 +85,7 @@ human participant evidence.
 pnpm install
 pnpm dev      # http://localhost:3000 (landing) · /app (notebook)
 pnpm test     # engine golden tests + notebook tests
-pnpm e2e      # real browsers (Chrome + iPhone Safari) against a production build
+pnpm e2e      # Chrome and Android/iPhone browser emulations against a production build
 pnpm lint     # typecheck
 pnpm build
 ```
@@ -118,8 +118,10 @@ include that draft even when browser storage is full. Damaged saved data is neve
 replaced with an empty library; its original contents can be downloaded for recovery.
 Concurrent tab edits retain separate versioned heads; superseded text is reclaimed
 after its successor is durable. Existing journals remain readable and their old
-full-text copies are stripped during migration. Opening a tab never deletes empty notebooks. Backups always preserve
-notebook text and available photos, and list any unavailable image IDs.
+full-text copies are stripped during migration. Opening a tab never deletes empty notebooks.
+Backups preserve notebook text and available photos, and list unavailable image IDs.
+Large JSON backups are restored incrementally, with bounded entries, so they can
+be imported even when the entire file is larger than 32 MB.
 
 Notebook calculations and graph samples run in Web Workers with shared operation
 and time budgets. Obsolete work is cancelled; a worker that exceeds its deadline

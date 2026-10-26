@@ -86,6 +86,7 @@ test("a delayed photo stays with its original line through edits and caret moves
   await expect.poll(() => page.evaluate(() => typeof (window as any).finishPhoto)).toBe("function")
   await editor.evaluate(el => {
     const editor = (el as any).editor
+    editor.commands.deleteRange({from: 1, to: 2})
     editor.commands.insertContentAt(0, {type: "paragraph", content: [{type: "text", text: "BEFORE"}]})
     editor.commands.setTextSelection(editor.state.doc.content.size - 1)
   })
@@ -97,7 +98,7 @@ test("a delayed photo stays with its original line through edits and caret moves
     return lines
   })
   expect(lines[0]).toBe("BEFORE")
-  expect(lines[1]).toBe("FIRST")
+  expect(lines[1]).toBe("IRST")
   expect(lines[2]).toMatch(/^!\[triangle\]\(local:/)
   expect(lines[3]).toBe("SECOND")
 })
@@ -122,4 +123,21 @@ test("a delayed photo does not attach to another line if its original line was d
   await page.evaluate(() => (window as any).finishPhoto())
   await expect(page.getByText("The insertion line was removed. Choose the image again at the new location.")).toBeVisible()
   await expect(page.locator(".np-image")).toHaveCount(0)
+})
+
+test("image figures support Space and remote image controls do not activate the figure", async ({page}) => {
+  await page.route("https://images.example.org/**", route => route.fulfill({status: 200, contentType: "image/png", path: "e2e/fixtures/triangle.png"}))
+  await openBlank(page)
+  await setLines(page, ["![chart](https://images.example.org/chart.png)", "after = 1"])
+  const editor = page.locator(".np-paper[contenteditable]")
+  await editor.evaluate(el => (el as any).editor.commands.setTextSelection((el as any).editor.state.doc.content.size - 1))
+  const load = page.getByRole("button", {name: "Load image from images.example.org"})
+  await load.focus()
+  await page.keyboard.press("Enter")
+  await expect(page.locator(".np-image img")).toBeVisible()
+  await expect(page.locator(".np-image-hidden")).toHaveCount(1)
+  const figure = page.locator("figure.np-image").first()
+  await figure.focus()
+  await page.keyboard.press("Space")
+  await expect(page.locator(".np-image-source")).toHaveCount(1)
 })

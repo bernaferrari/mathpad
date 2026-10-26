@@ -15,4 +15,8 @@ test("a first visit prepares the notebook and calculator for an offline reload",
   await page.reload({waitUntil: "domcontentloaded"})
   await expect(editor).toContainText("Offline notebook")
   await expect(page.locator(".np-answer-value")).toHaveText("42")
+  const download = page.waitForEvent("download", {timeout: 5000})
+  await page.getByRole("button", {name: /Notebook backups/}).click()
+  await page.getByRole("menuitem", {name: "Back up all notebooks"}).click()
+  expect((await download).suggestedFilename()).toMatch(/mathpad-backup-.*\.json/)
 })

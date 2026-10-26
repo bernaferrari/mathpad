@@ -61,6 +61,30 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     return list.map((v) => toNum(v, fname));
   }
 
+  function scaledNumbers(numbers: number[], scale: number): number[] {
+    return numbers.map(value => {
+      const scaled = value / scale;
+      if (value !== 0 && scaled === 0) throw new Error("These values span too much numeric precision to combine safely");
+      return scaled;
+    });
+  }
+
+  /** Neumaier summation with a scaled retry if finite intermediates overflow. */
+  function compensatedSum(numbers: number[]): number {
+    if (numbers.some(value => !Number.isFinite(value))) return numbers.reduce((sum, value) => sum + value, 0);
+    let total = 0, compensation = 0;
+    for (const value of numbers) {
+      const next = total + value;
+      if (!Number.isFinite(next)) {
+        const scale = numbers.reduce((max, n) => Math.max(max, Math.abs(n)), 0);
+        return compensatedSum(scaledNumbers(numbers, scale)) * scale;
+      }
+      compensation += Math.abs(total) >= Math.abs(value) ? (total - next) + value : (value - next) + total;
+      total = next;
+    }
+    return total + compensation;
+  }
+
   /** Non-empty list for unit-aware aggregates. */
   function valueList(a: any[], fname: string): any[] {
     const list = argList(a);
@@ -302,16 +326,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       if (!list.length) return 0;
       if (list.every(v => !isQuantity(v))) {
         const numbers = list.map(v => toNum(v, "sum"));
-        let total = 0, compensation = 0;
-        for (const value of numbers) {
-          const next = total + value;
-          // Preserve existing infinity/overflow behavior; correction is only
-          // defined for finite inputs and finite intermediate sums.
-          if (!Number.isFinite(next) || !Number.isFinite(value)) return numbers.reduce((sum, n) => sum + n, 0);
-          compensation += Math.abs(total) >= Math.abs(value) ? (total - next) + value : (value - next) + total;
-          total = next;
-        }
-        return total + compensation;
+        return compensatedSum(numbers);
       }
       let acc = list[0];
       if (!isQuantity(acc)) acc = toNum(acc, "sum");
@@ -320,7 +335,12 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     },
     avg: (a: any[]) => {
       const list = valueList(a, "avg");
-      return evalBinary("/", FUNCTIONS.sum([list]), list.length);
+      const total = FUNCTIONS.sum([list]);
+      if (typeof total === "number" && !Number.isFinite(total) && list.every(v => typeof v === "number" && Number.isFinite(v))) {
+        const scale = list.reduce((max, n) => Math.max(max, Math.abs(n)), 0);
+        return compensatedSum(scaledNumbers(list, scale)) / list.length * scale;
+      }
+      return evalBinary("/", total, list.length);
     },
     mean: (a: any[]) => FUNCTIONS.avg(a),
     min: (a: any[]) => extremum(a, "min", "<"),

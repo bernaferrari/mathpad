@@ -104,8 +104,8 @@ test("an aborted image transaction reports the failure without inserting a broke
   await page.goto("/app#new")
   await expect(page.locator(".np-paper")).toBeVisible()
   await page.evaluate(() => {
-    const original = IDBObjectStore.prototype.put
-    IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore["put"]>) {
+    const original = IDBObjectStore.prototype.add
+    IDBObjectStore.prototype.add = function (...args: Parameters<IDBObjectStore["add"]>) {
       const request = original.apply(this, args)
       const transaction = this.transaction
       request.addEventListener("success", () => transaction.abort())

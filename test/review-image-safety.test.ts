@@ -65,7 +65,7 @@ it("retries legacy generated-id collisions without overwriting either photo", as
   expect(await images.get(id)?.text()).toBe("new")
 })
 
-it("backs up healthy photos when a different stored photo cannot be read", async () => {
+it.each(["error", "abort"])("backs up healthy photos when another photo has a read %s", async failure => {
   const {exportImages} = await import("../lib/notebook/images")
   images.set("bad", new Blob(["bad"], {type: "image/png"}))
   images.set("good", new Blob(["good"], {type: "image/png"}))
@@ -74,9 +74,14 @@ it("backs up healthy photos when a different stored photo cannot be read", async
     error: Error | null = null
     onload?: () => void
     onerror?: () => void
+    onabort?: () => void
     readAsDataURL(blob: Blob) {
       void blob.text().then(text => {
-        if (text === "bad") {this.error = new Error("Read failed"); this.onerror?.()}
+        if (text === "bad") {
+          this.error = new Error("Read failed")
+          if (failure === "abort") this.onabort?.()
+          else this.onerror?.()
+        }
         else {this.result = `data:image/png;base64,${btoa(text)}`; this.onload?.()}
       })
     }
@@ -93,4 +98,20 @@ it("retains notebooks and reports images whose base64 padding is invalid", () =>
   expect(backup.images.bad).toBeUndefined()
   expect(backup.images.good.data).toBe("AA==")
   expect(backup.missingImages).toContain("bad")
+})
+
+it.each(["A", "AA=", "AAA==", "AAAA=", "A==="])("rejects non-decodable base64 %s", data => {
+  const backup = parseBackup(JSON.stringify({app: "mathpad", version: 1, notebooks: [], images: {bad: {type: "image/png", data}}}))!
+  expect(backup.images.bad).toBeUndefined()
+  expect(backup.missingImages).toEqual(["bad"])
+})
+
+it.each(["", "AA", "AAA", "AAAA", "AA==", "AAA="])("accepts decodable base64 %s", data => {
+  const backup = parseBackup(JSON.stringify({app: "mathpad", version: 1, notebooks: [], images: {good: {type: "image/png", data}}}))!
+  expect(backup.images.good.data).toBe(data)
+})
+
+it("preserves unavailable image ids listed in a backup", () => {
+  const backup = parseBackup(JSON.stringify({app: "mathpad", version: 1, notebooks: [], images: {}, missingImages: ["photo"]}))!
+  expect(backup.missingImages).toEqual(["photo"])
 })

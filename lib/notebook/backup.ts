@@ -38,6 +38,25 @@ function isBase64(data: string) {
   return remainder !== 1 && (padding === 0 || data.length % 4 === 0 && (padding === 1 && remainder === 3 || padding === 2 && remainder === 2))
 }
 
+/** Shared validation for regular and streamed backup imports. */
+export function backupNotebook(value: unknown, now = new Date().toISOString()): Notebook | null {
+  if (!isRecord(value) || !isString(value.id) || !value.id.trim() || !isString(value.text)) return null
+  return {
+    id: value.id,
+    title: isString(value.title) ? value.title : "Untitled",
+    text: value.text,
+    updatedAt: isString(value.updatedAt) && Number.isFinite(Date.parse(value.updatedAt)) ? new Date(value.updatedAt).toISOString() : now,
+  }
+}
+
+export function backupImage(id: string, value: unknown): BackupImage | null {
+  return imageId(id) && isRecord(value) && isString(value.data) && isString(value.type) &&
+    /^image\/[\w.+-]+$/.test(value.type) && isBase64(value.data)
+    ? {type: value.type, data: value.data} : null
+}
+
+export function isBackupImageId(id: string): boolean { return imageId(id) }
+
 /** Validate a backup file; anything malformed is rejected or dropped, never trusted. */
 export function parseBackup(text: string): BackupFile | null {
   let data: unknown
@@ -46,22 +65,17 @@ export function parseBackup(text: string): BackupFile | null {
   const notebooks: Notebook[] = []
   const now = new Date().toISOString()
   for (const n of data.notebooks) {
-    if (!isRecord(n) || !isString(n.id) || !n.id.trim() || !isString(n.text)) continue
-    notebooks.push({
-      id: n.id,
-      title: isString(n.title) ? n.title : "Untitled",
-      text: n.text,
-      updatedAt: isString(n.updatedAt) && Number.isFinite(Date.parse(n.updatedAt)) ? new Date(n.updatedAt).toISOString() : now,
-    })
+    const notebook = backupNotebook(n, now)
+    if (notebook) notebooks.push(notebook)
   }
   const images: Record<string, BackupImage> = Object.create(null)
   const missing = new Set<string>()
   if (Array.isArray(data.missingImages)) for (const id of data.missingImages) if (isString(id) && imageId(id)) missing.add(id)
   if (isRecord(data.images)) {
     for (const [id, img] of Object.entries(data.images)) {
-      if (imageId(id) && isRecord(img) && isString(img.data) && isString(img.type) && /^image\/[\w.+-]+$/.test(img.type) && isBase64(img.data)) {
-        images[id] = { type: img.type, data: img.data }
-      } else if (imageId(id)) missing.add(id)
+      const valid = backupImage(id, img)
+      if (valid) images[id] = valid
+      else if (imageId(id)) missing.add(id)
     }
   }
   return { app: "mathpad", version: 1, exportedAt: isString(data.exportedAt) ? data.exportedAt : "", notebooks, images,

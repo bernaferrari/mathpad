@@ -2,12 +2,25 @@ import {describe, expect, it} from "vitest"
 import {evaluateExpression} from "../lib/calculator"
 
 describe("math review regressions", () => {
-  it("rejects a small but genuine corner", () => {
-    expect(evaluateExpression("deriv(1e-9*abs(x),0)").type).toBe("error")
+  it.each(["deriv(1e-9*abs(x),0)", "deriv(1+1e-9*abs(x),0)", "deriv(1+1e-12*abs(x),0)"])("rejects a small but genuine corner: %s", source => {
+    expect(evaluateExpression(source).type).toBe("error")
   })
   it("never accepts a false small-amplitude derivative", () => {
     const result = evaluateExpression("deriv(1e-12*sin(1e6*x),0)")
     if (result.type !== "error") expect(result.value / 1e-6).toBeCloseTo(1, 5)
+  })
+  it("keeps valid derivatives at smooth stationary points", () => {
+    expect(evaluateExpression("deriv(cos,0)").value).toBeCloseTo(0, 9)
+    expect(evaluateExpression("deriv(1e-9*x^2,0)").value).toBeCloseTo(0, 15)
+    expect(evaluateExpression("deriv(x^5,0)").value).toBeCloseTo(0, 20)
+    const smallSlope = evaluateExpression("deriv(1e-20*x + x^5,0)")
+    expect(smallSlope.type).not.toBe("error")
+    expect(smallSlope.value / 1e-20).toBeCloseTo(1, 5)
+  })
+  it("keeps accurate integration when the result has a small scale", () => {
+    const result = evaluateExpression("integrate(1e-12*x^4,0,1)")
+    expect(result.type).not.toBe("error")
+    expect(result.value / 2e-13).toBeCloseTo(1, 8)
   })
   it.each(["integrate(cos(2*pi*95904*x),0,1)", "integrate(1e-12*cos(4000*x),0,1)"])("does not accept aliased quadrature: %s", source => {
     const result = evaluateExpression(source)
@@ -36,7 +49,15 @@ describe("math review regressions", () => {
     expect(result.type).not.toBe("error")
     expect(result.value).toBeCloseTo(-277.7777777778, 8)
   })
+  it("preserves ordinary payment and unit-aware summation behavior", () => {
+    expect(evaluateExpression("pmt(0.005,360,100000)").value).toBeCloseTo(-599.55052515275, 8)
+    const total = evaluateExpression("sum([1 km,500 m])")
+    expect(total.type).toBe("quantity")
+    expect(total.value.val).toBeCloseTo(1.5, 12)
+  })
   it("preserves small terms in a sum of large cancelling terms", () => {
     expect(evaluateExpression("sum([10000000000000000,1,-10000000000000000])").value).toBe(1)
+    expect(evaluateExpression("sum([1e308,1e308,-1e308])").value / 1e308).toBeCloseTo(1, 12)
+    expect(evaluateExpression("avg([1e308,1e308])").value / 1e308).toBeCloseTo(1, 12)
   })
 })

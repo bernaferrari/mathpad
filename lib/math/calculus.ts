@@ -11,6 +11,12 @@ export function derivative(f: RealFn, x: number): number {
   let h = 1e-3 * Math.max(1, Math.abs(x));
   let previous: number | undefined;
   let previousJump: number | undefined;
+  let previousNoise = 0;
+  let previousSideNoise = 0;
+  let persistentJump = false;
+  let previousExtrapolated: number | undefined;
+  let previousExtrapolatedNoise = 0;
+  let stableExtrapolated = 0;
   let stable = 0;
   for (let attempt = 0; attempt < 14; attempt++, h *= 0.37) {
     if (x + h === x || x - h === x) break;
@@ -19,17 +25,39 @@ export function derivative(f: RealFn, x: number): number {
     const left = (center - minus) / h, right = (plus - center) / h;
     const jump = Math.abs(left - right);
     const noise = 32 * Number.EPSILON * Math.max(Math.abs(center), Math.abs(plus), Math.abs(minus)) / h;
+    const sideNoise = noise / 8;
     const tolerance = Math.max(1e-7 * Math.max(Math.abs(d), Math.abs(previous ?? 0)), noise, Number.MIN_VALUE);
     // Agreement across unrelated step sizes and from both sides is required.
     // A smooth stationary point has shrinking one-sided differences; a corner
     // keeps the same jump at every scale, even when its amplitude is tiny.
-    const sidesAgree = jump <= Math.max(noise, 1e-4 * Math.max(Math.abs(left), Math.abs(right), Math.abs(d))) ||
-      previousJump !== undefined && jump < previousJump * 0.8;
+    if (previousJump === undefined && jump > Math.max(sideNoise, 1e-4 * Math.max(Math.abs(left), Math.abs(right), Math.abs(d))))
+      persistentJump = true;
+    if (previousJump !== undefined && jump > sideNoise && previousJump > previousSideNoise)
+      persistentJump = jump >= previousJump * 0.8;
+    const sidesAgree = !persistentJump && (jump <= Math.max(noise, 1e-4 * Math.max(Math.abs(left), Math.abs(right), Math.abs(d))) ||
+      previousJump !== undefined && jump < previousJump * 0.8);
     if (previous !== undefined && Math.abs(d - previous) <= tolerance && sidesAgree) stable++;
     else stable = 0;
     if (stable >= 2) return finite(d, "deriv");
+    if (previous !== undefined) {
+      // The five-point stencil has fourth-order truncation error. Compare
+      // independently extrapolated values so a smooth zero derivative need
+      // not be rejected just because the raw error shrinks toward zero.
+      const decay = 0.37 ** 4;
+      const extrapolated = (d - decay * previous) / (1 - decay);
+      const extrapolatedNoise = Math.max(noise, previousNoise, 64 * Number.EPSILON * Math.max(Math.abs(d), Math.abs(previous)));
+      const extrapolatedTolerance = Math.max(extrapolatedNoise, previousExtrapolatedNoise,
+        1e-7 * Math.max(Math.abs(extrapolated), Math.abs(previousExtrapolated ?? 0)), Number.MIN_VALUE);
+      if (previousExtrapolated !== undefined && sidesAgree && Math.abs(extrapolated - previousExtrapolated) <= extrapolatedTolerance) stableExtrapolated++;
+      else stableExtrapolated = 0;
+      if (stableExtrapolated >= 2) return Math.abs(extrapolated) <= extrapolatedNoise ? 0 : finite(extrapolated, "deriv");
+      previousExtrapolated = extrapolated;
+      previousExtrapolatedNoise = extrapolatedNoise;
+    }
     previous = d;
     previousJump = jump;
+    previousNoise = noise;
+    previousSideNoise = sideNoise;
   }
   throw new Error("deriv could not verify a derivative here — the function may have a corner, discontinuity, or oscillate too quickly");
 }

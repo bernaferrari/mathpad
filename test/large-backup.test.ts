@@ -1,0 +1,56 @@
+import {expect, it, vi} from "vitest"
+import {buildBackup, parseBackup} from "../lib/notebook/backup"
+import {backupBlob, streamBackup} from "../lib/notebook/large-backup"
+import {MAX_IMPORT_BYTES} from "../lib/math/limits"
+
+const savedImages: Record<string, {type: string; data: string}> = {}
+vi.mock("../lib/notebook/images", () => ({
+  exportImages: async (ids: Iterable<string>, missing: string[]) => {
+    const result: Record<string, {type: string; data: string}> = Object.create(null)
+    for (const id of ids) if (savedImages[id]) result[id] = savedImages[id]; else missing.push(id)
+    return result
+  },
+}))
+
+const notebook = {id: "one", title: "Notes", text: "# Ciência\n![pic](local:photo)", updatedAt: "2026-10-01T00:00:00.000Z"}
+
+it("builds compatible JSON one image at a time and preserves missing references", async () => {
+  savedImages.photo = {type: "image/png", data: "YQ=="}
+  const missing: string[] = []
+  const now = new Date("2026-10-26T00:00:00Z")
+  const blob = await backupBlob([notebook], ["photo", "missing"], missing, now)
+  expect(parseBackup(await blob.text())).toEqual(buildBackup([notebook], {photo: savedImages.photo}, now, ["missing"]))
+})
+
+it("streams a valid backup regardless of field order and restores images after validation", async () => {
+  const input = {images: {photo: {type: "image/png", data: "YQ=="}}, missingImages: ["gone"], notebooks: [notebook], version: 1, app: "mathpad"}
+  const restored: string[] = []
+  const result = await streamBackup(new Blob([JSON.stringify(input)]), async (id, image) => {restored.push(`${id}:${image.data}`)})
+  expect(restored).toEqual(["photo:YQ=="])
+  expect(result).toEqual({notebooks: [notebook], missingImages: ["gone"]})
+})
+
+it("never restores images from a truncated or foreign backup", async () => {
+  const visitor = vi.fn(async () => {})
+  for (const text of ['{"app":"mathpad","version":1,"notebooks":[],"images":{"photo":{"type":"image/png","data":"YQ=="}}', JSON.stringify({app: "other", version: 1, notebooks: [], images: {photo: {type: "image/png", data: "YQ=="}}})]) {
+    await expect(streamBackup(new Blob([text]), visitor)).rejects.toThrow()
+  }
+  expect(visitor).not.toHaveBeenCalled()
+})
+
+it("bounds a single oversized entry without restoring it", async () => {
+  const visitor = vi.fn(async () => {})
+  const text = JSON.stringify({app: "mathpad", version: 1, notebooks: [], images: {photo: {type: "image/png", data: "A".repeat(4096)}}})
+  await expect(streamBackup(new Blob([text]), visitor, 1024)).rejects.toThrow(/too large/)
+  expect(visitor).not.toHaveBeenCalled()
+})
+
+it("restores a previously exported backup larger than the old whole-file limit", async () => {
+  const data = "AAAA".repeat(4_200_000)
+  const blob = new Blob([JSON.stringify({app: "mathpad", version: 1, notebooks: [notebook], images: {a: {type: "image/png", data}, b: {type: "image/png", data}}})])
+  expect(blob.size).toBeGreaterThan(MAX_IMPORT_BYTES)
+  const sizes: number[] = []
+  const result = await streamBackup(blob, async (_id, image) => {sizes.push(image.data.length)})
+  expect(result.notebooks).toEqual([notebook])
+  expect(sizes).toEqual([data.length, data.length])
+}, 60_000)

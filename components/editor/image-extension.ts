@@ -93,6 +93,13 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
       button.textContent = `Load image from ${host}`
       button.title = "Images from the web load only when you ask — the site will see your visit"
       button.addEventListener("mousedown", (e) => e.preventDefault())
+      button.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault()
+          e.stopPropagation()
+          button.click()
+        }
+      })
       button.addEventListener("click", (e) => {
         e.stopPropagation()
         allowedImageHosts.add(host)
@@ -106,7 +113,7 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
   if (!editing) {
     figure.tabIndex = 0
     figure.setAttribute("role", "button")
-    figure.setAttribute("aria-label", `${image.alt || "Image"} — press Enter to edit`)
+    figure.setAttribute("aria-label", `${image.alt || "Image"} — press Enter or Space to edit`)
     figure.addEventListener("mousedown", (e) => {
       if ((e.target as HTMLElement).closest("button")) return
       e.preventDefault()
@@ -116,8 +123,11 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
       revealLine(view, lineIndexAt(view, figure))
     })
     figure.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
+      // Let the nested remote-image button receive its own keyboard activation.
+      if ((e.target as HTMLElement).closest("button")) return
+      if (e.key === "Enter" || e.key === " ") {
         e.preventDefault()
+        e.stopPropagation()
         revealLine(view, lineIndexAt(view, figure))
       }
     })
@@ -159,7 +169,9 @@ export function prepareImageInsertion(view: EditorView, atPos?: number): ImageIn
     const inside = $pos.nodeAfter ? position + 1 : position - 1
     $pos = doc.resolve(Math.max(1, Math.min(inside, doc.content.size - 1)))
   }
-  view.dispatch(view.state.tr.setMeta(imagePluginKey, {anchor: {id, pos: $pos.start(1)}} satisfies ImageMeta))
+  // Track the paragraph boundary, not its first character: deleting that
+  // character must not be mistaken for deleting the whole paragraph.
+  view.dispatch(view.state.tr.setMeta(imagePluginKey, {anchor: {id, pos: $pos.before(1)}} satisfies ImageMeta))
   let pending = true
   const cancel = () => {
     if (!pending) return
@@ -183,9 +195,10 @@ export function prepareImageInsertion(view: EditorView, atPos?: number): ImageIn
       const anchor = imagePluginKey.getState(state)?.get(id)
       if (anchor == null) throw new Error("The insertion line was removed. Choose the image again at the new location.")
       const resolved = state.doc.resolve(anchor)
-      if (resolved.depth < 1) throw new Error("The insertion line was removed. Choose the image again at the new location.")
+      const paragraph = resolved.depth === 0 ? resolved.nodeAfter : null
+      if (!paragraph || paragraph.type !== state.schema.nodes.paragraph) throw new Error("The insertion line was removed. Choose the image again at the new location.")
       const nodes = lines.map(line => state.schema.nodes.paragraph.create(null, state.schema.text(line)))
-      view.dispatch(state.tr.insert(resolved.after(1), nodes))
+      view.dispatch(state.tr.insert(anchor + paragraph.nodeSize, nodes))
       return view.state.doc !== state.doc
     } catch (error) {
       toast.error("Couldn't add the image", { description: error instanceof Error ? error.message : "Allow browser storage and retry." })
