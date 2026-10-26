@@ -2,7 +2,7 @@ import { toast } from "sonner"
 import { Extension } from "@tiptap/core"
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
-import { allowedImageHosts, imageURL, saveImageFile } from "@/lib/notebook/images"
+import { allowedImageHosts, acquireImageURL, saveImageFile } from "@/lib/notebook/images"
 import { parseImageLine, type ImageLine } from "@/lib/notebook/lines"
 
 /*
@@ -16,6 +16,7 @@ import { parseImageLine, type ImageLine } from "@/lib/notebook/lines"
 
 export const imagePluginKey = new PluginKey("mathpad-image")
 const refreshMeta = { refresh: true }
+const cleanups = new WeakMap<Node, () => void>()
 
 function lineIndexAt(view: EditorView, el: HTMLElement): number {
   const pos = Math.min(view.posAtDOM(el, 0), view.state.doc.content.size)
@@ -62,8 +63,12 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
   }
 
   if (image.kind === "local") {
+    let active = true
+    const lease = acquireImageURL(image.src.slice("local:".length))
+    cleanups.set(figure, () => { active = false; lease.release() })
     frame.classList.add("np-image-loading")
-    void imageURL(image.src.slice("local:".length)).then((url) => {
+    void lease.url.then((url) => {
+      if (!active) return
       frame.classList.remove("np-image-loading")
       if (url) showImage(url)
       else {
@@ -71,6 +76,7 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
         frame.classList.add("np-image-missing")
       }
     }).catch(() => {
+      if (!active) return
       frame.classList.remove("np-image-loading")
       frame.classList.add("np-image-missing")
       frame.textContent = "Image storage couldn't be opened. Allow storage for this site and retry."
@@ -129,8 +135,8 @@ function build(state: EditorState): DecorationSet {
     decorations.push(Decoration.node(pos, end, { class: editing ? "np-image-source" : "np-image-hidden" }))
     decorations.push(
       editing
-        ? Decoration.widget(end, (v) => figureEl(v, image, true), { side: -1, key, ignoreSelection: true })
-        : Decoration.widget(pos, (v) => figureEl(v, image, false), { side: -1, key, ignoreSelection: true }),
+        ? Decoration.widget(end, (v) => figureEl(v, image, true), { side: -1, key, ignoreSelection: true, destroy: node => cleanups.get(node)?.() })
+        : Decoration.widget(pos, (v) => figureEl(v, image, false), { side: -1, key, ignoreSelection: true, destroy: node => cleanups.get(node)?.() }),
     )
   })
   return DecorationSet.create(state.doc, decorations)

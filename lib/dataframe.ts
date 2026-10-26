@@ -47,7 +47,7 @@ export class DataFrame {
     return new DataFrame(
       this.data.map((row) => {
         const newRow: any = Object.create(null);
-        cols.forEach((c) => (newRow[c] = row[c]));
+        cols.forEach((c) => (newRow[c] = row[c] ?? null));
         return newRow;
       }), cols,
     );
@@ -71,7 +71,7 @@ export class DataFrame {
     this.requireColumn(col);
     const groups = new Map<unknown, any[]>();
     this.data.forEach((row) => {
-      const key = row[col];
+      const key = row[col] ?? null;
       if (key !== null && !["string", "number", "boolean"].includes(typeof key))
         throw new Error("Group keys must be text, numbers, booleans or null");
       const rows = groups.get(key) ?? [];
@@ -134,10 +134,10 @@ export class GroupedDataFrame {
       for (const [col, op] of Object.entries(aggregations)) {
         const vals = numericValues(rows.map((r) => r[col]));
         if (op === "sum") res[`${col}_sum`] = ss.sum(vals);
-        else if (op === "mean") res[`${col}_mean`] = ss.mean(vals);
+        else if (op === "mean") res[`${col}_mean`] = vals.length ? ss.mean(vals) : null;
         else if (op === "count") res[`${col}_count`] = rows.length;
-        else if (op === "min") res[`${col}_min`] = ss.min(vals);
-        else if (op === "max") res[`${col}_max`] = ss.max(vals);
+        else if (op === "min") res[`${col}_min`] = vals.length ? ss.min(vals) : null;
+        else if (op === "max") res[`${col}_max`] = vals.length ? ss.max(vals) : null;
       }
       results.push(res);
     }

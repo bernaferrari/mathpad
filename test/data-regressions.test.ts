@@ -1,8 +1,8 @@
 import { expect, it } from "vitest"
 import { evaluateExpression } from "../lib/calculator"
 
-function value(source: string) {
-  const result = evaluateExpression(source)
+function value(source: string, variables = {}) {
+  const result = evaluateExpression(source, variables)
   expect(result.type, String(result.value)).not.toBe("error")
   return result.value
 }
@@ -73,6 +73,18 @@ it("does not merge numeric and string grouping keys", () => {
 it("summarizes a numeric column whose first cell is missing", () => {
   const result = evaluateExpression('dataframe(rows).describe()', {rows: [{x: null}, {x: 10}, {x: 20}]})
   expect(result.value.x.mean).toBe(15)
+})
+it("preserves missing cells when selecting columns from sparse records", () => {
+  expect(value('dataframe([{x: 1}, {y: 2}]).select(["x"])').data).toEqual([{x: 1}, {x: null}])
+})
+it("groups missing keys together with null keys", () => {
+  expect(value('dataframe(rows).groupBy("key").agg({x: "sum"})', {rows: [{key: 1, x: 2}, {x: 3}, {key: null, x: 4}]}).data)
+    .toEqual([{group: 1, x_sum: 2}, {group: null, x_sum: 7}])
+})
+it("keeps all-missing numeric groups without inventing a mean or extremum", () => {
+  for (const op of ["mean", "min", "max"])
+    expect(value(`dataframe([["kind", "x"], ["a", ""]]).groupBy("kind").agg({x: "${op}"})`).data)
+      .toEqual([{group: "a", [`x_${op}`]: null}])
 })
 it.each(['sort("missing")', 'groupBy("missing")', 'col("missing")', 'select(["missing"])'])("reports unknown column in %s", (operation) => {
   expect(evaluateExpression(`dataframe([["x"], [1]]).${operation}`).type).toBe("error")

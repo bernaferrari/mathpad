@@ -52,6 +52,21 @@ test("functions get a mini graph that opens the full graph", async ({ page }) =>
   await expect(page.getByRole("img", { name: "Graph of f" })).toBeVisible()
 })
 
+test("large function values produce finite mini and full graph coordinates", async ({page}) => {
+  await blankNotebook(page)
+  await page.keyboard.type("huge(x) = 1e308 * sin(x)")
+  await page.keyboard.press("Escape")
+  const spark = line(page, 0).getByRole("button", {name: "Open the graph of huge"})
+  await expect(spark).toBeVisible()
+  expect(await spark.locator("path").getAttribute("d")).not.toMatch(/NaN|Infinity/)
+  await spark.click()
+  const graph = page.getByRole("img", {name: "Graph of huge"})
+  await expect(graph.locator("path")).toHaveCount(1)
+  const path = await graph.locator("path").getAttribute("d")
+  expect(path).toMatch(/^M/)
+  expect(path).not.toMatch(/NaN|Infinity/)
+})
+
 test.describe("accessibility (axe)", () => {
   for (const [name, url] of [
     ["landing", "/"],

@@ -57,17 +57,39 @@ export function hasImage(id: string): Promise<boolean> {
   return tx("readonly", (s) => s.count(id)).then((n) => n > 0)
 }
 
-const urls = new Map<string, string>()
+interface ImageURL {
+  users: number
+  url: string | null
+  promise: Promise<string | null>
+}
+const urls = new Map<string, ImageURL>()
 
-/** An object URL for a stored image, or null if it isn't on this device. */
-export async function imageURL(id: string): Promise<string | null> {
-  const hit = urls.get(id)
-  if (hit) return hit
-  const blob = await getImage(id)
-  if (!blob) return null
-  const url = URL.createObjectURL(blob)
-  urls.set(id, url)
-  return url
+/** A shared object URL leased to a widget. Release even if loading is still pending. */
+export function acquireImageURL(id: string): {url: Promise<string | null>; release: () => void} {
+  let entry = urls.get(id)
+  if (!entry) {
+    const created: ImageURL = {users: 0, url: null, promise: Promise.resolve(null)}
+    created.promise = getImage(id).then(blob => {
+      if (!blob || created.users === 0) return null
+      created.url = URL.createObjectURL(blob)
+      return created.url
+    }).catch(error => {
+      if (urls.get(id) === created) urls.delete(id)
+      throw error
+    })
+    urls.set(id, created)
+    entry = created
+  }
+  entry.users++
+  const held = entry
+  let released = false
+  return {url: held.promise, release() {
+    if (released) return
+    released = true
+    if (--held.users > 0) return
+    if (urls.get(id) === held) urls.delete(id)
+    if (held.url) URL.revokeObjectURL(held.url)
+  }}
 }
 
 function newImageId() {

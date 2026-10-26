@@ -5,7 +5,8 @@ import { Minus, Plus, RotateCcw } from "lucide-react"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { MathWorkerClient } from "@/lib/math/worker-client"
 import type { GraphRequest } from "@/lib/math/notebook.worker"
-import { cleanNumber, formatNumber } from "@/lib/notebook/format"
+import { formatNumber } from "@/lib/notebook/format"
+import { graphBounds, graphPosition } from "@/lib/notebook/graph-scale"
 import { IconButton } from "./icon-button"
 
 const W = 320
@@ -19,17 +20,23 @@ interface Series {
   points: (number | null)[]
 }
 
-function niceStep(span: number) {
-  const raw = span / 6
+function niceStep(raw: number) {
   const mag = 10 ** Math.floor(Math.log10(raw))
   const n = raw / mag
   return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * mag
 }
 
 function ticks(min: number, max: number) {
-  const step = niceStep(max - min)
+  const step = niceStep(max / 6 - min / 6)
   const out: number[] = []
-  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(cleanNumber(v))
+  if (!Number.isFinite(step) || step <= 0) return out
+  const first = Math.ceil(min / step) * step
+  // Bound rendering even when adding a step cannot advance a large offset.
+  for (let i = 0; i < 20; i++) {
+    const value = first + i * step
+    if (!Number.isFinite(value) || value > max || value === out.at(-1)) break
+    out.push(value)
+  }
   return out
 }
 
@@ -79,18 +86,11 @@ export function FunctionGraph({
   const [yMin, yMax] = useMemo(() => {
     const ys = series.flatMap((s) => s.points.filter((p): p is number => p !== null)).sort((a, b) => a - b)
     if (ys.length === 0) return [-halfSpan * 0.75, halfSpan * 0.75]
-    let lo = ys[Math.floor(ys.length * 0.03)]
-    let hi = ys[Math.ceil(ys.length * 0.97) - 1]
-    if (hi - lo < 1e-9) {
-      lo -= 1
-      hi += 1
-    }
-    const pad = (hi - lo) * 0.12
-    return [Math.min(lo - pad, 0), Math.max(hi + pad, 0)]
+    return graphBounds(ys[Math.floor(ys.length * 0.03)], ys[Math.ceil(ys.length * 0.97) - 1])
   }, [series, halfSpan])
 
   const sx = (x: number) => ((x - xMin) / (xMax - xMin)) * W
-  const sy = (y: number) => H - ((y - yMin) / (yMax - yMin)) * H
+  const sy = (y: number) => H - graphPosition(y, yMin, yMax) * H
 
   const paths = series.map((s) => {
     let d = ""
@@ -152,6 +152,8 @@ export function FunctionGraph({
             }
           }}
           onPointerUp={() => (drag.current = null)}
+          onPointerCancel={() => (drag.current = null)}
+          onLostPointerCapture={() => (drag.current = null)}
           onPointerLeave={() => setHoverX(null)}
         >
           {ticks(xMin, xMax).map((t) => (

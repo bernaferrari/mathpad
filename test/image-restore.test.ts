@@ -23,7 +23,31 @@ beforeEach(() => {
     },
   })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+it("shares one image URL and releases it only after the last widget is removed", async () => {
+  const {acquireImageURL} = await import("../lib/notebook/images")
+  saved.set("photo", new Blob(["image"], {type: "image/png"}))
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:shared")
+  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+  const first = acquireImageURL("photo"), second = acquireImageURL("photo")
+  expect(await Promise.all([first.url, second.url])).toEqual(["blob:shared", "blob:shared"])
+  expect(create).toHaveBeenCalledOnce()
+  first.release()
+  first.release()
+  expect(revoke).not.toHaveBeenCalled()
+  second.release()
+  expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:shared")
+})
+it("does not create an image URL after its widget was removed during loading", async () => {
+  const {acquireImageURL} = await import("../lib/notebook/images")
+  saved.set("photo", new Blob(["image"], {type: "image/png"}))
+  const create = vi.spyOn(URL, "createObjectURL")
+  const lease = acquireImageURL("photo")
+  lease.release()
+  expect(await lease.url).toBeNull()
+  expect(create).not.toHaveBeenCalled()
+})
 
 it("keeps both photos on an id collision and reuses the restored id next time", async () => {
   const { importImages } = await import("../lib/notebook/images")

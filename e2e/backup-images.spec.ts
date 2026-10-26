@@ -27,6 +27,19 @@ test("add a photo: stored on the device, shown in place, editable as a line", as
   await expect(page.locator(".np-paper > p", { hasText: "![triangle](local:" })).toBeVisible()
 })
 
+test("leaving a notebook releases its image object URL", async ({page}) => {
+  await blankNotebook(page)
+  await page.evaluate(() => {
+    const revoke = URL.revokeObjectURL.bind(URL)
+    ;(window as any).revokedPhotos = []
+    URL.revokeObjectURL = url => { (window as any).revokedPhotos.push(url); revoke(url) }
+  })
+  await addImage(page)
+  const url = await page.locator(".np-image img").getAttribute("src")
+  await page.getByRole("button", {name: "New notebook", exact: true}).click()
+  await expect.poll(() => page.evaluate(url => (window as any).revokedPhotos.includes(url), url)).toBe(true)
+})
+
 test("back up, then restore everything — images included — in a fresh browser", async ({ page, browser }) => {
   await blankNotebook(page)
   await page.keyboard.type("# Physics lab")

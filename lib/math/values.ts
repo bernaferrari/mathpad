@@ -21,6 +21,12 @@ export function assertFiniteValue(value: unknown, allowInfinity = false): void {
       if (tagged.__custom_type === "quantity" && (typeof tagged.val !== "number" || typeof tagged.unit !== "string")) throw new Error("A quantity needs a numeric value and a unit")
       if (tagged.__custom_type === "complex" && (typeof tagged.re !== "number" || typeof tagged.im !== "number")) throw new Error("A complex number needs numeric real and imaginary parts")
       const total = {entries: 1, characters: 0}
+      if (!Array.isArray(v) && !(v instanceof Map)) {
+        for (const key of Object.keys(v)) {
+          total.characters += key.length
+          if (total.characters > MAX_VALUE_CHARACTERS) throw new Error("The result text is too large")
+        }
+      }
       // Grouped dataframes keep their rows in Maps; Object.values(Map) is empty.
       const children = v instanceof Map ? mapChildren(v) : Object.values(v)
       for (const child of children) {

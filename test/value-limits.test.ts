@@ -25,6 +25,10 @@ it("validates Map keys and values, including grouped dataframe data", () => {
   cyclic.set("self", cyclic)
   expect(() => assertFiniteValue(cyclic)).toThrow(/Cyclic/)
 })
+it("counts repeated property names in expanded values before JSON serialization", () => {
+  const row = {["column".repeat(20_000)]: 1}
+  expect(() => assertFiniteValue(Array(10).fill(row))).toThrow(/too large/)
+})
 
 it("bounds recursive builtin arguments before mapping them", () => {
   const unused = (): never => {throw new Error("Unexpected runtime call")}
