@@ -1,10 +1,8 @@
 import { Extension } from "@tiptap/core"
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
-import { evaluateExpression } from "@/lib/calculator"
 import { findFences, interpolate, type Fence } from "@/lib/notebook/diagrams"
 import { friendlyError } from "@/lib/notebook/format"
-import { delocalize } from "@/lib/notebook/locale"
 import { docLines, mathPluginKey } from "./math-extension"
 
 /*
@@ -150,7 +148,7 @@ function firstSourceLine(view: EditorView, el: HTMLElement): number {
 
 function findLineStart(view: EditorView, lineIndex: number): number | null {
   let found: number | null = null
-  view.state.doc.forEach((node, offset, index) => {
+  view.state.doc.forEach((_node, offset, index) => {
     if (index === lineIndex) found = offset + 1
   })
   return found
@@ -162,7 +160,7 @@ function build(state: EditorState): DecorationSet {
   if (fences.length === 0) return DecorationSet.empty
 
   const starts: number[] = []
-  state.doc.forEach((node, offset) => starts.push(offset))
+  state.doc.forEach((_node, offset) => starts.push(offset))
   const lineEnd = (i: number) => starts[i] + state.doc.child(i).nodeSize
 
   const math = mathPluginKey.getState(state)
@@ -173,11 +171,8 @@ function build(state: EditorState): DecorationSet {
     const from = starts[fence.start]
     const to = lineEnd(fence.end)
     const editing = caret >= from && caret <= to - 1
-    const scope = (math?.cache?.varSnapshots[fence.start - 1] ?? {}) as Record<string, unknown>
-    const { source, problems } = interpolate(fence.source, (expr) => {
-      const r = evaluateExpression(delocalize(expr), scope as any, false, math?.functions)
-      return r.type === "error" ? { error: String(r.value) } : { value: r.value }
-    })
+    const {source, problems} = math?.evaluation?.diagrams?.[fence.start] ??
+      interpolate(fence.source, () => ({error: "Calculating…"}))
 
     for (let i = fence.start; i <= fence.end; i++) {
       const isFence = i === fence.start || (i === fence.end && fence.closed)
@@ -186,7 +181,7 @@ function build(state: EditorState): DecorationSet {
     }
 
     const widget = (v: EditorView) => diagramEl(v, source, problems, editing || !fence.closed ? { line: fence.start } : null)
-    const key = `d:${editing || !fence.closed ? "edit" : "view"}:${source}:${problems.map((p) => p.expr).join(",")}`
+    const key = `d:${editing || !fence.closed ? "edit" : "view"}:${source}:${problems.map((p) => `${p.expr}:${p.message}`).join(",")}`
     decorations.push(
       editing || !fence.closed
         ? // After the fence, between lines — inside the dimmed ``` line it would fade too.

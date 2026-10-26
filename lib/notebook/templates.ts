@@ -16,27 +16,19 @@ export const WELCOME: Template = {
   id: "welcome",
   title: "Start here",
   subject: "Basics",
-  description: "Variables, answers, functions and units in one minute",
+  description: "Calculate a total, change a value, and see the work",
   emoji: "👋",
   text: `# Welcome to MathPad
-// Write math like you would on paper. End a line with => to see the answer.
+// A notebook that calculates as you write. End a calculation with => for an answer.
 
-price = 12.50
+price = 12.50 usd
 qty = 4
 total = price * qty =>
 
-// Drag any underlined number left or right and watch the answers change.
-
-scores = [88, 92, 79, 95]
-mean(scores) =>
-
-f(x) = x^2 + 1
-f(5) =>
-
-5 km in miles =>
-20% of 150 =>
-
-// Press ⌘K for commands. Open the cheatsheet for everything MathPad knows.`,
+// Try it: change qty to 5. The total updates to 62.50 USD.
+// Select the highlighted answer to see how it was calculated.
+// Name a value with =, then reuse it on the lines below.
+// Use // for notes and # for headings. Open Examples when you're ready for more.`,
 }
 
 export const TEMPLATES: Template[] = [

@@ -1,0 +1,61 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { remapNotebookImages } from "../lib/notebook/backup"
+
+let saved: Map<string, Blob>
+beforeEach(() => {
+  vi.resetModules()
+  saved = new Map()
+  vi.stubGlobal("indexedDB", {
+    open() {
+      const request: any = {}
+      request.result = {
+        transaction() {
+          const transaction: any = {objectStore: () => ({
+            get: (id: string) => ({result: saved.get(id)}),
+            put: (blob: Blob, id: string) => { saved.set(id, blob); return {result: id} },
+          })}
+          setTimeout(() => transaction.oncomplete(), 0)
+          return transaction
+        },
+      }
+      queueMicrotask(() => request.onsuccess())
+      return request
+    },
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+it("keeps both photos on an id collision and reuses the restored id next time", async () => {
+  const { importImages } = await import("../lib/notebook/images")
+  saved.set("photo", new Blob(["original"], {type: "image/png"}))
+  const incoming = {photo: {type: "image/png", data: btoa("different")}}
+  const first = await importImages(incoming)
+  const id = first.ids.get("photo")!
+  expect(id).not.toBe("photo")
+  expect(first.added).toBe(1)
+  expect(await saved.get("photo")!.text()).toBe("original")
+  expect(await saved.get(id)!.text()).toBe("different")
+  const again = await importImages(incoming)
+  expect(again.added).toBe(0)
+  expect(again.ids.get("photo")).toBe(id)
+  const notebooks = [{id: "n", title: "Photo", text: "![photo](local:photo)\n// local:photo", updatedAt: new Date().toISOString()}]
+  expect(remapNotebookImages(notebooks, first.ids)[0].text).toBe(`![photo](local:${id})\n// local:photo`)
+})
+it("does not copy a photo whose bytes already match", async () => {
+  const { importImages } = await import("../lib/notebook/images")
+  saved.set("photo", new Blob(["same"], {type: "image/png"}))
+  const result = await importImages({photo: {type: "image/png", data: btoa("same")}})
+  expect(result.added).toBe(0)
+  expect(result.ids.get("photo")).toBe("photo")
+})
+it("exports available images and lists missing images without blocking text backups", async () => {
+  const { exportImages } = await import("../lib/notebook/images")
+  const missing: string[] = []
+  expect(await exportImages(["missing"], missing)).toEqual({})
+  expect(missing).toEqual(["missing"])
+})
+
+it("remaps the image source when its caption also mentions the old id", () => {
+  const notebook = {id: "n", title: "Photo", text: "![local:photo](local:photo)", updatedAt: new Date().toISOString()}
+  expect(remapNotebookImages([notebook], new Map([["photo", "new-photo"]]))[0].text).toBe("![local:photo](local:new-photo)")
+})

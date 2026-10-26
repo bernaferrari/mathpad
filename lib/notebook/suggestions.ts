@@ -79,7 +79,7 @@ export const CATALOG: Suggestion[] = [
   fn("len", "How many items in a list", "len([5, 6, 7])", ["count", "length", "size"]),
   fn("sort", "Sort a list, smallest first", "sort([3, 1, 2])", ["order"]),
   // Algebra & calculus
-  fn("solve", "Solve an equation for x", 'solve("2x + 3 = 11")', ["equation", "roots", "find x"]),
+  fn("solve", "Solve an equation for x", 'solve("2x + 3 = 11", "x")', ["equation", "roots", "find x"]),
   fn("deriv", "Slope of a function at a point: deriv(f, x)", "deriv(sin, 0)", ["derivative", "slope", "rate"]),
   fn("integrate", "Area under a function: integrate(f, a, b)", "integrate(sin, 0, pi)", ["integral", "area under"]),
   fn("det", "Determinant of a square matrix", "det([[1, 2], [3, 4]])", ["determinant", "matrix"]),

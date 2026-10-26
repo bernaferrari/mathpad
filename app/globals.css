@@ -71,8 +71,8 @@
   --grid: oklch(0.8 0.05 240 / 5%);
   --ink: oklch(0.9 0.02 250);
   --ink-soft: oklch(0.68 0.02 260);
-  --highlight: oklch(0.42 0.09 105);
-  --highlight-ink: oklch(0.95 0.08 105);
+  --highlight: oklch(0.79 0.10 88);
+  --highlight-ink: oklch(0.23 0.025 80);
   --var-ink: oklch(0.8 0.11 262);
   --fn-ink: oklch(0.8 0.11 320);
   --num-ink: oklch(0.82 0.1 230);
@@ -236,7 +236,7 @@
   text-decoration: underline dotted;
   text-decoration-color: color-mix(in oklch, var(--num-ink) 45%, transparent);
   text-underline-offset: 5px;
-  touch-action: none;
+  touch-action: pan-y;
   /* Bigger hit target without shifting text */
   padding: 4px 3px;
   margin: -4px -3px;
@@ -267,6 +267,8 @@ button.np-answer {
   cursor: pointer;
 }
 .np-answer-value {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-weight: 650;
   color: var(--highlight-ink);
   padding: 2px 8px;
@@ -361,6 +363,7 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   display: grid;
   grid-template-columns: auto auto 1fr;
   column-gap: 10px;
+  white-space: normal;
   margin: 0 0 4px 18px;
   padding: 4px 0 4px 14px;
   border-left: 2px solid var(--highlight);
@@ -369,6 +372,11 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   color: var(--ink-soft);
   user-select: text;
   animation: np-unfold 180ms var(--ease-out);
+}
+/* A block work widget replaces the editor’s trailing caret line. */
+.np-editor .np-paper p:has(> .np-work) > br.ProseMirror-trailingBreak,
+.np-editor .np-paper p:has(> .np-work) > img.ProseMirror-separator {
+  display: none !important;
 }
 .np-work-row {
   display: contents;
@@ -809,4 +817,14 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   .np-work {
     animation: none;
   }
+}
+
+/* Touch controls keep their visual hierarchy while exposing usable hit areas. */
+@media (pointer: coarse) {
+  [data-slot="button"], button.press, a.press, [role="menuitem"], [role="menuitemradio"], [role="tab"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  button.np-answer { min-height: 44px; }
+  .np-suggest [role="option"] { min-height: 44px; }
 }

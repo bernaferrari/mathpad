@@ -18,10 +18,11 @@ export interface BackupFile {
   exportedAt: string
   notebooks: Notebook[]
   images: Record<string, BackupImage>
+  missingImages?: string[]
 }
 
-export function buildBackup(notebooks: Notebook[], images: Record<string, BackupImage>, now = new Date()): BackupFile {
-  return { app: "mathpad", version: 1, exportedAt: now.toISOString(), notebooks, images }
+export function buildBackup(notebooks: Notebook[], images: Record<string, BackupImage>, now = new Date(), missingImages: string[] = []): BackupFile {
+  return { app: "mathpad", version: 1, exportedAt: now.toISOString(), notebooks, images, ...(missingImages.length ? {missingImages} : {}) }
 }
 
 const isString = (v: unknown): v is string => typeof v === "string"
@@ -80,7 +81,8 @@ export function planImport(existing: Notebook[], incoming: Notebook[], newId: ()
     if (!here) {
       plan.add.push(nb)
       byId.set(nb.id, nb)
-    } else if (here.text === nb.text) {
+    } else if (here.text === nb.text || [...byId.values()].some((saved) => saved.text === nb.text && saved.title === nb.title)) {
+      // A previous conflict import may already have kept this exact revision as a copy.
       plan.skipped++
     } else {
       const copy = { ...nb, id: freshId() }
@@ -114,4 +116,17 @@ export function referencedImageIds(notebooks: { text: string }[]): Set<string> {
 /** "mathpad-backup-2026-10-24.json" */
 export function backupFileName(now = new Date()) {
   return `mathpad-backup-${now.toISOString().slice(0, 10)}.json`
+}
+
+/** Rewrite complete local-image lines after resolving image id collisions. */
+export function remapNotebookImages(notebooks: Notebook[], ids: Map<string, string>): Notebook[] {
+  return notebooks.map((nb) => ({ ...nb, text: nb.text.split("\n").map((line) => {
+    const image = parseImageLine(line)
+    if (image?.kind !== "local") return line
+    const oldId = image.src.slice(6)
+    const newId = ids.get(oldId)
+    if (!newId || newId === oldId) return line
+    const at = line.lastIndexOf(`local:${oldId}`)
+    return line.slice(0, at) + `local:${newId}` + line.slice(at + oldId.length + 6)
+  }).join("\n") }))
 }

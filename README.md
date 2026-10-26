@@ -25,9 +25,10 @@ three rules:
 2. **Answers show their work.** Every answer unfolds into the formula, the
    formula with the numbers plugged in, and the result. Printing a notebook
    prints the working, so it can be handed in.
-3. **Never confidently wrong.** If MathPad isn't sure, it says so — kindly, with
-   a hint (`“accel” isn’t defined yet — give it a value on a line above`).
-   Units are checked; `5 km + 3 kg` is an error, not a number.
+3. **Make errors understandable.** Unsupported operations and undefined names
+   give a useful explanation (`“accel” isn’t defined yet — give it a value on a
+   line above`). Units are checked; `5 km + 3 kg` reports an error. Numerical
+   approximations and supported limits are explained in Examples → Limits and accuracy.
 
 And one habit it encourages: **ask “what if?”** Drag any number and watch every
 answer that depends on it move.
@@ -48,15 +49,19 @@ answer that depends on it move.
 - `solve("2x + 3 = 11")` shows the algebra step by step (subtract 3,
   divide by 2…; quadratics via the discriminant), plus derivatives and integrals
 - Typos get "Did you mean speed?" with a one-click fix
-- Every `f(x) = …` line draws a mini graph of its shape
+- One-input notebook functions get a mini graph when their sampled values can be plotted
 - Diagrams: ```` ```mermaid ```` blocks render as themed SVG (flowcharts, pies,
   sequence, timelines… everything Mermaid 12 supports), and `${rent}` puts a
   live value in — drag the number and the chart redraws
 - Click an answer for step-by-step working (typeset: x², √) — copy it as
   LaTeX for a lab report, or print with all work shown
-- Graph any function you define
+- Explore graphs of one-input functions you define
 - Starter notebooks for physics, statistics, algebra, geometry, chemistry, money
-- Cheatsheet with one-click examples
+- A one-click first calculation and a short, editable welcome notebook
+- Searchable Examples by task (discount, average, convert), with one-click
+  insertion that preserves existing names, suggestions using your own values,
+  and advanced topics collapsed
+- In-app syntax, numerical limits, and browser-storage help
 - Share a notebook as a link — the whole notebook lives in the URL fragment,
   so nothing is uploaded
 - Images: paste, drop or snap a photo (the camera on phones); stored on the
@@ -69,7 +74,10 @@ answer that depends on it move.
 - Works on phones (with a math key row), dark mode, offline, and stays in
   sync across open tabs; no accessibility violations (axe-checked)
 
-See [docs/LANGUAGE.md](./docs/LANGUAGE.md) for everything MathPad understands.
+See [docs/LANGUAGE.md](./docs/LANGUAGE.md) for syntax and supported operations.
+The [usability study](./docs/USABILITY-TEST.md) includes tasks, scoring, and
+an observation worksheet. Agent walkthroughs are recorded separately from
+human participant evidence.
 
 ## Develop
 
@@ -84,8 +92,8 @@ pnpm build
 
 | Path | What lives there |
 |---|---|
-| `lib/calculator.ts` | Expression evaluation, units, functions |
-| `lib/math/` | Syntax parser and complete-result validation |
+| `lib/calculator.ts` | Stable compatibility entry point |
+| `lib/math/` | Typed syntax and evaluation, built-ins, units/arithmetic, calculus, solver, budgets and worker transport |
 | `lib/math-engine.ts` | Evaluates a notebook line by line (incremental) |
 | `lib/notebook/` | Formatting, show-your-work, storage, sharing, templates, cheatsheet |
 | `components/editor/` | TipTap editor and the decorations that draw answers |
@@ -101,13 +109,28 @@ the worst bug MathPad can have.
 
 The notebook engine also has cache-equivalence tests: editing a document with
 cached results must produce the same answers and errors as evaluating it fresh.
-Function definitions are hoisted, so changing or removing one invalidates earlier
-calls too. Failed assignments invalidate the variable until it is defined again.
+Variables and functions run top to bottom. A redefinition affects only later
+lines; calls above a function definition report an undefined function. Failed assignments invalidate the variable until it is defined again.
 
 Storage errors are recoverable: failed autosaves retain the latest draft in the
 open tab, prevent switching away, and offer retry and download actions. Backups
 include that draft even when browser storage is full. Damaged saved data is never
 replaced with an empty library; its original contents can be downloaded for recovery.
+Concurrent tab edits retain separate versioned heads; superseded text is reclaimed
+after its successor is durable. Existing journals remain readable and their old
+full-text copies are stripped during migration. Opening a tab never deletes empty notebooks. Backups always preserve
+notebook text and available photos, and list any unavailable image IDs.
+
+Notebook calculations and graph samples run in Web Workers with shared operation
+and time budgets. Obsolete work is cancelled; a worker that exceeds its deadline
+is terminated. Matrix constructors reject oversized allocations before creating them.
+Parser depth/token limits, bounded list flattening, result/display budgets, and
+file-size caps reject oversized work before expensive allocation or transfer.
+Exports wait for a calculation matching the current text and number grammar;
+backup snapshots synchronously include a pending draft even on the first failed save.
+The landing demo loads its editor only when the visitor chooses to try it.
+CI runs typecheck, unit tests, and production-build browser tests, including
+Chrome, Android Chrome emulation and iPhone WebKit emulation.
 
 The Flutter experiment is kept separately at
 `~/Downloads/tiptap-editor-with-expressions/mathpad_mobile`. It retains its

@@ -43,7 +43,12 @@ export function parseImageLine(text: string): ImageLine | null {
   if (!m) return null
   const [, alt, src] = m
   if (/^local:[\w-]+$/.test(src)) return { alt, src, kind: "local" }
-  if (/^https?:\/\/[^\s]+$/i.test(src)) return { alt, src, kind: "remote" }
+  if (/^https?:\/\//i.test(src)) {
+    try {
+      const url = new URL(src)
+      if (url.hostname && !url.username && !url.password) return { alt, src, kind: "remote" }
+    } catch { /* Malformed shared text stays editable instead of crashing. */ }
+  }
   return null
 }
 

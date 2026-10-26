@@ -40,11 +40,11 @@ describe("MathEngine incremental cache", () => {
     expect(r2.cache.lineKeys[0]).toBe(r1.cache.lineKeys[0])
   })
 
-  it("recomputes earlier calls when a later hoisted function changes", () => {
+  it("keeps calls above a later function definition undefined", () => {
     const first = new MathEngine().process(fakeDoc(["a = f(3)", "a =>", "f(x) = x * 2"]))
     const next = new MathEngine().process(fakeDoc(["a = f(3)", "a =>", "f(x) = x * 4"]), first.cache)
-    expect(next.doc.variables.a).toBe(12)
-    expect([...next.doc.results.values()][0].value).toBe(12)
+    expect(next.doc.variables.a).toBeUndefined()
+    expect([...next.doc.results.values()][0].type).toBe("error")
   })
 
   it("forgets removed functions instead of merging them back from cache", () => {
@@ -113,4 +113,15 @@ it("keeps cached and fresh evaluations identical through a deterministic edit se
     expect(cached.doc, `edit ${i}: ${lines.join(" | ")}`).toEqual(fresh.doc)
     expect(cached.cache.varSnapshots).toEqual(fresh.cache.varSnapshots)
   }
+})
+
+it("preserves the rest of a multiline function after an inline comment", () => {
+  const { doc } = new MathEngine().process(fakeDoc(["f(x) =", "x // input", "+ 2 # offset", "end", "f(3) =>"]))
+  expect([...doc.results.values()][0].value).toBe(5)
+})
+
+it.each(["f(x, x) = x", "f(x,) = x", "f(2) = 3"])("surfaces malformed function parameters without crashing the notebook: %s", (line) => {
+  const { doc } = new MathEngine().process(fakeDoc([line, "2 + 2 =>"]))
+  expect(doc.errors.size).toBe(1)
+  expect([...doc.results.values()][0].value).toBe(4)
 })

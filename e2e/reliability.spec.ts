@@ -18,7 +18,7 @@ test("failed autosaves preserve drafts, back up the latest edits, and retry", as
     const original = Storage.prototype.setItem
     ;(window as any).failSave = true
     Storage.prototype.setItem = function (key, value) {
-      if (key === "mathpad.notebooks" && (window as any).failSave) throw new DOMException("Full", "QuotaExceededError")
+      if (key.startsWith("mathpad.notebooks") && (window as any).failSave) throw new DOMException("Full", "QuotaExceededError")
       return original.call(this, key, value)
     }
   })
@@ -83,12 +83,12 @@ test("blocked storage shows recovery without crashing the app", async ({ page })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 
-test("editor recalculates hoisted functions and displays comparisons honestly", async ({ page }) => {
+test("editor recalculates functions in order and displays comparisons honestly", async ({ page }) => {
   await page.goto("/app#new")
   await expect(page.locator(".np-paper")).toBeVisible()
-  await setNotebook(page, "a = f(3)\na =>\nf(x) = x * 2")
+  await setNotebook(page, "f(x) = x * 2\na = f(3)\na =>")
   await expect(page.locator(".np-answer-value")).toHaveText("6")
-  await setNotebook(page, "a = f(3)\na =>\nf(x) = x * 4")
+  await setNotebook(page, "f(x) = x * 4\na = f(3)\na =>")
   await expect(page.locator(".np-answer-value")).toHaveText("12")
   await setNotebook(page, "x = 5\nx == 5 =>\nx == 6 =>")
   await expect(page.locator(".np-answer-value")).toHaveText(["true", "false"])
@@ -118,4 +118,40 @@ test("an aborted image transaction reports the failure without inserting a broke
   await expect(page.getByText("Couldn't add the image")).toBeVisible()
   await expect(page.locator(".np-image")).toHaveCount(0)
   expect(errors).toEqual([])
+})
+
+test("a focused editor receives external saves and does not replay an old save after switching", async ({ page }) => {
+  await page.goto("/app#new")
+  const paper = page.locator(".np-paper")
+  await paper.click()
+  await page.keyboard.type("# Original")
+  await page.waitForTimeout(600)
+  const other = await page.context().newPage()
+  await other.goto("/app")
+  await expect(other.locator(".np-paper")).toBeVisible()
+  await setNotebook(other, "# External save")
+  await expect(other.getByText("Saving…", {exact: true})).toHaveCount(0)
+  await expect(paper).toContainText("External save")
+  await paper.evaluate(el => (el as any).editor.commands.focus("end"))
+  await expect(paper).toBeFocused()
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("local = 9")
+  await page.waitForTimeout(600)
+  await page.getByRole("button", {name: "New notebook", exact: true}).click()
+  await page.getByRole("navigation", {name: "Notebooks"}).getByText("External save", {exact: true}).click()
+  await expect(paper).toContainText("local = 9")
+  await other.close()
+})
+
+test("text literals and comments do not get draggable numbers or Greek decorations", async ({ page }) => {
+  await page.goto("/app#new")
+  const paper = page.locator(".np-paper")
+  await paper.click()
+  await page.keyboard.type('"theta 123 => 456" =>')
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("2 + 3 // theta 789")
+  await page.keyboard.press("Escape")
+  await expect(paper.locator(".np-num")).toHaveCount(2)
+  await expect(paper.locator(".np-greek")).toHaveCount(0)
+  await expect(paper.locator(".np-answer-value")).toHaveText("theta 123 => 456")
 })

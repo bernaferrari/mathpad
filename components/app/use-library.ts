@@ -24,11 +24,14 @@ const SAVE_DELAY_MS = 400
 export function useLibrary() {
   const [notebooks, setNotebooks] = useState<Notebook[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
+  const [editorRevision, setEditorRevision] = useState(0)
+  const [external, setExternal] = useState<{ id: string; text: string } | null>(null)
   const [ready, setReady] = useState(false)
   // Read inside callbacks without re-creating them on every switch.
   const activeIdRef = useRef<string | null>(null)
   activeIdRef.current = activeId
   const [autosave] = useState(() => new NotebookAutosave())
+  const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [bootRevision, setBootRevision] = useState(0)
   const reportError = useCallback((error: unknown) => {
@@ -36,41 +39,53 @@ export function useLibrary() {
   }, [])
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const refresh = useCallback(() => setNotebooks(listNotebooks()), [])
+  const notebooksRef = useRef(notebooks)
+  notebooksRef.current = notebooks
+  const getSnapshot = useCallback(() => autosave.snapshot(notebooksRef.current), [autosave])
+  const refresh = useCallback(() => {
+    const latest = listNotebooks()
+    notebooksRef.current = latest
+    setNotebooks(latest)
+    return latest
+  }, [])
 
   const flush = useCallback(() => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = null
     try {
-      autosave.flush()
-      refresh()
+      const saved = autosave.flush()
+      const latest = refresh()
+      const durable = saved ? latest.find(n => n.revision === saved.revision) ?? saved : null
+      if (durable && durable.id !== activeIdRef.current) {
+        activeIdRef.current = durable.id
+        setActiveId(durable.id)
+        setActiveNotebookId(durable.id)
+        toast("Concurrent edits preserved as a separate notebook", {description: "Both tabs’ versions are in your notebook list."})
+      }
       setSaveError(null)
+      setSaving(false)
       return true
     } catch (error) {
+      setSaving(false)
+      const draft = autosave.pending
+      if (draft) setNotebooks((all) => all.map(nb => nb.id === draft.id ? {...nb, text: draft.text, title: titleFromText(draft.text) ?? "Untitled"} : nb))
       reportError(error)
       return false
     }
   }, [autosave, refresh, reportError])
 
-  /** Leaving a notebook that was never written in removes it (like Notes). */
-  const discardIfEmpty = useCallback((id: string | null) => {
-    if (!id) return
-    const nb = listNotebooks().find((n) => n.id === id)
-    if (nb && nb.text.trim() === "" && listNotebooks().length > 1) deleteNotebook(id)
-  }, [])
-
   const open = useCallback(
     (id: string) => {
       if (!flush()) return
+      setExternal(null)
       try {
-        if (id !== activeIdRef.current) discardIfEmpty(activeIdRef.current)
         setActiveNotebookId(id)
         activeIdRef.current = id
         setActiveId(id)
         setNotebooks(listNotebooks())
       } catch (error) { reportError(error) }
     },
-    [flush, discardIfEmpty, reportError],
+    [flush, reportError],
   )
 
   // Boot: shared link → existing active → first notebook → welcome.
@@ -100,9 +115,6 @@ export function useLibrary() {
         id ??= getActiveNotebookId()
         if (!id || !all.some((n) => n.id === id)) id = all[0]?.id ?? null
         if (!id) id = createNotebook({ title: WELCOME.title, text: localizeSource(WELCOME.text) }).id
-        for (const n of listNotebooks()) {
-          if (n.id !== id && n.text.trim() === "") deleteNotebook(n.id)
-        }
         setActiveNotebookId(id)
         setNotebooks(listNotebooks())
         setActiveId(id)
@@ -142,7 +154,6 @@ export function useLibrary() {
         }
         if (!nb) return
         history.replaceState(null, "", window.location.pathname)
-        discardIfEmpty(activeIdRef.current)
         setNotebooks(listNotebooks())
         setActiveNotebookId(nb.id)
         setActiveId(nb.id)
@@ -150,20 +161,29 @@ export function useLibrary() {
     }
     window.addEventListener("hashchange", onHash)
     return () => { revision++; window.removeEventListener("hashchange", onHash) }
-  }, [ready, flush, discardIfEmpty, reportError])
+  }, [ready, flush, reportError])
 
   // Another tab changed the library: pick it up (the list, and the open
   // notebook's text when this tab isn't the one being typed in).
-  const [external, setExternal] = useState<{ id: string; text: string } | null>(null)
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key !== null && e.key !== LIBRARY_KEY) return
+      if (e.key !== null && !e.key.startsWith(LIBRARY_KEY)) return
       if (autosave.pending) return // our own unsaved edits win
       try {
         const all = listNotebooks()
+        const previous = notebooksRef.current.find(n => n.id === activeIdRef.current)
+        const ownRevision = previous && all.find(n => n.revision === previous.revision)
+        if (ownRevision && ownRevision.id !== previous!.id) {
+          // A simultaneous sibling won the original id. Follow this editor's own
+          // durable revision into its conflict copy instead of swapping its text.
+          open(ownRevision.id)
+          toast("Concurrent edits preserved as a separate notebook")
+          return
+        }
         setNotebooks(all)
         const current = all.find((n) => n.id === activeIdRef.current)
-        if (current) setExternal({ id: current.id, text: current.text })
+        if (current && current.text !== notebooksRef.current.find((n) => n.id === current.id)?.text) { setExternal({ id: current.id, text: current.text }); setEditorRevision((n) => n + 1) }
+        else if (current) return
         else if (all[0]) open(all[0].id) // deleted elsewhere
         else setBootRevision((n) => n + 1)
       } catch (error) { reportError(error) }
@@ -195,11 +215,9 @@ export function useLibrary() {
   const saveText = useCallback(
     (text: string) => {
       if (!activeId) return
-      autosave.queue(activeId, text)
-      // Keep the in-memory library current so a backup can rescue failed saves.
-      setNotebooks((all) => all.map((nb) => nb.id === activeId
-        ? { ...nb, text, title: titleFromText(text) ?? "Untitled", updatedAt: new Date().toISOString() }
-        : nb))
+      setExternal(null)
+      autosave.queue(activeId, text, notebooksRef.current.find((n) => n.id === activeId)?.revision)
+      setSaving(true)
       if (timer.current) clearTimeout(timer.current)
       timer.current = setTimeout(flush, SAVE_DELAY_MS)
     },
@@ -277,5 +295,5 @@ export function useLibrary() {
     else setBootRevision((n) => n + 1)
   }, [flush])
 
-  return { ready, notebooks, saveError, retrySave, active, open, create, rename, remove, saveText, flush, external, reload }
+  return { ready, getSnapshot, editorRevision, notebooks, saving, saveError, retrySave, active, open, create, rename, remove, saveText, flush, external, reload }
 }

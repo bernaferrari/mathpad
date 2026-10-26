@@ -1,3 +1,5 @@
+import { ExecutionLimitError } from "./limits";
+
 /** Pure syntax parsing. Unit lookup is supplied by the evaluator. */
 // Parser
 type TokenType =
@@ -20,6 +22,8 @@ interface Token {
   type: TokenType;
   value?: string;
   num?: number;
+  /** A line break before the token cannot imply multiplication. */
+  newline?: boolean;
   /** whitespace immediately before this token */
   spaced?: boolean;
 }
@@ -28,6 +32,7 @@ export type AstNode =
   | { type: "string"; value: string }
   | { type: "identifier"; name: string; /** written right after a value: prefer unit meaning */ unit?: boolean }
   | { type: "binary"; op: string; left: AstNode; right: AstNode }
+  | { type: "comparison"; operands: AstNode[]; operators: string[] }
   | { type: "unary"; op: string; expr: AstNode }
   | { type: "postfix"; op: "!" | "%"; expr: AstNode }
   | { type: "convert"; expr: AstNode; unit: string; keyword: string }
@@ -38,6 +43,8 @@ export type AstNode =
   | { type: "member"; object: AstNode; property: string }
   | { type: "index"; object: AstNode; index: AstNode }
   | { type: "invocation"; callee: AstNode; args: AstNode[] };
+
+const PAPER_FUNCTIONS = new Set(["sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "ln", "log", "sqrt", "cbrt", "exp", "abs"]);
 
 const OPERATOR_ALIASES: Record<string, string> = {
   "·": "*",
@@ -50,12 +57,21 @@ const OPERATOR_ALIASES: Record<string, string> = {
 };
 
 export function tokenize(input: string): Token[] {
+  if (input.length > 100_000) throw new ExecutionLimitError("Expression is too long (max 100,000 characters)");
   const tokens: Token[] = [];
   let i = 0;
   const last = () => tokens[tokens.length - 1];
   let pendingSpace = false;
+  let nesting = 0;
+  let pendingNewline = false;
   const push = (t: Token) => {
+    if (tokens.length >= 10_000) throw new ExecutionLimitError("Expression has too many tokens (max 10,000)");
+    if (["lparen", "lbracket", "lbrace"].includes(t.type)) nesting++;
+    else if (["rparen", "rbracket", "rbrace"].includes(t.type)) nesting--;
+    if (nesting > 128) throw new ExecutionLimitError("Expression is too deeply nested (max 128)");
     if (pendingSpace) t.spaced = true;
+    if (pendingNewline) t.newline = true;
+    pendingNewline = false;
     pendingSpace = false;
     tokens.push(t);
   };
@@ -63,12 +79,16 @@ export function tokenize(input: string): Token[] {
     const ch = input[i];
     if (/\s/.test(ch)) {
       pendingSpace = true;
+      if (ch === "\n") pendingNewline = true;
       i++;
       continue;
     }
     const two = input.substr(i, 2);
     // Trailing comments
-    if (two === "//" || ch === "#") break;
+    if (two === "//" || ch === "#") {
+      while (i < input.length && input[i] !== "\n") i++;
+      continue;
+    }
     if (two === "..") {
       push({ type: "operator", value: ".." });
       i += 2;
@@ -161,7 +181,15 @@ export function tokenize(input: string): Token[] {
     if (ch === '"' || ch === "'") {
       let v = "";
       i++;
-      while (i < input.length && input[i] !== ch) v += input[i++];
+      while (i < input.length && input[i] !== ch) {
+        if (input[i] === "\\" && i + 1 < input.length) {
+          const escaped = input[i + 1];
+          const escapes: Record<string, string> = { n: "\n", r: "\r", t: "\t", "\\": "\\", '"': '"', "'": "'" };
+          // Preserve unknown escapes, e.g. LaTeX commands and file paths.
+          v += Object.hasOwn(escapes, escaped) ? escapes[escaped] : "\\" + escaped;
+          i += 2;
+        } else v += input[i++];
+      }
       if (i >= input.length) throw new Error("Missing closing quote");
       i++;
       push({ type: "string", value: v });
@@ -291,12 +319,16 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
           left: { type: "number", value: amount },
           right: { type: "identifier", name, unit: true },
         };
-      } else if (consume("lparen")) {
+      } else if (!curr().newline && consume("lparen")) {
         node = { type: "call", name, args: parseArgs("rparen", `closing parenthesis ) for ${name}(`) };
+      } else if (PAPER_FUNCTIONS.has(name.toLowerCase()) && curr().spaced &&
+                 ["number", "identifier"].includes(curr().type) && !curr().newline) {
+        node = {type: "call", name, args: [binary(3, unary())]};
       } else node = { type: "identifier", name };
     } else if (consume("lparen")) {
       node = pipe();
       expect("rparen", "closing parenthesis )");
+      if (node.type === "comparison") node = {type: "unary", op: "+", expr: node};
     } else if (consume("lbracket")) {
       node = { type: "array", elements: parseArgs("rbracket", "closing bracket ]") };
     } else if (consume("lbrace")) {
@@ -376,6 +408,7 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
       const p = precedence(t.value!);
       return p === null ? null : { op: t.value!, prec: p, implicit: false };
     }
+    if (t.newline) return null;
     // Implicit multiplication: 2x, 2 km, 2(3), (1+2)(3+4), pi rad
     const prev = tokens[idx - 1];
     if (!prev) return null;
@@ -400,7 +433,7 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
       if (!o || o.prec < lev) break;
       if (!o.implicit) next();
       let right = unary();
-      if (right.type === "identifier" && (o.implicit || (o.op === "/" && endsWithUnit(left))))
+      if (right.type === "identifier" && ((o.implicit && (left.type === "number" || left.type === "identifier" || left.type === "call" || endsWithUnit(left))) || (o.op === "/" && endsWithUnit(left))))
         right = { ...right, unit: true }; // `5 km/h`: h means hours here
       // ^ is right-associative: 2^3^2 = 2^(3^2)
       while (true) {
@@ -410,7 +443,10 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
         else if (n.op === "^" && o.op === "^" && !n.implicit) right = binary(n.prec, right);
         else break;
       }
-      left = { type: "binary", op: o.op, left, right };
+      if ([">", "<", ">=", "<=", "==", "!="].includes(o.op)) {
+        if (left.type === "comparison") left = {type: "comparison", operands: [...left.operands, right], operators: [...left.operators, o.op]};
+        else left = {type: "comparison", operands: [left, right], operators: [o.op]};
+      } else left = { type: "binary", op: o.op, left, right };
     }
     return left;
   };

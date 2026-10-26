@@ -5,6 +5,7 @@ import { fencedLines } from "@/lib/notebook/diagrams"
 import { lineKind } from "@/lib/notebook/lines"
 import { getNumberStyle } from "@/lib/notebook/locale"
 import { typesetLine, type TypesetLine } from "@/lib/notebook/mathml"
+import { registerSourcePosition } from "./source-position"
 import { docLines, mathPluginKey } from "./math-extension"
 
 /*
@@ -45,20 +46,29 @@ function cachedTypeset(line: string, variables: Set<string>): TypesetLine | null
   return out
 }
 
-function widget(view: EditorView, t: TypesetLine, lineFrom: number) {
+function widget(view: EditorView, t: TypesetLine, getPos: () => number | undefined) {
   const span = document.createElement("span")
   span.className = "np-typeset"
   span.contentEditable = "false"
   // Our own markup from escaped text; numbers become draggable at their source position.
   span.innerHTML = `<math>${t.mathml.replace(/data-np-k="(\d+)"/g, (_, k) => {
     const n = t.numbers[Number(k)]
-    return n ? `class="np-num" data-np-num="" data-np-from="${lineFrom + n.start}"` : ""
+    return n ? `class="np-num" data-np-num="" data-np-k="${k}"` : ""
   })}</math>`
+  for (const element of span.querySelectorAll<HTMLElement>("[data-np-k]")) {
+    const number = t.numbers[Number(element.dataset.npK)]
+    registerSourcePosition(element, () => {
+      const at = getPos()
+      return at === undefined ? undefined : at + number.start
+    })
+  }
   span.addEventListener("mousedown", (e) => {
     if ((e.target as Element).closest("[data-np-num]")) return // dragging is handled by the math plugin
     e.preventDefault()
     // Clicking the notation edits the line, caret at the end of what was typed.
-    const end = lineFrom + t.replaces
+    const at = getPos()
+    if (at === undefined) return
+    const end = at + t.replaces
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, Math.min(end, view.state.doc.content.size))))
     view.focus()
   })
@@ -84,9 +94,9 @@ function build(state: EditorState): DecorationSet {
     if (!t) return
     decorations.push(Decoration.inline(start, start + t.replaces, { class: "np-raw-hidden" }))
     decorations.push(
-      Decoration.widget(start, (view) => widget(view, t, start), {
+      Decoration.widget(start, (view, getPos) => widget(view, t, getPos), {
         side: -1,
-        key: `t:${start}:${t.mathml}`,
+        key: `t:${index}:${t.replaces}:${t.numbers.map((n) => n.start).join(",")}:${t.mathml}`,
         ignoreSelection: true,
       }),
     )

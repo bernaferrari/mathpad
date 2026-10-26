@@ -2,10 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { MousePointerClick, MoveHorizontal, RotateCcw } from "lucide-react"
-import { NotebookEditor, type NotebookEditorHandle } from "@/components/editor/notebook-editor"
+import dynamic from "next/dynamic"
+import type { NotebookEditorHandle } from "@/components/editor/notebook-editor"
+
+const NotebookEditor = dynamic(() => import("@/components/editor/notebook-editor").then(m => m.NotebookEditor), {ssr: false, loading: () => <div className="h-[310px]" aria-busy="true" />})
 import { applyDecimalPreference, localizeSource, readDecimalPreference } from "@/lib/notebook/locale"
 
-const demoText = (pizzas: number) => localizeSource(`# Pizza night
+const demoSource = (pizzas: number) => `# Pizza night
 pizzas = ${pizzas}
 slices = pizzas * 8 =>
 friends = 5
@@ -13,7 +16,9 @@ each = slices / friends =>
 
 price = 14.50
 cost = pizzas * price =>
-cost / friends =>`)
+cost / friends =>`
+
+const demoText = (pizzas: number) => localizeSource(demoSource(pizzas))
 
 const PIZZAS_LINE = 1
 const EACH_LINE = 4
@@ -39,6 +44,10 @@ export function LiveDemo() {
   const boxRef = useRef<HTMLDivElement>(null)
   const cursorRef = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const [previewText, setPreviewText] = useState(demoSource(3))
+  useEffect(() => setPreviewText(demoText(3)), [])
+  const [activated, setActivated] = useState(false)
+  const [editorLoaded, setEditorLoaded] = useState(false)
   const [played, setPlayed] = useState(false)
 
   const stop = useCallback(() => {
@@ -115,7 +124,7 @@ export function LiveDemo() {
 
   // Play once, the first time the demo is mostly on screen.
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    if (!editorLoaded || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
     const box = boxRef.current
     if (!box) return
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -134,7 +143,7 @@ export function LiveDemo() {
       clearTimeout(timer)
       stop()
     }
-  }, [play, stop])
+  }, [play, stop, editorLoaded])
 
   return (
     <div className="relative">
@@ -145,14 +154,18 @@ export function LiveDemo() {
         onKeyDownCapture={stop}
         className="np-sheet relative rounded-2xl border px-6 py-7 shadow-[0_1px_0_var(--border),0_30px_80px_-40px_oklch(0.3_0.08_262/45%)] sm:px-10 sm:py-9"
       >
-        <NotebookEditor
+        {!activated ? <div className="np-editor"><div className="np-paper np-compact" aria-label="Notebook preview">
+          {previewText.split("\n").map((line, i) => <p key={i} className={i === 0 ? "np-heading" : undefined}>{line || "\u00a0"}{i === 4 && <span className="np-answer"><span className="np-answer-value">4.8</span></span>}</p>)}
+          <button className="press mt-4 rounded-lg bg-primary px-4 py-2 font-sans text-sm font-medium text-primary-foreground" onClick={() => setActivated(true)}>Try the live notebook</button>
+        </div></div> : <NotebookEditor
+          onReady={() => setEditorLoaded(true)}
           ref={editorRef}
           compact
           docKey="demo"
           initialText={demoText(3)}
           onChange={() => {}}
           onEvaluate={() => {}}
-        />
+        />}
         <div ref={cursorRef} className="demo-cursor" data-visible="false" aria-hidden>
           <svg viewBox="0 0 24 24" width="22" height="22">
             <path

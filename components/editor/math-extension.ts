@@ -1,15 +1,21 @@
+import { toast } from "sonner"
+import { MAX_NOTEBOOK_CHARACTERS } from "@/lib/math/limits"
 import { Extension } from "@tiptap/core"
 import type { Node as PMNode } from "@tiptap/pm/model"
 import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
-import { MathEngine, type MathEngineCache } from "@/lib/math-engine"
+import { registerSourcePosition, sourcePosition } from "./source-position"
+import { MathWorkerClient } from "@/lib/math/worker-client"
+import type { NotebookEvaluation, NotebookRequest } from "@/lib/math/notebook.worker"
+import { codeMask } from "@/lib/math/source"
+import type { MathEngineCache } from "@/lib/math-engine"
 import { explainLine, type Work } from "@/lib/notebook/explain"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { closestName } from "@/lib/notebook/did-you-mean"
 import { formatResult, friendlyError, isComparison } from "@/lib/notebook/format"
 import { prettyName } from "@/lib/notebook/greek"
-import { SPARK_H, SPARK_W, cachedSparkline, type Sparkline } from "@/lib/notebook/sparkline"
+import { SPARK_H, SPARK_W, type Sparkline } from "@/lib/notebook/sparkline"
 import { CATALOG } from "@/lib/notebook/suggestions"
 import { workToLatex } from "@/lib/notebook/latex"
 import { typesetInto } from "@/lib/notebook/typeset"
@@ -24,9 +30,33 @@ interface MathOptions {
   onOpenGraph: () => void
 }
 
+export interface EvaluatedSnapshot extends NotebookSnapshot { text: string; decimal: DecimalMark }
+interface WaitingEvaluation {doc: PMNode; decimal: DecimalMark; resolve: (snapshot: EvaluatedSnapshot) => void; reject: (error: Error) => void}
+const evaluationWaiters = new WeakMap<EditorView, Set<WaitingEvaluation>>()
+
+/** Export only a calculation belonging to this exact document and number grammar. */
+export function evaluatedSnapshot(view: EditorView): Promise<EvaluatedSnapshot> {
+  const state = mathPluginKey.getState(view.state)
+  if (state?.snapshot && state.decimal === getNumberStyle().decimal) return Promise.resolve(state.snapshot)
+  return new Promise((resolve, reject) => {
+    const waiters = evaluationWaiters.get(view)
+    if (!waiters || view.isDestroyed) { reject(new Error("This notebook is no longer open")); return }
+    const timer = setTimeout(() => waiter.reject(new Error("Calculation is still running. Retry the export when the answers appear.")), 4000)
+    const waiter: WaitingEvaluation = {
+      doc: view.state.doc, decimal: getNumberStyle().decimal,
+      resolve(snapshot) { clearTimeout(timer); waiters.delete(waiter); resolve(snapshot) },
+      reject(error) { clearTimeout(timer); waiters.delete(waiter); reject(error) },
+    }
+    waiters.add(waiter)
+  })
+}
+
 interface PluginState {
   decorations: DecorationSet
   cache: MathEngineCache | null
+  evaluation?: NotebookEvaluation
+  snapshot?: EvaluatedSnapshot
+  decimal: DecimalMark
   /** Names defined in the notebook (read by the suggestions plugin). */
   variables: Record<string, unknown>
   functions: Record<string, CustomFunctionDefinition>
@@ -35,7 +65,7 @@ interface PluginState {
   showAll: boolean
 }
 
-type WorkMeta = { toggle: number } | { showAll: boolean } | { refresh: true }
+type WorkMeta = {evaluation: NotebookEvaluation} | { toggle: number } | { showAll: boolean } | { refresh: true }
 
 export const mathPluginKey = new PluginKey<PluginState>("mathpad")
 
@@ -94,12 +124,17 @@ function build(
   doc: PMNode,
   prev: Pick<PluginState, "cache" | "open" | "showAll">,
   options: MathOptions,
+  evaluation?: NotebookEvaluation,
 ): PluginState {
-  const engine = new MathEngine({ showSteps: false })
   const allLines = docLines(doc)
   const fenced = fencedLines(allLines)
   allLines.forEach((line, i) => isPictureLine(line) && fenced.add(i)) // images aren't math either
-  const { doc: processed, cache } = engine.process(engineView(doc, fenced), prev.cache)
+  const empty: NotebookEvaluation = {
+    doc: {variables: {}, functions: {}, results: new Map(), errors: new Map(), decorations: []},
+    cache: {lineKeys: [], varSnapshots: [], functionSnapshots: [], functions: {}, resultsByPos: {}, errorsByPos: {}, fullText: ""},
+    sparklines: {},
+  }
+  const {doc: processed, cache} = evaluation ?? empty
   const numberRe = NUMBER_RE[getNumberStyle().decimal]
   const decorations: Decoration[] = []
   const lines: LineOutcome[] = []
@@ -130,14 +165,15 @@ function build(
     const arrow = answerArrowIndex(text)
     const input = arrow === -1 ? text : text.slice(0, arrow)
 
-    for (const m of input.matchAll(numberRe)) {
+    const code = codeMask(input)
+    for (const m of code.matchAll(numberRe)) {
       const start = from + m.index!
       decorations.push(
         Decoration.inline(start, start + m[0].length, { class: "np-num", "data-np-num": "" }),
       )
     }
 
-    for (const m of input.matchAll(IDENT_RE)) {
+    for (const m of code.matchAll(IDENT_RE)) {
       const name = m[0]
       const isFn = processed.functions[name] !== undefined || processed.functions[name.toLowerCase()] !== undefined
       const isVar = !isFn && processed.variables[name] !== undefined
@@ -152,7 +188,7 @@ function build(
     const fnDef = input.match(/^\s*([a-zA-Z_]\w*)\s*\(\s*[a-zA-Z_]\w*\s*\)\s*=(?!>)/)
     const fn = fnDef ? processed.functions[fnDef[1].toLowerCase()] ?? processed.functions[fnDef[1]] : undefined
     if (fn && fn.params.length === 1) {
-      const spark = cachedSparkline(fn.name, processed.variables, processed.functions)
+      const spark = evaluation?.sparklines[pos]
       if (spark) {
         decorations.push(
           Decoration.widget(end, () => sparkEl(fn.name, spark, options.onOpenGraph), {
@@ -205,7 +241,16 @@ function build(
         : formatResult(result)
     const isOpen = prev.showAll || open.has(pos)
     decorations.push(
-      Decoration.widget(end, () => answerEl(shown, pos, isOpen), {
+      Decoration.widget(end, (view, getPos) => {
+        const answer = answerEl(shown, pos, isOpen)
+        registerSourcePosition(answer, () => {
+          const at = getPos()
+          if (at === undefined) return undefined
+          const resolved = view.state.doc.resolve(at)
+          return resolved.depth ? resolved.before(1) : undefined
+        })
+        return answer
+      }, {
         side: 1,
         key: `r:${shown}:${isOpen}`,
         ignoreSelection: true,
@@ -214,7 +259,7 @@ function build(
 
     if (isOpen) {
       const scope = (cache.varSnapshots[lineIndex - 1] ?? {}) as Record<string, unknown>
-      const work = explainLine(delocalize(text), scope, processed.functions, result)
+      const work = explainLine(delocalize(text), scope, cache.functionSnapshots[lineIndex] ?? {}, result)
       if (work) {
         decorations.push(
           Decoration.widget(end, () => workEl(work), {
@@ -227,8 +272,9 @@ function build(
     }
   })
 
+  const snapshot = evaluation ? {text: allLines.join("\n"), decimal: getNumberStyle().decimal, variables: processed.variables, functions: processed.functions, lines} : undefined
   // Report after the transaction settles so React state updates are safe.
-  queueMicrotask(() =>
+  if (evaluation && cache !== prev.cache) queueMicrotask(() =>
     options.onEvaluate({
       variables: processed.variables as Record<string, unknown>,
       functions: processed.functions,
@@ -239,6 +285,9 @@ function build(
   return {
     decorations: DecorationSet.create(doc, decorations),
     cache,
+    evaluation,
+    snapshot,
+    decimal: getNumberStyle().decimal,
     variables: processed.variables as Record<string, unknown>,
     functions: processed.functions,
     open: [...open],
@@ -259,6 +308,13 @@ function answerEl(text: string, linePos: number, isOpen: boolean) {
   value.className = "np-answer-value"
   value.textContent = text
   el.appendChild(value)
+  el.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault()
+      event.stopPropagation()
+      el.click()
+    }
+  })
   return el
 }
 
@@ -382,13 +438,13 @@ function workEl(work: Work) {
   return el
 }
 
-/** Drag a number horizontally to change it. Click without dragging places the caret. */
+/** Drag a number horizontally to change it. Click without dragging selects the value for replacement. */
 function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) {
   const original = target.textContent ?? ""
   const initial = Number.parseFloat(original.replace(",", "."))
   if (!Number.isFinite(initial)) return false
   // Typeset numbers carry their source position; plain ones are found in the DOM.
-  const from = target.dataset.npFrom !== undefined ? Number(target.dataset.npFrom) : view.posAtDOM(target, 0)
+  const from = sourcePosition(target) ?? view.posAtDOM(target, 0)
   if (from < 0) return false
 
   // Write back with the mark the student used (12,50 stays 12,xx).
@@ -396,13 +452,16 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
   const decimals = original.split(/[.,]/)[1]?.length ?? 0
   const baseStep = decimals === 0 ? 1 : 10 ** -Math.min(decimals, 1)
   const startX = event.clientX
+  const startY = event.clientY
   let length = original.length
   let dragging = false
 
   const onMove = (e: PointerEvent) => {
     if (e.pointerId !== event.pointerId) return
+    if (view.isDestroyed) { cleanup(); return }
     const dx = e.clientX - startX
-    if (!dragging && Math.abs(dx) < 3) return
+    if (!dragging && event.pointerType === "touch" && Math.abs(e.clientY - startY) > Math.abs(dx)) { cleanup(); return }
+    if (!dragging && Math.abs(dx) < (event.pointerType === "touch" ? 8 : 3)) return
     if (!dragging) document.body.classList.add("np-scrubbing")
     dragging = true
     let step = baseStep
@@ -416,17 +475,21 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
     length = text.length
   }
 
-  const onUp = (e: PointerEvent) => {
-    if (e.pointerId !== event.pointerId) return
+  const cleanup = () => {
     window.removeEventListener("pointermove", onMove)
     window.removeEventListener("pointerup", onUp)
     window.removeEventListener("pointercancel", onUp)
     document.body.classList.remove("np-scrubbing")
+  }
+  const onUp = (e: PointerEvent) => {
+    if (e.pointerId !== event.pointerId) return
+    cleanup()
+    if (e.type === "pointercancel" || view.isDestroyed) return
     if (!dragging) {
-      const hit = view.posAtCoords({ left: e.clientX, top: e.clientY })
-      if (hit) {
-        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, hit.pos)))
-      }
+      // A noneditable MathML widget has no reliable DOM caret position. Use
+      // the captured source range so typing replaces this number, not a line break.
+      const to = Math.min(from + length, view.state.doc.content.size)
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)))
       view.focus()
     }
   }
@@ -473,6 +536,13 @@ export const MathExtension = Extension.create<MathOptions>({
     return [
       new Plugin<PluginState>({
         key: mathPluginKey,
+        filterTransaction(transaction) {
+          if (transaction.docChanged && transaction.doc.content.size > MAX_NOTEBOOK_CHARACTERS) {
+            toast.error("Notebook is too large", {description: "Split it into smaller notebooks before adding more text."})
+            return false
+          }
+          return true
+        },
         state: {
           init: (_, state) =>
             build(state.doc, { cache: null, open: [], showAll: false }, options),
@@ -491,29 +561,85 @@ export const MathExtension = Extension.create<MathOptions>({
               showAll = meta.showAll
               open = []
             }
-            return build(tr.doc, { cache: prev.cache, open, showAll }, options)
+            const evaluation = meta && "evaluation" in meta ? meta.evaluation : tr.docChanged || prev.decimal !== getNumberStyle().decimal ? undefined : prev.evaluation
+            return build(tr.doc, { cache: prev.cache, open, showAll }, options, evaluation)
           },
+        },
+        view(view) {
+          let timer: ReturnType<typeof setTimeout> | undefined
+          let submitted = view.state.doc
+          let submittedDecimal = getNumberStyle().decimal
+          const waiters = new Set<WaitingEvaluation>()
+          evaluationWaiters.set(view, waiters)
+          const client = new MathWorkerClient<NotebookRequest, NotebookEvaluation>(
+            (evaluation) => {
+              if (!view.isDestroyed && view.state.doc === submitted && submittedDecimal === getNumberStyle().decimal)
+                view.dispatch(view.state.tr.setMeta(mathPluginKey, {evaluation} satisfies WorkMeta))
+            },
+            (message) => {
+              if (view.isDestroyed || view.state.doc !== submitted || submittedDecimal !== getNumberStyle().decimal) return
+              const errors = new Map<number, string>()
+              submitted.forEach((node, pos) => { if (lineKind(node.textContent) === "math") errors.set(pos, message) })
+              const evaluation: NotebookEvaluation = {
+                doc: {variables: {}, functions: {}, results: new Map(), errors, decorations: []},
+                cache: {lineKeys: [], varSnapshots: [], functionSnapshots: [], functions: {}, resultsByPos: {}, errorsByPos: {}, fullText: ""},
+                sparklines: {},
+              }
+              view.dispatch(view.state.tr.setMeta(mathPluginKey, {evaluation} satisfies WorkMeta))
+            },
+          )
+          const submit = () => {
+            submitted = view.state.doc
+            submittedDecimal = getNumberStyle().decimal
+            const lines: NotebookRequest["lines"] = []
+            const fenced = fencedLines(docLines(submitted))
+            const source = engineView(submitted, fenced)
+            source.descendants((node, pos) => lines.push({text: node.textContent, pos}))
+            client.request({kind: "notebook", lines, rawLines: docLines(submitted), decimal: getNumberStyle().decimal})
+          }
+          submit()
+          return {
+            update(_view, previous) {
+              const current = mathPluginKey.getState(view.state)
+              for (const waiter of waiters) {
+                if (waiter.doc !== view.state.doc || waiter.decimal !== getNumberStyle().decimal) waiter.reject(new Error("The notebook changed during export. Retry with the current calculation."))
+                else if (current?.snapshot) waiter.resolve(current.snapshot)
+              }
+              if (previous.doc === view.state.doc && mathPluginKey.getState(previous)?.decimal === current?.decimal) return
+              clearTimeout(timer)
+              // One request per typing burst; obsolete results are rejected by document identity.
+              timer = setTimeout(submit, 30)
+            },
+            destroy() { clearTimeout(timer); client.dispose(); for (const waiter of waiters) waiter.reject(new Error("This notebook is no longer open")); evaluationWaiters.delete(view) },
+          }
         },
         props: {
           decorations(state) {
             return mathPluginKey.getState(state)?.decorations
           },
           handleDOMEvents: {
+            click(view, event) {
+              const target = event.target as HTMLElement
+              const answer = target.closest?.<HTMLElement>("[data-np-answer]")
+              if (!answer) return false
+              event.preventDefault()
+              const toggle = sourcePosition(answer) ?? Number(answer.dataset.npAnswer)
+              view.dispatch(view.state.tr.setMeta(mathPluginKey, {toggle} satisfies WorkMeta))
+              return true
+            },
+            keydown(_view, event) {
+              return !!(event.target as HTMLElement).closest?.("[data-np-answer]")
+            },
             pointerdown(view, event) {
               if (event.button !== 0) return false
               const el = event.target as HTMLElement
               if (!el.closest) return false
               const answer = el.closest<HTMLElement>("[data-np-answer]")
-              if (answer) {
-                event.preventDefault()
-                const toggle = Number(answer.dataset.npAnswer)
-                view.dispatch(view.state.tr.setMeta(mathPluginKey, { toggle } satisfies WorkMeta))
-                return true
-              }
+              if (answer) return false
               const num = el.closest<HTMLElement>("[data-np-num]")
               if (!num || !view.editable) return false
               if (startScrub(view, num, event)) {
-                event.preventDefault()
+                if (event.pointerType !== "touch") event.preventDefault()
                 return true
               }
               return false

@@ -2,6 +2,7 @@
  * Display formatting for engine results, plus student-friendly error copy.
  * Pure functions — shared by the editor decorations, exports and tests.
  */
+import { codeMask } from "../math/source"
 import type { EvaluationResult } from "@/lib/calculator"
 import { formatDecimal, listSeparator } from "./locale"
 
@@ -14,7 +15,7 @@ const SUPERSCRIPT: Record<string, string> = {
 export function cleanNumber(n: number): number {
   if (!Number.isFinite(n)) return n
   // Relative rounding only: tiny constants (Planck's h) must survive.
-  const r = Number(n.toPrecision(12))
+  const r = Number.isSafeInteger(n) ? n : Number(n.toPrecision(12))
   return Object.is(r, -0) ? 0 : r
 }
 
@@ -25,6 +26,7 @@ export function formatNumber(n: number): string {
   if (n === -Infinity) return "−∞"
   const v = cleanNumber(n)
   const abs = Math.abs(v)
+  if (Number.isSafeInteger(v)) return formatDecimal(v, 0)
   if (abs !== 0 && (abs >= 1e15 || abs < 1e-6)) {
     const [mantissa, exp] = v.toExponential(6).split("e")
     const m = formatDecimal(Number(mantissa))
@@ -44,7 +46,15 @@ const UNIT_LABELS: Record<string, string> = {
 
 export function formatUnit(unit: string | undefined): string {
   if (!unit) return ""
-  return UNIT_LABELS[unit] ?? UNIT_LABELS[unit.toLowerCase()] ?? unit
+  return Object.hasOwn(UNIT_LABELS, unit) ? UNIT_LABELS[unit] : Object.hasOwn(UNIT_LABELS, unit.toLowerCase()) ? UNIT_LABELS[unit.toLowerCase()] : unit
+}
+
+function formatAmount(value: number, unit?: string): string {
+  if (unit && /^(usd|eur|gbp|brl|jpy)$/i.test(unit)) {
+    const digits = unit.toLowerCase() === "jpy" ? 0 : 2
+    return formatDecimal(value, digits, digits)
+  }
+  return formatNumber(value)
 }
 
 function isObj(v: unknown): v is Record<string, any> {
@@ -53,12 +63,18 @@ function isObj(v: unknown): v is Record<string, any> {
 
 /** Format any engine value (recursively for arrays). */
 export function formatValue(value: unknown, unit?: string): string {
+  return renderValue(value, unit, {items: 0}, 0)
+}
+
+function renderValue(value: unknown, unit: string | undefined, budget: {items: number}, depth: number): string {
+  if (++budget.items > 128 || depth > 8) return "…"
+  const child = (item: unknown) => renderValue(item, undefined, budget, depth+1)
   if (typeof value === "number") {
     const u = formatUnit(unit)
-    return u ? `${formatNumber(value)} ${u}` : formatNumber(value)
+    return u ? `${formatAmount(value, unit)} ${u}` : formatNumber(value)
   }
   if (typeof value === "boolean") return value ? "true" : "false"
-  if (typeof value === "string") return value
+  if (typeof value === "string") return value.length > 500 ? value.slice(0,497) + "…" : value
   if (value instanceof Date) {
     return value.toLocaleDateString("en-US", {
       weekday: "short",
@@ -72,15 +88,16 @@ export function formatValue(value: unknown, unit?: string): string {
     const sep = listSeparator()
     if (value.length > 0 && value.every(Array.isArray)) {
       // A column vector reads better as a transposed row: [1, 2, 3]ᵀ
-      if (value.every((row) => row.length === 1)) return `${formatValue(value.map((row) => row[0]))}ᵀ`
-      return `[${value.map((row) => formatValue(row)).join(sep)}]`
+      if (value.every((row) => row.length === 1)) return `${child(value.map((row) => row[0]))}ᵀ`
+      return `[${value.map((row) => child(row)).join(sep)}]`
     }
-    const shown = value.slice(0, 8).map((v) => formatValue(v))
+    const shown = value.slice(0, 8).map((v) => child(v))
     return `[${shown.join(sep)}${value.length > 8 ? `${sep}… ${value.length} items` : ""}]`
   }
   if (isObj(value)) {
+    if (value.__custom_type === "display") return String(value.text)
     if (value.__custom_type === "quantity") {
-      return `${formatNumber(value.val)} ${formatUnit(value.unit)}`.trim()
+      return `${formatAmount(value.val, value.unit)} ${formatUnit(value.unit)}`.trim()
     }
     if (value.__custom_type === "complex") {
       const re = cleanNumber(value.re)
@@ -98,7 +115,7 @@ export function formatValue(value: unknown, unit?: string): string {
     const entries = Object.entries(value)
       .filter(([, v]) => typeof v !== "function")
       .slice(0, 6)
-    return `{ ${entries.map(([k, v]) => `${k}: ${formatValue(v)}`).join(listSeparator())} }`
+    return `{ ${entries.map(([k, v]) => `${k}: ${child(v)}`).join(listSeparator())} }`
   }
   return String(value)
 }
@@ -118,11 +135,11 @@ export function formatResult(result: EvaluationResult): string {
  */
 export function isComparison(expr: string): boolean {
   let depth = 0
-  const s = expr.replace(/"[^"]*"/g, '""').replace(/=>/g, "  ")
+  const s = codeMask(expr).replace(/=>/g, "  ")
   for (let i = 0; i < s.length; i++) {
     const c = s[i]
-    if (c === "(" || c === "[") depth++
-    else if (c === ")" || c === "]") depth--
+    if ("([{".includes(c)) depth++
+    else if (")]}".includes(c)) depth--
     else if (depth === 0 && (c === "<" || c === ">")) return true
     else if (depth === 0 && (c === "=" || c === "!") && s[i + 1] === "=") return true
   }

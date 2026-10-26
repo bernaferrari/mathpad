@@ -74,8 +74,8 @@ const ACTIONS: { group: string; items: { id: CommandAction; label: string; icon:
     items: [
       { id: "values", label: "Show values", icon: Variable },
       { id: "graph", label: "Show graph", icon: LineChart },
-      { id: "cheatsheet", label: "Open cheatsheet", icon: BookOpen },
-      { id: "theme", label: "Toggle dark mode", icon: Moon },
+      { id: "cheatsheet", label: "Find examples, cheatsheet and syntax help", icon: BookOpen },
+      { id: "theme", label: "Switch theme: system / light / dark", icon: Moon },
       { id: "notation", label: "Switch math between notation and plain text (x² ↔ x^2)", icon: Sigma },
       { id: "decimal", label: "Switch decimal point / comma (3.5 ↔ 3,5)", icon: Hash },
     ],

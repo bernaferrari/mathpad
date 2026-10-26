@@ -60,7 +60,8 @@ test.describe("accessibility (axe)", () => {
     test(`${name} has no accessibility violations`, async ({ page }) => {
       await page.emulateMedia({ reducedMotion: "reduce" })
       await page.goto(url)
-      await page.waitForLoadState("networkidle")
+      await expect(page.getByRole("heading", {level: 1})).toBeVisible()
+      if (name === "notebook") await expect(page.locator("button.np-answer").first()).toBeVisible()
       const results = await new AxeBuilder({ page }).analyze()
       expect(
         results.violations.map((v) => `${v.id}: ${v.help} → ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`),

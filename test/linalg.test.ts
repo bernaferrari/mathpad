@@ -24,7 +24,8 @@ describe('Linear Algebra Suite', () => {
 
   it('should calculate matrix inverse', () => {
     const res = evaluateExpression('inv([[1, 2], [3, 4]])');
-    expect(res.value).toEqual([[-2, 1], [1.5, -0.5]]);
+    const expected = [[-2, 1], [1.5, -0.5]];
+    expected.forEach((row, i) => row.forEach((v, j) => expect(res.value[i][j]).toBeCloseTo(v, 12)));
   });
 
   it('should transpose matrices', () => {

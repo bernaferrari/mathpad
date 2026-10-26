@@ -6,11 +6,14 @@
 export interface CheatExample {
   code: string
   note: string
+  keywords?: string[]
 }
 
 export interface CheatSection {
   title: string
   examples: CheatExample[]
+  advanced?: boolean
+  keywords?: string[]
 }
 
 export const CHEATSHEET: CheatSection[] = [
@@ -20,7 +23,7 @@ export const CHEATSHEET: CheatSection[] = [
       { code: "2 + 3 * 4 =>", note: "Order of operations" },
       { code: "(2 + 3) * 4 =>", note: "Brackets first" },
       { code: "2^10 =>", note: "Powers" },
-      { code: "sqrt(81) =>", note: "Square root" },
+      { code: "sqrt(81) =>", note: "Square root", keywords: ["√", "root"] },
       { code: "17 % 5 =>", note: "Remainder" },
       { code: "round(3.14159, 2) =>", note: "Round to 2 decimals" },
     ],
@@ -37,13 +40,14 @@ export const CHEATSHEET: CheatSection[] = [
     title: "Percent",
     examples: [
       { code: "15% of 80 =>", note: "Percent of a number" },
-      { code: "price = 40\nprice * (1 - 25%) =>", note: "25% off" },
+      { code: "price = 40\nprice * (1 - 25%) =>", note: "25% off", keywords: ["discount", "sale", "saving"] },
     ],
   },
   {
     title: "Units",
+    keywords: ["convert", "conversion"],
     examples: [
-      { code: "5 km in miles =>", note: "Distance" },
+      { code: "5 km in miles =>", note: "Convert distance", keywords: ["conversion"] },
       { code: "3 hours in minutes =>", note: "Time" },
       { code: "68 F in C =>", note: "Temperature" },
       { code: "2.5 kg in pounds =>", note: "Mass" },
@@ -54,12 +58,13 @@ export const CHEATSHEET: CheatSection[] = [
     examples: [
       { code: "data = [4, 8, 15, 16, 23, 42]\nmean(data) =>", note: "Average" },
       { code: "median([3, 1, 4, 1, 5]) =>", note: "Middle value" },
-      { code: "stdev([2, 4, 4, 4, 5, 5, 7, 9]) =>", note: "Spread" },
+      { code: "stdev([2, 4, 4, 4, 5, 5, 7, 9]) =>", note: "Spread", keywords: ["standard deviation", "variability"] },
       { code: "sum([10, 20, 30]) =>", note: "Total" },
     ],
   },
   {
     title: "Trig & logs",
+    advanced: true,
     examples: [
       { code: "sin(pi / 2) =>", note: "Angles are in radians" },
       { code: "deg = 30\nsin(deg * pi / 180) =>", note: "Degrees → radians" },
@@ -69,13 +74,16 @@ export const CHEATSHEET: CheatSection[] = [
   },
   {
     title: "Algebra",
+    keywords: ["equation", "equations", "roots"],
+    advanced: true,
     examples: [
-      { code: 'solve("3x - 7 = 11") =>', note: "Solve for x" },
-      { code: 'solve("x^2 - 9 = 0") =>', note: "Both roots" },
+      { code: 'solve("3x - 7 = 11", "x") =>', note: "Solve for x" },
+      { code: 'solve("x^2 - 9 = 0", "x") =>', note: "Both roots" },
     ],
   },
   {
     title: "Diagrams",
+    advanced: true,
     examples: [
       {
         code: "```mermaid\nflowchart LR\n  A[Question] --> B{Know the formula?}\n  B -- Yes --> C[Solve]\n  B -- No --> D[Cheatsheet]\n  D --> C\n```",
@@ -92,6 +100,30 @@ export const CHEATSHEET: CheatSection[] = [
     ],
   },
   {
+    title: "Calculus",
+    advanced: true,
+    examples: [
+      { code: "deriv(x^2, 3) =>", note: "Slope at x = 3", keywords: ["derivative", "differentiate"] },
+      { code: "integrate(x^2, 0, 1) =>", note: "Area under a curve", keywords: ["integral", "integration"] },
+    ],
+  },
+  {
+    title: "Matrices",
+    advanced: true,
+    examples: [
+      { code: "det([[1, 2], [3, 4]]) =>", note: "Determinant", keywords: ["matrix", "linear algebra"] },
+      { code: "inv([[4, 1], [2, 3]]) =>", note: "Inverse matrix" },
+    ],
+  },
+  {
+    title: "Tables & CSV",
+    advanced: true,
+    examples: [
+      { code: 'dataframe([["score"], [60], [90]]).filter(score >= 70) =>', note: "Filter rows in a table", keywords: ["data", "dataframe"] },
+      { code: 'read_csv("name,score\\nAna,90\\nBo,80").col("score") =>', note: "Read CSV text and select a numeric column", keywords: ["import", "data"] },
+    ],
+  },
+  {
     title: "Notes & headings",
     examples: [
       { code: "# Lab report", note: "Big heading" },
@@ -100,3 +132,13 @@ export const CHEATSHEET: CheatSection[] = [
     ],
   },
 ]
+
+/** Search the task description as well as syntax, so users needn't know a function name. */
+export function searchExamples(query: string): CheatSection[] {
+  const filler = new Set(["how", "do", "i", "what", "is", "a", "an", "the", "of", "in", "to", "for", "calculate", "find"])
+  const words = query.toLowerCase().trim().replace(/[?!]+$/, "").split(/\s+/).filter((word) => word && !filler.has(word))
+  return CHEATSHEET.map((section) => ({ ...section, examples: section.examples.filter((example) => {
+    const text = `${section.title} ${(section.keywords ?? []).join(" ")} ${example.note} ${example.code} ${(example.keywords ?? []).join(" ")}`.toLowerCase()
+    return words.every((word) => text.includes(word))
+  }) })).filter((section) => section.examples.length > 0)
+}

@@ -11,6 +11,7 @@
  * than a dot, so a copied answer can't be misread as a decimal elsewhere.
  */
 
+import { mapCode } from "../math/source"
 import { fencedLines } from "./diagrams"
 
 export type DecimalMark = "." | ","
@@ -56,16 +57,9 @@ export function setNumberStyle(style: NumberStyle) {
  */
 export function delocalize(text: string, decimal: DecimalMark = current.decimal): string {
   if (decimal === ".") return text
-  let out = ""
-  let inString = false
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    if (c === '"') inString = !inString
-    if (!inString && c === "," && /\d/.test(text[i - 1] ?? "") && /\d/.test(text[i + 1] ?? "")) out += "."
-    else if (!inString && c === ";") out += ","
-    else out += c
-  }
-  return out
+  return mapCode(text, (code) => code
+    .replace(/(?<=\d),(?=\d)/g, ".")
+    .replace(/;/g, ","))
 }
 
 /** Engine number text (`12.5`) → how the student writes it (`12,5`). */
@@ -81,8 +75,8 @@ export function listSeparator(decimal: DecimalMark = current.decimal): string {
 const THIN_SPACE = "\u202F" // narrow no-break space
 
 /** Format a plain decimal number in the current style (no exponent handling). */
-export function formatDecimal(n: number, maximumFractionDigits = 10): string {
-  const parts = new Intl.NumberFormat(current.locale, { maximumFractionDigits }).formatToParts(n)
+export function formatDecimal(n: number, maximumFractionDigits = 10, minimumFractionDigits = 0): string {
+  const parts = new Intl.NumberFormat(current.locale, { maximumFractionDigits, minimumFractionDigits }).formatToParts(n)
   return parts
     .map((p) => {
       if (p.type === "group") return current.decimal === "," ? THIN_SPACE : ","
@@ -129,17 +123,11 @@ export function localizeSource(text: string, decimal: DecimalMark = current.deci
     .map((line, index) => {
       const t = line.trimStart()
       if (t.startsWith("//") || t.startsWith("#") || fenced.has(index)) return line
-      let out = ""
-      let inString = false
-      for (let i = 0; i < line.length; i++) {
-        const c = line[i]
-        if (c === '"') inString = !inString
-        if (!inString && c === "." && /\d/.test(line[i - 1] ?? "") && /\d/.test(line[i + 1] ?? "")) out += ","
-        // Separator commas only — a comma between digits is already a decimal.
-        else if (!inString && c === "," && !(/\d/.test(line[i - 1] ?? "") && /\d/.test(line[i + 1] ?? ""))) out += ";"
-        else out += c
-      }
-      return out
+      return mapCode(line, (code) => {
+        // Keep already-localized decimal commas; canonical separators use spacing.
+        return code.replace(/(?<=\d)\.(?=\d)/g, ",")
+          .replace(/,(?!\d)|(?<!\d),/g, ";")
+      })
     })
     .join("\n")
 }

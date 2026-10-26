@@ -33,6 +33,7 @@ test.describe("landing page", () => {
 
   test("the demo plays: a number is dragged and an answer unfolds", async ({ page }) => {
     await page.goto("/")
+    await page.getByRole("button", {name: "Try the live notebook"}).click()
     const demo = page.locator(".np-sheet.relative")
     await expect(demo.locator(".np-paper > p").nth(1).locator("[data-np-num]:visible")).toHaveText("6", { timeout: 10_000 })
     await expect(demo.locator(".np-work")).toContainText("48 ÷ 5", { timeout: 10_000 })
@@ -42,6 +43,7 @@ test.describe("landing page", () => {
     const context = await browser.newContext({ reducedMotion: "reduce" })
     const page = await context.newPage()
     await page.goto("/")
+    await page.getByRole("button", {name: "Try the live notebook"}).click()
     await page.waitForTimeout(3500)
     await expect(page.locator(".np-sheet.relative .np-paper > p").nth(1).locator("[data-np-num]:visible")).toHaveText("3")
     await context.close()
@@ -124,7 +126,7 @@ test.describe("show your work", () => {
     await total.getByRole("button", { name: /Answer 50/ }).click()
     const work = total.locator(".np-work")
     await expect(work).toContainText("price × qty")
-    await expect(work).toContainText("12.5 × 4")
+    await expect(work).toContainText("12.50 USD) × 4")
     await work.getByRole("button", { name: "Copy LaTeX" }).click()
     const copied = await page.evaluate(() => navigator.clipboard.readText())
     expect(copied).toContain("\\mathrm{price} \\times \\mathrm{qty}")
@@ -162,7 +164,7 @@ test.describe("drag to explore", () => {
     const newQty = Number(await qtyNow.textContent())
     expect(newQty).toBeGreaterThan(4)
     await expect(page.locator(".np-paper > p", { hasText: "total = price" }).locator(".np-answer-value")).toHaveText(
-      String(12.5 * newQty),
+      `${(12.5 * newQty).toFixed(2)} USD`,
     )
   })
 })
@@ -180,13 +182,13 @@ test.describe("library", () => {
     await expect(page).toHaveTitle("Chem lab 3 · MathPad")
   })
 
-  test("an untouched new notebook disappears when you leave it", async ({ page }) => {
+  test("empty notebooks are preserved when you leave them", async ({ page }) => {
     await page.goto("/app")
     await expect(page.locator(".np-paper")).toBeVisible()
     const before = await page.getByRole("navigation", { name: "Notebooks" }).locator("li").count()
     await page.getByRole("button", { name: "New notebook" }).click()
     await page.getByRole("button", { name: "New notebook" }).click()
-    await expect(page.getByRole("navigation", { name: "Notebooks" }).locator("li")).toHaveCount(before + 1)
+    await expect(page.getByRole("navigation", { name: "Notebooks" }).locator("li")).toHaveCount(before + 2)
   })
 })
 
@@ -218,8 +220,12 @@ test.describe("worldwide numbers", () => {
     const page = await context.newPage()
     await page.goto("/app#template=welcome")
     await expect(page.locator(".np-paper")).toContainText("price = 12,50")
-    await expect(page.locator(".np-paper")).toContainText("scores = [88; 92; 79; 95]")
-    await expect(page.locator(".np-paper > p", { hasText: "mean(scores)" }).locator(".np-answer-value")).toHaveText("88,5")
+    await page.getByRole("button", {name: "Examples", exact: true}).click()
+    await page.getByLabel("What would you like to calculate?").fill("average")
+    await page.getByRole("button", {name: /Average.*add to notebook/}).click()
+    await expect(page.locator(".np-paper")).toContainText("data = [4; 8; 15; 16; 23; 42]")
+    await expect(page.locator(".np-paper > p", {hasText: "mean(data)"}).locator(".np-answer-value")).toHaveText("18")
+    await page.getByRole("button", {name: "Close panel", exact: true}).click()
     // Put the caret at the very end (End/Cmd+End differ across platforms).
     await caretAtEnd(page)
     await page.keyboard.press("Enter")

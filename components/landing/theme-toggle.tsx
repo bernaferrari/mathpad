@@ -1,21 +1,24 @@
 "use client"
 
-import { Moon, Sun } from "lucide-react"
+import {useEffect, useState} from "react"
+import { Monitor, Moon, Sun } from "lucide-react"
 import { useTheme } from "next-themes"
 import { Button } from "@/components/ui/button"
 
 export function ThemeToggle() {
-  const { resolvedTheme, setTheme } = useTheme()
+  const { theme, setTheme } = useTheme()
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
+  const choice = mounted ? theme ?? "system" : "system"
   return (
     <Button
       variant="ghost"
       size="icon"
-      className="press"
-      aria-label="Toggle dark mode"
-      onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+      className="press min-h-11 min-w-11"
+      aria-label={`Theme: ${choice}. Switch to ${choice === "system" ? "light" : choice === "light" ? "dark" : "system"}`}
+      onClick={() => setTheme(choice === "system" ? "light" : choice === "light" ? "dark" : "system")}
     >
-      <Sun className="size-4 dark:hidden" />
-      <Moon className="hidden size-4 dark:block" />
+      {choice === "system" ? <Monitor className="size-4" /> : choice === "dark" ? <Moon className="size-4" /> : <Sun className="size-4" />}
     </Button>
   )
 }

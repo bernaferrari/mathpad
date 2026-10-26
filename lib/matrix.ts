@@ -1,3 +1,5 @@
+import { matrixDimensions, ExecutionLimitError } from "./math/limits";
+
 export type Vector = number[];
 export type Matrix = number[][];
 
@@ -58,6 +60,11 @@ export class LinearAlgebra {
   }
 
   static multiply(a: any, b: any): any {
+    for (const matrix of [a, b]) {
+      if (this.isMatrix(matrix)) this.validateMatrix(matrix);
+    }
+    if (this.isMatrix(a) && this.isMatrix(b) && a.length * b[0].length * b.length > 8_000_000)
+      throw new ExecutionLimitError("Matrix product too large");
     // Scalar mult
     if (typeof a === "number" && this.isVector(b)) return b.map((n) => a * n);
     if (this.isVector(a) && typeof b === "number") return a.map((n) => n * b);
@@ -93,8 +100,7 @@ export class LinearAlgebra {
     // Matrix * Vector
     if (this.isMatrix(a) && this.isVector(b)) {
       // Treat vector as column vector
-      const rowsA = a.length,
-        colsA = a[0].length;
+      const colsA = a[0].length;
       if (colsA !== b.length) throw new Error("Dimension mismatch");
       return a.map((row) => this.dot(row, b));
     }
@@ -102,25 +108,45 @@ export class LinearAlgebra {
     throw new Error("Invalid types for multiplication");
   }
 
+  private static validateMatrix(m: Matrix, square = false) {
+    if (!this.isMatrix(m) || !m[0].length ||
+        !m.every((row) => row.length === m[0].length && row.every(Number.isFinite)))
+      throw new Error("Matrix rows must have the same nonzero length and finite values");
+    matrixDimensions(m.length, m[0].length);
+    if (square && m.length !== m[0].length) throw new Error("Operation requires a square matrix");
+  }
+
+  private static pivotRow(m: Matrix, column: number): number {
+    let pivot = column;
+    for (let row = column + 1; row < m.length; row++) {
+      if (Math.abs(m[row][column]) > Math.abs(m[pivot][column])) pivot = row;
+    }
+    return pivot;
+  }
+
   static det(m: Matrix): number {
-    if (m.length !== m[0].length)
-      throw new Error("Determinant requires square matrix");
-    const n = m.length;
-    if (n === 1) return m[0][0];
-    if (n === 2) return m[0][0] * m[1][1] - m[0][1] * m[1][0];
-    if (n === 3) {
-      return (
-        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
-        m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
-        m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
-      );
+    this.validateMatrix(m, true);
+    const scale = m.map((row) => Math.max(...row.map(Math.abs)));
+    const a = m.map((row) => [...row]);
+    let determinant = 1;
+    // Elimination with partial pivoting takes O(n³), unlike cofactor expansion.
+    for (let col = 0; col < a.length; col++) {
+      const pivot = this.pivotRow(a, col);
+      if (Math.abs(a[pivot][col]) <= Number.EPSILON * m.length * scale[pivot]) return 0;
+      if (pivot !== col) {
+        [a[pivot], a[col]] = [a[col], a[pivot]];
+        [scale[pivot], scale[col]] = [scale[col], scale[pivot]];
+        determinant = -determinant;
+      }
+      const diagonal = a[col][col];
+      determinant *= diagonal;
+      for (let row = col + 1; row < a.length; row++) {
+        const factor = a[row][col] / diagonal;
+        a[row][col] = 0;
+        for (let k = col + 1; k < a.length; k++) a[row][k] -= factor * a[col][k];
+      }
     }
-    // Simple recursive expansion for generic n (slow but fine for < 10x10)
-    let d = 0;
-    for (let c = 0; c < n; c++) {
-      d += (c % 2 === 0 ? 1 : -1) * m[0][c] * this.det(this.minor(m, 0, c));
-    }
-    return d;
+    return determinant;
   }
 
   static minor(m: Matrix, row: number, col: number): Matrix {
@@ -130,34 +156,24 @@ export class LinearAlgebra {
   }
 
   static inv(m: Matrix): Matrix {
-    const d = this.det(m);
-    if (Math.abs(d) < 1e-9)
-      throw new Error("Matrix is singular (not invertible)");
-
+    this.validateMatrix(m, true);
     const n = m.length;
-    if (n === 1) return [[1 / m[0][0]]];
-    if (n === 2) {
-      return [
-        [m[1][1] / d, -m[0][1] / d],
-        [-m[1][0] / d, m[0][0] / d],
-      ];
-    }
-
-    // Adjugate matrix / determinant
-    const cofactor = Array(n)
-      .fill(0)
-      .map(() => Array(n).fill(0));
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < n; j++) {
-        cofactor[i][j] =
-          ((i + j) % 2 === 0 ? 1 : -1) * this.det(this.minor(m, i, j));
+    const scale = m.map((row) => Math.max(...row.map(Math.abs)));
+    const a = m.map((row, i) => [...row, ...Array.from({ length: n }, (_, j) => i === j ? 1 : 0)]);
+    for (let col = 0; col < n; col++) {
+      const pivot = this.pivotRow(a, col);
+      const diagonal = a[pivot][col];
+      // An absolute determinant threshold incorrectly rejects scaled identities.
+      if (Math.abs(diagonal) <= Number.EPSILON * n * scale[pivot]) throw new Error("Matrix is singular (not invertible)");
+      [a[pivot], a[col]] = [a[col], a[pivot]];
+      [scale[pivot], scale[col]] = [scale[col], scale[pivot]];
+      for (let k = 0; k < 2 * n; k++) a[col][k] /= diagonal;
+      for (let row = 0; row < n; row++) {
+        if (row === col) continue;
+        const factor = a[row][col];
+        for (let k = 0; k < 2 * n; k++) a[row][k] -= factor * a[col][k];
       }
     }
-
-    // Transpose cofactor to get adjugate
-    const adj = cofactor[0].map((_, c) => cofactor.map((r) => r[c]));
-
-    // Multiply by 1/d
-    return this.multiply(adj, 1 / d);
+    return a.map((row) => row.slice(n).map((v) => v === 0 ? 0 : v));
   }
 }

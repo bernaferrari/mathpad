@@ -57,7 +57,16 @@ function compute(state: EditorState, dismissedFrom: number | null): SuggestState
   if (from === dismissedFrom) return null
 
   const math = mathPluginKey.getState(state)
-  const user = math ? userSuggestions(math.variables, math.functions) : []
+  const variables: Record<string, unknown> = {...math?.variables}
+  const functions = {...math?.functions}
+  const caretLine = $pos.index(0)
+  docLines(state.doc).slice(0, caretLine).forEach(source => {
+    const assignment = source.match(/^\s*([a-zA-Z_]\w*)\s*(?:=(?![=>])|:)\s*\S/)
+    if (assignment && !Object.hasOwn(variables, assignment[1])) variables[assignment[1]] = undefined
+    const fn = source.match(/^\s*([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=(?![=>])/)
+    if (fn && !Object.hasOwn(functions, fn[1])) functions[fn[1]] = {name: fn[1], params: fn[2].split(",").map(p => p.trim()), body: ""}
+  })
+  const user = userSuggestions(variables, functions)
   const items = searchSuggestions(word, user, { expectUnit: expectsUnit(lead) })
   if (items.length === 0) return null
   return { from, to: $pos.pos, query: word, items, index: 0 }

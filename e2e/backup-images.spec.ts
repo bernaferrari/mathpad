@@ -36,7 +36,7 @@ test("back up, then restore everything — images included — in a fresh browse
   await page.waitForTimeout(600) // autosave
 
   const download = page.waitForEvent("download")
-  await page.getByRole("button", { name: /Saved on this device/ }).click()
+  await page.getByRole("button", { name: /Notebook backups/ }).click()
   await page.getByRole("menuitem", { name: "Back up all notebooks" }).click()
   const file = await (await download).path()
   const backup = JSON.parse(readFileSync(file!, "utf8"))
@@ -51,7 +51,7 @@ test("back up, then restore everything — images included — in a fresh browse
   await other.goto("/app")
   await expect(other.locator(".np-paper")).toBeVisible()
   const chooser = other.waitForEvent("filechooser")
-  await other.getByRole("button", { name: /Saved on this device/ }).click()
+  await other.getByRole("button", { name: /Notebook backups/ }).click()
   await other.getByRole("menuitem", { name: /Import a backup/ }).click()
   await (await chooser).setFiles(file!)
   await expect(other.getByText(/notebooks? added/)).toBeVisible()
@@ -60,7 +60,7 @@ test("back up, then restore everything — images included — in a fresh browse
 
   // Importing the same file again adds nothing.
   const again = other.waitForEvent("filechooser")
-  await other.getByRole("button", { name: /Saved on this device/ }).click()
+  await other.getByRole("button", { name: /Notebook backups/ }).click()
   await other.getByRole("menuitem", { name: /Import a backup/ }).click()
   await (await again).setFiles(file!)
   await expect(other.getByText(/0 notebooks added · \d+ already here/)).toBeVisible()
@@ -71,7 +71,7 @@ test("a markdown file imports as a notebook that computes", async ({ page }) => 
   await page.goto("/app")
   await expect(page.locator(".np-paper")).toBeVisible()
   const chooser = page.waitForEvent("filechooser")
-  await page.getByRole("button", { name: /Saved on this device/ }).click()
+  await page.getByRole("button", { name: /Notebook backups/ }).click()
   await page.getByRole("menuitem", { name: /Import a backup/ }).click()
   await (await chooser).setFiles(fixture("lab-notes.md"))
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Lab notes")

@@ -82,3 +82,12 @@ describe("backup validation and id collisions", () => {
     expect(Object.keys(backup.images)).toEqual([])
   })
 })
+
+it("does not create another copy when the same conflicting revision is imported again", () => {
+  const existing = [nb("a", "original")]
+  const incoming = [nb("a", "changed")]
+  const first = planImport(existing, incoming, () => "copy")
+  const again = planImport([...existing, ...first.add], incoming, () => "another-copy")
+  expect(again.add).toEqual([])
+  expect(again.skipped).toBe(1)
+})

@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Minus, Plus, RotateCcw } from "lucide-react"
-import { evaluateExpression, type CustomFunctionDefinition } from "@/lib/calculator"
+import type { CustomFunctionDefinition } from "@/lib/calculator"
+import { MathWorkerClient } from "@/lib/math/worker-client"
+import type { GraphRequest } from "@/lib/math/notebook.worker"
 import { cleanNumber, formatNumber } from "@/lib/notebook/format"
 import { IconButton } from "./icon-button"
 
@@ -35,9 +37,11 @@ function ticks(min: number, max: number) {
 export function FunctionGraph({
   functions,
   variables,
+  source,
 }: {
   functions: Record<string, CustomFunctionDefinition>
   variables: Record<string, unknown>
+  source?: string
 }) {
   const [center, setCenter] = useState(0)
   const [halfSpan, setHalfSpan] = useState(10)
@@ -61,18 +65,16 @@ export function FunctionGraph({
   const xMax = center + halfSpan
   const plottable = Object.values(functions).filter((f) => f.params.length === 1).slice(0, 4)
 
-  const series: Series[] = useMemo(() => {
-    return plottable.map((fn, i) => {
-      const points: (number | null)[] = []
-      for (let s = 0; s <= SAMPLES; s++) {
-        const x = xMin + ((xMax - xMin) * s) / SAMPLES
-        const r = evaluateExpression(`${fn.name}(${x})`, variables, false, functions)
-        points.push(typeof r.value === "number" && Number.isFinite(r.value) ? r.value : null)
-      }
-      return { name: fn.name, color: COLORS[i], points }
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [functions, variables, xMin, xMax])
+  const [series, setSeries] = useState<Series[]>([])
+  useEffect(() => {
+    setSeries([])
+    const client = new MathWorkerClient<GraphRequest, {name: string; points: (number | null)[]}[]>(
+      (result) => setSeries(result.map((s, i) => ({...s, color: COLORS[i]}))),
+      () => setSeries([]),
+    )
+    client.request({kind: "graph", functions, variables, source, min: xMin, max: xMax, samples: SAMPLES})
+    return () => client.dispose()
+  }, [functions, variables, source, xMin, xMax])
 
   const [yMin, yMax] = useMemo(() => {
     const ys = series.flatMap((s) => s.points.filter((p): p is number => p !== null)).sort((a, b) => a - b)

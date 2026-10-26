@@ -9,7 +9,9 @@ import {
   parseBackup,
   planImport,
   referencedImageIds,
+  remapNotebookImages,
 } from "@/lib/notebook/backup"
+import { MAX_IMPORT_BYTES } from "@/lib/math/limits"
 import { exportImages, importImages } from "@/lib/notebook/images"
 import { addNotebooks, createNotebook, listNotebooks, titleFromText, uid, type Notebook } from "@/lib/notebook/storage"
 
@@ -41,10 +43,11 @@ const isInstalled = () => typeof window !== "undefined" && window.matchMedia("(d
  * Backups, imports and keeping storage safe. `flush` saves pending edits,
  * `onImported` refreshes the library and opens the first new notebook.
  */
-export function useBackup({ flush, onImported, notebooks }: {
+export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
   flush: () => boolean
   onImported: (firstId: string | null) => void
   notebooks: Notebook[]
+  getSnapshot: () => Notebook[]
 }) {
   const [lastBackup, setLastBackup] = useState<string | null>(null)
   const busy = useRef(false)
@@ -67,23 +70,24 @@ export function useBackup({ flush, onImported, notebooks }: {
     try {
       // Backups remain available when a quota failure prevents the draft saving.
       const saved = flush()
-      const latest = saved ? listNotebooks() : notebooks
+      const latest = saved ? listNotebooks() : getSnapshot()
       if (!latest.length) throw new Error("No notebooks are available. Download the saved data from the recovery message.")
       const ids = referencedImageIds(latest)
-      const images = ids.size ? await exportImages(ids) : {}
-      download(backupFileName(), JSON.stringify(buildBackup(latest, images)))
+      const missing: string[] = []
+      const images = ids.size ? await exportImages(ids, missing) : {}
+      download(backupFileName(), JSON.stringify(buildBackup(latest, images, new Date(), missing)))
       const now = new Date().toISOString()
-      try { localStorage.setItem(LAST_BACKUP_KEY, now) } catch { /* The downloaded file is still a valid backup. */ }
-      setLastBackup(now)
+      try { if (!missing.length) localStorage.setItem(LAST_BACKUP_KEY, now) } catch { /* The downloaded file is still a valid backup. */ }
+      if (!missing.length) setLastBackup(now)
       requestPersistence()
       const n = Object.keys(images).length
       toast.success(`Backed up ${latest.length} notebook${latest.length === 1 ? "" : "s"}${n ? ` and ${n} image${n === 1 ? "" : "s"}` : ""}`, {
-        description: "Keep the file somewhere safe — import it any time to restore.",
+        description: missing.length ? `All notebook text was saved. ${missing.length} unavailable image(s) are listed in the backup; their references are preserved.` : "Keep the file somewhere safe — import it any time to restore.",
       })
     } catch (error) {
       toast.error("Couldn't back up notebooks", { description: error instanceof Error ? error.message : "Try downloading the current notebook as text." })
     } finally { busy.current = false }
-  }, [flush, notebooks])
+  }, [flush, getSnapshot])
 
   const importFiles = useCallback(
     async (files: File[]) => {
@@ -96,12 +100,14 @@ export function useBackup({ flush, onImported, notebooks }: {
         let images = 0
         const rejected: string[] = []
         for (const file of files) {
+          if (file.size > MAX_IMPORT_BYTES) throw new Error(`${file.name} is too large to import (max 32 MB). Split the backup or notebook into smaller files.`)
           const text = await file.text()
           // Decide by content, not name: chat apps and phones rename files.
           const backup = parseBackup(text)
           if (backup) {
-            images += await importImages(backup.images)
-            const plan = planImport(listNotebooks(), backup.notebooks, uid)
+            const restored = await importImages(backup.images)
+            images += restored.added
+            const plan = planImport(listNotebooks(), remapNotebookImages(backup.notebooks, restored.ids), uid)
             addNotebooks(plan.add)
             added = [...added, ...plan.add]
             skipped += plan.skipped

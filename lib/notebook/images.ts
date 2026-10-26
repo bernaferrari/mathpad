@@ -1,3 +1,5 @@
+import { MAX_IMAGE_BYTES } from "../math/limits"
+
 /**
  * Images live in IndexedDB (localStorage holds ~5 MB; one phone photo can
  * be more). Notebooks refer to them as `![caption](local:<id>)`.
@@ -97,6 +99,7 @@ async function downscale(file: Blob): Promise<Blob> {
 
 /** Store a picked/pasted/dropped image; returns its id for `local:<id>`. */
 export async function saveImageFile(file: Blob): Promise<string> {
+  if (file.size > MAX_IMAGE_BYTES) throw new Error("This image is too large (max 20 MB). Resize it before adding it.")
   if (!file.type.startsWith("image/")) throw new Error("Not an image")
   const id = newImageId()
   await putImage(id, await downscale(file))
@@ -118,24 +121,43 @@ export function base64ToBlob(data: string, type: string): Blob {
 }
 
 /** Images for a backup (only the ids given — the ones notebooks use). */
-export async function exportImages(ids: Iterable<string>): Promise<Record<string, BackupImage>> {
-  const out: Record<string, BackupImage> = {}
+export async function exportImages(ids: Iterable<string>, missing: string[] = []): Promise<Record<string, BackupImage>> {
+  const out: Record<string, BackupImage> = Object.create(null)
   for (const id of ids) {
-    const blob = await getImage(id)
-    if (blob) out[id] = { type: blob.type || "image/png", data: await blobToBase64(blob) }
+    let blob: Blob | undefined
+    try { blob = await getImage(id) } catch { /* Back up text even if image storage is unavailable. */ }
+    if (!blob) { missing.push(id); continue }
+    out[id] = { type: blob.type || "image/png", data: await blobToBase64(blob) }
   }
   return out
 }
 
-/** Restore images from a backup; existing ones are kept. Returns how many were added. */
-export async function importImages(images: Record<string, BackupImage>): Promise<number> {
+/** Restore images without letting an id collision change an existing notebook's photo. */
+export async function importImages(images: Record<string, BackupImage>): Promise<{ added: number; ids: Map<string, string> }> {
   let added = 0
+  const ids = new Map<string, string>()
   for (const [id, img] of Object.entries(images)) {
-    if (await hasImage(id)) continue
-    await putImage(id, base64ToBlob(img.data, img.type))
-    added++
+    const blob = base64ToBlob(img.data, img.type)
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    const same = async (other: Blob) => {
+      if (other.type !== blob.type || other.size !== blob.size) return false
+      const existing = new Uint8Array(await other.arrayBuffer())
+      return bytes.every((v, i) => v === existing[i])
+    }
+    let target = id
+    const original = await getImage(id)
+    if (original && !(await same(original))) {
+      // Content-derived ids make repeated imports of the same conflicting photo stable.
+      const digest = await crypto.subtle.digest("SHA-256", await new Blob([blob.type, blob]).arrayBuffer())
+      const hash = Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, "0")).join("")
+      target = `import-${hash}`
+    }
+    const existing = target === id ? original : await getImage(target)
+    if (existing && !(await same(existing))) throw new Error("An imported image id conflicts with a different photo. Nothing was overwritten.")
+    if (!existing) { await putImage(target, blob); added++ }
+    ids.set(id, target)
   }
-  return added
+  return { added, ids }
 }
 
 /** Hostnames the student allowed to load this session (click-to-load). */

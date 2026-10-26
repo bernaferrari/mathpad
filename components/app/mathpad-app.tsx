@@ -1,14 +1,15 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { AlertCircle, BookOpen, Copy, Download, ImagePlus, Link2, Menu, PanelRight, Printer } from "lucide-react"
+import { AlertCircle, BookOpen, Copy, Download, ImagePlus, Link2, Menu, MoreHorizontal, PanelRight, Printer } from "lucide-react"
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import { buildShareUrl } from "@/lib/notebook/share"
-import { readLibraryData, titleFromText } from "@/lib/notebook/storage"
+import { readRecoveryData, titleFromText } from "@/lib/notebook/storage"
 import { parseImageLine } from "@/lib/notebook/lines"
 import {
   applyDecimalPreference,
+  delocalize,
   getNumberStyle,
   localizeSource,
   readDecimalPreference,
@@ -16,7 +17,7 @@ import {
 } from "@/lib/notebook/locale"
 import { downloadText, slugify, textWithAnswers } from "@/lib/notebook/export"
 import type { NotebookSnapshot } from "@/lib/notebook/lines"
-import type { Template } from "@/lib/notebook/templates"
+import { WELCOME, type Template } from "@/lib/notebook/templates"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
@@ -35,6 +36,7 @@ import { IconButton } from "./icon-button"
 import { SidePanel, type PanelTab } from "./side-panel"
 import { MathKeys } from "./math-keys"
 import { Sidebar } from "./sidebar"
+import { QuickStart } from "./quick-start"
 import { TemplatesDialog } from "./templates-dialog"
 import { useLibrary } from "./use-library"
 import { useBackup } from "./use-backup"
@@ -47,6 +49,7 @@ export function MathPadApp() {
   const library = useLibrary()
   const { active } = library
   const editorRef = useRef<NotebookEditorHandle>(null)
+  const [editorReadyId, setEditorReadyId] = useState<string | null>(null)
   const [snapshot, setSnapshot] = useState<NotebookSnapshot>(EMPTY_SNAPSHOT)
   const [panelTab, setPanelTab] = useState<PanelTab>("values")
   const [panelOpen, setPanelOpen] = useState(false)
@@ -54,7 +57,7 @@ export function MathPadApp() {
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [commandsOpen, setCommandsOpen] = useState(false)
   const isDesktop = useMediaQuery("(min-width: 1024px)")
-  const backupApi = useBackup({ flush: library.flush, onImported: library.reload, notebooks: library.notebooks })
+  const backupApi = useBackup({ flush: library.flush, onImported: library.reload, notebooks: library.notebooks, getSnapshot: library.getSnapshot })
   const importInput = useRef<HTMLInputElement>(null)
   const imageInput = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
@@ -71,7 +74,7 @@ export function MathPadApp() {
     const { decimal } = getNumberStyle()
     toast(decimal === "," ? "Decimal comma: 3,5 — separate lists with ;" : "Decimal point: 3.5")
   }
-  const { resolvedTheme, setTheme } = useTheme()
+  const { theme, setTheme } = useTheme()
 
   const openPanel = useCallback((tab: PanelTab) => {
     setPanelTab(tab)
@@ -105,34 +108,56 @@ export function MathPadApp() {
   }, [active, library])
 
   const copyWithAnswers = async () => {
-    await navigator.clipboard.writeText(textWithAnswers(currentText(), snapshot.lines))
-    toast.success("Copied with answers")
+    try {
+      const evaluated = await editorRef.current?.evaluated()
+      if (!evaluated) return
+      await navigator.clipboard.writeText(textWithAnswers(evaluated.text, evaluated.lines))
+      toast.success("Copied with answers")
+    } catch (error) { toast.error("Couldn't copy the calculation", {description: error instanceof Error ? error.message : "Retry when the answers appear."}) }
   }
 
   const downloadRecovery = () => {
     try {
       if (active) downloadText(`${slugify(active.title)}.txt`, currentText())
-      else downloadText("mathpad-recovery.json", readLibraryData() ?? "[]")
+      else downloadText("mathpad-recovery.json", readRecoveryData())
     } catch (error) {
       toast.error("Couldn't download saved data", { description: error instanceof Error ? error.message : "Allow storage for this site and retry." })
     }
   }
 
-  const download = () => {
+  const download = async () => {
     if (!active) return
-    downloadText(`${slugify(active.title)}.txt`, textWithAnswers(currentText(), snapshot.lines))
+    try {
+      const evaluated = await editorRef.current?.evaluated()
+      if (evaluated) downloadText(`${slugify(active.title)}.txt`, textWithAnswers(evaluated.text, evaluated.lines))
+    } catch (error) { toast.error("Couldn't export the calculation", {description: error instanceof Error ? error.message : "Retry when the answers appear."}) }
   }
 
   // Homework mode: print with every answer's work unfolded, then fold back.
-  const print = () => {
-    editorRef.current?.showAllWork(true)
+  const print = async () => {
+    const editor = editorRef.current
+    if (!editor) return
+    let evaluated
+    try { evaluated = await editor.evaluated() } catch (error) {
+      toast.error("Couldn't print the calculation", {description: error instanceof Error ? error.message : "Retry when the answers appear."})
+      return
+    }
+    if (editor !== editorRef.current) return
+    editor.showAllWork(true)
     const restore = () => {
-      editorRef.current?.showAllWork(false)
+      if (editor === editorRef.current) editor.showAllWork(false)
       window.removeEventListener("afterprint", restore)
     }
     window.addEventListener("afterprint", restore)
     // Let ProseMirror paint the unfolded work before the print snapshot.
-    requestAnimationFrame(() => requestAnimationFrame(() => window.print()))
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (editor !== editorRef.current || editor.getText() !== evaluated.text || getNumberStyle().decimal !== evaluated.decimal) {
+        restore()
+        toast("The notebook changed before printing. Retry with the current calculation.")
+        return
+      }
+      window.print()
+    }))
   }
 
   const newNotebook = () => {
@@ -162,7 +187,7 @@ export function MathPadApp() {
       case "values":
       case "graph":
       case "cheatsheet": return openPanel(action)
-      case "theme": return setTheme(resolvedTheme === "dark" ? "light" : "dark")
+      case "theme": return setTheme(theme === "system" ? "light" : theme === "light" ? "dark" : "system")
       case "decimal": return changeDecimal(getNumberStyle().decimal === "," ? "." : ",")
       case "notation": {
         const on = !typesetEnabled()
@@ -219,17 +244,7 @@ export function MathPadApp() {
     }
   }, [backupApi])
 
-  // The same notebook was edited in another tab: show the newer text here,
-  // unless this tab is the one being typed in.
-  useEffect(() => {
-    const ext = library.external
-    if (!ext || ext.id !== active?.id) return
-    const editor = editorRef.current
-    if (!editor || editor.getText() === ext.text) return
-    // Typing in this visible tab right now? Then this tab's text wins.
-    if (document.visibilityState === "visible" && editor.hasFocus()) return
-    editor.setText(ext.text)
-  }, [library.external, active?.id])
+
 
   // Offline support (production builds only — dev assets change constantly).
   useEffect(() => {
@@ -272,6 +287,7 @@ export function MathPadApp() {
       onDecimalChange={changeDecimal}
       backup={{
         saveError: library.saveError,
+        saving: library.saving,
         lastBackup: backupApi.lastBackup,
         needsBackup: backupApi.needsBackup,
         safariWarning: backupApi.safariWarning,
@@ -288,7 +304,9 @@ export function MathPadApp() {
       onClose={() => setPanelOpen(false)}
       variables={snapshot.variables}
       functions={snapshot.functions}
+      notebookSource={delocalize(currentText())}
       onInsert={insert}
+      onBackup={() => void backupApi.backup()}
     />
   )
 
@@ -297,13 +315,17 @@ export function MathPadApp() {
       <aside className="no-print hidden w-64 shrink-0 border-r bg-card md:block">{sidebar}</aside>
 
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print flex h-14 shrink-0 items-center gap-1 border-b bg-background/80 px-2 backdrop-blur sm:px-4">
+        <header className="no-print flex h-14 shrink-0 flex-nowrap items-center gap-1 border-b bg-background/80 px-2 py-1 backdrop-blur sm:h-14 sm:flex-nowrap sm:px-4 sm:py-0">
           <IconButton label="Notebooks" className="md:hidden" onClick={() => setNavOpen(true)}>
             <Menu className="size-5" />
           </IconButton>
-          <h1 className="min-w-0 flex-1 truncate px-1 font-display text-lg font-semibold" title={active?.title}>
-            {active?.title ?? ""}
-          </h1>
+          <div className="min-w-0 flex-1 px-1">
+            <h1 className="truncate font-display text-base font-semibold sm:text-lg" title={active?.title}>{active?.title ?? ""}</h1>
+            {active && <p className={cn("truncate text-[11px]", library.saveError ? "text-destructive" : "text-muted-foreground")}>
+              {library.saveError ? "Changes not saved" : library.saving ? "Saving…" : "Saved in this browser"}
+            </p>}
+          </div>
+          <div className="flex shrink-0 items-center justify-end gap-1">
           <Button variant="ghost" size="sm" className="press hidden gap-2 text-muted-foreground sm:flex" onClick={() => setCommandsOpen(true)}>
             Commands
             <KbdGroup>
@@ -311,16 +333,19 @@ export function MathPadApp() {
               <Kbd>K</Kbd>
             </KbdGroup>
           </Button>
-          <IconButton label="Add an image or photo" onClick={() => imageInput.current?.click()}>
+          <Button variant="ghost" size="sm" className="press min-h-11 min-w-11 shrink-0 gap-1.5" aria-label="Examples" onClick={() => openPanel("cheatsheet")}>
+            <BookOpen className="size-4" aria-hidden /><span className="hidden sm:inline">Examples</span>
+          </Button>
+          <IconButton label="Add an image or photo" className="hidden sm:inline-flex" onClick={() => imageInput.current?.click()}>
             <ImagePlus className="size-4" />
           </IconButton>
-          <Button variant="ghost" size="sm" className="press gap-2" onClick={() => void share()}>
+          <Button variant="ghost" size="sm" className="press hidden gap-2 sm:flex" onClick={() => void share()}>
             <Link2 className="size-4" />
             <span className="hidden sm:inline">Share</span>
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <IconButton label="Export">
+              <IconButton label="Export" className="hidden sm:inline-flex">
                 <Download className="size-4" />
               </IconButton>
             </DropdownMenuTrigger>
@@ -337,14 +362,27 @@ export function MathPadApp() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton label="More notebook actions" className="sm:hidden"><MoreHorizontal className="size-4" /></IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => void share()}><Link2 /> Share a copy</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => imageInput.current?.click()}><ImagePlus /> Add an image or photo</DropdownMenuItem>
+              <DropdownMenuItem onClick={download}><Download /> Download as text</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => void backupApi.backup()}><Download /> Back up all notebooks</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setCommandsOpen(true)}><BookOpen /> All commands</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <IconButton
-            label={panelOpen ? "Close side panel" : "Values, graph & cheatsheet"}
+            label={panelOpen ? "Close side panel" : "Values, graph & examples"}
             variant={panelOpen ? "secondary" : "ghost"}
             aria-pressed={panelOpen}
             onClick={() => (panelOpen ? setPanelOpen(false) : openPanel(panelTab))}
           >
             <PanelRight className="size-4" />
           </IconButton>
+          </div>
         </header>
 
         {library.saveError && (
@@ -368,14 +406,25 @@ export function MathPadApp() {
           <div className="mx-auto max-w-[860px] px-0 sm:px-6 sm:py-8">
             <div className="np-sheet min-h-[calc(100dvh-3.5rem)] px-5 py-8 sm:min-h-0 sm:rounded-2xl sm:border sm:px-14 sm:py-12 sm:shadow-[0_1px_0_var(--border),0_12px_40px_-24px_oklch(0.3_0.05_260/25%)]">
               {library.ready && active ? (
-                <NotebookEditor
-                  ref={editorRef}
-                  docKey={active.id}
-                  initialText={active.text}
-                  onChange={library.saveText}
-                  onEvaluate={setSnapshot}
-                  onOpenGraph={() => openPanel("graph")}
-                />
+                <>
+                  {editorReadyId === active.id && <QuickStart key={active.id}
+                    offered={!active.text.trim() || active.text === localizeSource(WELCOME.text)}
+                    hasAnswer={/\b6\s*\*\s*7\s*=>/.test(active.text) && snapshot.lines.some((line) => line.result?.value === 42)}
+                    hasEditedAnswer={/\b6\s*\*\s*8\s*=>/.test(active.text) && snapshot.lines.some((line) => line.result?.value === 48)}
+                    onInsert={() => insert("6 * 7 =>")}
+                    onExamples={() => openPanel("cheatsheet")}
+                  />}
+                  <NotebookEditor
+                    key={`${active.id}:${library.editorRevision}`}
+                    ref={editorRef}
+                    docKey={active.id}
+                    initialText={active.text}
+                    onChange={library.saveText}
+                    onEvaluate={setSnapshot}
+                    onReady={() => setEditorReadyId(active.id)}
+                    onOpenGraph={() => openPanel("graph")}
+                  />
+                </>
               ) : library.saveError ? (
                 <p className="max-w-prose text-sm text-muted-foreground">Your saved data has been preserved. Use the recovery options above to continue.</p>
               ) : (
@@ -386,7 +435,7 @@ export function MathPadApp() {
               End a line with <code className="font-mono">=&gt;</code> for an answer · drag underlined numbers ·{" "}
               <button className="underline underline-offset-2 hover:text-foreground" onClick={() => openPanel("cheatsheet")}>
                 <BookOpen className="mr-1 inline size-3" />
-                cheatsheet
+                examples and syntax help
               </button>
             </p>
           </div>
@@ -395,7 +444,7 @@ export function MathPadApp() {
       </main>
 
       {isDesktop && panelOpen && (
-        <div className="no-print w-[360px] shrink-0 border-l">{panel}</div>
+        <aside aria-label="Notebook tools" className="no-print w-[360px] shrink-0 border-l">{panel}</aside>
       )}
 
       <Sheet open={navOpen} onOpenChange={setNavOpen}>

@@ -150,3 +150,67 @@ button that fixes the line.
 
 Any number you typed is underlined: drag it left or right and every answer that
 depends on it updates (Shift = 10× steps, Alt = finer).
+
+Quoted strings support escaped quotes, `\\` (a literal backslash), `\n`
+(newline), `\r` (carriage return), and `\t` (tab). For example,
+`read_csv("name,value\na,10\nb,20\n")` reads two data rows. Empty CSV lines
+are skipped. Numeric dataframe summaries ignore blank or missing cells;
+those cells do not count as zero. `head(n)` and `tail(n)` require a
+nonnegative whole number, and zero returns no rows. Table rows must have
+matching widths and header names must be unique.
+
+Pipes accept notebook functions as well as built-ins: `3 | double` and
+`3 | add(4)` mean `double(3)` and `add(3, 4)`. Function parameters must be
+unique names. Dataframe row filtering accepts an expression, such as
+`dataframe([["score"], [60], [90]]).filter(score >= 70)`. Unknown column
+names report an error. Empty results retain their column names, and grouping
+keeps numeric and text keys distinct.
+
+Backup imports preserve both images if their IDs collide but their contents
+differ. Imported notebooks are updated to refer to the restored image.
+Backups include all notebook text and available images. Unavailable image IDs are listed in `missingImages` and reported after download; image references remain intact.
+
+Examples added from the panel choose unused names (`price_2`, `f_2`, and so on)
+when a definition would collide with a value or function already in the notebook.
+The preview shows the names that will be inserted. Solving examples specify a
+target variable explicitly, so a previously defined `x` does not prevent solving
+for `x` in the example.
+
+
+Functions and variables take effect on their definition line and the lines below.
+Redefining `f` never changes answers above the redefinition. Built-in function
+names are reserved: `sin(x) = 0.5` is an equation, not a replacement for `sin`.
+Multiline function expressions may continue with operators (`x` then `+ 2`),
+but adjacent expressions on separate lines are rejected rather than multiplied.
+
+Write currency explicitly, e.g. `price = 12.50 usd`; currency answers keep their
+minor-unit digits (`62.50 USD`, or `62,50 USD` in comma mode). Bare numbers remain
+ordinary numbers. Use underscores for grouped input (`sqrt(1_000)`); commas in
+point mode separate arguments. Extra arguments are rejected.
+
+Paper-style calls such as `sin 2x` mean `sin(2*x)`. Comparisons chain pairwise:
+`3 > 2 > 1` is true. Two percentages add as fractions (`10% + 10% = 0.2`), while
+`150 + 10%` increases 150 by ten percent. Matrix powers use matrix multiplication;
+negative whole-number powers use the inverse. Unit names act as units after a
+value (`5 m`); an undefined `m` in `m * 9.81` is reported as undefined.
+
+Solving defaults to `x` when it appears, including when `x` already has a value;
+other defined names remain coefficients. Use an explicit target to disambiguate.
+Linear and quadratic coefficients are derived from syntax. A numeric search that
+finds no root reports its search limit rather than claiming no solution exists.
+Derivatives are numerical and must agree across several step sizes and from both
+sides; corners and unstable estimates report an error.
+
+
+Integration checks convergence on independent grids and reports an accuracy error
+when it cannot verify the result. List equality is structural (`[1,2] == [1,3]`
+is false); ordering entire lists is unsupported—compare entries explicitly.
+Changing the decimal convention recalculates the notebook. Copy/download/print
+wait for answers belonging to the current text; an intervening edit cancels export.
+
+Resource limits include 100,000 characters and 10,000 tokens per expression,
+128 bracket levels, 100,000 expanded value entries, 1,000,000 result characters,
+and 40,000 matrix cells. Notebooks accept up to 1,000,000 characters; imports
+accept files up to 32 MB and new photos up to 20 MB. Large result previews are
+abbreviated. These limits complement the notebook's shared time/operation budget
+and the worker deadline; browser storage still has its own capacity limit.

@@ -3,7 +3,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state"
 import { Decoration, DecorationSet } from "@tiptap/pm/view"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { findGreek } from "@/lib/notebook/greek"
-import { lineKind } from "@/lib/notebook/lines"
+import { answerArrowIndex, lineKind } from "@/lib/notebook/lines"
 
 /**
  * Show `theta` as θ. The text underneath stays plain; the name the caret is
@@ -26,7 +26,7 @@ export const GreekExtension = Extension.create({
             state.doc.forEach((node, pos, index) => {
               const text = node.textContent
               if (lineKind(text) !== "math" || fenced.has(index)) return
-              const arrow = text.indexOf("=>")
+              const arrow = answerArrowIndex(text)
               for (const [start, end, glyph] of findGreek(arrow === -1 ? text : text.slice(0, arrow))) {
                 const from = pos + 1 + start
                 const to = pos + 1 + end

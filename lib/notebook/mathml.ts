@@ -8,6 +8,8 @@
  * Anything it can't render faithfully returns null — the line stays as typed.
  */
 import { isUnitName, parseExpression, type AstNode } from "@/lib/calculator"
+import { codeMask } from "../math/source"
+import { answerArrowIndex } from "./lines"
 import { GREEK } from "./greek"
 import { delocalize, type DecimalMark } from "./locale"
 
@@ -58,7 +60,7 @@ const paren = (o: Out, min: number) => (o.prec < min ? `<mo>(</mo>${o.ml}<mo>)</
 
 function nameML(name: string, ctx: TypesetContext, asUnit = false): string {
   if (asUnit) return `<mi mathvariant="normal" class="np-tunit">${esc(name)}</mi>`
-  const greek = GREEK[name] ?? CONSTANTS[name]
+  const greek = Object.hasOwn(GREEK, name) ? GREEK[name] : Object.hasOwn(CONSTANTS, name) ? CONSTANTS[name] : undefined
   if (greek) return `<mi>${greek}</mi>`
   // v0, x_1, theta_2 → subscripts
   const sub = name.match(/^([a-zA-Z]+?)_?(\d+|[a-zA-Z])$/)
@@ -105,6 +107,10 @@ class Emitter {
       case "postfix": {
         const inner = this.emit(node.expr)
         return { ml: `${paren(inner, P.atom)}<mo>${node.op}</mo>`, prec: P.frac }
+      }
+      case "comparison": {
+        const operators: Record<string, string> = {">": ">", "<": "&lt;", ">=": "≥", "<=": "≤", "==": "=", "!=": "≠"}
+        return {ml: node.operands.map((operand, i) => `${i ? `<mo lspace="0.3em" rspace="0.3em">${operators[node.operators[i-1]]}</mo>` : ""}${this.emit(operand).ml}`).join(""), prec: P.cmp}
       }
       case "binary":
         return this.binary(node)
@@ -207,12 +213,14 @@ const NUMBER_RE = {
 
 /** Numbers in source order, skipping "quoted" text (solve's equation). */
 function sourceNumbers(input: string, offset: number, decimal: DecimalMark): TypesetNumber[] {
-  const masked = input.replace(/"[^"]*"/g, (m) => " ".repeat(m.length))
+  const masked = codeMask(input)
   return [...masked.matchAll(NUMBER_RE[decimal])].map((m) => ({ start: offset + m.index!, text: input.slice(m.index!, m.index! + m[0].length) }))
 }
 
 function countNumbers(node: AstNode): number {
   switch (node.type) {
+    case "comparison":
+      return node.operands.reduce((n, value) => n + countNumbers(value), 0)
     case "number":
       return 1
     case "binary":
@@ -236,7 +244,7 @@ const FN_DEF = /^(\s*)([a-zA-Z_]\w*)\s*\(([^)]*)\)(\s*)=(?![=>])(\s*)(.+)$/
 
 /** Typeset one notebook line, or null to leave it as typed. */
 export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | null {
-  const arrow = line.indexOf("=>")
+  const arrow = answerArrowIndex(line)
   const input = (arrow === -1 ? line : line.slice(0, arrow)).replace(/\s+$/, "")
   if (!input.trim() || /(\+=|-=|\*=|\/=)/.test(input)) return null
 

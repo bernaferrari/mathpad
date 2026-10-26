@@ -11,7 +11,7 @@ import { DiagramExtension } from "./diagram-extension"
 import { GreekExtension } from "./greek-extension"
 import { ImageExtension, insertImageFiles } from "./image-extension"
 import { TypesetExtension, setTypeset } from "./typeset-extension"
-import { MathExtension, refreshMath, setShowAllWork, toggleWorkOnLine, type NotebookSnapshot } from "./math-extension"
+import { MathExtension, evaluatedSnapshot, type EvaluatedSnapshot, refreshMath, setShowAllWork, toggleWorkOnLine, type NotebookSnapshot } from "./math-extension"
 import { SuggestExtension, acceptSuggestion, suggestPluginKey, type SuggestView } from "./suggest-extension"
 import { SuggestPopup } from "./suggest-popup"
 
@@ -52,6 +52,7 @@ export interface NotebookEditorHandle {
   /** Unfold/fold the work under the answer on a line (landing demo). */
   toggleWork: (lineIndex: number) => void
   getText: () => string
+  evaluated: () => Promise<EvaluatedSnapshot>
 }
 
 interface Props {
@@ -60,6 +61,7 @@ interface Props {
   initialText: string
   onChange: (text: string) => void
   onEvaluate: (snapshot: NotebookSnapshot) => void
+  onReady?: () => void
   /** Size to content (landing demo) instead of filling the page. */
   compact?: boolean
   /** A function's mini graph was clicked. */
@@ -67,8 +69,10 @@ interface Props {
 }
 
 export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
-  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, compact = false, onOpenGraph }, ref) {
+  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, onReady, compact = false, onOpenGraph }, ref) {
     // Callbacks change every render; the editor reads them through refs.
+    const onReadyRef = useRef(onReady)
+    onReadyRef.current = onReady
     const onChangeRef = useRef(onChange)
     const onEvaluateRef = useRef(onEvaluate)
     onChangeRef.current = onChange
@@ -86,7 +90,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         UndoRedo,
         Placeholder.configure({
           placeholder: ({ editor }) =>
-            editor.isEmpty ? "Start with something like  x = 5  then  x * 2 =>" : "",
+            editor.isEmpty ? "Try 6 * 7 =>" : "",
         }),
         MathExtension.configure({
           onEvaluate: (snapshot) => onEvaluateRef.current(snapshot),
@@ -117,7 +121,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
     // re-applies changed options with view.updateState(), which would throw
     // away keystrokes the browser has typed but the editor hasn't read yet.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    const initialContent = useMemo(() => textToDoc(initialText), [])
+    const initialContent = useMemo(() => textToDoc(initialText), [docKey])
 
     const editor = useEditor({
       immediatelyRender: false,
@@ -125,22 +129,18 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
       content: initialContent,
       editorProps,
       onUpdate: ({ editor }) => onChangeRef.current(docToText(editor)),
-    })
+    }, [docKey])
 
-    // Swap content when a different notebook is opened.
-    const loadedKey = useRef(docKey)
     useEffect(() => {
-      if (!editor || loadedKey.current === docKey) return
-      loadedKey.current = docKey
-      editor.commands.setContent(textToDoc(initialText), { emitUpdate: false })
-      editor.commands.focus("end")
-    }, [editor, docKey, initialText])
+      if (editor) onReadyRef.current?.()
+    }, [editor, docKey])
 
     useImperativeHandle(
       ref,
       () => ({
         focus: () => editor?.commands.focus(),
         getText: () => (editor ? docToText(editor) : initialText),
+        evaluated: () => editor ? evaluatedSnapshot(editor.view) : Promise.reject(new Error("The notebook is still opening")),
         showAllWork: (show: boolean) => {
           if (editor) setShowAllWork(editor.view, show)
         },

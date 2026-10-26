@@ -2,6 +2,7 @@
  * Tiny graphs for function definitions: `f(x) = x^2 + 1` gets its shape
  * drawn at the end of the line.
  */
+import { ExecutionBudget } from "../math/limits"
 import { evaluateExpression, type CustomFunctionDefinition } from "@/lib/calculator"
 
 export const SPARK_W = 64
@@ -54,10 +55,11 @@ export function cachedSparkline(
   name: string,
   variables: Record<string, unknown>,
   functions: Record<string, CustomFunctionDefinition>,
+  budget = new ExecutionBudget(100_000, 200),
 ): Sparkline | null {
   const key = dependencyKey(name, variables, functions)
   if (cache.has(key)) return cache.get(key)!
-  const spark = sparkline(name, variables, functions)
+  const spark = sparkline(name, variables, functions, budget)
   if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value!)
   cache.set(key, spark)
   return spark
@@ -68,11 +70,13 @@ export function sparkline(
   name: string,
   variables: Record<string, unknown>,
   functions: Record<string, CustomFunctionDefinition>,
+  budget = new ExecutionBudget(100_000, 200),
 ): Sparkline | null {
   const ys: (number | null)[] = []
   for (let i = 0; i <= SAMPLES; i++) {
     const x = X_MIN + ((X_MAX - X_MIN) * i) / SAMPLES
-    const r = evaluateExpression(`${name}(${x})`, variables as any, false, functions)
+    const r = evaluateExpression(`${name}(${x})`, variables as any, false, functions, budget)
+    if (budget.operations > budget.maxOperations || Date.now() - budget.started > budget.maxTimeMs) return null
     ys.push(typeof r.value === "number" && Number.isFinite(r.value) ? r.value : null)
   }
   const finite = ys.filter((y): y is number => y !== null)

@@ -70,11 +70,8 @@ describe("cheatsheet — every example works when inserted", () => {
 describe("templates — known answers", () => {
   it("welcome", () => {
     const r = run(WELCOME.text)
-    expect(answer(r, "total =")).toBe("50")
-    expect(answer(r, "mean(scores)")).toBe("88.5")
-    expect(answer(r, "f(5)")).toBe("26")
-    expect(answer(r, "5 km in miles")).toBe("3.1069 miles")
-    expect(answer(r, "20% of 150")).toBe("30")
+    expect(answer(r, "total =")).toBe("50.00 USD")
+    expect(answer(run(WELCOME.text.replace("qty = 4", "qty = 5")), "total =")).toBe("62.50 USD")
   })
 
   it("budget", () => {

@@ -133,6 +133,8 @@ describe("storage", () => {
     const data = new Map<string, string>()
     ;(globalThis as any).window = globalThis
     ;(globalThis as any).localStorage = {
+      get length() { return data.size },
+      key: (index: number) => [...data.keys()][index] ?? null,
       getItem: (k: string) => data.get(k) ?? null,
       setItem: (k: string, v: string) => void data.set(k, v),
       removeItem: (k: string) => void data.delete(k),

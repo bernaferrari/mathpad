@@ -6,7 +6,8 @@ import {
   parseVariableAssignment,
   type CustomFunctionDefinition,
   type EvaluationResult,
-} from "@/lib/calculator"
+} from "@/lib/math/evaluator"
+import { ExecutionBudget } from "./math/limits"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { answerArrowIndex, isPictureLine, lineKind } from "@/lib/notebook/lines"
 
@@ -34,12 +35,14 @@ export interface ProcessedDocument {
 /** Persisted across keystrokes on TipTap extension.storage for incremental eval. */
 export interface MathEngineCache {
   showSteps?: boolean
+  limited?: boolean
   lineKeys: string[]
   /** Snapshot of variables after processing line index i (inclusive). */
   varSnapshots: Variables[]
   resultsByPos: Record<number, EvaluationResult>
   errorsByPos: Record<number, string>
   functions: Functions
+  functionSnapshots: Functions[]
   fullText: string
 }
 
@@ -49,6 +52,7 @@ interface WorkItem {
   kind: "para" | "skip"
   text: string
   error?: string
+  definition?: CustomFunctionDefinition
 }
 
 function cloneVars(variables: Variables): Variables {
@@ -58,18 +62,17 @@ function cloneVars(variables: Variables): Variables {
 function humanError(error: unknown): string {
   const msg = error instanceof Error ? error.message : String(error)
   if (/division by zero/i.test(msg)) return "Division by zero"
-  if (/Empty/i.test(msg)) return "Empty expression"
+  if (msg === "Empty") return "Empty expression"
   return msg.replace(/^Error:\s*/i, "")
 }
 
-/** One pass owns line classification and hoisting, so function bodies never run as assignments. */
-function analyzeDocument(doc: MathDocument): { items: WorkItem[]; functions: Functions } {
+/** One pass owns line classification and function-body boundaries, so function bodies never run as assignments. */
+function analyzeDocument(doc: MathDocument): { items: WorkItem[] } {
   const lines: { text: string; pos: number }[] = []
   doc.descendants((node, pos) => {
     if (node.type.name === "paragraph") lines.push({ text: node.textContent.trim(), pos })
   })
   const fenced = fencedLines(lines.map((line) => line.text))
-  const functions: Functions = Object.create(null)
   let current: { item: WorkItem; name: string; params: string[]; body: string[] } | null = null
   const items: WorkItem[] = []
   for (const [index, { text, pos }] of lines.entries()) {
@@ -79,7 +82,7 @@ function analyzeDocument(doc: MathDocument): { items: WorkItem[]; functions: Fun
     if (current) {
       if (text.toLowerCase() === "end") {
         if (current.body.length) {
-          functions[current.name.toLowerCase()] = { name: current.name, params: current.params, body: current.body.join(" ") }
+          current.item.definition = { name: current.name, params: current.params, body: current.body.join("\n") }
         } else current.item.error = `Function ${current.name} needs a body before end`
         current = null
       } else if (text && !text.startsWith("//")) current.body.push(text)
@@ -87,18 +90,20 @@ function analyzeDocument(doc: MathDocument): { items: WorkItem[]; functions: Fun
     }
     const kind = lineKind(text)
     if (kind !== "math") continue
-    const header = parseFunctionHeader(text)
-    if (header && /\)\s*=\s*$/.test(text)) {
-      current = { item, name: header.name, params: header.params, body: [] }
-      continue
-    }
-    const inline = parseFunctionDefinition(text)
-    if (inline) functions[inline.name.toLowerCase()] = inline
-    else item.kind = "para"
+    try {
+      const header = parseFunctionHeader(text)
+      if (header && /\)\s*=\s*$/.test(text)) {
+        current = { item, name: header.name, params: header.params, body: [] }
+        continue
+      }
+      const inline = parseFunctionDefinition(text)
+      if (inline) item.definition = inline
+      else item.kind = "para"
+    } catch (error) { item.error = humanError(error) }
   }
   if (current) current.item.error = `Function ${current.name} needs a closing end`
-  for (const item of items) item.key += `:${item.kind}:${item.error ?? ""}`
-  return { items, functions }
+  for (const item of items) item.key += `:${item.kind}:${item.error ?? ""}:${JSON.stringify(item.definition)}`
+  return { items }
 }
 
 export function collectWorkItems(doc: MathDocument): WorkItem[] {
@@ -109,16 +114,16 @@ export class MathEngine {
   private variables: Variables = Object.create(null)
   private functions: Functions = Object.create(null)
   private results = new Map<number, EvaluationResult>()
+  private budget = new ExecutionBudget()
   private errors = new Map<number, string>()
 
   constructor(private options: MathEngineOptions = { showSteps: false }) {}
 
   public process(doc: MathDocument, cache?: MathEngineCache | null): { doc: ProcessedDocument; cache: MathEngineCache } {
-    const { items, functions } = analyzeDocument(doc)
+    this.budget = new ExecutionBudget()
+    const { items } = analyzeDocument(doc)
     const keys = items.map((item) => item.key)
-    // Hoisted definitions affect every line, including calls above the definition.
-    const canIncrement = cache && cache.showSteps === this.options.showSteps &&
-      JSON.stringify(cache.functions) === JSON.stringify(functions)
+    const canIncrement = cache && !cache.limited && cache.functionSnapshots && cache.showSteps === this.options.showSteps
     let start = 0
     if (canIncrement) {
       const n = Math.min(keys.length, cache.lineKeys.length)
@@ -126,35 +131,50 @@ export class MathEngine {
       // Positions and paragraph boundaries matter even when textContent is identical.
       if (start === keys.length && start === cache.lineKeys.length) {
         this.variables = cloneVars(cache.varSnapshots.at(-1) ?? {})
-        this.functions = functions
+        this.functions = { ...cache.functions }
         this.results = new Map(Object.entries(cache.resultsByPos).map(([k, v]) => [Number(k), v]))
         this.errors = new Map(Object.entries(cache.errorsByPos).map(([k, v]) => [Number(k), v]))
         return { doc: this.snapshotDoc(), cache }
       }
     }
     this.variables = cloneVars(start > 0 ? cache!.varSnapshots[start - 1] : {})
-    this.functions = functions
+    this.functions = Object.assign(Object.create(null), start > 0 ? cache!.functionSnapshots[start - 1] : {})
     this.results = new Map()
     this.errors = new Map()
     const varSnapshots = start > 0 ? cache!.varSnapshots.slice(0, start) : []
+    const functionSnapshots = start > 0 ? cache!.functionSnapshots.slice(0, start) : []
     for (let i = 0; i < start; i++) {
       const pos = items[i].pos
       if (cache!.resultsByPos[pos]) this.results.set(pos, cache!.resultsByPos[pos])
       if (cache!.errorsByPos[pos]) this.errors.set(pos, cache!.errorsByPos[pos])
     }
+    let scopeEntries = varSnapshots.reduce((sum, scope, i) => sum + Object.keys(scope).length + Object.keys(functionSnapshots[i]).length, 0)
+    let limited = false
     for (let i = start; i < items.length; i++) {
+      scopeEntries += Object.keys(this.variables).length + Object.keys(this.functions).length
+      if (scopeEntries > 250_000 || i > 10_000) {
+        limited = true
+        for (const rest of items.slice(i)) {
+          if (rest.kind === "para") this.errors.set(rest.pos, "Notebook memory limit exceeded — split this notebook into smaller notebooks")
+        }
+        break
+      }
       const item = items[i]
       if (item.error) this.errors.set(item.pos, item.error)
+      else if (item.definition) this.functions[item.definition.name.toLowerCase()] = item.definition
       else if (item.kind === "para") this.processLine(item.text, item.pos)
       varSnapshots[i] = cloneVars(this.variables)
+      functionSnapshots[i] = { ...this.functions }
     }
     const nextCache: MathEngineCache = {
       showSteps: this.options.showSteps,
+      limited,
       lineKeys: keys,
       varSnapshots,
       resultsByPos: Object.fromEntries(this.results),
       errorsByPos: Object.fromEntries(this.errors),
-      functions: { ...functions },
+      functions: { ...this.functions },
+      functionSnapshots,
       fullText: doc.textContent,
     }
     return { doc: this.snapshotDoc(), cache: nextCache }
@@ -172,7 +192,7 @@ export class MathEngine {
     let failure: string | null = null
     if (target) {
       try {
-        const assignment = parseVariableAssignment(expression, this.variables, this.functions)
+        const assignment = parseVariableAssignment(expression, this.variables, this.functions, this.budget)
         if (!assignment) throw new Error("The assignment needs a value after the operator")
         if (assignment.result.type === "error") throw new Error(String(assignment.result.value))
         this.variables[target] = applyAssignmentOperator(this.variables[target], assignment.value, assignment.operator)
@@ -189,7 +209,7 @@ export class MathEngine {
     }
     if (arrowIndex < 0) return
     try {
-      this.results.set(pos, evaluateExpression(target ?? expression, this.variables, this.options.showSteps, this.functions))
+      this.results.set(pos, evaluateExpression(target ?? expression, this.variables, this.options.showSteps, this.functions, this.budget))
     } catch (error) {
       this.errors.set(pos, humanError(error))
     }

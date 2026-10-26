@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { evaluateExpression, formatResult } from "../lib/calculator";
+import { evaluateExpression } from "../lib/calculator";
 
 test("Statistics Functions", () => {
   // Mean (internal helper, but implicitly tested via std)

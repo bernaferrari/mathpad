@@ -1,12 +1,26 @@
 import * as ss from "simple-statistics";
 
+/** Missing cells must not become numeric zero through Number(null) or Number(""). */
+function numericValues(values: unknown[]): number[] {
+  return values
+    .filter((v) => typeof v === "number" || (typeof v === "string" && v.trim() !== ""))
+    .map(Number)
+    .filter(Number.isFinite);
+}
+
+function validateCount(n: number) {
+  if (!Number.isSafeInteger(n) || n < 0) throw new Error("Row count must be a nonnegative whole number");
+}
+
 export class DataFrame {
   data: any[];
   columns: string[];
 
-  constructor(data: any[]) {
+  constructor(data: any[], columns?: string[]) {
+    if (!Array.isArray(data) || !data.every((row) => row !== null && typeof row === "object" && !Array.isArray(row)))
+      throw new Error("dataframe needs rows of named values");
     this.data = data;
-    this.columns = data.length > 0 ? Object.keys(data[0]) : [];
+    this.columns = columns ?? [...new Set(data.flatMap((row) => Object.keys(row)))];
   }
 
   get length() {
@@ -14,56 +28,70 @@ export class DataFrame {
   }
 
   head(n: number = 5): DataFrame {
-    return new DataFrame(this.data.slice(0, n));
+    validateCount(n);
+    return new DataFrame(this.data.slice(0, n), this.columns);
   }
 
   tail(n: number = 5): DataFrame {
-    return new DataFrame(this.data.slice(-n));
+    validateCount(n);
+    return new DataFrame(n === 0 ? [] : this.data.slice(-n), this.columns);
+  }
+
+  private requireColumn(col: string) {
+    if (typeof col !== "string" || !this.columns.includes(col)) throw new Error(`Unknown column: ${String(col)}`);
   }
 
   select(cols: string[]): DataFrame {
+    if (!Array.isArray(cols)) throw new Error("select needs a list of column names");
+    cols.forEach((col) => this.requireColumn(col));
     return new DataFrame(
       this.data.map((row) => {
-        const newRow: any = {};
+        const newRow: any = Object.create(null);
         cols.forEach((c) => (newRow[c] = row[c]));
         return newRow;
-      }),
+      }), cols,
     );
   }
 
   filter(predicate: (row: any) => boolean): DataFrame {
-    return new DataFrame(this.data.filter(predicate));
+    return new DataFrame(this.data.filter(predicate), this.columns);
   }
 
   sort(col: string, asc: boolean = true): DataFrame {
+    this.requireColumn(col);
     const sorted = [...this.data].sort((a, b) => {
       if (a[col] < b[col]) return asc ? -1 : 1;
       if (a[col] > b[col]) return asc ? 1 : -1;
       return 0;
     });
-    return new DataFrame(sorted);
+    return new DataFrame(sorted, this.columns);
   }
 
   groupBy(col: string): GroupedDataFrame {
-    const groups: Record<string, any[]> = {};
+    this.requireColumn(col);
+    const groups = new Map<unknown, any[]>();
     this.data.forEach((row) => {
       const key = row[col];
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(row);
+      if (key !== null && !["string", "number", "boolean"].includes(typeof key))
+        throw new Error("Group keys must be text, numbers, booleans or null");
+      const rows = groups.get(key) ?? [];
+      rows.push(row);
+      groups.set(key, rows);
     });
-    return new GroupedDataFrame(groups);
+    return new GroupedDataFrame(groups, this.columns);
   }
 
   // Statistical helpers
   col(name: string): number[] {
-    return this.data.map((r) => Number(r[name])).filter((n) => !isNaN(n));
+    this.requireColumn(name);
+    return numericValues(this.data.map((r) => r[name]));
   }
 
   describe(): any {
     const numericCols = this.columns.filter(
-      (c) => typeof this.data[0][c] === "number",
+      (c) => this.col(c).length > 0,
     );
-    const stats: any = {};
+    const stats: any = Object.create(null);
     for (const c of numericCols) {
       const vals = this.col(c);
       if (vals.length === 0) continue;
@@ -84,18 +112,27 @@ export class DataFrame {
 }
 
 export class GroupedDataFrame {
-  groups: Record<string, any[]>;
+  groups: Map<unknown, any[]>;
 
-  constructor(groups: Record<string, any[]>) {
+  constructor(groups: Map<unknown, any[]>, private columns: string[]) {
     this.groups = groups;
   }
 
   agg(aggregations: Record<string, string>): DataFrame {
+    if (!aggregations || typeof aggregations !== "object" || Array.isArray(aggregations))
+      throw new Error("agg needs column names mapped to aggregation operations");
+    for (const col of Object.keys(aggregations)) {
+      if (!this.columns.includes(col)) throw new Error(`Unknown column: ${col}`);
+    }
+    for (const op of Object.values(aggregations)) {
+      if (!["sum", "mean", "count", "min", "max"].includes(op))
+        throw new Error(`Unknown aggregation: ${op}`);
+    }
     const results: any[] = [];
-    for (const [groupKey, rows] of Object.entries(this.groups)) {
+    for (const [groupKey, rows] of this.groups) {
       const res: any = { group: groupKey }; // 'group' column hardcoded for now
       for (const [col, op] of Object.entries(aggregations)) {
-        const vals = rows.map((r) => Number(r[col])).filter((n) => !isNaN(n));
+        const vals = numericValues(rows.map((r) => r[col]));
         if (op === "sum") res[`${col}_sum`] = ss.sum(vals);
         else if (op === "mean") res[`${col}_mean`] = ss.mean(vals);
         else if (op === "count") res[`${col}_count`] = rows.length;

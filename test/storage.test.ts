@@ -8,6 +8,8 @@ beforeEach(() => {
   data = new Map()
   vi.stubGlobal("window", {})
   vi.stubGlobal("localStorage", {
+    get length() { return data.size },
+    key: (index: number) => [...data.keys()][index] ?? null,
     getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => { data.set(key, value) },
     removeItem: (key: string) => { data.delete(key) },
@@ -65,4 +67,93 @@ describe("autosave recovery", () => {
     expect(() => save.flush()).toThrow(/deleted in another tab/)
     expect(save.pending?.text).toBe("unsaved work")
   })
+})
+
+
+it("preserves both drafts when two editors save from the same revision", () => {
+  const original = createNotebook({title: "Notes", text: "base"})
+  updateNotebook(original.id, {text: "tab one"}, original.revision)
+  updateNotebook(original.id, {text: "tab two"}, original.revision)
+  expect(listNotebooks().map(n => n.text).sort()).toEqual(["tab one", "tab two"])
+})
+it("keeps independent notebooks when edits interleave", () => {
+  const a = createNotebook({title: "A", text: "A"})
+  const b = createNotebook({title: "B", text: "B"})
+  updateNotebook(a.id, {text: "A edited"}, a.revision)
+  updateNotebook(b.id, {text: "B edited"}, b.revision)
+  expect(listNotebooks().map(n => n.text).sort()).toEqual(["A edited", "B edited"])
+})
+
+it("keeps both conflict notebook ids stable across subsequent edits and deletion", async () => {
+  const {deleteNotebook} = await import("../lib/notebook/storage")
+  const base = createNotebook({title: "Notes", text: "base"})
+  updateNotebook(base.id, {text: "first"}, base.revision)
+  updateNotebook(base.id, {text: "second"}, base.revision)
+  const branches = listNotebooks()
+  for (const branch of branches) {
+    const saved = updateNotebook(branch.id, {text: branch.text + " edited"}, branch.revision)
+    expect(saved?.id).toBe(branch.id)
+  }
+  const main = getNotebook(base.id)!
+  deleteNotebook(main.id)
+  expect(getNotebook(main.id)).toBeUndefined()
+  expect(listNotebooks()).toHaveLength(1)
+  expect(listNotebooks()[0].id).not.toBe(main.id)
+})
+
+it("restores a deleted notebook without changing its imported id", async () => {
+  const {deleteNotebook} = await import("../lib/notebook/storage")
+  const original = createNotebook({title: "Notes", text: "work"})
+  deleteNotebook(original.id)
+  addNotebooks([original])
+  expect(getNotebook(original.id)?.text).toBe("work")
+})
+
+it("keeps save history bounded and frees notebook text after deletion", async () => {
+  const {deleteNotebook} = await import("../lib/notebook/storage")
+  const original = createNotebook({title: "Large", text: "x".repeat(100_000)})
+  let current = original
+  for (let i=0; i<80; i++) current = updateNotebook(current.id, {text: "x".repeat(100_000) + i}, current.revision)!
+  const bytes = () => [...data].reduce((sum, [key,value]) => sum + key.length + value.length, 0)
+  expect(bytes()).toBeLessThan(250_000)
+  deleteNotebook(current.id)
+  expect(listNotebooks()).toHaveLength(0)
+  expect(bytes()).toBeLessThan(20_000)
+})
+
+it("preserves actual simultaneous saves while compacting, then keeps both branch ids stable", () => {
+  const original = createNotebook({title: "Notes", text: "base"})
+  const write = localStorage.setItem
+  let interleave = true
+  localStorage.setItem = (key, value) => {
+    if (interleave && key.includes(".revision:v2:")) {
+      interleave = false
+      updateNotebook(original.id, {text: "other tab"}, original.revision)
+    }
+    write(key, value)
+  }
+  updateNotebook(original.id, {text: "this tab"}, original.revision)
+  expect(listNotebooks().map(n => n.text).sort()).toEqual(["other tab", "this tab"])
+  for (const branch of listNotebooks()) expect(updateNotebook(branch.id, {text: branch.text + " edited"}, branch.revision)?.id).toBe(branch.id)
+  expect(listNotebooks()).toHaveLength(2)
+})
+it("migrates old revision text without resurrecting it after later saves or deletion", async () => {
+  const {deleteNotebook} = await import("../lib/notebook/storage")
+  data.set(KEY, JSON.stringify([valid]))
+  data.set(`${KEY}.revision:old`, JSON.stringify({version: 1, revisions: [{id: valid.id, revision: "old", parent: `legacy:${valid.id}`, notebook: {...valid, text: "old latest"}}]}))
+  let current = getNotebook(valid.id)!
+  expect(current.text).toBe("old latest")
+  for (let i=0; i<3; i++) current = updateNotebook(current.id, {text: `new ${i}`}, current.revision)!
+  expect(listNotebooks().map(n => n.text)).toEqual(["new 2"])
+  deleteNotebook(current.id)
+  expect(listNotebooks()).toHaveLength(0)
+})
+it("rescue snapshots include the pending draft before React observes the failed save", async () => {
+  const {NotebookAutosave} = await import("../lib/notebook/autosave")
+  const original = createNotebook({title: "Notes", text: "old"})
+  const all = listNotebooks(), autosave = new NotebookAutosave()
+  autosave.queue(original.id, "latest", original.revision)
+  localStorage.setItem = () => {throw new DOMException("Full", "QuotaExceededError")}
+  expect(() => autosave.flush()).toThrow()
+  expect(autosave.snapshot(all)[0].text).toBe("latest")
 })

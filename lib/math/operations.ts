@@ -1,0 +1,440 @@
+import type { AstNode } from "./parser";
+import type { Complex, Quantity } from "./types";
+import { ExecutionLimitError } from "./limits";
+import { assertFiniteValue as checkFinite } from "./values";
+import { resolveUnit, unitKey, convertTemperature, TIME_CALENDAR_UNITS, type UnitInfo } from "./units";
+import { LinearAlgebra } from "../matrix";
+
+// Helpers
+export function isComplex(v: any): v is Complex {
+  return !!v && typeof v === "object" && v.__custom_type === "complex";
+}
+export function complex(re: number, im: number = 0): Complex {
+  return { re, im, __custom_type: "complex" };
+}
+export function isQuantity(v: any): v is Quantity {
+  return !!v && typeof v === "object" && v.__custom_type === "quantity";
+}
+export function quantity(val: number, unit: string): Quantity {
+  return { val, unit, __custom_type: "quantity" };
+}
+
+/** Short human description of a value for error messages. */
+export function describe(v: any): string {
+  if (typeof v === "string") return `text "${v.length > 20 ? v.slice(0, 20) + "…" : v}"`;
+  if (isQuantity(v)) return `${v.val} ${v.unit}`;
+  if (v instanceof Date) return "a date";
+  if (Array.isArray(v)) return "a list";
+  if (v === null || v === undefined) return "nothing";
+  if (typeof v === "function") return "a function";
+  if (typeof v === "object") return "an object";
+  return String(v);
+}
+
+/** Coerce to a plain real number or throw a clear error. */
+export function toNum(v: any, where: string): number {
+  if (typeof v === "number") return v;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (isQuantity(v)) {
+    const info = resolveUnit(v.unit);
+    if (info?.type === "angle") return v.val * info.factor; // → radians
+    throw new Error(`${where} needs a plain number, not ${describe(v)}`);
+  }
+  if (isComplex(v)) {
+    if (v.im === 0) return v.re;
+    throw new Error(`${where} doesn't support complex numbers`);
+  }
+  throw new Error(`${where} needs a number, not ${describe(v)}`);
+}
+
+const OPERATOR_WORDS: Record<string, string> = {
+  "+": "add",
+  "-": "subtract",
+  "*": "multiply",
+  "/": "divide",
+};
+
+function ensureSameDimension(op: string, l: Quantity, r: Quantity, li: UnitInfo, ri: UnitInfo) {
+  if (li.type !== ri.type) {
+    const verb = OPERATOR_WORDS[op] ?? "compare";
+    throw new Error(
+      `Can't ${verb} ${l.unit} and ${r.unit} — they measure different things`,
+    );
+  }
+}
+
+const COMPARISON_OPS = new Set([">", "<", ">=", "<=", "==", "!="]);
+
+/**
+ * Mathematical equality: 0.1 + 0.2 == 0.3 is true, as on paper. Values agree
+ * to ~12 significant digits — the precision answers are shown with. (The
+ * floating-point error itself stays visible: 0.1 + 0.2 - 0.3 is 5.55e-17.)
+ */
+export function nearlyEqual(l: number, r: number): boolean {
+  if (l === r) return true;
+  if (!Number.isFinite(l) || !Number.isFinite(r)) return false;
+  return Math.abs(l - r) <= 1e-12 * Math.max(Math.abs(l), Math.abs(r));
+}
+
+function compareNumbers(op: string, l: number, r: number): number {
+  switch (op) {
+    case ">": return l > r && !nearlyEqual(l, r) ? 1 : 0;
+    case "<": return l < r && !nearlyEqual(l, r) ? 1 : 0;
+    case ">=": return l >= r || nearlyEqual(l, r) ? 1 : 0;
+    case "<=": return l <= r || nearlyEqual(l, r) ? 1 : 0;
+    case "==": return nearlyEqual(l, r) ? 1 : 0;
+    case "!=": return nearlyEqual(l, r) ? 0 : 1;
+  }
+  return 0;
+}
+
+/** Numerator/denominator unit names of a compound unit (km/hr, mph). */
+function compoundParts(unit: string): [string, string] | null {
+  const key = unitKey(unit) ?? unit;
+  if (key === "mph") return ["mi", "hr"];
+  if (key === "knot") return ["nmi", "hr"];
+  if (key.includes("/")) {
+    const [a, b] = key.split("/");
+    return [a.trim(), b.trim()];
+  }
+  return null;
+}
+
+function quantityBinary(op: string, left: any, right: any): any {
+  // Quantity with a plain number
+  if (!isQuantity(left) || !isQuantity(right)) {
+    const qv = isQuantity(left) ? left : right;
+    const other = isQuantity(left) ? right : left;
+    const n = toNum(other, `${describe(qv)} ${op}`);
+    const qLeft = isQuantity(left);
+    switch (op) {
+      case "+":
+      case "-":
+        // Soulver semantics: a bare number adopts the unit (5 km + 3 = 8 km)
+        return quantity(evalNumber(op, qLeft ? qv.val : n, qLeft ? n : qv.val), qv.unit);
+      case "*":
+        return quantity(qv.val * n, qv.unit);
+      case "/":
+        if (!qLeft)
+          throw new Error(`Can't divide a number by a unit (1/${qv.unit} isn't supported)`);
+        if (n === 0) throw new Error("Division by zero");
+        return quantity(qv.val / n, qv.unit);
+      case "^":
+        if (qLeft && n === 1) return qv;
+        throw new Error(`Powers of units (${qv.unit}^${n}) aren't supported yet`);
+      case "%":
+      case "mod":
+        if (!qLeft) break;
+        return quantity(evalNumber(op, qv.val, n), qv.unit);
+      default:
+        if (COMPARISON_OPS.has(op))
+          return compareNumbers(op, qLeft ? qv.val : n, qLeft ? n : qv.val);
+    }
+    throw new Error(`Can't use "${op}" with ${describe(qv)}`);
+  }
+
+  const l = left as Quantity;
+  const r = right as Quantity;
+  const li = resolveUnit(l.unit);
+  const ri = resolveUnit(r.unit);
+  if (!li) throw new Error(`Unknown unit: ${l.unit}`);
+  if (!ri) throw new Error(`Unknown unit: ${r.unit}`);
+
+  if (op === "+" || op === "-" || COMPARISON_OPS.has(op)) {
+    ensureSameDimension(op, l, r, li, ri);
+    let rVal: number;
+    if (li.type === "temperature") {
+      if (li.base !== ri.base && (op === "+" || op === "-"))
+        throw new Error(
+          `Adding temperatures in different scales (${l.unit}, ${r.unit}) is ambiguous — convert first, e.g. (${r.val} ${r.unit} in ${l.unit})`,
+        );
+      rVal = convertTemperature(r.val, ri.base, li.base);
+    } else {
+      rVal = r.val * (ri.factor / li.factor);
+    }
+    if (op === "+") return quantity(l.val + rVal, l.unit);
+    if (op === "-") return quantity(l.val - rVal, l.unit);
+    return compareNumbers(op, l.val, rVal);
+  }
+
+  if (op === "/") {
+    if (li.type === ri.type) {
+      if (li.type === "temperature")
+        throw new Error("Dividing temperatures isn't meaningful");
+      if (r.val === 0) throw new Error("Division by zero");
+      const ratio = l.val / r.val, factor = li.factor / ri.factor;
+      // Subnormal quotients lose significant bits before a later unit scale
+      // could restore their magnitude; apply the scale first in that case.
+      return Number.isFinite(ratio) && Math.abs(ratio) >= 2 ** -1022 ? ratio * factor : (l.val * factor) / r.val;
+    }
+    if (
+      !li.type.includes("/") &&
+      !ri.type.includes("/") &&
+      li.type !== "temperature" &&
+      ri.type !== "temperature"
+    ) {
+      if (r.val === 0) throw new Error("Division by zero");
+      return quantity(l.val / r.val, `${l.unit}/${r.unit}`);
+    }
+    throw new Error(`Can't divide ${l.unit} by ${r.unit} — that unit isn't supported`);
+  }
+
+  if (op === "*") {
+    // speed × time → distance (and other a/b × b)
+    const tryCancel = (a: Quantity, ai: UnitInfo, b: Quantity, bi: UnitInfo) => {
+      const parts = compoundParts(a.unit);
+      if (!parts || !ai.type.includes("/")) return null;
+      const [, denType] = ai.type.split("/");
+      if (bi.type !== denType) return null;
+      const numInfo = resolveUnit(parts[0]);
+      const baseVal = a.val * ai.factor * b.val * bi.factor;
+      if (numInfo) return quantity(baseVal / numInfo.factor, parts[0]);
+      return quantity(baseVal, ai.base.split("/")[0]);
+    };
+    const res = tryCancel(l, li, r, ri) ?? tryCancel(r, ri, l, li);
+    if (res) return res;
+    throw new Error(
+      `Multiplying ${l.unit} by ${r.unit} isn't supported yet (compound units like area aren't available)`,
+    );
+  }
+
+  throw new Error(`Can't use "${op}" between ${l.unit} and ${r.unit}`);
+}
+
+function addToDate(d: Date, q: Quantity, sign: number): Date {
+  const info = resolveUnit(q.unit);
+  if (!info || info.type !== "time")
+    throw new Error(`Can't add ${q.unit} to a date — use a time unit like days`);
+  const key = unitKey(q.unit) ?? "";
+  const out = new Date(d.getTime());
+  const cal = TIME_CALENDAR_UNITS[key];
+  if (cal && Number.isInteger(q.val)) {
+    if (cal === "day") out.setDate(out.getDate() + sign * q.val);
+    else if (cal === "week") out.setDate(out.getDate() + sign * 7 * q.val);
+    else if (cal === "month") out.setMonth(out.getMonth() + sign * q.val);
+    else out.setFullYear(out.getFullYear() + sign * q.val);
+    return out;
+  }
+  return new Date(d.getTime() + sign * q.val * info.factor * 1000);
+}
+
+function dateBinary(op: string, left: any, right: any): any {
+  const ld = left instanceof Date, rd = right instanceof Date;
+  if (ld && rd) {
+    if (op === "-") return quantity((left.getTime() - right.getTime()) / 86400000, "days");
+    if (COMPARISON_OPS.has(op)) return compareNumbers(op, left.getTime(), right.getTime());
+    throw new Error(`Can't use "${op}" between two dates`);
+  }
+  const d = ld ? left : right;
+  const other = ld ? right : left;
+  if (isQuantity(other)) {
+    if (op === "+") return addToDate(d, other, 1);
+    if (op === "-" && ld) return addToDate(d, other, -1);
+  }
+  if (typeof other === "number" && (op === "+" || op === "-"))
+    throw new Error("Add a unit to the number, e.g. today + 3 days");
+  throw new Error(`Can't use "${op}" with a date and ${describe(other)}`);
+}
+
+export function complexPow(l: Complex, r: Complex): Complex {
+  if (l.re === 0 && l.im === 0) {
+    if (r.re > 0) return complex(0, 0);
+    throw new Error("0 can't be raised to that power");
+  }
+  // l^r = exp(r * ln(l))
+  const lnMag = Math.log(Math.hypot(l.re, l.im));
+  const arg = Math.atan2(l.im, l.re);
+  const re = r.re * lnMag - r.im * arg;
+  const im = r.re * arg + r.im * lnMag;
+  const mag = Math.exp(re);
+  return complex(mag * Math.cos(im), mag * Math.sin(im));
+}
+
+function complexBinary(op: string, left: any, right: any): any {
+  const l = isComplex(left) ? left : complex(toNum(left, "Complex math"), 0);
+  const r = isComplex(right) ? right : complex(toNum(right, "Complex math"), 0);
+  switch (op) {
+    case "+":
+      return complex(l.re + r.re, l.im + r.im);
+    case "-":
+      return complex(l.re - r.re, l.im - r.im);
+    case "*":
+      return complex(l.re * r.re - l.im * r.im, l.re * r.im + l.im * r.re);
+    case "/": {
+      // Normalize both operands before products: squaring an ordinary finite
+      // component can overflow, or underflow into a false zero denominator.
+      const denominatorScale = Math.max(Math.abs(r.re), Math.abs(r.im));
+      if (denominatorScale === 0) throw new Error("Division by zero");
+      const numeratorScale = Math.max(Math.abs(l.re), Math.abs(l.im));
+      if (numeratorScale === 0) return complex(0, 0);
+      const a = l.re / numeratorScale, b = l.im / numeratorScale;
+      const c = r.re / denominatorScale, d = r.im / denominatorScale;
+      const norm = c * c + d * d;
+      const ratio = numeratorScale / denominatorScale;
+      const rescale = (component: number) => component === 0 ? 0
+        : Number.isFinite(ratio) && ratio !== 0 ? component * ratio
+        : (component * numeratorScale) / denominatorScale;
+      return complex(rescale((a * c + b * d) / norm), rescale((b * c - a * d) / norm));
+    }
+    case "^":
+      // Exact integer powers by repeated multiplication (i^2 = -1 exactly)
+      if (r.im === 0 && Number.isInteger(r.re) && Math.abs(r.re) <= 64) {
+        let acc = complex(1, 0);
+        for (let k = 0; k < Math.abs(r.re); k++) acc = complexBinary("*", acc, l);
+        return r.re < 0 ? complexBinary("/", 1, acc) : acc;
+      }
+      return complexPow(l, r);
+    case "==":
+      return nearlyEqual(l.re, r.re) && nearlyEqual(l.im, r.im) ? 1 : 0;
+    case "!=":
+      return nearlyEqual(l.re, r.re) && nearlyEqual(l.im, r.im) ? 0 : 1;
+  }
+  throw new Error(`Complex numbers can't be used with "${op}"`);
+}
+
+function evalNumber(op: string, l: number, r: number): any {
+  switch (op) {
+    case "+":
+      return l + r;
+    case "-":
+      return l - r;
+    case "*":
+      return l * r;
+    case "/":
+      if (r === 0) throw new Error("Division by zero");
+      return l / r;
+    case "^": {
+      if (l < 0 && !Number.isInteger(r)) return complexPow(complex(l, 0), complex(r, 0));
+      if (l === 0 && r < 0) throw new Error("Division by zero (0 to a negative power)");
+      return Math.pow(l, r);
+    }
+    case "%":
+    case "mod":
+      if (r === 0) throw new Error("Modulo by zero");
+      // Floored modulo (sign follows the divisor): -7 mod 3 = 2
+      // Native remainder avoids loss of all low bits in a huge quotient.
+      const remainder = l % r;
+      if (remainder === 0) return 0;
+      return (remainder < 0) !== (r < 0) ? remainder + r : remainder;
+    case "&&":
+      return l && r ? 1 : 0;
+    case "||":
+      return l || r ? 1 : 0;
+    case "xor":
+      return (l && !r) || (!l && r) ? 1 : 0;
+    case "=>":
+      return r;
+    case "=":
+      throw new Error(
+        `"=" can't be used inside an expression — use == to compare, or put the equation on its own line to solve it`,
+      );
+  }
+  if (COMPARISON_OPS.has(op)) return compareNumbers(op, l, r);
+  throw new Error(`Unknown operator "${op}"`);
+}
+
+export function isPercentExpression(node: AstNode): boolean {
+  return (node.type === "postfix" && node.op === "%") ||
+    (node.type === "binary" && ["+", "-"].includes(node.op) && isPercentExpression(node.left) && isPercentExpression(node.right));
+}
+
+export function evalBinary(op: string, left: any, right: any): any {
+  if (op === "..") {
+    const start = Math.floor(toNum(left, "Range")),
+      end = Math.floor(toNum(right, "Range"));
+    const len = Math.abs(end - start) + 1;
+    if (len > 2000) throw new ExecutionLimitError("Range too large (max 2000)");
+    const step = end >= start ? 1 : -1;
+    return Array.from({ length: len }, (_, i) => start + i * step);
+  }
+  if (op === "=>") return right;
+  if (Array.isArray(left)) checkFinite(left);
+  if (Array.isArray(right)) checkFinite(right);
+
+  if (op === "^" && LinearAlgebra.isMatrix(left)) {
+    const matrix = requireSquare(left, "Matrix power");
+    if (!Number.isSafeInteger(right) || Math.abs(right) > 1024)
+      throw new Error("Matrix powers need a whole-number exponent between -1024 and 1024");
+    let factor = right < 0 ? LinearAlgebra.inv(matrix) : matrix;
+    let result = matrix.map((row, i) => row.map((_, j) => i === j ? 1 : 0));
+    let n = Math.abs(right);
+    while (n > 0) {
+      if (n % 2) result = LinearAlgebra.multiply(result, factor);
+      n = Math.floor(n / 2);
+      if (n) factor = LinearAlgebra.multiply(factor, factor);
+    }
+    return result;
+  }
+  // Matrix products (true linear-algebra multiplication)
+  if (op === "*" && LinearAlgebra.isMatrix(left) && (LinearAlgebra.isMatrix(right) || LinearAlgebra.isVector(right)))
+    return LinearAlgebra.multiply(left, right);
+
+  if (Array.isArray(left) && Array.isArray(right)) {
+    if (left.length !== right.length)
+      throw new Error(
+        `Lists have different lengths (${left.length} vs ${right.length})`,
+      );
+    return left.map((v, i) => evalBinary(op, v, right[i]));
+  }
+  if (Array.isArray(left)) return left.map((v) => evalBinary(op, v, right));
+  if (Array.isArray(right)) return right.map((v) => evalBinary(op, left, v));
+
+  if (left instanceof Date || right instanceof Date) return dateBinary(op, left, right);
+
+  if (typeof left === "string" || typeof right === "string") {
+    if (typeof left === "string" && typeof right === "string") {
+      if (op === "+") return left + right;
+      if (op === "==") return left === right ? 1 : 0;
+      if (op === "!=") return left !== right ? 1 : 0;
+    }
+    const s = typeof left === "string" ? left : right;
+    throw new Error(`Can't do math with ${describe(s)}`);
+  }
+
+  if (isQuantity(left) || isQuantity(right)) {
+    if (isComplex(left) || isComplex(right))
+      throw new Error("Units with complex numbers aren't supported");
+    return quantityBinary(op, left, right);
+  }
+
+  if (isComplex(left) || isComplex(right)) return complexBinary(op, left, right);
+
+  return evalNumber(op, toNum(left, `"${op}"`), toNum(right, `"${op}"`));
+}
+
+export function factorial(v: any): number {
+  const n = toNum(v, "Factorial");
+  if (!Number.isInteger(n) || n < 0)
+    throw new Error(`Factorial needs a whole number ≥ 0 (got ${n})`);
+  if (n > 170) throw new Error(`${n}! is too large to represent (overflow)`);
+  let r = 1;
+  for (let k = 2; k <= n; k++) r *= k;
+  return r;
+}
+
+export function negate(v: any): any {
+  if (Array.isArray(v)) checkFinite(v);
+  const visit = (value: any): any => {
+    if (Array.isArray(value)) return value.map(visit);
+    if (isQuantity(value)) return quantity(-value.val, value.unit);
+    if (isComplex(value)) return complex(-value.re, -value.im);
+    return -toNum(value, "Negation");
+  };
+  return visit(v);
+}
+
+export function requireMatrix(M: any, fname: string): number[][] {
+  if (!LinearAlgebra.isMatrix(M)) throw new Error(`${fname} needs a matrix like [[1, 2], [3, 4]]`);
+  const cols = M[0].length;
+  if (!M.every((row: any[]) => row.length === cols))
+    throw new Error(`${fname}: all matrix rows must have the same length`);
+  return M;
+}
+
+export function requireSquare(M: any, fname: string): number[][] {
+  const m = requireMatrix(M, fname);
+  if (m.length !== m[0].length)
+    throw new Error(`${fname} needs a square matrix (got ${m.length}x${m[0].length})`);
+  return m;
+}
+

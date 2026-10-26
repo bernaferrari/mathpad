@@ -19,6 +19,11 @@ export default defineConfig({
       testIgnore: /mobile\.spec\.ts/,
     },
     {
+      name: "android-chrome",
+      use: { ...devices["Pixel 7"] },
+      testMatch: /mobile\.spec\.ts/,
+    },
+    {
       name: "iphone-safari",
       use: { ...devices["iPhone 15"] },
       testMatch: /mobile\.spec\.ts/,

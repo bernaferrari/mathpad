@@ -3,8 +3,8 @@
 import { useMemo, useState } from "react"
 import Link from "next/link"
 import { formatDistanceToNowStrict } from "date-fns"
-import { FolderInput, HardDriveDownload, LayoutGrid, Moon, MoreHorizontal, Plus, Search, ShieldCheck, Sun, Trash2 } from "lucide-react"
-import { useTheme } from "next-themes"
+import { FolderInput, HardDriveDownload, LayoutGrid, MoreHorizontal, Plus, Search, ShieldCheck, Trash2 } from "lucide-react"
+import { ThemeToggle } from "@/components/landing/theme-toggle"
 import type { Notebook } from "@/lib/notebook/storage"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -34,6 +34,7 @@ interface Props {
   onDecimalChange: (pref: DecimalPreference) => void
   backup: {
     saveError: string | null
+    saving: boolean
     lastBackup: string | null
     needsBackup: boolean
     safariWarning: boolean
@@ -44,7 +45,6 @@ interface Props {
 
 export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTemplates, decimalPref, onDecimalChange, backup }: Props) {
   const [query, setQuery] = useState("")
-  const { resolvedTheme, setTheme } = useTheme()
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -60,13 +60,7 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
         <Link href="/" aria-label="MathPad home" className="rounded-md">
           <Logo />
         </Link>
-        <IconButton
-          label={resolvedTheme === "dark" ? "Light mode" : "Dark mode"}
-          className="size-8"
-          onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-        >
-          {resolvedTheme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
-        </IconButton>
+        <ThemeToggle />
       </div>
 
       <div className="flex gap-2">
@@ -141,7 +135,7 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
                 {backup.needsBackup && <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-[color:var(--error-ink)]" />}
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-xs font-medium">{backup.saveError ? "Changes not saved" : "Saved on this device"}</span>
+                <span className="block truncate text-xs font-medium">{backup.saveError ? "Changes not saved" : backup.saving ? "Saving…" : "Notebook backups"}</span>
                 <span className="block truncate text-[11px] text-muted-foreground">
                   {backup.lastBackup
                     ? `Backed up ${formatDistanceToNowStrict(new Date(backup.lastBackup), { addSuffix: true })}`
@@ -159,7 +153,7 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <p className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">
-              Notebooks and images stay on this device — nothing is uploaded unless you share a link.
+              Notebooks and images are saved in this browser, with no cloud sync. Clearing site data removes them. Download a backup to keep a copy. Share links contain text; local photos stay here.
               {backup.safariWarning && " Safari can clear site data after 7 days without a visit: back up, or add MathPad to your Home Screen."}
             </p>
           </DropdownMenuContent>

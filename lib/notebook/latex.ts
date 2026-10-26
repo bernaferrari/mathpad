@@ -49,6 +49,7 @@ export function toLatex(step: string): string {
   s = s.replace(/ or /g, " \\quad\\text{or}\\quad ")
   // Multi-letter names upright: speed → \mathrm{speed}; keep TeX commands intact.
   s = s.replace(/\\text\{[^}]*\}|\\[a-zA-Z]+|\b[a-zA-Z_][a-zA-Z0-9_]*\b/g, (w) => (w.startsWith("\\") ? w : texName(w)))
+  s = s.replace(/(?<!\\)%/g, "\\%")
   return s.replace(/\s+/g, " ").replace(/\{ /g, "{").replace(/ \}/g, "}").trim()
 }
 
