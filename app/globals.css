@@ -155,6 +155,11 @@
   background-position: -1px -1px;
 }
 
+/* Typeset math, notes, and expanded working have variable line heights. */
+.np-print-root .np-sheet {
+  background-image: none;
+}
+
 .np-editor .np-paper {
   --np-font-size: 15.5px;
   font-family: var(--font-mono);

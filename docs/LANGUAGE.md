@@ -213,8 +213,10 @@ Derivatives are numerical and must agree across several step sizes and from both
 sides; corners and unstable estimates report an error.
 
 
-Integration checks convergence on independent grids and reports an accuracy error
-when it cannot verify the result. List equality is structural (`[1,2] == [1,3]`
+Integration samples the function on independent grids and checks convergence;
+it reports an error when those checks fail. Sampling cannot guarantee accuracy:
+for example, all grids may miss a narrow peak. Split the interval around known
+sharp features and integrate the pieces separately. List equality is structural (`[1,2] == [1,3]`
 is false); ordering entire lists is unsupported—compare entries explicitly.
 Changing the decimal convention recalculates the notebook. Copy/download/print
 wait for answers belonging to the current text; an intervening edit cancels export.

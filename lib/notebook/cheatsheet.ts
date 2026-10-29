@@ -104,7 +104,7 @@ export const CHEATSHEET: CheatSection[] = [
     advanced: true,
     examples: [
       { code: "deriv(x^2, 3) =>", note: "Slope at x = 3", keywords: ["derivative", "differentiate"] },
-      { code: "integrate(x^2, 0, 1) =>", note: "Area under a curve", keywords: ["integral", "integration"] },
+      { code: "integrate(x^2, 0, 1) =>", note: "Numerical area; split intervals around narrow peaks that sampling may miss", keywords: ["integral", "integration"] },
     ],
   },
   {

@@ -409,8 +409,20 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       const std = a[1] === undefined ? 1 : toNum(a[1], "normal");
       if (!(std > 0)) throw new Error("normal: standard deviation must be positive");
       return {
-        cdf: (a: any[]) =>
-          ss.cumulativeStdNormalProbability((toNum(a[0], "cdf") - mean) / std),
+        cdf: (a: any[]) => {
+          const z = (toNum(a[0], "cdf") - mean) / std;
+          if (z === 0) return 0.5;
+          // The complementary form of simple-statistics' error-function
+          // approximation avoids subtracting a tiny lower tail from 1.
+          const x = Math.abs(z) / Math.SQRT2;
+          const t = 1 / (1 + 0.5 * x);
+          // Normalize at zero to remove the approximation's small jump there.
+          const polynomial = ((((((((0.17087277 * t - 0.82215223) * t + 1.48851587) * t
+            - 1.13520398) * t + 0.27886807) * t - 0.18628806) * t + 0.09678418) * t
+            + 0.37409196) * t + 1.00002368) * t - 1.26551223;
+          const tail = 0.5 * t * Math.exp(-x * x + polynomial) / 1.0000000300000005;
+          return z < 0 ? tail : 1 - tail;
+        },
         pdf: (a: any[]) =>
           (1 / (std * Math.sqrt(2 * Math.PI))) *
           Math.exp(-0.5 * Math.pow((toNum(a[0], "pdf") - mean) / std, 2)),
