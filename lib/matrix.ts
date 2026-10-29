@@ -46,7 +46,17 @@ export class LinearAlgebra {
 
   static dot(a: Vector, b: Vector): number {
     if (a.length !== b.length) throw new Error("Vector length mismatch");
-    return a.reduce((sum, val, i) => sum + val * b[i], 0);
+    let sum = 0, correction = 0;
+    for (let i = 0; i < a.length; i++) {
+      const term = a[i] * b[i], next = sum + term;
+      if (Number.isFinite(next) && Number.isFinite(sum) && Number.isFinite(term)) {
+        // Neumaier summation retains small terms even when the next term is
+        // larger than the running sum (unlike basic Kahan summation).
+        correction += Math.abs(sum) >= Math.abs(term) ? (sum - next) + term : (term - next) + sum;
+      } else correction = 0;
+      sum = next;
+    }
+    return sum + correction;
   }
 
   static cross(a: Vector, b: Vector): Vector {
@@ -86,17 +96,8 @@ export class LinearAlgebra {
 
       matrixDimensions(rowsA, colsB);
 
-      const result = Array(rowsA)
-        .fill(0)
-        .map(() => Array(colsB).fill(0));
-      for (let i = 0; i < rowsA; i++) {
-        for (let j = 0; j < colsB; j++) {
-          for (let k = 0; k < colsA; k++) {
-            result[i][j] += a[i][k] * b[k][j];
-          }
-        }
-      }
-      return result;
+      const columns = Array.from({length: colsB}, (_, j) => b.map((row) => row[j]));
+      return a.map((row) => columns.map((column) => this.dot(row, column)));
     }
 
     // Matrix * Vector

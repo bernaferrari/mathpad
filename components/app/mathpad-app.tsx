@@ -490,7 +490,7 @@ export function MathPadApp() {
       <input
         ref={importInput}
         type="file"
-        accept=".json,.md,.markdown,.txt,application/json,text/markdown,text/plain"
+        accept=".json,.md,.markdown,.txt,.csv,application/json,text/markdown,text/plain,text/csv"
         multiple
         hidden
         onChange={(e) => {

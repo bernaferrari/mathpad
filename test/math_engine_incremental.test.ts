@@ -163,7 +163,7 @@ it("keeps cached and fresh evaluations identical through a deterministic edit se
     cached = new MathEngine().process(doc, cached.cache)
     const fresh = new MathEngine().process(doc)
     expect(cached.doc, `edit ${i}: ${lines.join(" | ")}`).toEqual(fresh.doc)
-    expect(cached.cache.varSnapshots).toEqual(fresh.cache.varSnapshots)
+    expect(cached.cache.scopes).toEqual(fresh.cache.scopes)
   }
 })
 

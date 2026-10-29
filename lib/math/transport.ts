@@ -1,6 +1,14 @@
 import { DataFrame } from "../dataframe"
 import { ExecutionLimitError } from "./limits"
 
+export interface DataFramePreview {
+  columns: string[]
+  rows: string[][]
+  totalRows: number
+  totalColumns: number
+  truncatedText: boolean
+}
+
 /** Preserve sharing and bound the data cloned back into the UI. Methods remain inside the worker. */
 export function transport(value: unknown): any {
   const seen = new WeakMap<object, any>()
@@ -15,7 +23,26 @@ export function transport(value: unknown): any {
     if (!value || typeof value !== "object" || value instanceof Date) return value
     if (seen.has(value)) return seen.get(value)
     if (value instanceof DataFrame) {
-      const display = {__custom_type: "display", text: value.toString()}
+      let truncatedText = false
+      const short = (text: string) => {
+        if (text.length <= 200) return text
+        truncatedText = true
+        return `${text.slice(0, 199)}…`
+      }
+      const columns = value.columns.slice(0, 10)
+      const rows = value.data.slice(0, 10).map(row => columns.map(column => {
+        const cell = Object.hasOwn(row, column) ? row[column] : null
+        if (cell == null) return "—"
+        if (["string", "number", "boolean"].includes(typeof cell)) return short(String(cell))
+        return "[nested value]"
+      }))
+      const preview: DataFramePreview = {
+        columns: columns.map(short), rows, totalRows: value.length,
+        totalColumns: value.columns.length, truncatedText,
+      }
+      // Use the ordinary clone path so previews consume the same text and
+      // entry budgets as every other worker response.
+      const display = copy({__custom_type: "display", text: value.toString(), preview})
       seen.set(value, display)
       return display
     }

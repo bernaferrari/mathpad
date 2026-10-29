@@ -7,9 +7,10 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { registerSourcePosition, sourcePosition } from "./source-position"
 import { MathWorkerClient } from "@/lib/math/worker-client"
+import type { DataFramePreview } from "@/lib/math/transport"
 import type { NotebookEvaluation, NotebookRequest } from "@/lib/math/notebook.worker"
 import { codeMask } from "@/lib/math/source"
-import type { MathEngineCache } from "@/lib/math-engine"
+import { ScopeReader, type ScopeHistory } from "@/lib/math/scope-history"
 import { explainLine, type Work } from "@/lib/notebook/explain"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { closestName } from "@/lib/notebook/did-you-mean"
@@ -53,10 +54,12 @@ export function evaluatedSnapshot(view: EditorView): Promise<EvaluatedSnapshot> 
 
 interface PluginState {
   decorations: DecorationSet
-  cache: MathEngineCache | null
+  cache: ScopeHistory | null
   evaluation?: NotebookEvaluation
   snapshot?: EvaluatedSnapshot
-  /** Display-only previous results retained during a numeric drag. Never export these. */
+  /** Previous results remain visible but cannot be used while recalculating. */
+  pendingCalculation?: boolean
+  /** A numeric drag uses a bounded sampling cadence. */
   pendingScrub?: boolean
   decimal: DecimalMark
   /** Names defined in the notebook (read by the suggestions plugin). */
@@ -126,7 +129,7 @@ export function setShowAllWork(view: EditorView, showAll: boolean): boolean {
 
 function build(
   doc: PMNode,
-  prev: Pick<PluginState, "cache" | "open" | "showAll" | "pendingScrub">,
+  prev: Pick<PluginState, "cache" | "open" | "showAll" | "pendingCalculation">,
   options: MathOptions,
   evaluation?: NotebookEvaluation,
 ): PluginState {
@@ -135,10 +138,11 @@ function build(
   allLines.forEach((line, i) => isPictureLine(line) && fenced.add(i)) // images aren't math either
   const empty: NotebookEvaluation = {
     doc: {variables: {}, functions: {}, results: new Map(), errors: new Map(), decorations: []},
-    cache: {lineKeys: [], varSnapshots: [], functionSnapshots: [], functions: {}, resultsByPos: {}, errorsByPos: {}, fullText: ""},
+    scopes: {lines: []},
     sparklines: {},
   }
-  const {doc: processed, cache} = evaluation ?? empty
+  const {doc: processed, scopes: cache} = evaluation ?? empty
+  const workScopes = new ScopeReader(cache)
   const numberRe = NUMBER_RE[getNumberStyle().decimal]
   const decorations: Decoration[] = []
   const lines: LineOutcome[] = []
@@ -158,8 +162,8 @@ function build(
 
     if (kind === "heading" || kind === "subheading" || kind === "note") {
       decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: `np-${kind}` }))
-      const marker = kind === "note" ? 2 : kind === "heading" ? 2 : 3
-      decorations.push(
+      const marker = kind === "note" ? (text.trimStart().startsWith("//") ? 2 : 0) : kind === "heading" ? 2 : 3
+      if (marker) decorations.push(
         Decoration.inline(from + lead, from + lead + marker, { class: "np-marker" }),
       )
       return
@@ -239,7 +243,7 @@ function build(
     const isOpen = prev.showAll || open.has(pos)
     decorations.push(
       Decoration.widget(end, (view, getPos) => {
-        const answer = answerEl(shown, pos, isOpen)
+        const answer = answerEl(shown, pos, isOpen, result.type === "dataframe")
         registerSourcePosition(answer, () => {
           const at = getPos()
           if (at === undefined) return undefined
@@ -255,13 +259,22 @@ function build(
     )
 
     if (isOpen) {
-      const scope = (cache.varSnapshots[lineIndex - 1] ?? {}) as Record<string, unknown>
-      const work = explainLine(delocalize(text), scope, cache.functionSnapshots[lineIndex] ?? {}, result)
+      const preview: DataFramePreview | undefined = result.type === "dataframe" ? result.value?.preview : undefined
+      if (preview) {
+        decorations.push(Decoration.widget(end, () => {
+          const element = dataFramePreviewEl(preview)
+          if (prev.pendingCalculation) element.classList.add("np-work-static")
+          return element
+        }, {side: 2, key: `table:${JSON.stringify(preview)}`, ignoreSelection: true}))
+        return
+      }
+      const scope = workScopes.at(lineIndex - 1)
+      const work = explainLine(delocalize(text), scope?.variables ?? {}, scope?.functions ?? {}, result)
       if (work) {
         decorations.push(
           Decoration.widget(end, () => {
             const element = workEl(work)
-            if (prev.pendingScrub) element.classList.add("np-work-static")
+            if (prev.pendingCalculation) element.classList.add("np-work-static")
             return element
           }, {
             side: 2,
@@ -296,15 +309,16 @@ function build(
   }
 }
 
-function answerEl(text: string, linePos: number, isOpen: boolean) {
+function answerEl(text: string, linePos: number, isOpen: boolean, isDataFrame = false) {
   const el = document.createElement("button")
   el.type = "button"
   el.className = "np-answer"
   el.contentEditable = "false"
   el.dataset.npAnswer = String(linePos)
   el.setAttribute("aria-expanded", String(isOpen))
-  el.setAttribute("aria-label", `Answer ${text}. ${isOpen ? "Hide" : "Show"} the work`)
-  el.title = isOpen ? "Hide the work (⌘↵)" : "Show the work (⌘↵)"
+  const detail = isDataFrame ? "table preview" : "the work"
+  el.setAttribute("aria-label", `Answer ${text}. ${isOpen ? "Hide" : "Show"} ${detail}`)
+  el.title = `${isOpen ? "Hide" : "Show"} ${detail} (⌘↵)`
   const value = document.createElement("span")
   value.className = "np-answer-value"
   value.textContent = text
@@ -316,6 +330,51 @@ function answerEl(text: string, linePos: number, isOpen: boolean) {
       el.click()
     }
   })
+  return el
+}
+
+function dataFramePreviewEl(preview: DataFramePreview) {
+  const el = document.createElement("span")
+  el.className = "np-work np-data-preview"
+  el.contentEditable = "false"
+  const scroll = document.createElement("span")
+  scroll.className = "np-data-scroll"
+  scroll.tabIndex = 0
+  scroll.setAttribute("role", "region")
+  scroll.setAttribute("aria-label", "Scrollable table preview")
+  const table = document.createElement("table")
+  const caption = document.createElement("caption")
+  caption.textContent = "Table preview"
+  table.appendChild(caption)
+  const head = document.createElement("thead")
+  const headings = document.createElement("tr")
+  for (const name of preview.columns) {
+    const th = document.createElement("th")
+    th.scope = "col"
+    th.textContent = name
+    headings.appendChild(th)
+  }
+  head.appendChild(headings)
+  table.appendChild(head)
+  const body = document.createElement("tbody")
+  for (const values of preview.rows) {
+    const row = document.createElement("tr")
+    for (const value of values) {
+      const cell = document.createElement("td")
+      cell.textContent = value
+      row.appendChild(cell)
+    }
+    body.appendChild(row)
+  }
+  table.appendChild(body)
+  scroll.appendChild(table)
+  el.appendChild(scroll)
+  const note = document.createElement("span")
+  note.className = "np-data-note"
+  const details = [`Showing ${preview.rows.length} of ${preview.totalRows} rows and ${preview.columns.length} of ${preview.totalColumns} columns`]
+  if (preview.truncatedText) details.push("Long text shortened")
+  note.textContent = details.join(". ") + "."
+  el.appendChild(note)
   return el
 }
 
@@ -522,7 +581,7 @@ export const MathExtension = Extension.create<MathOptions>({
     return {
       // Keyboard access to show-your-work: ⌘/Ctrl+Enter on a line with an answer.
       "Mod-Enter": ({ editor }) => {
-        if (mathPluginKey.getState(editor.state)?.pendingScrub) return true
+        if (mathPluginKey.getState(editor.state)?.pendingCalculation) return true
         const { $from } = editor.state.selection
         if ($from.depth < 1 || !$from.parent.textContent.includes("=>")) return false
         editor.view.dispatch(
@@ -553,12 +612,30 @@ export const MathExtension = Extension.create<MathOptions>({
             if (!tr.docChanged && !meta) return prev
             let open = tr.docChanged ? mapOpen(prev.open, tr) : prev.open
             let showAll = prev.showAll
-            if (tr.docChanged && meta && "scrub" in meta) {
-              // A drag only replaces a number. Map the existing display through
-              // that edit so answers and expanded working do not collapse while
-              // the worker catches up. The previous calculation is display-only.
-              return {...prev, open, decorations: prev.decorations.map(tr.mapping, tr.doc),
-                evaluation: undefined, snapshot: undefined, pendingScrub: true}
+            if (tr.docChanged) {
+              const scrub = Boolean(meta && "scrub" in meta)
+              const mapped = prev.decorations.map(tr.mapping, tr.doc)
+              // Rebuild source decorations on ordinary edits, so old number and
+              // notation ranges cannot obscure newly typed text. Only result
+              // widgets survive as an inert, display-only placeholder.
+              let decorations = mapped
+              if (!scrub) {
+                const source = build(tr.doc, {cache: null, open, showAll}, options)
+                const widgets = mapped.find().filter(decoration => {
+                  const key = decoration.spec.key as string | undefined
+                  if (!key || !/^(?:r:|w:|table:|e:|s:)/.test(key)) return false
+                  const text = tr.doc.resolve(decoration.from).parent.textContent
+                  return /^(?:r:|w:|table:)/.test(key) ? answerArrowIndex(text) !== -1 : lineKind(text) === "math"
+                })
+                decorations = source.decorations.add(tr.doc, widgets)
+              }
+              return {...prev, open, decorations, evaluation: undefined, snapshot: undefined,
+                pendingCalculation: true, pendingScrub: scrub}
+            }
+            if (prev.pendingCalculation && meta && !("evaluation" in meta)) {
+              if ("showAll" in meta) return {...prev, showAll: meta.showAll}
+              if ("refresh" in meta) return {...prev, decimal: getNumberStyle().decimal}
+              return prev
             }
             if (meta && "toggle" in meta) {
               open = open.includes(meta.toggle)
@@ -570,7 +647,7 @@ export const MathExtension = Extension.create<MathOptions>({
               showAll = meta.showAll
             }
             const evaluation = meta && "evaluation" in meta ? meta.evaluation : tr.docChanged || prev.decimal !== getNumberStyle().decimal ? undefined : prev.evaluation
-            return build(tr.doc, { cache: prev.cache, open, showAll, pendingScrub: prev.pendingScrub }, options, evaluation)
+            return build(tr.doc, { cache: prev.cache, open, showAll, pendingCalculation: prev.pendingCalculation }, options, evaluation)
           },
         },
         view(view) {
@@ -590,7 +667,7 @@ export const MathExtension = Extension.create<MathOptions>({
               submitted.forEach((node, pos) => { if (lineKind(node.textContent) === "math") errors.set(pos, message) })
               const evaluation: NotebookEvaluation = {
                 doc: {variables: {}, functions: {}, results: new Map(), errors, decorations: []},
-                cache: {lineKeys: [], varSnapshots: [], functionSnapshots: [], functions: {}, resultsByPos: {}, errorsByPos: {}, fullText: ""},
+                scopes: {lines: []},
                 sparklines: {},
               }
               view.dispatch(view.state.tr.setMeta(mathPluginKey, {evaluation} satisfies WorkMeta))
@@ -609,14 +686,15 @@ export const MathExtension = Extension.create<MathOptions>({
           return {
             update(_view, previous) {
               const current = mathPluginKey.getState(view.state)
-              if (Boolean(current?.pendingScrub) !== Boolean(mathPluginKey.getState(previous)?.pendingScrub)) {
-                const pending = Boolean(current?.pendingScrub)
+              if (current?.pendingCalculation || Boolean(current?.pendingCalculation) !== Boolean(mathPluginKey.getState(previous)?.pendingCalculation)) {
+                const pending = Boolean(current?.pendingCalculation)
                 if (pending) view.dom.setAttribute("aria-busy", "true")
                 else view.dom.removeAttribute("aria-busy")
                 // Keep stale results visible but prevent opening/copying old
                 // working. The notebook itself remains fully editable.
                 for (const widget of view.dom.querySelectorAll<HTMLElement>(".np-answer, .np-work, .np-spark")) {
                   widget.inert = pending
+                  if (pending && widget.classList.contains("np-work")) widget.classList.add("np-work-static")
                 }
               }
               for (const waiter of waiters) {
@@ -639,6 +717,7 @@ export const MathExtension = Extension.create<MathOptions>({
           },
           handleDOMEvents: {
             click(view, event) {
+              if (mathPluginKey.getState(view.state)?.pendingCalculation) return false
               const target = event.target as HTMLElement
               const answer = target.closest?.<HTMLElement>("[data-np-answer]")
               if (!answer) return false

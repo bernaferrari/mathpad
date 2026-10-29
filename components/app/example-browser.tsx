@@ -62,7 +62,7 @@ export function ExampleBrowser({ onInsert, onGraph, onBackup, variables, functio
         <div className="space-y-3 pb-4 text-sm leading-relaxed text-muted-foreground">
           <p>End a calculation with <code className="text-foreground">=&gt;</code> to show its answer. Select the answer to see the work.</p>
           <p>Use <code className="text-foreground">price = 12</code> to name a value, then reuse it below. Write <code className="text-foreground">==</code> to compare two values.</p>
-          <p>Start notes with <code className="text-foreground">//</code> and headings with <code className="text-foreground">#</code>. Press Enter for a new line.</p>
+          <p>Write notes as words, or start any note with <code className="text-foreground">//</code>. Start headings with <code className="text-foreground">#</code>. Press Enter for a new line.</p>
           <p>{getNumberStyle().decimal === "," ? "Use a decimal comma (3,5) and semicolons between arguments: round(3,14159; 2)." : "Use a decimal point (3.5) and commas between arguments: round(3.14159, 2)."} Change this in the notebook menu’s decimal setting.</p>
         </div>
       </details>
@@ -90,7 +90,7 @@ export function ExampleBrowser({ onInsert, onGraph, onBackup, variables, functio
         <div className="space-y-3 pb-4 text-sm leading-relaxed text-muted-foreground">
           <p>Answers use floating-point numbers and are rounded for display. Calculus and non-polynomial equation solving use numerical approximations; a solver may not find every root.</p>
           <p>Trigonometric functions use radians. You can also write <code className="text-foreground">sin(30 deg)</code>. Currency conversions use fixed example rates, not live rates.</p>
-          <p>Only supported units and operations calculate. Remote CSV files and network requests are unavailable; paste CSV text instead. Very large calculations stop at an execution limit.</p>
+          <p>Only supported units and operations calculate. Import a local CSV file (up to 80 KB) from the notebook menu to get a table preview and editable statistics. Use unique column headers and at least two columns. Remote CSV files and network requests are unavailable. Very large calculations stop at an execution limit.</p>
           <p>Local photos can be PNG, JPEG, GIF, or WebP, up to 20 MB and 16 megapixels. Unverifiable photos in older backups are kept for recovery.</p>
           <Button variant="link" className="min-h-11 px-0" onClick={backToExamples}>Back to examples</Button>
         </div>

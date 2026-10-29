@@ -381,6 +381,41 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
 .np-work-static {
   animation: none;
 }
+.np-data-preview {
+  display: block;
+  max-width: 100%;
+  line-height: 1.5;
+}
+.np-data-scroll {
+  display: block;
+  overflow-x: auto;
+}
+.np-data-preview table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.np-data-preview caption {
+  text-align: left;
+  font-weight: 650;
+  color: var(--ink);
+}
+.np-data-preview th, .np-data-preview td {
+  padding: 3px 16px 3px 0;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  min-width: 5rem;
+}
+.np-data-preview th {
+  color: var(--ink);
+  border-bottom: 1px solid color-mix(in oklch, var(--ink-soft) 25%, transparent);
+}
+.np-data-note {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
 /* A block work widget replaces the editor’s trailing caret line. */
 .np-editor .np-paper p:has(> .np-work) > br.ProseMirror-trailingBreak,
 .np-editor .np-paper p:has(> .np-work) > img.ProseMirror-separator {

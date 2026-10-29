@@ -1,4 +1,5 @@
 import type { CustomFunctionDefinition, EvaluationResult } from "@/lib/calculator"
+import { isUnitName } from "@/lib/math/units"
 
 export type LineKind = "blank" | "heading" | "subheading" | "note" | "image" | "math"
 
@@ -22,6 +23,18 @@ export function lineKind(text: string): LineKind {
   if (t.startsWith("## ")) return "subheading"
   if (t.startsWith("# ")) return "heading"
   if (t.startsWith("//")) return "note"
+  // `=>` explicitly asks for evaluation. Otherwise a phrase of two or
+  // more words (including before a single `=`) is an unmarked note. Keep
+  // conversion and natural-language math forms on the calculation path.
+  if (answerArrowIndex(t) !== -1) return "math"
+  const equal = t.indexOf("=")
+  const phrase = (equal < 0 ? t.replace(/[.!?]$/u, "") : t.slice(0, equal)).trim()
+  const words = phrase.toLowerCase().split(/\s+/u)
+  if ((equal < 0 || (t[equal + 1] !== "=" && t[equal + 1] !== ">")) &&
+      words.length >= 2 && words.every(word => /^[\p{L}][\p{L}'’\-]*$/u.test(word))) {
+    if (!words.some(word => ["in", "to", "as", "of", "until", "from", "ago"].includes(word)) &&
+        !/^what\s+is\b/i.test(phrase) && !isUnitName(words[words.length - 1])) return "note"
+  }
   return "math"
 }
 

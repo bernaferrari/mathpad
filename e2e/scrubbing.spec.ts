@@ -25,8 +25,8 @@ for (const notation of ["on", "off"]) test(`scrubbing keeps answers and expanded
   await expect(answer).toContainText("42")
   await answer.click()
   await expect(page.locator(".np-work")).toBeVisible()
-  const below = editor.locator("p").filter({hasText: "// Keep this line steady"})
-  const before = (await below.boundingBox())!
+  const gap = () => editor.evaluate(el => el.querySelector("p.np-note")!.getBoundingClientRect().y - el.querySelector("button.np-answer")!.getBoundingClientRect().y)
+  const before = await gap()
   await page.evaluate(() => { (window as any).holdMath = true })
   const number = editor.locator("p").filter({hasText: "x = 6"}).locator("[data-np-num]:visible")
   const box = (await number.boundingBox())!
@@ -39,7 +39,7 @@ for (const notation of ["on", "off"]) test(`scrubbing keeps answers and expanded
   await expect(editor).toHaveAttribute("aria-busy", "true")
   await expect(page.locator(".np-work")).toHaveAttribute("inert", "")
   await expect(editor.locator("p").first().locator("[data-np-num]:visible")).toHaveText("7")
-  expect((await below.boundingBox())!.y).toBeCloseTo(before.y, 1)
+  expect(await gap()).toBeCloseTo(before, 1)
   await page.mouse.up()
   await page.evaluate(() => { (window as any).holdMath = false; (window as any).releaseMath() })
   await expect(answer).toContainText("49")

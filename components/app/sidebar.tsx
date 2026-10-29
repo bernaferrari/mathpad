@@ -149,7 +149,7 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
               <HardDriveDownload /> Back up all notebooks
             </DropdownMenuItem>
             <DropdownMenuItem onClick={backup.onImport}>
-              <FolderInput /> Import a backup or text files
+              <FolderInput /> Import a backup, text or CSV files
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <p className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">

@@ -38,6 +38,7 @@ describe("live values in diagrams", () => {
 
 describe("every shipped diagram draws", async () => {
   const { MathEngine } = await import("../lib/math-engine")
+  const { ScopeReader } = await import("../lib/math/scope-history")
   const { TEMPLATES } = await import("../lib/notebook/templates")
   const { CHEATSHEET } = await import("../lib/notebook/cheatsheet")
   const { renderAsync } = await import("pele/lazy")
@@ -63,11 +64,12 @@ describe("every shipped diagram draws", async () => {
         }
       },
     }
-    const { doc: out, cache } = new MathEngine({ showSteps: false }).process(doc)
+    const { cache } = new MathEngine({ showSteps: false }).process(doc)
+    const scopes = new ScopeReader(cache.scopes)
     for (const fence of findFences(lines)) {
-      const scope = (cache.varSnapshots[fence.start - 1] ?? {}) as Record<string, unknown>
+      const scope = scopes.at(fence.start - 1)
       const { source, problems } = interpolate(fence.source, (expr) => {
-        const r = evaluateExpression(expr, scope as any, false, out.functions)
+        const r = evaluateExpression(expr, scope?.variables ?? {}, false, scope?.functions ?? {})
         return r.type === "error" ? { error: String(r.value) } : { value: r.value }
       })
       expect(problems).toEqual([])

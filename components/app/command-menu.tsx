@@ -66,7 +66,7 @@ const ACTIONS: { group: string; items: { id: CommandAction; label: string; icon:
       { id: "download", label: "Download as text", icon: Download },
       { id: "print", label: "Print or save as PDF (with work)", icon: Printer, hint: "⌘P" },
       { id: "backup", label: "Back up all notebooks", icon: HardDriveDownload },
-      { id: "import", label: "Import notebooks or text files", icon: FolderInput },
+      { id: "import", label: "Import notebooks, text or CSV files", icon: FolderInput },
     ],
   },
   {
@@ -103,7 +103,7 @@ export function CommandMenu({ open, onOpenChange, notebooks, onAction, onOpenNot
         {ACTIONS.map((g) => (
           <CommandGroup key={g.group} heading={g.group}>
             {g.items.map(({ id, label, icon: Icon, hint }) => (
-              <CommandItem key={id} onSelect={() => run(() => onAction(id))}>
+              <CommandItem key={id} keywords={id === "import" ? ["csv", "data", "table"] : undefined} onSelect={() => run(() => onAction(id))}>
                 <Icon />
                 {label}
                 {hint && <CommandShortcut>{hint}</CommandShortcut>}

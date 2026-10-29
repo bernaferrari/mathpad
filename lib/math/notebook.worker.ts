@@ -5,6 +5,7 @@ import { ExecutionBudget } from "./limits"
 import { findFences, interpolate, type Interpolated } from "../notebook/diagrams"
 import { delocalize, type DecimalMark } from "../notebook/locale"
 import { cachedSparkline, type Sparkline } from "../notebook/sparkline"
+import { explanationScopes, ScopeReader, type ScopeHistory } from "./scope-history"
 
 export interface NotebookRequest {
   kind: "notebook"
@@ -22,7 +23,13 @@ export interface GraphRequest {
   max: number
   samples: number
 }
-export type NotebookEvaluation = ReturnType<MathEngine["process"]> & {sparklines: Record<number, Sparkline>; diagrams?: Record<number, Interpolated>}
+/** Display contract: the incremental engine cache remains inside the worker. */
+export interface NotebookEvaluation {
+  doc: ReturnType<MathEngine["process"]>["doc"]
+  scopes: ScopeHistory
+  sparklines: Record<number, Sparkline>
+  diagrams?: Record<number, Interpolated>
+}
 
 let cache: MathEngineCache | undefined
 
@@ -69,9 +76,11 @@ self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest>) => {
   cache = evaluated.cache
   const diagramBudget = new ExecutionBudget(100_000, 200)
   const diagrams: Record<number, Interpolated> = {}
+  const diagramScopes = new ScopeReader(evaluated.cache.scopes)
   for (const fence of findFences(request.rawLines ?? [])) {
-    const variables = evaluated.cache.varSnapshots[fence.start - 1] ?? {}
-    const functions = evaluated.cache.functionSnapshots[fence.start - 1] ?? {}
+    const scope = diagramScopes.at(fence.start - 1)
+    const variables = scope?.variables ?? {}
+    const functions = scope?.functions ?? {}
     diagrams[fence.start] = interpolate(fence.source, expression => {
       const result = evaluateExpression(delocalize(expression, request.decimal ?? "."), variables, false, functions, diagramBudget)
       return result.type === "error" ? {error: String(result.value)} : {value: result.value}
@@ -79,17 +88,17 @@ self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest>) => {
   }
   const budget = new ExecutionBudget(100_000, 200)
   const sparklines: Record<number, Sparkline> = {}
+  const sparkScopes = new ScopeReader(evaluated.cache.scopes)
   request.lines.forEach((line, i) => {
     const match = line.text.match(/^\s*([a-zA-Z_]\w*)\s*\(\s*[a-zA-Z_]\w*\s*\)\s*=(?![=>])/)
     if (!match || Date.now() - budget.started > budget.maxTimeMs || budget.operations > budget.maxOperations) return
-    const scope = evaluated.cache.varSnapshots[i], functions = evaluated.cache.functionSnapshots[i]
-    if (!scope || !functions) return
-    const spark = cachedSparkline(match[1], scope, functions, budget)
+    const scope = sparkScopes.at(i)
+    if (!scope) return
+    const spark = cachedSparkline(match[1], scope.variables, scope.functions, budget)
     if (spark) sparklines[line.pos] = spark
   })
-  // Work steps substitute only numeric values/quantities. Avoid cloning large lists/text
-  // into every historical scope; full values remain in the worker and final snapshot.
-  const scopes = evaluated.cache.varSnapshots.map(scope => Object.fromEntries(Object.entries(scope).filter(([,value]) =>
-    typeof value === "number" || value && typeof value === "object" && "__custom_type" in value && value.__custom_type === "quantity")))
-  self.postMessage(transport({...evaluated, cache: {...evaluated.cache, varSnapshots: scopes}, sparklines, diagrams}))
+  const response: NotebookEvaluation = {
+    doc: evaluated.doc, scopes: explanationScopes(evaluated.cache.scopes), sparklines, diagrams,
+  }
+  self.postMessage(transport(response))
 }

@@ -7,6 +7,7 @@ A notebook is plain lines. Each line is one of:
 | `# Title` | Heading. The first `# ` line names the notebook. |
 | `## Section` | Section heading |
 | `// anything` | A note — ignored by the math |
+| `The answer should be = 42` | An unmarked note, including a word-only phrase before `=` |
 | `x = 5` | Give a name a value (no answer shown) |
 | `x * 2 =>` | Show the answer after `=>` |
 | `total = a + b =>` | Assign **and** show |
@@ -15,6 +16,14 @@ A notebook is plain lines. Each line is one of:
 Lines run top to bottom: a name must be defined above the line that uses it.
 Anything MathPad can't do confidently is shown as an error with a hint — it
 never guesses.
+
+Without `=>`, a line of at least two words is a note, including when the words
+come before a single `=`. Conversion and natural-language math forms remain
+math. Lines with math symbols or mixed text and numbers are not automatically
+notes; start those with `//` when you want a note. Use `=>` to explicitly ask
+for a calculation. Assignment names remain single words, regardless of spaces
+before `=`. Inside a multiline function, use `//` for notes so that its
+expressions remain part of the function.
 
 ## Numbers and operators
 
@@ -129,6 +138,24 @@ The shield at the bottom of the notebook list backs up every notebook and
 image to one `.json` file, and imports backups or `.md`/`.txt` files — or drop
 them anywhere on the page. Importing never overwrites: notebooks already here
 are skipped and changed ones are kept as copies.
+
+### Importing CSV data
+
+Choose **Import** from the shield menu or search for **CSV** in the command
+menu. A `.csv` file opens as a new notebook with its source data, a ten-row
+preview expression, and count, mean, minimum and maximum calculations for the
+first numeric column. Change the name in `data.col("column name")` to select
+another measurement. Empty cells are excluded from these statistics.
+Expand a dataframe answer to inspect its table: up to ten rows and ten columns,
+with long cell text shortened and visible counts. Calculations still use the
+complete data, and the original CSV stays in the notebook.
+
+Use a header row with unique, nonempty names, at least two columns and one
+data row. Comma, semicolon and tab delimiters are detected. Quoted commas and
+multiline cells are supported. The import limit is 80 KB; heavily escaped
+data may need a smaller selection to fit the expression limit. CSV numbers
+use decimal points regardless of the notebook's decimal display preference.
+No data is uploaded, and existing notebooks are preserved.
 
 ## Show your work
 

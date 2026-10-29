@@ -36,6 +36,8 @@ answer that depends on it move.
 ## Features
 
 - Live answers with `=>`, variables, functions, lists and statistics
+- Import a local CSV as an editable notebook with a preview and summary
+  calculations for a numeric column; source data stays in the notebook
 - Live notation: lines you aren't editing read like a textbook — `a / b`
   becomes a fraction, `x^2` a superscript, `sqrt` a radical, `v0` is v₀ —
   and numbers stay draggable. Click a line to edit the plain text (switch it
@@ -94,7 +96,7 @@ pnpm build
 |---|---|
 | `lib/calculator.ts` | Stable compatibility entry point |
 | `lib/math/` | Typed syntax and evaluation, built-ins, units/arithmetic, calculus, solver, budgets and worker transport |
-| `lib/math-engine.ts` | Evaluates a notebook line by line (incremental) |
+| `lib/math-engine.ts` | Evaluates a notebook incrementally; compact scope history preserves values at each line |
 | `lib/notebook/` | Formatting, show-your-work, storage, sharing, templates, cheatsheet |
 | `components/editor/` | TipTap editor and the decorations that draw answers |
 | `app/page.tsx`, `components/landing/` | Landing page with a live demo notebook |

@@ -60,14 +60,21 @@ it("does not let a multiline header override a built-in", () => {
   expect(parseDocument("sin(x) =\n0.5\nend").functions.sin).toBeUndefined()
 })
 
-it("bounds notebook scope snapshots before they can exhaust memory", () => {
-  // Isolate snapshot memory accounting from the separately tested wall-clock budget.
+it("stores notebook scopes linearly and bounds retained history", () => {
+  // Isolate retained history accounting from the separately tested wall-clock budget.
   const clock = vi.spyOn(Date, "now").mockReturnValue(0)
   try {
     const source = Array.from({length: 900}, (_, i) => `v${i} = ${i}`).join("\n") + "\n2+2 =>"
     const first = notebook(source)
-    expect(first.cache.limited).toBe(true)
-    expect([...first.doc.errors.values()].at(-1)).toMatch(/memory limit/)
+    expect(first.cache.limited).toBe(false)
+    expect(first.cache.scopes.lines).toHaveLength(901)
+    expect(first.cache.scopes.lines.filter(line => line.variable)).toHaveLength(900)
+    expect(JSON.stringify(first.cache.scopes).length).toBeLessThan(50_000)
+    expect([...first.doc.results.values()].at(-1)?.value).toBe(4)
+    const tooLong = notebook([...Array(10001).fill("// note"), "2+2 =>"].join("\n"))
+    expect(tooLong.cache.limited).toBe(true)
+    expect(tooLong.cache.scopes.lines).toHaveLength(10001)
+    expect([...tooLong.doc.errors.values()].at(-1)).toMatch(/memory limit/)
     const doc = {textContent: source, descendants(visit: any) { let pos=0; source.split("\n").forEach(text => { visit({type: {name: "paragraph"}, textContent: text}, pos); pos += text.length + 2 }) }}
     expect(new MathEngine().process(doc, first.cache).doc).toEqual(first.doc)
   } finally {

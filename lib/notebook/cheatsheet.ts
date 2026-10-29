@@ -120,7 +120,7 @@ export const CHEATSHEET: CheatSection[] = [
     advanced: true,
     examples: [
       { code: 'dataframe([["score"], [60], [90]]).filter(score >= 70) =>', note: "Filter rows in a table", keywords: ["data", "dataframe"] },
-      { code: 'read_csv("name,score\\nAna,90\\nBo,80").col("score") =>', note: "Read CSV text and select a numeric column", keywords: ["import", "data"] },
+      { code: 'read_csv("name,score\\nAna,90\\nBo,80").col("score") =>', note: "Read CSV text and select a numeric column. Import your own .csv file from the notebook menu", keywords: ["import", "data"] },
     ],
   },
   {
@@ -128,7 +128,7 @@ export const CHEATSHEET: CheatSection[] = [
     examples: [
       { code: "# Lab report", note: "Big heading" },
       { code: "## Part 1", note: "Section heading" },
-      { code: "// This line is just a note", note: "Notes are ignored by the math" },
+      { code: "This line is just a note", note: "Plain words are notes; // makes any line a note" },
     ],
   },
 ]

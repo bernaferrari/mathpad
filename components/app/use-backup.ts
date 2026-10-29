@@ -11,6 +11,7 @@ import {
   referencedMissingImageIds,
   remapNotebookImages,
 } from "@/lib/notebook/backup"
+import { MAX_CSV_IMPORT_BYTES, notebookFromCsv } from "@/lib/notebook/csv-import"
 import { MAX_IMPORT_BYTES } from "@/lib/math/limits"
 import { importImages } from "@/lib/notebook/images"
 import {backupBlob, streamBackup} from "@/lib/notebook/large-backup"
@@ -123,6 +124,11 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
         const unverifiedImages = new Set<string>()
         const rejected: string[] = []
         for (const file of files) {
+          if (/\.csv$/i.test(file.name) || file.type === "text/csv") {
+            if (file.size > MAX_CSV_IMPORT_BYTES) throw new Error("CSV is too large. Import a smaller selection (up to 80 KB).")
+            added.push(createNotebook(notebookFromCsv(file.name, await file.text())))
+            continue
+          }
           if (file.size > MAX_IMPORT_BYTES) {
             const ids = new Map<string, string>()
             const backup = await streamBackup(file, async (id, image) => {
@@ -173,7 +179,7 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
           if (images) parts.push(`${images} image${images === 1 ? "" : "s"}`)
           toast.success("Imported", { description: parts.join(" · ") })
         }
-        if (rejected.length) toast.error(`Couldn’t import ${rejected.join(", ")}`, { description: "Use a MathPad backup (.json) or a text file (.md, .txt)." })
+        if (rejected.length) toast.error(`Couldn’t import ${rejected.join(", ")}`, { description: "Use a MathPad backup (.json) or a text file (.md, .txt), or a CSV table (.csv)." })
         if (missingImages.size) toast.warning("Some photos are missing from the backup", {description: `${missingImages.size} image reference(s) could not be restored.`})
         if (unverifiedImages.size) toast.warning("Some photos could not be verified", {description: `${unverifiedImages.size} photo(s) may be damaged, too large, or in an unsupported format. Their original bytes were kept.`})
         onImported(added[0]?.id ?? null)

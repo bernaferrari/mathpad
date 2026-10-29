@@ -13,6 +13,7 @@
 
 import { mapCode } from "../math/source"
 import { fencedLines } from "./diagrams"
+import { lineKind } from "./lines"
 
 export type DecimalMark = "." | ","
 export type DecimalPreference = "auto" | DecimalMark
@@ -122,7 +123,7 @@ export function localizeSource(text: string, decimal: DecimalMark = current.deci
   return lines
     .map((line, index) => {
       const t = line.trimStart()
-      if (t.startsWith("//") || t.startsWith("#") || fenced.has(index)) return line
+      if (lineKind(t) === "note" || t.startsWith("#") || fenced.has(index)) return line
       return mapCode(line, (code) => {
         // Keep already-localized decimal commas; canonical separators use spacing.
         return code.replace(/(?<=\d)\.(?=\d)/g, ",")

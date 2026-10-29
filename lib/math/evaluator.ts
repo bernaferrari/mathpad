@@ -479,8 +479,10 @@ export function evaluateExpression(
     funcs = variables.customFunctions;
   }
   // Only own names belong to a notebook scope; JavaScript prototypes aren't math.
-  vars = Object.assign(Object.create(null), vars || {});
-  funcs = Object.assign(Object.create(null), funcs || {});
+  // Engine/ScopeReader maps already satisfy this invariant. Evaluation only reads
+  // these maps, so copying them on every assignment makes long notebooks quadratic.
+  vars = vars && Object.getPrototypeOf(vars) === null ? vars : Object.assign(Object.create(null), vars || {});
+  funcs = funcs && Object.getPrototypeOf(funcs) === null ? funcs : Object.assign(Object.create(null), funcs || {});
 
   let p = expr.trim();
   if (!p) throw new Error("Empty");
