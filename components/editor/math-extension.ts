@@ -126,7 +126,7 @@ export function setShowAllWork(view: EditorView, showAll: boolean): boolean {
 
 function build(
   doc: PMNode,
-  prev: Pick<PluginState, "cache" | "open" | "showAll">,
+  prev: Pick<PluginState, "cache" | "open" | "showAll" | "pendingScrub">,
   options: MathOptions,
   evaluation?: NotebookEvaluation,
 ): PluginState {
@@ -259,7 +259,11 @@ function build(
       const work = explainLine(delocalize(text), scope, cache.functionSnapshots[lineIndex] ?? {}, result)
       if (work) {
         decorations.push(
-          Decoration.widget(end, () => workEl(work), {
+          Decoration.widget(end, () => {
+            const element = workEl(work)
+            if (prev.pendingScrub) element.classList.add("np-work-static")
+            return element
+          }, {
             side: 2,
             key: `w:${work.steps.join("|")}`,
             ignoreSelection: true,
@@ -566,7 +570,7 @@ export const MathExtension = Extension.create<MathOptions>({
               showAll = meta.showAll
             }
             const evaluation = meta && "evaluation" in meta ? meta.evaluation : tr.docChanged || prev.decimal !== getNumberStyle().decimal ? undefined : prev.evaluation
-            return build(tr.doc, { cache: prev.cache, open, showAll }, options, evaluation)
+            return build(tr.doc, { cache: prev.cache, open, showAll, pendingScrub: prev.pendingScrub }, options, evaluation)
           },
         },
         view(view) {

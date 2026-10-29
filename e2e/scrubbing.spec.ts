@@ -46,5 +46,6 @@ for (const notation of ["on", "off"]) test(`scrubbing keeps answers and expanded
   await expect(page.locator(".np-work")).toContainText("7 × 7")
   await expect(editor).not.toHaveAttribute("aria-busy", "true")
   await expect(page.locator(".np-work")).not.toHaveAttribute("inert", "")
+  await expect(page.locator(".np-work")).toHaveCSS("animation-name", "none")
   await page.screenshot({path: testInfo.outputPath("scrubbing.png")})
 })

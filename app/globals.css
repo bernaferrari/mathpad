@@ -378,6 +378,9 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   user-select: text;
   animation: np-unfold 180ms var(--ease-out);
 }
+.np-work-static {
+  animation: none;
+}
 /* A block work widget replaces the editor’s trailing caret line. */
 .np-editor .np-paper p:has(> .np-work) > br.ProseMirror-trailingBreak,
 .np-editor .np-paper p:has(> .np-work) > img.ProseMirror-separator {
