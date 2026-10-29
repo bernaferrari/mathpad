@@ -91,6 +91,7 @@ export function ExampleBrowser({ onInsert, onGraph, onBackup, variables, functio
           <p>Answers use floating-point numbers and are rounded for display. Calculus and non-polynomial equation solving use numerical approximations; a solver may not find every root.</p>
           <p>Trigonometric functions use radians. You can also write <code className="text-foreground">sin(30 deg)</code>. Currency conversions use fixed example rates, not live rates.</p>
           <p>Only supported units and operations calculate. Remote CSV files and network requests are unavailable; paste CSV text instead. Very large calculations stop at an execution limit.</p>
+          <p>Local photos can be PNG, JPEG, GIF, or WebP, up to 20 MB and 16 megapixels. Unverifiable photos in older backups are kept for recovery.</p>
           <Button variant="link" className="min-h-11 px-0" onClick={backToExamples}>Back to examples</Button>
         </div>
       </details>

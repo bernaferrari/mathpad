@@ -7,7 +7,7 @@ import {
   type CustomFunctionDefinition,
   type EvaluationResult,
 } from "@/lib/math/evaluator"
-import { ExecutionBudget } from "./math/limits"
+import { ExecutionBudget, ExecutionLimitError } from "./math/limits"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { answerArrowIndex, isPictureLine, lineKind } from "@/lib/notebook/lines"
 
@@ -168,7 +168,7 @@ export class MathEngine {
     }
     const nextCache: MathEngineCache = {
       showSteps: this.options.showSteps,
-      limited,
+      limited: limited || this.budget.exhausted,
       lineKeys: keys,
       varSnapshots,
       resultsByPos: Object.fromEntries(this.results),
@@ -197,6 +197,7 @@ export class MathEngine {
         if (assignment.result.type === "error") throw new Error(String(assignment.result.value))
         this.variables[target] = applyAssignmentOperator(this.variables[target], assignment.value, assignment.operator)
       } catch (error) {
+        if (error instanceof ExecutionLimitError) this.budget.exhausted = true
         // A failed new definition must not quietly reuse an earlier answer.
         delete this.variables[target]
         failure = humanError(error)
@@ -211,6 +212,7 @@ export class MathEngine {
     try {
       this.results.set(pos, evaluateExpression(target ?? expression, this.variables, this.options.showSteps, this.functions, this.budget))
     } catch (error) {
+      if (error instanceof ExecutionLimitError) this.budget.exhausted = true
       this.errors.set(pos, humanError(error))
     }
   }

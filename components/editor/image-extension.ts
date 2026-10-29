@@ -2,7 +2,8 @@ import { toast } from "sonner"
 import { Extension } from "@tiptap/core"
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
-import { allowedImageHosts, acquireImageURL, saveImageFile } from "@/lib/notebook/images"
+import { allowedImageHosts, acquireImageURL, saveImageFiles } from "@/lib/notebook/images"
+import { ImageSafetyError } from "@/lib/notebook/image-validation"
 import { parseImageLine, type ImageLine } from "@/lib/notebook/lines"
 
 /*
@@ -77,11 +78,12 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
         frame.textContent = "This image isn’t on this device (images stay where they were added — restore a backup to bring them back)"
         frame.classList.add("np-image-missing")
       }
-    }).catch(() => {
+    }).catch((error) => {
       if (!active) return
       frame.classList.remove("np-image-loading")
       frame.classList.add("np-image-missing")
-      frame.textContent = "Image storage couldn't be opened. Allow storage for this site and retry."
+      frame.textContent = error instanceof ImageSafetyError ? `${error.message} Its original bytes are still kept in backups.`
+        : error instanceof Error ? error.message : "Image storage couldn't be opened. Allow storage for this site and retry."
     })
   } else if (image.kind === "missing") {
     frame.textContent = "This photo wasn't included. Restore its original notebook from backup, or edit this image source to reconnect it."
@@ -195,11 +197,11 @@ export function prepareImageInsertion(view: EditorView, atPos?: number): ImageIn
     if (!images.length) { cancel(); return false }
     const lines: string[] = []
     try {
-      for (const file of images) {
-        const imageId = await saveImageFile(file, () => pending && !view.isDestroyed && imagePluginKey.getState(view.state)?.get(id) != null)
-        if (!pending || view.isDestroyed) return false
+      const imageIds = await saveImageFiles(images, () => pending && !view.isDestroyed && imagePluginKey.getState(view.state)?.get(id) != null)
+      if (!pending || view.isDestroyed) return false
+      for (const [index, file] of images.entries()) {
         const caption = file.name ? file.name.replace(/\.[^.]+$/, "").replace(/[[\]()]/g, "") : "image"
-        lines.push(`![${caption}](local:${imageId})`)
+        lines.push(`![${caption}](local:${imageIds[index]})`)
       }
       const state = view.state
       const anchor = imagePluginKey.getState(state)?.get(id)

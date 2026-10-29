@@ -21,7 +21,10 @@ export function derivative(f: RealFn, x: number): number {
   for (let attempt = 0; attempt < 14; attempt++, h *= 0.37) {
     if (x + h === x || x - h === x) break;
     const plus = finite(f(x + h), "deriv"), minus = finite(f(x - h), "deriv");
-    const d = (-finite(f(x + 2*h), "deriv") + 8*plus - 8*minus + finite(f(x - 2*h), "deriv")) / (12*h);
+    const farPlus = finite(f(x + 2*h), "deriv"), farMinus = finite(f(x - 2*h), "deriv");
+    // Subtract before applying stencil weights: large, nearly equal values
+    // can have a small derivative even though 8 * f(x) would overflow.
+    const d = ((plus - minus) * (2/3) - (farPlus - farMinus) / 12) / h;
     const left = (center - minus) / h, right = (plus - center) / h;
     const jump = Math.abs(left - right);
     const noise = 32 * Number.EPSILON * Math.max(Math.abs(center), Math.abs(plus), Math.abs(minus)) / h;
@@ -64,19 +67,39 @@ export function derivative(f: RealFn, x: number): number {
 
 export function integral(f: RealFn, a: number, b: number): number {
   if (a === b) return 0;
+  // Opposite large finite endpoints can have an infinite difference. Splitting
+  // at zero keeps each width representable without changing the integral.
+  if (!Number.isFinite(b - a) && Number.isFinite(a) && Number.isFinite(b))
+    return finite(integral(f, a, 0) + integral(f, 0, b), "integrate");
   const simpson = (from: number, to: number, panels: number) => {
     const h = (to - from) / panels;
     const first = finite(f(from), "integrate"), last = finite(f(to), "integrate");
-    let sum = first + last, magnitude = Math.abs(first) + Math.abs(last), correction = 0;
-    for (let i = 1; i < panels; i++) {
-      const weighted = (i % 2 ? 4 : 2) * finite(f(from + i*h), "integrate");
-      magnitude += Math.abs(weighted);
+    let scale = 0, sum = 0, magnitude = 0, correction = 0, magnitudeCorrection = 0;
+    const add = (sample: number, weight: number) => {
+      const size = Math.abs(sample);
+      if (size > scale) {
+        const ratio = scale / size;
+        sum *= ratio; magnitude *= ratio; correction *= ratio; magnitudeCorrection *= ratio;
+        scale = size;
+      }
+      if (scale === 0) return;
+      const weighted = (sample / scale) * (weight / (3 * panels));
+      const magnitudeValue = Math.abs(weighted) - magnitudeCorrection;
+      const nextMagnitude = magnitude + magnitudeValue;
+      magnitudeCorrection = (nextMagnitude - magnitude) - magnitudeValue;
+      magnitude = nextMagnitude;
       const value = weighted - correction;
       const next = sum + value;
       correction = (next - sum) - value;
       sum = next;
+    };
+    add(first, 1);
+    for (let i = 1; i < panels; i++) {
+      add(finite(f(from + i*h), "integrate"), i % 2 ? 4 : 2);
     }
-    return {value: finite(h * sum / 3, "integrate"), magnitude: finite(Math.abs(h) * magnitude / 3, "integrate")};
+    add(last, 1);
+    const width = to - from;
+    return {value: finite(scale * (width * sum), "integrate"), magnitude: finite(scale * (Math.abs(width) * magnitude), "integrate")};
   };
   let previous: ReturnType<typeof simpson> | undefined, stable = 0;
   // Unrelated grids avoid accepting the same aliased samples at every refinement.
@@ -122,13 +145,16 @@ function adaptiveIntegral(f: RealFn, a: number, b: number, fraction: number): {v
     const q1 = from + (half - from) / 2, q3 = half + (to - half) / 2;
     if (q1 === from || q3 === to || half === from || half === to) return null;
     const quarter = sample(q1), threeQuarter = sample(q3), width = to - from;
-    const whole = width / 6 * (first + 4 * middle + last);
-    const left = width / 12 * (first + 4 * quarter + middle);
-    const right = width / 12 * (middle + 4 * threeQuarter + last);
+    const scale = Math.max(Math.abs(first), Math.abs(quarter), Math.abs(middle), Math.abs(threeQuarter), Math.abs(last));
+    const norm = (n: number) => scale === 0 ? 0 : n / scale;
+    const [f0, f1, f2, f3, f4] = [first, quarter, middle, threeQuarter, last].map(norm);
+    const whole = (f0 + 4 * f2 + f4) / 6;
+    const left = (f0 + 4 * f1 + f2) / 12;
+    const right = (f2 + 4 * f3 + f4) / 12;
     const refined = left + right;
-    const error = Math.abs(refined - whole) / 15;
-    const value = finite(refined + (refined - whole) / 15, "integrate");
-    const magnitude = finite(Math.abs(width) / 12 * (Math.abs(first) + 4*Math.abs(quarter) + 2*Math.abs(middle) + 4*Math.abs(threeQuarter) + Math.abs(last)), "integrate");
+    const error = scale * (Math.abs(width) * (Math.abs(refined - whole) / 15));
+    const value = finite(scale * (width * (refined + (refined - whole) / 15)), "integrate");
+    const magnitude = finite(scale * (Math.abs(width) * ((Math.abs(f0) + 4*Math.abs(f1) + 2*Math.abs(f2) + 4*Math.abs(f3) + Math.abs(f4)) / 12)), "integrate");
     return {from, to, first, middle, last, quarter, threeQuarter, value, error, magnitude};
   };
   const heap: Panel[] = [];

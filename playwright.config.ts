@@ -21,12 +21,12 @@ export default defineConfig({
     {
       name: "android-chrome",
       use: { ...devices["Pixel 7"] },
-      testMatch: /mobile\.spec\.ts/,
+      testMatch: /(?:mobile|graph-accessibility)\.spec\.ts/,
     },
     {
       name: "iphone-safari",
       use: { ...devices["iPhone 15"] },
-      testMatch: /mobile\.spec\.ts/,
+      testMatch: /(?:mobile|graph-accessibility)\.spec\.ts/,
     },
   ],
   webServer: {

@@ -1,6 +1,6 @@
 import {JSONParser, TokenType} from "@streamparser/json"
 import {MAX_IMPORT_BYTES, MAX_NOTEBOOK_CHARACTERS} from "../math/limits"
-import {backupImage, backupNotebook, isBackupImageId, type BackupImage} from "./backup"
+import {backupImage, backupNotebook, isBackupImageId, referencedImageIds, type BackupImage} from "./backup"
 import {exportImages} from "./images"
 import type {Notebook} from "./storage"
 
@@ -8,11 +8,11 @@ const CHUNK_BYTES = 256 * 1024
 const MAX_ITEMS = 10_000
 
 /** Build the existing JSON format a photo at a time, without one giant JSON string. */
-export async function backupBlob(notebooks: Notebook[], ids: Iterable<string>, missing: string[], now = new Date()): Promise<Blob> {
+export async function backupBlob(notebooks: Notebook[], ids: Iterable<string>, missing: string[], now = new Date(), unverified: string[] = []): Promise<Blob> {
   const parts: BlobPart[] = [`{"app":"mathpad","version":1,"exportedAt":${JSON.stringify(now.toISOString())},"notebooks":${JSON.stringify(notebooks)},"images":{`]
   let first = true
   for (const id of ids) {
-    const images = await exportImages([id], missing)
+    const images = await exportImages([id], missing, unverified)
     const image = images[id]
     if (!image) continue
     // A single token must fit the importer's bounded parser, including quotes.
@@ -34,9 +34,10 @@ type ImageVisitor = (id: string, image: BackupImage) => Promise<void>
  * Parse one record at a time. First validate the entire file without writes;
  * only the second pass restores images, so truncated/foreign files do not alter storage.
  */
-export async function streamBackup(file: Blob, visitImage: ImageVisitor, maxRecordBytes = MAX_IMPORT_BYTES): Promise<StreamedBackup> {
+export async function streamBackup(file: Blob, visitImage: ImageVisitor, maxRecordBytes = MAX_IMPORT_BYTES, referencedOnly = false): Promise<StreamedBackup> {
   const first = await scan(file, undefined, maxRecordBytes)
-  await scan(file, visitImage, maxRecordBytes)
+  const referenced = referencedOnly ? referencedImageIds(first.notebooks) : null
+  await scan(file, (id, image) => referenced && !referenced.has(id) ? Promise.resolve() : visitImage(id, image), maxRecordBytes)
   return first
 }
 

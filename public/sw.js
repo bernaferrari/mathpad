@@ -3,6 +3,36 @@
 // app works fully offline once it has loaded once.
 const CACHE = "mathpad-v2"
 const SHELL = ["/", "/app", "/manifest.webmanifest", "/icons/icon.svg"]
+// Keep a bounded recent working set of hashed assets across deployments.
+// Cache failures never block network responses or notebook saves.
+const MAX_STATIC_ASSETS = 128
+let writes = Promise.resolve()
+let sequence = 0
+const recent = new Map()
+
+function touch(request) {
+  const url = typeof request === "string" ? new URL(request, self.location.origin).href : request.url
+  recent.delete(url)
+  recent.set(url, ++sequence)
+  if (recent.size > MAX_STATIC_ASSETS * 2) recent.delete(recent.keys().next().value)
+}
+
+function store(key, response, isStatic) {
+  writes = writes.catch(() => {}).then(async () => {
+    const cache = await caches.open(CACHE)
+    await cache.put(key, response)
+    if (isStatic) {
+      touch(key)
+      const assets = (await cache.keys()).filter(request => new URL(request.url).pathname.includes("/_next/static/"))
+      assets.sort((a, b) => (recent.get(a.url) ?? 0) - (recent.get(b.url) ?? 0))
+      for (const old of assets.slice(0, Math.max(0, assets.length - MAX_STATIC_ASSETS))) {
+        await cache.delete(old)
+        recent.delete(old.url)
+      }
+    }
+  })
+  return writes.catch(() => {})
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()))
@@ -27,7 +57,7 @@ function network(event, key) {
   return fetch(event.request).then((response) => {
     if (response.ok) {
       const copy = response.clone()
-      event.waitUntil(caches.open(CACHE).then((cache) => cache.put(key, copy)).catch(() => {}))
+      event.waitUntil(store(key, copy, new URL(event.request.url).pathname.includes("/_next/static/")))
     }
     return response
   })
@@ -49,7 +79,11 @@ self.addEventListener("fetch", (event) => {
 
   if (/\/_next\/static\/|\.(?:js|css|woff2?|svg|png|ico|json)$/.test(new URL(request.url).pathname)) {
     event.respondWith(
-      cached(request).then((hit) => hit || network(event, request)),
+      cached(request).then((hit) => {
+        if (!hit) return network(event, request)
+        if (new URL(request.url).pathname.includes("/_next/static/")) touch(request)
+        return hit
+      }),
     )
   }
 })

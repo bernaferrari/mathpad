@@ -17,6 +17,7 @@ export interface GraphRequest {
   source?: string
   functions: Record<string, CustomFunctionDefinition>
   variables: Record<string, unknown>
+  functionNames?: string[]
   min: number
   max: number
   samples: number
@@ -44,7 +45,11 @@ self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest>) => {
       }
       functions = doc.functions
     }
-    const points = Object.values(functions).filter(f => f.params.length === 1).slice(0,4).map(fn => {
+    const candidates = Object.values(functions).filter(f => f.params.length === 1)
+    const selected = request.functionNames
+      ? request.functionNames.slice(0, 4).flatMap(name => candidates.find(fn => fn.name === name) ?? [])
+      : candidates.slice(0, 4)
+    const points = selected.map(fn => {
       const ys: (number | null)[] = []
       for (let i = 0; i <= Math.min(request.samples, 500); i++) {
         const x = request.min + (request.max - request.min) * i / request.samples

@@ -2,8 +2,9 @@ import type { AstNode } from "./parser";
 import type { ExecutionContext } from "./types";
 import { matrixDimensions } from "./limits";
 import { assertFiniteValue, flattenValues } from "./values";
-import { complexPow, isComplex, complex, isQuantity, quantity, describe, toNum, evalBinary, requireMatrix, requireSquare } from "./operations";
+import { complexPow, isComplex, complex, isQuantity, quantity, describe, toNum, evalBinary, strictNumericCompare, requireMatrix, requireSquare } from "./operations";
 import { derivative, integral } from "./calculus";
+import { compensatedSum, scaledNumbers, median, standardDeviation, correlation, linearRegression } from "./statistics";
 import { LinearSimplifier } from "./simplify";
 import { LinearAlgebra } from "../matrix";
 import { DataFrame } from "../dataframe";
@@ -61,30 +62,6 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     return list.map((v) => toNum(v, fname));
   }
 
-  function scaledNumbers(numbers: number[], scale: number): number[] {
-    return numbers.map(value => {
-      const scaled = value / scale;
-      if (value !== 0 && scaled === 0) throw new Error("These values span too much numeric precision to combine safely");
-      return scaled;
-    });
-  }
-
-  /** Neumaier summation with a scaled retry if finite intermediates overflow. */
-  function compensatedSum(numbers: number[]): number {
-    if (numbers.some(value => !Number.isFinite(value))) return numbers.reduce((sum, value) => sum + value, 0);
-    let total = 0, compensation = 0;
-    for (const value of numbers) {
-      const next = total + value;
-      if (!Number.isFinite(next)) {
-        const scale = numbers.reduce((max, n) => Math.max(max, Math.abs(n)), 0);
-        return compensatedSum(scaledNumbers(numbers, scale)) * scale;
-      }
-      compensation += Math.abs(total) >= Math.abs(value) ? (total - next) + value : (value - next) + total;
-      total = next;
-    }
-    return total + compensation;
-  }
-
   /** Non-empty list for unit-aware aggregates. */
   function valueList(a: any[], fname: string): any[] {
     const list = argList(a);
@@ -98,7 +75,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     if (!isQuantity(best)) toNum(best, fname);
     for (const v of list.slice(1)) {
       if (!isQuantity(v)) toNum(v, fname);
-      if (evalBinary(op, v, best)) best = v;
+      if (strictNumericCompare(op, v, best)) best = v;
     }
     return best;
   }
@@ -394,9 +371,10 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     pluck: (a: any[]) =>
       Array.isArray(a[0]) ? a[0].map((it: any) => it[a[1]]) : [],
     sort: (a: any[]) =>
-      [...(Array.isArray(a[0]) ? a[0] : [])].sort((x: any, y: any) =>
-        (a[1] ? x[a[1]] : x) > (a[1] ? y[a[1]] : y) ? 1 : -1,
-      ),
+      [...(Array.isArray(a[0]) ? a[0] : [])].sort((x: any, y: any) => {
+        const left = a[1] ? x[a[1]] : x, right = a[1] ? y[a[1]] : y;
+        return left > right ? 1 : left < right ? -1 : 0;
+      }),
     // deriv / integrate are evaluated lazily in evaluateAst (they accept
     // expressions in x); these entries serve pipes and pre-evaluated args.
     deriv: (a: any[], ctx: any) =>
@@ -421,19 +399,11 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       const y = Array.isArray(a[1]) ? a[1] : [];
       if (x.length !== y.length || x.length < 2)
         throw new Error("linreg needs two lists of the same length (at least 2 points)");
-      const points = x.map((v: any, i: number) => [toNum(v, "linreg"), toNum(y[i], "linreg")]);
-      const lr = ss.linearRegression(points);
-      const line = ss.linearRegressionLine(lr);
-      return {
-        slope: lr.m,
-        intercept: lr.b,
-        r2: ss.rSquared(points, line),
-        predict: (val: number) => line(val),
-      };
+      return linearRegression(x.map((v: any) => toNum(v, "linreg")), y.map((v: any) => toNum(v, "linreg")));
     },
     regress: (a: any[]) => FUNCTIONS.linreg(a),
-    median: (a: any[]) => ss.median(numberList(a, "median")),
-    stdev: (a: any[]) => ss.standardDeviation(numberList(a, "stdev")),
+    median: (a: any[]) => median(numberList(a, "median")),
+    stdev: (a: any[]) => standardDeviation(numberList(a, "stdev")),
     normal: (a: any[]) => {
       const mean = a[0] === undefined ? 0 : toNum(a[0], "normal");
       const std = a[1] === undefined ? 1 : toNum(a[1], "normal");
@@ -463,7 +433,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       return a[0][a[0].length - 1];
     },
     pow: (a: any[]) => evalBinary("^", a[0], a[1]),
-    variance: (a: any[]) => ss.variance(numberList(a, "variance")),
+    variance: (a: any[]) => standardDeviation(numberList(a, "variance")) ** 2,
     length: (a: any[]) => FUNCTIONS.len(a),
     today: () => new Date(),
     now: () => new Date(),
@@ -486,7 +456,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       const y = Array.isArray(a[1]) ? a[1].map((v: any) => toNum(v, "corr")) : [];
       if (x.length !== y.length || x.length < 2)
         throw new Error("corr needs two lists of the same length (at least 2 values)");
-      return ss.sampleCorrelation(x, y);
+      return correlation(x, y);
     },
     correl: (a: any[]) => FUNCTIONS.corr(a),
     mode: (a: any[]) => ss.mode(numberList(a, "mode")),

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { evaluateExpression, parseDocument } from "../lib/calculator"
 import { MathEngine } from "../lib/math-engine"
 import { parseImageLine } from "../lib/notebook/lines"
@@ -61,12 +61,18 @@ it("does not let a multiline header override a built-in", () => {
 })
 
 it("bounds notebook scope snapshots before they can exhaust memory", () => {
-  const source = Array.from({length: 900}, (_, i) => `v${i} = ${i}`).join("\n") + "\n2+2 =>"
-  const first = notebook(source)
-  expect(first.cache.limited).toBe(true)
-  expect([...first.doc.errors.values()].at(-1)).toMatch(/memory limit/)
-  const doc = {textContent: source, descendants(visit: any) { let pos=0; source.split("\n").forEach(text => { visit({type: {name: "paragraph"}, textContent: text}, pos); pos += text.length + 2 }) }}
-  expect(new MathEngine().process(doc, first.cache).doc).toEqual(first.doc)
+  // Isolate snapshot memory accounting from the separately tested wall-clock budget.
+  const clock = vi.spyOn(Date, "now").mockReturnValue(0)
+  try {
+    const source = Array.from({length: 900}, (_, i) => `v${i} = ${i}`).join("\n") + "\n2+2 =>"
+    const first = notebook(source)
+    expect(first.cache.limited).toBe(true)
+    expect([...first.doc.errors.values()].at(-1)).toMatch(/memory limit/)
+    const doc = {textContent: source, descendants(visit: any) { let pos=0; source.split("\n").forEach(text => { visit({type: {name: "paragraph"}, textContent: text}, pos); pos += text.length + 2 }) }}
+    expect(new MathEngine().process(doc, first.cache).doc).toEqual(first.doc)
+  } finally {
+    clock.mockRestore()
+  }
 })
 
 it("does not coerce false list comparisons into true", () => {

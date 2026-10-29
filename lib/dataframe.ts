@@ -1,4 +1,4 @@
-import * as ss from "simple-statistics";
+import { compensatedSum, mean, median, standardDeviation } from "./math/statistics";
 
 /** Missing cells must not become numeric zero through Number(null) or Number(""). */
 function numericValues(values: unknown[]): number[] {
@@ -96,11 +96,11 @@ export class DataFrame {
       const vals = this.col(c);
       if (vals.length === 0) continue;
       stats[c] = {
-        mean: ss.mean(vals),
-        median: ss.median(vals),
-        min: ss.min(vals),
-        max: ss.max(vals),
-        std: ss.standardDeviation(vals),
+        mean: mean(vals),
+        median: median(vals),
+        min: vals.reduce((a, b) => Math.min(a, b)),
+        max: vals.reduce((a, b) => Math.max(a, b)),
+        std: standardDeviation(vals),
       };
     }
     return stats;
@@ -133,11 +133,11 @@ export class GroupedDataFrame {
       const res: any = { group: groupKey }; // 'group' column hardcoded for now
       for (const [col, op] of Object.entries(aggregations)) {
         const vals = numericValues(rows.map((r) => r[col]));
-        if (op === "sum") res[`${col}_sum`] = ss.sum(vals);
-        else if (op === "mean") res[`${col}_mean`] = vals.length ? ss.mean(vals) : null;
+        if (op === "sum") res[`${col}_sum`] = compensatedSum(vals);
+        else if (op === "mean") res[`${col}_mean`] = vals.length ? mean(vals) : null;
         else if (op === "count") res[`${col}_count`] = rows.length;
-        else if (op === "min") res[`${col}_min`] = vals.length ? ss.min(vals) : null;
-        else if (op === "max") res[`${col}_max`] = vals.length ? ss.max(vals) : null;
+        else if (op === "min") res[`${col}_min`] = vals.length ? vals.reduce((a, b) => Math.min(a, b)) : null;
+        else if (op === "max") res[`${col}_max`] = vals.length ? vals.reduce((a, b) => Math.max(a, b)) : null;
       }
       results.push(res);
     }

@@ -578,6 +578,7 @@ export function evaluateExpression(
     if (type === "quantity") return { value: res, type, unit: res.unit, steps: [] };
     return { value: res, steps: [], type };
   } catch (e: any) {
+    if (e instanceof ExecutionLimitError) budget.exhausted = true;
     return { value: e?.message || "Error", type: "error", steps: [] };
   }
 }

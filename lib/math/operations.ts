@@ -76,14 +76,15 @@ export function nearlyEqual(l: number, r: number): boolean {
   return Math.abs(l - r) <= 1e-12 * Math.max(Math.abs(l), Math.abs(r));
 }
 
-function compareNumbers(op: string, l: number, r: number): number {
+function compareNumbers(op: string, l: number, r: number, approximate = true): number {
+  const equal = approximate ? nearlyEqual(l, r) : l === r;
   switch (op) {
-    case ">": return l > r && !nearlyEqual(l, r) ? 1 : 0;
-    case "<": return l < r && !nearlyEqual(l, r) ? 1 : 0;
-    case ">=": return l >= r || nearlyEqual(l, r) ? 1 : 0;
-    case "<=": return l <= r || nearlyEqual(l, r) ? 1 : 0;
-    case "==": return nearlyEqual(l, r) ? 1 : 0;
-    case "!=": return nearlyEqual(l, r) ? 0 : 1;
+    case ">": return l > r && !equal ? 1 : 0;
+    case "<": return l < r && !equal ? 1 : 0;
+    case ">=": return l >= r || equal ? 1 : 0;
+    case "<=": return l <= r || equal ? 1 : 0;
+    case "==": return equal ? 1 : 0;
+    case "!=": return equal ? 0 : 1;
   }
   return 0;
 }
@@ -100,7 +101,13 @@ function compoundParts(unit: string): [string, string] | null {
   return null;
 }
 
-function quantityBinary(op: string, left: any, right: any): any {
+/** Aggregates select the actual extremum even within expression equality's tolerance. */
+export function strictNumericCompare(op: "<" | ">", left: any, right: any): boolean {
+  if (isQuantity(left) || isQuantity(right)) return Boolean(quantityBinary(op, left, right, false));
+  return Boolean(compareNumbers(op, toNum(left, op), toNum(right, op), false));
+}
+
+function quantityBinary(op: string, left: any, right: any, approximate = true): any {
   // Quantity with a plain number
   if (!isQuantity(left) || !isQuantity(right)) {
     const qv = isQuantity(left) ? left : right;
@@ -128,7 +135,7 @@ function quantityBinary(op: string, left: any, right: any): any {
         return quantity(evalNumber(op, qv.val, n), qv.unit);
       default:
         if (COMPARISON_OPS.has(op))
-          return compareNumbers(op, qLeft ? qv.val : n, qLeft ? n : qv.val);
+          return compareNumbers(op, qLeft ? qv.val : n, qLeft ? n : qv.val, approximate);
     }
     throw new Error(`Can't use "${op}" with ${describe(qv)}`);
   }
@@ -154,7 +161,7 @@ function quantityBinary(op: string, left: any, right: any): any {
     }
     if (op === "+") return quantity(l.val + rVal, l.unit);
     if (op === "-") return quantity(l.val - rVal, l.unit);
-    return compareNumbers(op, l.val, rVal);
+    return compareNumbers(op, l.val, rVal, approximate);
   }
 
   if (op === "/") {

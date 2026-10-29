@@ -49,6 +49,23 @@ test("printing restores the previously open work, even when printing throws", as
   await expect(answers.nth(1)).toHaveAttribute("aria-expanded", "false")
 })
 
+test("a photo picker survives an autosave in the same notebook", async ({page}) => {
+  await openBlank(page)
+  await setLines(page, ["# Before choosing"])
+  await expect(page.getByRole("heading", {level: 1})).toHaveText("Before choosing")
+  const chooser = page.waitForEvent("filechooser")
+  await page.getByRole("button", {name: "Add an image or photo"}).click()
+  const pending = await chooser
+  // A pending save can finish while the native picker is open. Force that
+  // ordering instead of depending on whether file selection beats debounce.
+  const editor = page.locator(".np-paper[contenteditable]")
+  await editor.evaluate(el => (el as any).editor.commands.insertContentAt(3, "Saved "))
+  await expect(page.getByRole("heading", {level: 1})).toHaveText("Saved Before choosing")
+  await pending.setFiles("e2e/fixtures/triangle.png")
+  await expect(page.locator(".np-image img")).toBeVisible()
+  await expect(editor).toContainText("# Saved Before choosing")
+})
+
 test("a photo picker cannot insert into a different notebook", async ({page}) => {
   await openBlank(page)
   await setLines(page, ["# Notebook A"])
@@ -124,6 +141,27 @@ test("a delayed photo does not attach to another line if its original line was d
   await page.evaluate(() => (window as any).finishPhoto())
   await expect(page.getByText("The insertion line was removed. Choose the image again at the new location.")).toBeVisible()
   await expect(page.locator(".np-image")).toHaveCount(0)
+  const count = await page.evaluate(async () => {
+    const open = indexedDB.open("mathpad", 1)
+    open.onupgradeneeded = () => open.result.createObjectStore("images")
+    const db: IDBDatabase = await new Promise((resolve, reject) => {open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error)})
+    const request = db.transaction("images", "readonly").objectStore("images").count()
+    const count = await new Promise<number>((resolve, reject) => {request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error)})
+    db.close()
+    return count
+  })
+  expect(count).toBe(0)
+})
+
+test("a failed multi-photo insertion does not leave the earlier photo in storage", async ({page}) => {
+  await openBlank(page)
+  const chooser = page.waitForEvent("filechooser")
+  await page.getByRole("button", {name: "Add an image or photo"}).click()
+  await (await chooser).setFiles([
+    {name: "good.png", mimeType: "image/png", buffer: (await import("node:fs")).readFileSync("e2e/fixtures/triangle.png")},
+    {name: "bad.png", mimeType: "image/png", buffer: Buffer.from("not an image")},
+  ])
+  await expect(page.getByText(/This photo format can't be verified safely/)).toBeVisible()
   const count = await page.evaluate(async () => {
     const open = indexedDB.open("mathpad", 1)
     open.onupgradeneeded = () => open.result.createObjectStore("images")

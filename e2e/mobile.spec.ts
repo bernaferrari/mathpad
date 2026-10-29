@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { devices, expect, test } from "@playwright/test"
 
 test.describe("on a phone", () => {
   test("the math key row inserts symbols at the caret", async ({ page }) => {
@@ -104,4 +104,41 @@ test("phone controls have touch targets and editing a longer notebook stays resp
   expect(median).toBeLessThan(50)
   await expect(paper.locator("button.np-answer").first()).toContainText("0")
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test("a phone can add a photo and back up and reimport the notebook", async ({page, browser, browserName}) => {
+  await page.goto("/app#new")
+  const paper = page.locator(".np-paper[contenteditable]")
+  await expect(paper).toBeVisible()
+  await paper.evaluate(el => (el as any).editor.commands.setContent({type: "doc", content: [{type: "paragraph", content: [{type: "text", text: "# Phone photo"}]}]}))
+  await page.getByRole("button", {name: "More notebook actions"}).tap()
+  const imageChooser = page.waitForEvent("filechooser")
+  await page.getByRole("menuitem", {name: "Add an image or photo"}).tap()
+  await (await imageChooser).setFiles("e2e/fixtures/triangle.png")
+  await expect(page.locator(".np-image img")).toBeVisible()
+  await page.getByRole("button", {name: "More notebook actions"}).tap()
+  const download = page.waitForEvent("download")
+  await page.getByRole("menuitem", {name: "Back up all notebooks"}).tap()
+  const path = await (await download).path()
+  await page.getByRole("button", {name: "More notebook actions"}).tap()
+  await page.getByRole("menuitem", {name: "All commands"}).tap()
+  await page.getByPlaceholder("Type a command or notebook name…").fill("import notebooks")
+  const importChooser = page.waitForEvent("filechooser")
+  await page.getByText("Import notebooks or text files", {exact: true}).tap()
+  await (await importChooser).setFiles(path!)
+  await expect(page.getByText(/0 notebooks added · \d+ already here/)).toBeVisible()
+  await expect(page.locator(".np-image img")).toBeVisible()
+  const fresh = await browser.newContext(devices[browserName === "webkit" ? "iPhone 15" : "Pixel 7"])
+  try {
+    const other = await fresh.newPage()
+    await other.goto("/app#new")
+    await other.getByRole("button", {name: "More notebook actions"}).tap()
+    await other.getByRole("menuitem", {name: "All commands"}).tap()
+    await other.getByPlaceholder("Type a command or notebook name…").fill("import notebooks")
+    const chooser = other.waitForEvent("filechooser")
+    await other.getByText("Import notebooks or text files", {exact: true}).tap()
+    await (await chooser).setFiles(path!)
+    await expect(other.locator(".np-paper")).toContainText("Phone photo")
+    await expect(other.locator(".np-image img")).toBeVisible()
+  } finally { await fresh.close() }
 })

@@ -105,6 +105,10 @@ so a shared notebook can't track who opens it. Share links can't carry photos
 `![caption](missing:id)` so it cannot be mistaken for a different photo on
 the receiving device. Restore the original notebook from a complete backup,
 or edit the source to reconnect a photo you recognize.
+New local photos must be PNG, JPEG, GIF, or WebP, at most 20 MB, 16
+megapixels, and 16,384 pixels per side. These limits let MathPad inspect dimensions before decoding on a
+phone. Unsupported, oversized, or damaged photos in older backups are retained
+in later backups and reported as unverified; they are not displayed locally.
 
 ## Evaluation limits
 
@@ -170,8 +174,12 @@ names report an error. Empty results retain their column names, and grouping
 keeps numeric and text keys distinct.
 
 Backup imports preserve both images if their IDs collide but their contents
-differ. Imported notebooks are updated to refer to the restored image.
+differ. A photo whose original ID is absent is restored under an ID derived
+from its contents, so it cannot silently fill another notebook's missing
+photo. Imported notebooks are updated to refer to the restored image.
 Backups include all notebook text and available images. Unavailable image IDs are listed in `missingImages` and reported after download; image references remain intact.
+Unverifiable photo bytes are preserved and reported separately, so the backup
+can still be used for recovery in another application.
 
 Examples added from the panel choose unused names (`price_2`, `f_2`, and so on)
 when a definition would collide with a value or function already in the notebook.

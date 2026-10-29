@@ -507,9 +507,11 @@ export function MathPadApp() {
         hidden
         onChange={(e) => {
           const files = [...(e.target.files ?? [])]
-          e.target.value = ""
           const picker = imagePicker.current
           imagePicker.current = null
+          // Resetting a file input can dispatch cancel on WebKit; capture the
+          // completed selection before clearing it for a future selection.
+          e.target.value = ""
           if (!picker) return
           if (!files.length) { picker.insertion.cancel(); return }
           if (picker.editor !== editorRef.current) {

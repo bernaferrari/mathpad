@@ -30,6 +30,13 @@ it("streams a valid backup regardless of field order and restores images after v
   expect(result).toEqual({notebooks: [notebook], missingImages: ["gone"]})
 })
 
+it("can avoid restoring photos not referenced by any imported notebook", async () => {
+  const input = {images: {photo: {type: "image/png", data: "YQ=="}, orphan: {type: "image/png", data: "Yg=="}}, notebooks: [notebook], version: 1, app: "mathpad"}
+  const restored: string[] = []
+  await streamBackup(new Blob([JSON.stringify(input)]), async id => {restored.push(id)}, MAX_IMPORT_BYTES, true)
+  expect(restored).toEqual(["photo"])
+})
+
 it("never restores images from a truncated or foreign backup", async () => {
   const visitor = vi.fn(async () => {})
   for (const text of ['{"app":"mathpad","version":1,"notebooks":[],"images":{"photo":{"type":"image/png","data":"YQ=="}}', JSON.stringify({app: "other", version: 1, notebooks: [], images: {photo: {type: "image/png", data: "YQ=="}}})]) {

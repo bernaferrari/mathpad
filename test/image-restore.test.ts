@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { remapNotebookImages } from "../lib/notebook/backup"
+import {readFileSync} from "node:fs"
+import {createHash} from "node:crypto"
 
 let saved: Map<string, Blob>
 beforeEach(() => {
@@ -31,7 +33,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 it("shares one image URL and releases it only after the last widget is removed", async () => {
   const {acquireImageURL} = await import("../lib/notebook/images")
-  saved.set("photo", new Blob(["image"], {type: "image/png"}))
+  saved.set("photo", new Blob([readFileSync("e2e/fixtures/triangle.png")], {type: "image/png"}))
   const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:shared")
   const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
   const first = acquireImageURL("photo"), second = acquireImageURL("photo")
@@ -51,6 +53,22 @@ it("does not create an image URL after its widget was removed during loading", a
   lease.release()
   expect(await lease.url).toBeNull()
   expect(create).not.toHaveBeenCalled()
+})
+
+it("does not cache a missing image after it has been restored", async () => {
+  const {acquireImageURL} = await import("../lib/notebook/images")
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:restored")
+  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+  const missing = acquireImageURL("photo")
+  expect(await missing.url).toBeNull()
+  saved.set("photo", new Blob([readFileSync("e2e/fixtures/triangle.png")], {type: "image/png"}))
+  const restored = acquireImageURL("photo")
+  expect(await restored.url).toBe("blob:restored")
+  missing.release()
+  expect(revoke).not.toHaveBeenCalled()
+  restored.release()
+  expect(create).toHaveBeenCalledOnce()
+  expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:restored")
 })
 
 it("keeps both photos on an id collision and reuses the restored id next time", async () => {
@@ -75,6 +93,13 @@ it("does not copy a photo whose bytes already match", async () => {
   const result = await importImages({photo: {type: "image/png", data: btoa("same")}})
   expect(result.added).toBe(0)
   expect(result.ids.get("photo")).toBe("photo")
+})
+
+it("uses the same content-derived IDs as older collision restores", async () => {
+  const {importImages} = await import("../lib/notebook/images")
+  const expected = createHash("sha256").update("image/png").update("photo bytes").digest("hex")
+  const result = await importImages({photo: {type: "image/png", data: btoa("photo bytes")}})
+  expect(result.ids.get("photo")).toBe(`import-${expected}`)
 })
 it("exports available images and lists missing images without blocking text backups", async () => {
   const { exportImages } = await import("../lib/notebook/images")

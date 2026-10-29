@@ -5,6 +5,8 @@ export class ExecutionLimitError extends Error {
 
 export class ExecutionBudget {
   operations = 0
+  /** Resource failures may be returned as display errors, but cannot become cached answers. */
+  exhausted = false
   readonly started = Date.now()
   constructor(readonly maxOperations = 250_000, readonly maxTimeMs = 1000) {}
   check(cost = 1) {

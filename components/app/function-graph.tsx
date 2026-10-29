@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Minus, Plus, RotateCcw } from "lucide-react"
+import { ArrowLeft, ArrowRight, Minus, Plus, RotateCcw } from "lucide-react"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { MathWorkerClient } from "@/lib/math/worker-client"
 import type { GraphRequest } from "@/lib/math/notebook.worker"
@@ -41,7 +41,7 @@ function ticks(min: number, max: number) {
   return out
 }
 
-/** Plots every one-input function defined in the notebook. */
+/** Plots up to four one-input functions defined in the notebook. */
 export function FunctionGraph({
   functions,
   variables,
@@ -54,6 +54,7 @@ export function FunctionGraph({
   const [center, setCenter] = useState(0)
   const [halfSpan, setHalfSpan] = useState(10)
   const [hoverX, setHoverX] = useState<number | null>(null)
+  const [chosen, setChosen] = useState<string[] | null>(null)
   const drag = useRef<{ x: number; center: number } | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
 
@@ -71,18 +72,32 @@ export function FunctionGraph({
 
   const xMin = center - halfSpan
   const xMax = center + halfSpan
-  const plottable = Object.values(functions).filter((f) => f.params.length === 1).slice(0, 4)
+  const available = Object.values(functions).filter((f) => f.params.length === 1)
+  const names = chosen?.length === Math.min(4, available.length) && chosen.every(name => available.some(f => f.name === name))
+    ? chosen : available.slice(0, 4).map(f => f.name)
+  const selectedKey = JSON.stringify(names)
+  const plottable = names.flatMap(name => available.find(f => f.name === name) ?? [])
 
   const [series, setSeries] = useState<Series[]>([])
+  const [sampleRange, setSampleRange] = useState({min: xMin, max: xMax, names: selectedKey, source, functions, variables})
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
+  const current = status === "ready" && sampleRange.min === xMin && sampleRange.max === xMax && sampleRange.names === selectedKey &&
+    sampleRange.source === source && sampleRange.functions === functions && sampleRange.variables === variables
   useEffect(() => {
-    setSeries([])
+    setStatus("loading")
     const client = new MathWorkerClient<GraphRequest, {name: string; points: (number | null)[]}[]>(
-      (result) => setSeries(result.map((s, i) => ({...s, color: COLORS[i]}))),
-      () => setSeries([]),
+      (result) => {
+        setSeries(result.map((s, i) => ({...s, color: COLORS[i]})))
+        setSampleRange({min: xMin, max: xMax, names: selectedKey, source, functions, variables})
+        setStatus("ready")
+      },
+      () => { setSeries([]); setStatus("error") },
     )
-    client.request({kind: "graph", functions, variables, source, min: xMin, max: xMax, samples: SAMPLES})
-    return () => client.dispose()
-  }, [functions, variables, source, xMin, xMax])
+    // Coalesce pointer moves and keep the previous, correctly positioned
+    // sample visible while the next range is calculated.
+    const timer = setTimeout(() => client.request({kind: "graph", functions, variables, source, functionNames: JSON.parse(selectedKey), min: xMin, max: xMax, samples: SAMPLES}), 80)
+    return () => { clearTimeout(timer); client.dispose() }
+  }, [functions, variables, source, xMin, xMax, selectedKey])
 
   const [yMin, yMax] = useMemo(() => {
     const ys = series.flatMap((s) => s.points.filter((p): p is number => p !== null)).sort((a, b) => a - b)
@@ -97,7 +112,7 @@ export function FunctionGraph({
     let d = ""
     let pen = false
     s.points.forEach((y, idx) => {
-      const x = xMin + ((xMax - xMin) * idx) / SAMPLES
+      const x = sampleRange.min + ((sampleRange.max - sampleRange.min) * idx) / SAMPLES
       const prev = s.points[idx - 1]
       const jump = prev != null && y != null && Math.abs(sy(y) - sy(prev)) > H * 1.5
       if (y === null || jump || y < yMin - (yMax - yMin) * 4 || y > yMax + (yMax - yMin) * 4) {
@@ -128,13 +143,18 @@ export function FunctionGraph({
   }
 
   const hoverIdx =
-    hoverX === null ? null : Math.max(0, Math.min(SAMPLES, Math.round(((hoverX - xMin) / (xMax - xMin)) * SAMPLES)))
+    hoverX === null || !current ? null : Math.max(0, Math.min(SAMPLES, Math.round(((hoverX - xMin) / (xMax - xMin)) * SAMPLES)))
   const sampledX = hoverIdx === null ? null : xMin + ((xMax - xMin) * hoverIdx) / SAMPLES
   const hoverLabel = sampledX === null ? "" : Math.abs(sampledX) >= 1e-6 && Math.abs(sampledX) < 1e15
     ? formatDecimal(sampledX, 8) : formatNumber(sampledX)
+  let graphMessage = ""
+  if (status === "loading") graphMessage = "Updating graph…"
+  else if (status === "error") graphMessage = "Couldn't calculate the graph. Try simplifying the notebook or changing the view."
+  else if (series.every(s => s.points.every(y => y === null))) graphMessage = "No values could be plotted in this range."
+  else if (series.some(s => s.points.length < SAMPLES + 1)) graphMessage = "Only part of this range could be calculated. Try simplifying the notebook or changing the view."
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" aria-busy={status === "loading"}>
       <div className="relative overflow-hidden rounded-xl border bg-paper">
         <svg
           ref={svgRef}
@@ -198,18 +218,40 @@ export function FunctionGraph({
           )}
         </svg>
         <div className="absolute right-2 top-2 flex gap-1">
-          <IconButton label="Zoom in" variant="secondary" className="size-7" onClick={() => setHalfSpan((s) => Math.max(0.01, s / 2))}>
+          <IconButton label="Zoom in" variant="secondary" className="size-11" onClick={() => setHalfSpan((s) => Math.max(0.01, s / 2))}>
             <Plus className="size-3.5" />
           </IconButton>
-          <IconButton label="Zoom out" variant="secondary" className="size-7" onClick={() => setHalfSpan((s) => Math.min(1e4, s * 2))}>
+          <IconButton label="Zoom out" variant="secondary" className="size-11" onClick={() => setHalfSpan((s) => Math.min(1e4, s * 2))}>
             <Minus className="size-3.5" />
           </IconButton>
-          <IconButton label="Reset view" variant="secondary" className="size-7" onClick={() => { setCenter(0); setHalfSpan(10) }}>
+          <IconButton label="Reset view" variant="secondary" className="size-11" onClick={() => { setCenter(0); setHalfSpan(10) }}>
             <RotateCcw className="size-3.5" />
           </IconButton>
         </div>
       </div>
-      <ul className="space-y-1.5 text-sm">
+      <div className="flex items-center gap-2">
+        <IconButton label="Move graph left" variant="secondary" className="size-11" onClick={() => setCenter(c => c - halfSpan)}><ArrowLeft className="size-4" /></IconButton>
+        <IconButton label="Move graph right" variant="secondary" className="size-11" onClick={() => setCenter(c => c + halfSpan)}><ArrowRight className="size-4" /></IconButton>
+        <label className="min-w-0 flex-1 text-xs text-muted-foreground">
+          Inspect x: {hoverLabel || formatNumber(center)}
+          <input aria-label="Inspect graph at x" type="range" min={0} max={SAMPLES} step={1} value={hoverIdx ?? SAMPLES / 2}
+            onChange={e => setHoverX(xMin + (xMax - xMin) * Number(e.target.value) / SAMPLES)} className="block h-11 w-full" />
+        </label>
+      </div>
+      {available.length > 4 && <div className="space-y-2">
+        <p className="text-xs text-muted-foreground">Showing 4 of {available.length} functions. Choose which to graph.</p>
+        <div className="grid grid-cols-2 gap-2">
+          {names.map((name, index) => <label key={index} className="text-xs text-muted-foreground">
+            Function {index + 1}
+            <select aria-label={`Function ${index + 1}`} value={name} className="block min-h-11 w-full rounded border bg-background px-2 text-sm text-foreground"
+              onChange={event => {const next = [...names]; next[index] = event.target.value; setChosen(next)}}>
+              {available.map(fn => <option key={fn.name} value={fn.name} disabled={fn.name !== name && names.includes(fn.name)}>{fn.name}</option>)}
+            </select>
+          </label>)}
+        </div>
+      </div>}
+      <p role="status" className="text-xs text-muted-foreground">{graphMessage}</p>
+      <ul className="space-y-1.5 text-sm" aria-live="polite">
         {series.map((s) => {
           const y = hoverIdx === null ? null : s.points[hoverIdx]
           const fn = functions[s.name.toLowerCase()] ?? functions[s.name]
@@ -228,7 +270,7 @@ export function FunctionGraph({
           )
         })}
       </ul>
-      <p className="text-xs text-muted-foreground">Drag to move · scroll to zoom</p>
+      <p className="text-xs text-muted-foreground">Drag or use the arrows to move · scroll or use the buttons to zoom</p>
     </div>
   )
 }

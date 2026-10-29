@@ -36,6 +36,16 @@ function looksLikeText(text: string) {
   return odd <= sample.length * 0.05
 }
 
+/** Compare backup content, regardless of library ordering or save timestamps. */
+function sameNotebooks(first: Notebook[], second: Notebook[]): boolean {
+  if (first.length !== second.length) return false
+  const byId = new Map(second.map(notebook => [notebook.id, notebook]))
+  return first.every(notebook => {
+    const current = byId.get(notebook.id)
+    return current?.text === notebook.text && current.title === notebook.title
+  })
+}
+
 const isSafari = () =>
   typeof navigator !== "undefined" && /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent)
 const isInstalled = () => typeof window !== "undefined" && window.matchMedia("(display-mode: standalone)").matches
@@ -75,18 +85,25 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
       if (!latest.length) throw new Error("No notebooks are available. Download the saved data from the recovery message.")
       const ids = referencedImageIds(latest)
       const missing = [...referencedMissingImageIds(latest)]
+      const unverified: string[] = []
       const alreadyMissing = missing.length
-      const file = await backupBlob(latest, ids, missing)
+      const file = await backupBlob(latest, ids, missing, new Date(), unverified)
+      // Photo reads yield to the editor. Compare against the newest draft so
+      // a snapshot taken before those edits is not advertised as current.
+      flush()
+      const changed = !sameNotebooks(latest, getSnapshot())
       download(backupFileName(), file)
       const now = new Date().toISOString()
-      try { if (!missing.length) localStorage.setItem(LAST_BACKUP_KEY, now) } catch { /* The downloaded file is still a valid backup. */ }
-      if (!missing.length) setLastBackup(now)
+      try { if (!missing.length && !unverified.length && !changed) localStorage.setItem(LAST_BACKUP_KEY, now) } catch { /* The downloaded file is still a valid backup. */ }
+      if (!missing.length && !unverified.length && !changed) setLastBackup(now)
       requestPersistence()
       const n = ids.size - missing.slice(alreadyMissing).filter(id => ids.has(id)).length
       const missingCount = new Set(missing).size
       toast.success(`Backed up ${latest.length} notebook${latest.length === 1 ? "" : "s"}${n ? ` and ${n} image${n === 1 ? "" : "s"}` : ""}`, {
         description: missingCount ? `All notebook text was saved. ${missingCount} unavailable image(s) are listed in the backup; their references are preserved.` : "Keep the file somewhere safe — import it any time to restore.",
       })
+      if (changed) toast.warning("Changes made during the backup were not included", {description: "Download another backup to include your latest edits."})
+      if (unverified.length) toast.warning("Some photos could not be verified", {description: `${unverified.length} photo(s) may be damaged, too large, or in an unsupported format. Their original bytes are in the backup.`})
     } catch (error) {
       toast.error("Couldn't back up notebooks", { description: error instanceof Error ? error.message : "Try downloading the current notebook as text." })
     } finally { busy.current = false }
@@ -97,20 +114,24 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
       if (busy.current || !flush()) return
       busy.current = true
       let added: Notebook[] = []
+      let images = 0
+      let imagesMayHaveBeenStored = false
       try {
         let skipped = 0
         let copies = 0
-        let images = 0
         const missingImages = new Set<string>()
+        const unverifiedImages = new Set<string>()
         const rejected: string[] = []
         for (const file of files) {
           if (file.size > MAX_IMPORT_BYTES) {
             const ids = new Map<string, string>()
             const backup = await streamBackup(file, async (id, image) => {
-              const restored = await importImages({[id]: image})
+              imagesMayHaveBeenStored = true
+              const restored = await importImages({[id]: image}, true)
               images += restored.added
+              for (const invalid of restored.unverified) unverifiedImages.add(invalid)
               ids.set(id, restored.ids.get(id)!)
-            })
+            }, MAX_IMPORT_BYTES, true)
             const unavailable = new Set([...backup.missingImages, ...referencedImageIds(backup.notebooks)].filter(id => !ids.has(id)))
             for (const id of referencedMissingImageIds(backup.notebooks)) missingImages.add(id)
             for (const id of unavailable) missingImages.add(id)
@@ -125,8 +146,11 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
           // Decide by content, not name: chat apps and phones rename files.
           const backup = parseBackup(text)
           if (backup) {
-            const restored = await importImages(backup.images)
+            const wanted = referencedImageIds(backup.notebooks)
+            imagesMayHaveBeenStored ||= wanted.size > 0
+            const restored = await importImages(Object.fromEntries(Object.entries(backup.images).filter(([id]) => wanted.has(id))), true)
             images += restored.added
+            for (const invalid of restored.unverified) unverifiedImages.add(invalid)
             const unavailable = new Set([...(backup.missingImages ?? []), ...referencedImageIds(backup.notebooks)].filter(id => !restored.ids.has(id)))
             for (const id of referencedMissingImageIds(backup.notebooks)) missingImages.add(id)
             for (const id of unavailable) missingImages.add(id)
@@ -151,9 +175,11 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
         }
         if (rejected.length) toast.error(`Couldn’t import ${rejected.join(", ")}`, { description: "Use a MathPad backup (.json) or a text file (.md, .txt)." })
         if (missingImages.size) toast.warning("Some photos are missing from the backup", {description: `${missingImages.size} image reference(s) could not be restored.`})
+        if (unverifiedImages.size) toast.warning("Some photos could not be verified", {description: `${unverifiedImages.size} photo(s) may be damaged, too large, or in an unsupported format. Their original bytes were kept.`})
         onImported(added[0]?.id ?? null)
       } catch (error) {
-        toast.error("Couldn't finish importing", { description: error instanceof Error ? error.message : "Your existing notebooks are unchanged." })
+        const reason = error instanceof Error ? error.message : "Your existing notebooks are unchanged."
+        toast.error("Couldn't finish importing", { description: imagesMayHaveBeenStored ? `${reason} Some photos may have been saved before the import stopped; keep the backup file and retry.` : reason })
         if (added.length) onImported(added[0].id)
       } finally { busy.current = false }
     },

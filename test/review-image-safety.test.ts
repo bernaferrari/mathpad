@@ -1,5 +1,8 @@
 import {afterEach, beforeEach, expect, it, vi} from "vitest"
 import {parseBackup} from "../lib/notebook/backup"
+import {readFileSync} from "node:fs"
+
+const photo = () => new Blob([readFileSync("e2e/fixtures/triangle.png")], {type: "image/png"})
 
 let images: Map<string, Blob>
 beforeEach(() => {
@@ -42,11 +45,17 @@ it("concurrent imports of different pictures with the same id keep both and rema
   expect(images.size).toBe(2)
 })
 
-it("does not make an additional full-size comparison copy for a new image", async () => {
+it("hashes a new image in bounded chunks rather than making a full-size copy", async () => {
   const {importImages} = await import("../lib/notebook/images")
-  const arrayBuffer = vi.spyOn(Blob.prototype, "arrayBuffer")
-  await importImages({fresh: {type: "image/png", data: btoa("new photo")}})
-  expect(arrayBuffer).not.toHaveBeenCalled()
+  const original = Blob.prototype.arrayBuffer
+  const sizes: number[] = []
+  vi.spyOn(Blob.prototype, "arrayBuffer").mockImplementation(function (this: Blob) {
+    sizes.push(this.size)
+    return original.call(this)
+  })
+  await importImages({fresh: {type: "image/png", data: btoa("a".repeat(600_000))}})
+  expect(sizes.length).toBeGreaterThan(1)
+  expect(Math.max(...sizes)).toBeLessThanOrEqual(262_144)
 })
 
 it("compares an existing matching photo using bounded blob reads", async () => {
@@ -102,10 +111,11 @@ it("never overwrites a saved image when a newly generated id collides", async ()
   const {saveImageFile} = await import("../lib/notebook/images")
   images.set("img-collision", new Blob(["old"], {type: "image/png"}))
   vi.stubGlobal("crypto", {randomUUID: vi.fn().mockReturnValueOnce("collision").mockReturnValue("fresh")})
-  const id = await saveImageFile(new Blob(["new"], {type: "image/png"}))
+  vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({width: 40, height: 30, close() {}}))
+  const id = await saveImageFile(photo())
   expect(id).toBe("img-fresh")
   expect(await images.get("img-collision")?.text()).toBe("old")
-  expect(await images.get(id)?.text()).toBe("new")
+  expect(await images.get(id)?.arrayBuffer()).toEqual(await photo().arrayBuffer())
 })
 
 it("does not write a photo if its insertion is cancelled while decoding", async () => {
@@ -114,7 +124,8 @@ it("does not write a photo if its insertion is cancelled while decoding", async 
   const close = vi.fn()
   vi.stubGlobal("createImageBitmap", () => new Promise(resolve => {finish = resolve}))
   let needed = true
-  const pending = saveImageFile(new Blob(["new"], {type: "image/png"}), () => needed)
+  const pending = saveImageFile(photo(), () => needed)
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"))
   needed = false
   finish({width: 1, height: 1, close})
   await expect(pending).rejects.toThrow(/removed|cancelled/i)
@@ -122,17 +133,68 @@ it("does not write a photo if its insertion is cancelled while decoding", async 
   expect(images.size).toBe(0)
 })
 
+it("rejects oversized image dimensions before requesting a bitmap", async () => {
+  const {saveImageFile} = await import("../lib/notebook/images")
+  const bytes = Buffer.from(readFileSync("e2e/fixtures/triangle.png"))
+  bytes.writeUInt32BE(5000, 16)
+  bytes.writeUInt32BE(4000, 20)
+  const decode = vi.fn()
+  vi.stubGlobal("createImageBitmap", decode)
+  await expect(saveImageFile(new Blob([bytes], {type: "image/png"}))).rejects.toThrow(/pixels/i)
+  expect(decode).not.toHaveBeenCalled()
+  expect(images.size).toBe(0)
+})
+
+it("retains damaged backup bytes while reporting that they cannot be verified", async () => {
+  const {importImages} = await import("../lib/notebook/images")
+  const result = await importImages({photo: {type: "image/png", data: btoa("not an image")}}, true)
+  expect(result.unverified).toEqual(["photo"])
+  expect(await images.get(result.ids.get("photo")!)?.text()).toBe("not an image")
+})
+
+it("falls back to binary records when IndexedDB cannot persist blobs", async () => {
+  const values = new Map<string, unknown>()
+  vi.stubGlobal("indexedDB", {open() {
+    const request: any = {}
+    request.result = {transaction() {
+      const transaction: any = {objectStore: () => ({
+        get: (id: string) => ({result: values.get(id)}),
+        add: (value: unknown, id: string) => {
+          if (value instanceof Blob) {
+            transaction.error = new DOMException("Blob storage unavailable", "UnknownError")
+            return {error: transaction.error}
+          }
+          values.set(id, value)
+          return {result: id}
+        },
+      })}
+      setTimeout(() => transaction.error ? transaction.onabort() : transaction.oncomplete(), 0)
+      return transaction
+    }}
+    queueMicrotask(() => request.onsuccess())
+    return request
+  }})
+  vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({width: 40, height: 30, close() {}}))
+  const {saveImageFiles, getImage, importImages} = await import("../lib/notebook/images")
+  const [id] = await saveImageFiles([photo()])
+  expect(await (await getImage(id))?.arrayBuffer()).toEqual(await photo().arrayBuffer())
+  const data = readFileSync("e2e/fixtures/triangle.png").toString("base64")
+  const restored = await importImages({restored: {type: "image/png", data}})
+  expect(await (await getImage(restored.ids.get("restored")!))?.arrayBuffer()).toEqual(await photo().arrayBuffer())
+})
+
 it("retries legacy generated-id collisions without overwriting either photo", async () => {
   const {saveImageFile} = await import("../lib/notebook/images")
   vi.stubGlobal("crypto", {})
+  vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({width: 40, height: 30, close() {}}))
   vi.spyOn(Date, "now").mockReturnValue(1000)
   vi.spyOn(Math, "random").mockReturnValueOnce(0.5).mockReturnValue(0.75)
   const oldId = `img-${(1000).toString(36)}-${(0.5).toString(36).slice(2, 8)}`
   images.set(oldId, new Blob(["old"], {type: "image/png"}))
-  const id = await saveImageFile(new Blob(["new"], {type: "image/png"}))
+  const id = await saveImageFile(photo())
   expect(id).not.toBe(oldId)
   expect(await images.get(oldId)?.text()).toBe("old")
-  expect(await images.get(id)?.text()).toBe("new")
+  expect(await images.get(id)?.arrayBuffer()).toEqual(await photo().arrayBuffer())
 })
 
 it.each(["no canvas context", "canvas creation throws", "drawing throws"])("closes the bitmap if %s", async mode => {
@@ -146,7 +208,7 @@ it.each(["no canvas context", "canvas creation throws", "drawing throws"])("clos
       return {drawImage() {throw new Error("Drawing unavailable")}}
     }}
   }})
-  await expect(saveImageFile(new Blob(["photo"], {type: "image/png"}))).rejects.toThrow()
+  await expect(saveImageFile(photo())).rejects.toThrow()
   expect(close).toHaveBeenCalledOnce()
   expect(images.size).toBe(0)
 })

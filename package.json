@@ -11,6 +11,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@noble/hashes": "2.4.0",
     "@streamparser/json": "^0.0.26",
     "@tiptap/core": "3.32.0",
     "@tiptap/extension-document": "3.32.0",

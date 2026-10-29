@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { MathEngine } from "../lib/math-engine"
+import { ExecutionBudget } from "../lib/math/limits"
 
 /** Minimal PM-like doc for tests */
 function fakeDoc(paragraphs: string[]) {
@@ -21,6 +22,57 @@ function fakeDoc(paragraphs: string[]) {
 }
 
 describe("MathEngine incremental cache", () => {
+  it.each(["2+2 =>", "x = 2+2", "x = 2+2 =>"])("retries a transient timeout in %s", (line) => {
+    const engine = new MathEngine()
+    const doc = fakeDoc([line])
+    const clock = vi.spyOn(Date, "now").mockReturnValueOnce(0).mockReturnValue(2001)
+    let first
+    try {
+      first = engine.process(doc)
+    } finally {
+      clock.mockRestore()
+    }
+    const errors = [...first.doc.errors.values(), ...first.doc.results.values()].map(result => typeof result === "string" ? result : result.value)
+    expect(errors.join(" ")).toMatch(/Time limit exceeded/)
+    expect(engine.process(doc, first.cache).doc).toEqual(new MathEngine().process(doc).doc)
+    expect(first.cache.limited).toBe(true)
+    const edited = fakeDoc([line, "2+2 =>"])
+    expect(engine.process(edited, first.cache).doc).toEqual(new MathEngine().process(edited).doc)
+  })
+
+  it("retries after a shared operation budget is exhausted", () => {
+    const original = ExecutionBudget.prototype.check
+    const check = vi.spyOn(ExecutionBudget.prototype, "check").mockImplementation(function (this: ExecutionBudget, cost = 1) {
+      this.operations = this.maxOperations
+      original.call(this, cost)
+    })
+    const doc = fakeDoc(["2+2 =>"])
+    let first
+    try {
+      first = new MathEngine().process(doc)
+    } finally {
+      check.mockRestore()
+    }
+    expect([...first.doc.results.values()][0].value).toMatch(/Operation limit exceeded/)
+    expect(first.cache.limited).toBe(true)
+    expect(new MathEngine().process(doc, first.cache).doc).toEqual(new MathEngine().process(doc).doc)
+  })
+
+  it.each([
+    ["matrix result", "zeros(1e5,1e5) =>"],
+    ["matrix assignment", "x = zeros(1e5,1e5)"],
+    ["parser nesting", `${"(".repeat(129)}1${")".repeat(129)} =>`],
+  ])("marks resource exhaustion as limited: %s", (_name, line) => {
+    expect(new MathEngine().process(fakeDoc([line])).cache.limited).toBe(true)
+  })
+
+  it.each(["1/0 =>", "x = first([])", 'x = "Time limit exceeded"'])("keeps ordinary domain errors and text cacheable: %s", (line) => {
+    const doc = fakeDoc([line])
+    const first = new MathEngine().process(doc)
+    expect(first.cache.limited).toBe(false)
+    expect(new MathEngine().process(doc, first.cache).cache).toBe(first.cache)
+  })
+
   it("reuses prefix variables when only a suffix line changes", () => {
     const engine = new MathEngine({
       showSteps: false,

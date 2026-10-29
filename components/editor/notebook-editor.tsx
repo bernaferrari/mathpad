@@ -75,6 +75,8 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
     // Callbacks change every render; the editor reads them through refs.
     const onReadyRef = useRef(onReady)
     onReadyRef.current = onReady
+    const initialTextRef = useRef(initialText)
+    initialTextRef.current = initialText
     const onChangeRef = useRef(onChange)
     const onEvaluateRef = useRef(onEvaluate)
     onChangeRef.current = onChange
@@ -141,7 +143,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
       ref,
       () => ({
         focus: () => editor?.commands.focus(),
-        getText: () => (editor ? docToText(editor) : initialText),
+        getText: () => (editor ? docToText(editor) : initialTextRef.current),
         evaluated: () => editor ? evaluatedSnapshot(editor.view) : Promise.reject(new Error("The notebook is still opening")),
         showAllWork: (show: boolean) => {
           return editor ? setShowAllWork(editor.view, show) : false
@@ -194,7 +196,9 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
           }
         },
       }),
-      [editor, initialText],
+      // A completed autosave updates initialText, but does not replace this
+      // editor. Keep pending photo pickers attached to the same handle.
+      [editor],
     )
 
     // The popup is positioned in viewport space; hide it when anything scrolls.
