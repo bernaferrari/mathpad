@@ -56,6 +56,8 @@ interface PluginState {
   cache: MathEngineCache | null
   evaluation?: NotebookEvaluation
   snapshot?: EvaluatedSnapshot
+  /** Display-only previous results retained during a numeric drag. Never export these. */
+  pendingScrub?: boolean
   decimal: DecimalMark
   /** Names defined in the notebook (read by the suggestions plugin). */
   variables: Record<string, unknown>
@@ -65,7 +67,7 @@ interface PluginState {
   showAll: boolean
 }
 
-type WorkMeta = {evaluation: NotebookEvaluation} | { toggle: number } | { showAll: boolean } | { refresh: true }
+type WorkMeta = {evaluation: NotebookEvaluation} | { toggle: number } | { showAll: boolean } | { refresh: true } | {scrub: true}
 
 export const mathPluginKey = new PluginKey<PluginState>("mathpad")
 
@@ -466,7 +468,7 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
     const shownDecimals = e.altKey ? decimals + 1 : decimals
     const text = localizeNumberText(next.toFixed(Math.min(shownDecimals, 6)), mark)
     if (text === view.state.doc.textBetween(from, from + length)) return
-    view.dispatch(view.state.tr.insertText(text, from, from + length))
+    view.dispatch(view.state.tr.insertText(text, from, from + length).setMeta(mathPluginKey, {scrub: true} satisfies WorkMeta))
     length = text.length
   }
 
@@ -516,6 +518,7 @@ export const MathExtension = Extension.create<MathOptions>({
     return {
       // Keyboard access to show-your-work: ⌘/Ctrl+Enter on a line with an answer.
       "Mod-Enter": ({ editor }) => {
+        if (mathPluginKey.getState(editor.state)?.pendingScrub) return true
         const { $from } = editor.state.selection
         if ($from.depth < 1 || !$from.parent.textContent.includes("=>")) return false
         editor.view.dispatch(
@@ -546,6 +549,13 @@ export const MathExtension = Extension.create<MathOptions>({
             if (!tr.docChanged && !meta) return prev
             let open = tr.docChanged ? mapOpen(prev.open, tr) : prev.open
             let showAll = prev.showAll
+            if (tr.docChanged && meta && "scrub" in meta) {
+              // A drag only replaces a number. Map the existing display through
+              // that edit so answers and expanded working do not collapse while
+              // the worker catches up. The previous calculation is display-only.
+              return {...prev, open, decorations: prev.decorations.map(tr.mapping, tr.doc),
+                evaluation: undefined, snapshot: undefined, pendingScrub: true}
+            }
             if (meta && "toggle" in meta) {
               open = open.includes(meta.toggle)
                 ? open.filter((p) => p !== meta.toggle)
@@ -595,14 +605,26 @@ export const MathExtension = Extension.create<MathOptions>({
           return {
             update(_view, previous) {
               const current = mathPluginKey.getState(view.state)
+              if (Boolean(current?.pendingScrub) !== Boolean(mathPluginKey.getState(previous)?.pendingScrub)) {
+                const pending = Boolean(current?.pendingScrub)
+                if (pending) view.dom.setAttribute("aria-busy", "true")
+                else view.dom.removeAttribute("aria-busy")
+                // Keep stale results visible but prevent opening/copying old
+                // working. The notebook itself remains fully editable.
+                for (const widget of view.dom.querySelectorAll<HTMLElement>(".np-answer, .np-work, .np-spark")) {
+                  widget.inert = pending
+                }
+              }
               for (const waiter of waiters) {
                 if (waiter.doc !== view.state.doc || waiter.decimal !== getNumberStyle().decimal) waiter.reject(new Error("The notebook changed during export. Retry with the current calculation."))
                 else if (current?.snapshot) waiter.resolve(current.snapshot)
               }
               if (previous.doc === view.state.doc && mathPluginKey.getState(previous)?.decimal === current?.decimal) return
+              // Typing waits for a pause; scrubbing samples the latest number at
+              // a bounded cadence even when pointer events keep arriving.
+              if (current?.pendingScrub && timer !== undefined) return
               clearTimeout(timer)
-              // One request per typing burst; obsolete results are rejected by document identity.
-              timer = setTimeout(submit, 30)
+              timer = setTimeout(() => { timer = undefined; submit() }, 30)
             },
             destroy() { clearTimeout(timer); client.dispose(); for (const waiter of waiters) waiter.reject(new Error("This notebook is no longer open")); evaluationWaiters.delete(view) },
           }

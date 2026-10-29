@@ -1,0 +1,50 @@
+import {expect, test} from "@playwright/test"
+
+for (const notation of ["on", "off"]) test(`scrubbing keeps answers and expanded working in place (notation ${notation})`, async ({page}, testInfo) => {
+  await page.addInitScript(notation => localStorage.setItem("mathpad.typeset", notation), notation)
+  await page.addInitScript(() => {
+    const Original = window.Worker
+    ;(window as any).Worker = class extends Original {
+      set onmessage(listener: ((event: MessageEvent) => void) | null) {
+        super.onmessage = event => {
+          if ((window as any).holdMath) (window as any).releaseMath = () => listener?.call(this, event)
+          else listener?.call(this, event)
+        }
+      }
+    }
+  })
+  await page.goto("/app#new")
+  const editor = page.locator(".np-paper[contenteditable]")
+  await expect(editor).toBeVisible()
+  await editor.evaluate(el => (el as any).editor.commands.setContent({
+    type: "doc", content: ["x = 6", "x * 7 =>", "// Keep this line steady"].map(text => ({
+      type: "paragraph", content: [{type: "text", text}],
+    })),
+  }))
+  const answer = page.locator("button.np-answer")
+  await expect(answer).toContainText("42")
+  await answer.click()
+  await expect(page.locator(".np-work")).toBeVisible()
+  const below = editor.locator("p").filter({hasText: "// Keep this line steady"})
+  const before = (await below.boundingBox())!
+  await page.evaluate(() => { (window as any).holdMath = true })
+  const number = editor.locator("p").filter({hasText: "x = 6"}).locator("[data-np-num]:visible")
+  const box = (await number.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + 6, box.y + box.height / 2)
+  await expect.poll(() => page.evaluate(() => typeof (window as any).releaseMath)).toBe("function")
+  await expect(answer).toContainText("42")
+  await expect(page.locator(".np-work")).toBeVisible()
+  await expect(editor).toHaveAttribute("aria-busy", "true")
+  await expect(page.locator(".np-work")).toHaveAttribute("inert", "")
+  await expect(editor.locator("p").first().locator("[data-np-num]:visible")).toHaveText("7")
+  expect((await below.boundingBox())!.y).toBeCloseTo(before.y, 1)
+  await page.mouse.up()
+  await page.evaluate(() => { (window as any).holdMath = false; (window as any).releaseMath() })
+  await expect(answer).toContainText("49")
+  await expect(page.locator(".np-work")).toContainText("7 × 7")
+  await expect(editor).not.toHaveAttribute("aria-busy", "true")
+  await expect(page.locator(".np-work")).not.toHaveAttribute("inert", "")
+  await page.screenshot({path: testInfo.outputPath("scrubbing.png")})
+})
