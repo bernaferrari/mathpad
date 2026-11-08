@@ -3,7 +3,7 @@
  * drawn at the end of the line.
  */
 import { ExecutionBudget, ExecutionLimitError } from "../math/limits"
-import { codeMask } from "../math/source"
+import {captureDependencies} from "../math/dependencies"
 import { assertFiniteValue } from "../math/values"
 import { evaluateExpression, type CustomFunctionDefinition } from "@/lib/calculator"
 
@@ -29,36 +29,12 @@ export function dependencyKey(
   variables: Record<string, unknown>,
   functions: Record<string, CustomFunctionDefinition>,
 ): string {
-  const seen = new Set<string>()
-  const seenVariables = new Set<string>()
-  const parts: string[] = []
-  let characters = 0
-  const append = (part: string) => {
-    characters += part.length
-    if (characters > 100_000) throw new ExecutionLimitError("Graph dependencies are too large")
-    parts.push(part)
-  }
-  const visit = (fnName: string) => {
-    const key = Object.hasOwn(functions, fnName.toLowerCase()) ? fnName.toLowerCase() : fnName
-    const fn = Object.hasOwn(functions, key) ? functions[key] : undefined
-    if (!fn || seen.has(fn.name)) return
-    seen.add(fn.name)
-    append(`${fn.name}(${fn.params.join(",")})=${fn.body}`)
-    for (const [word] of codeMask(fn.body).matchAll(/\b[a-zA-Z_]\w*\b/g)) {
-      if (fn.params.includes(word)) continue
-      if (Object.hasOwn(variables, word)) {
-        if (seenVariables.has(word)) continue
-        seenVariables.add(word)
-        const value = variables[word]
-        assertFiniteValue(value, true)
-        append(`${word}=${JSON.stringify(value)}`)
-        if (value && typeof value === "object" && "__customFn" in value && typeof value.__customFn === "string") visit(value.__customFn)
-      }
-      else visit(word)
-    }
-  }
-  visit(name)
-  return parts.join(";")
+  const stamp = captureDependencies(`${name}(0)`, variables, functions)
+  if (!stamp) throw new ExecutionLimitError("Graph dependencies cannot be cached")
+  for (const [, value] of stamp.variables) value !== undefined && assertFiniteValue(value, true)
+  const key = JSON.stringify([stamp.functions, stamp.variables.map(([name, value]) => [name, typeof value, value])])
+  if (key.length > 100_000) throw new ExecutionLimitError("Graph dependencies are too large")
+  return key
 }
 
 const cache = new Map<string, Sparkline | null>()
@@ -76,7 +52,7 @@ export function cachedSparkline(
 ): Sparkline | null {
   let key: string
   try { key = dependencyKey(name, variables, functions) }
-  catch { return null } // Optional previews must never prevent notebook evaluation.
+  catch { return sparkline(name, variables, functions, budget) }
   if (cache.has(key)) return cache.get(key)!
   const spark = sparkline(name, variables, functions, budget)
   if (budget.operations > budget.maxOperations || Date.now() - budget.started > budget.maxTimeMs) return null

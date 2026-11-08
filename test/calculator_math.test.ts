@@ -82,11 +82,11 @@ describe("Calculator Math & Logic", () => {
     };
 
     // integrate(x^2, 0, 1) -> 1/3
-    const res1 = evaluateExpression("integrate(square, 0, 1)", ctx);
+    const res1 = evaluateExpression("integrate(square, 0, 1)", ctx.variables, false, ctx.customFunctions);
     expect(res1.value).toBeCloseTo(0.3333, 3);
 
     // integrate(sin, 0, PI) -> 2
-    const res2 = evaluateExpression("integrate('sin', 0, 3.1415926)", ctx);
+    const res2 = evaluateExpression("integrate('sin', 0, 3.1415926)", ctx.variables, false, ctx.customFunctions);
     expect(res2.value).toBeCloseTo(2.0, 3);
   });
 });

@@ -325,3 +325,21 @@ export async function importImages(images: Record<string, BackupImage>, verify =
 
 /** Hostnames the student allowed to load this session (click-to-load). */
 export const allowedImageHosts = new Set<string>()
+
+/** Caller must hold the exclusive photo-library lock before taking its reference snapshot. */
+export async function removeUnreferencedImages(keep: ReadonlySet<string>): Promise<void> {
+  const database = await db()
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(STORE, "readwrite")
+    const request = transaction.objectStore(STORE).openCursor()
+    request.onsuccess = () => {
+      const cursor = request.result
+      if (!cursor) return
+      if (typeof cursor.key === "string" && !keep.has(cursor.key)) cursor.delete()
+      cursor.continue()
+    }
+    transaction.oncomplete = () => resolve()
+    transaction.onabort = () => reject(transaction.error ?? new Error("Photo cleanup failed"))
+    transaction.onerror = () => reject(transaction.error ?? new Error("Photo cleanup failed"))
+  })
+}

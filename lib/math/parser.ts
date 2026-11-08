@@ -19,6 +19,7 @@ type TokenType =
   | "dot"
   | "eof";
 interface Token {
+  start: number;
   type: TokenType;
   value?: string;
   num?: number;
@@ -64,7 +65,9 @@ export function tokenize(input: string): Token[] {
   let pendingSpace = false;
   let nesting = 0;
   let pendingNewline = false;
-  const push = (t: Token) => {
+  let tokenStart = 0;
+  const push = (token: Omit<Token, "start">) => {
+    const t: Token = {...token, start: tokenStart};
     if (tokens.length >= 10_000) throw new ExecutionLimitError("Expression has too many tokens (max 10,000)");
     if (["lparen", "lbracket", "lbrace"].includes(t.type)) nesting++;
     else if (["rparen", "rbracket", "rbrace"].includes(t.type)) nesting--;
@@ -76,6 +79,7 @@ export function tokenize(input: string): Token[] {
     tokens.push(t);
   };
   while (i < input.length) {
+    tokenStart = i;
     const ch = input[i];
     if (/\s/.test(ch)) {
       pendingSpace = true;

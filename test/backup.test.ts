@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { buildBackup, notebookFromFile, parseBackup, planImport, referencedImageIds } from "../lib/notebook/backup"
 import { parseImageLine, lineKind } from "../lib/notebook/lines"
 
-const nb = (id: string, text: string) => ({ id, title: "t", text, updatedAt: "2026-10-01T00:00:00.000Z" })
+const nb = (id: string, text: string) => ({ id, title: "t", text, decimal: "." as const, updatedAt: "2026-10-01T00:00:00.000Z" })
 
 describe("backup files", () => {
   it("round-trips notebooks and images", () => {

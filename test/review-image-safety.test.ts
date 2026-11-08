@@ -183,7 +183,7 @@ it("falls back to binary records when IndexedDB cannot persist blobs", async () 
   expect(await (await getImage(restored.ids.get("restored")!))?.arrayBuffer()).toEqual(await photo().arrayBuffer())
 })
 
-it("retries legacy generated-id collisions without overwriting either photo", async () => {
+it("retries generated-id collisions without overwriting either photo", async () => {
   const {saveImageFile} = await import("../lib/notebook/images")
   vi.stubGlobal("crypto", {})
   vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({width: 40, height: 30, close() {}}))
@@ -240,7 +240,7 @@ it.each(["error", "abort"])("backs up healthy photos when another photo has a re
 })
 
 it("retains notebooks and reports images whose base64 padding is invalid", () => {
-  const backup = parseBackup(JSON.stringify({app: "mathpad", version: 1, notebooks: [{id: "n", text: "important work"}],
+  const backup = parseBackup(JSON.stringify({app: "mathpad", version: 1, notebooks: [{id: "n", title: "N", text: "important work", decimal: ".", updatedAt: "2026-10-01T00:00:00.000Z"}],
     images: {bad: {type: "image/png", data: "AA="}, good: {type: "image/png", data: "AA=="}}}))!
   expect(backup.notebooks[0].text).toBe("important work")
   expect(backup.images.bad).toBeUndefined()

@@ -131,7 +131,7 @@ test("theme returns to system and the landing editor loads on demand", async ({p
   await expect(toggle).toHaveAccessibleName("Theme: system. Switch to light")
 })
 
-test("exports wait for the current calculation and decimal changes trigger reevaluation", async ({page}) => {
+test("exports wait for the current calculation and decimal changes preserve values", async ({page}) => {
   await page.addInitScript(() => {
     const Original = window.Worker
     ;(window as any).Worker = class extends Original {
@@ -163,7 +163,7 @@ test("exports wait for the current calculation and decimal changes trigger reeva
   await expect(page.locator(".np-answer-value")).toHaveText("[1, 2]")
   await page.getByRole("button", {name: /decimal mark/}).click()
   await page.getByRole("menuitemradio", {name: /Comma/}).click()
-  await expect(page.locator(".np-answer-value")).toHaveText("[1,2]")
+  await expect(page.locator(".np-answer-value")).toHaveText("[1; 2]")
 })
 
 test("a backup contains the latest draft when it causes the first failed save", async ({page}) => {

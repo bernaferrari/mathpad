@@ -8,6 +8,7 @@ import {
   type EvaluationResult,
 } from "@/lib/math/evaluator"
 import { ExecutionBudget, ExecutionLimitError } from "./math/limits"
+import { captureDependencies, dependenciesMatch, type DependencyStamp } from "./math/dependencies"
 import { ScopeReader, type ScopeHistory, type ScopeChange, type VariableChange } from "./math/scope-history"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { answerArrowIndex, isPictureLine, lineKind } from "@/lib/notebook/lines"
@@ -38,10 +39,18 @@ export interface MathEngineCache {
   showSteps?: boolean
   limited?: boolean
   lineKeys: string[]
+  lines: CachedLine[]
   /** Binding changes after each processed line, inclusive. */
   scopes: ScopeHistory
   resultsByPos: Record<number, EvaluationResult>
   errorsByPos: Record<number, string>
+}
+
+interface CachedLine {
+  key: string
+  pos: number
+  dependencies: DependencyStamp | null
+  operations: number
 }
 
 interface WorkItem {
@@ -74,7 +83,7 @@ function analyzeDocument(doc: MathDocument): { items: WorkItem[] } {
   let current: { item: WorkItem; name: string; params: string[]; body: string[] } | null = null
   const items: WorkItem[] = []
   for (const [index, { text, pos }] of lines.entries()) {
-    const item: WorkItem = { text, pos, key: `${pos}:${text}`, kind: "skip" }
+    const item: WorkItem = { text, pos, key: text, kind: "skip" }
     items.push(item)
     if (fenced.has(index) || isPictureLine(text)) continue
     if (current) {
@@ -120,35 +129,33 @@ export class MathEngine {
   public process(doc: MathDocument, cache?: MathEngineCache | null): { doc: ProcessedDocument; cache: MathEngineCache } {
     this.budget = new ExecutionBudget()
     const { items } = analyzeDocument(doc)
-    const keys = items.map((item) => item.key)
-    const canIncrement = cache && !cache.limited && cache.scopes && cache.showSteps === this.options.showSteps
-    let start = 0
-    if (canIncrement) {
-      const n = Math.min(keys.length, cache.lineKeys.length)
-      while (start < n && keys[start] === cache.lineKeys[start]) start++
-      // Positions and paragraph boundaries matter even when textContent is identical.
-      if (start === keys.length && start === cache.lineKeys.length) {
-        const scope = new ScopeReader(cache.scopes).at(cache.scopes.lines.length - 1)
-        this.variables = cloneVars(scope?.variables ?? {})
-        this.functions = Object.assign(Object.create(null), scope?.functions)
-        this.results = new Map(Object.entries(cache.resultsByPos).map(([k, v]) => [Number(k), v]))
-        this.errors = new Map(Object.entries(cache.errorsByPos).map(([k, v]) => [Number(k), v]))
-        return { doc: this.snapshotDoc(), cache }
-      }
+    const keys = items.map((item) => `${item.pos}:${item.key}`)
+    const previous = cache && !cache.limited && cache.lines && cache.showSteps === this.options.showSteps ? cache : undefined
+    if (previous && keys.length === previous.lineKeys.length && keys.every((key, i) => key === previous.lineKeys[i])) {
+      const scope = new ScopeReader(previous.scopes).at(previous.scopes.lines.length - 1)
+      this.variables = cloneVars(scope?.variables ?? {})
+      this.functions = Object.assign(Object.create(null), scope?.functions)
+      this.results = new Map(Object.entries(previous.resultsByPos).map(([key, value]) => [Number(key), value]))
+      this.errors = new Map(Object.entries(previous.errorsByPos).map(([key, value]) => [Number(key), value]))
+      return {doc: this.snapshotDoc(), cache: previous}
     }
-    const prefix = cache ? new ScopeReader(cache.scopes).at(start - 1) : undefined
-    this.variables = cloneVars(prefix?.variables ?? {})
-    this.functions = Object.assign(Object.create(null), prefix?.functions)
+    // Match logical lines independently of paragraph offsets. Reordering or inserting
+    // notes moves results without forcing unrelated calculations to run again.
+    const candidates = new Map<string, {indexes: number[]; next: number}>()
+    previous?.lines.forEach((line, index) => {
+      let group = candidates.get(line.key)
+      if (!group) { group = {indexes: [], next: 0}; candidates.set(line.key, group) }
+      group.indexes.push(index)
+    })
+    this.variables = Object.create(null)
+    this.functions = Object.create(null)
     this.results = new Map()
     this.errors = new Map()
-    const scopes: ScopeHistory = {lines: start > 0 ? cache!.scopes.lines.slice(0, start) : []}
-    for (let i = 0; i < start; i++) {
-      const pos = items[i].pos
-      if (cache!.resultsByPos[pos]) this.results.set(pos, cache!.resultsByPos[pos])
-      if (cache!.errorsByPos[pos]) this.errors.set(pos, cache!.errorsByPos[pos])
-    }
+    const scopes: ScopeHistory = {lines: []}
+    const lines: CachedLine[] = []
+    let retainedBindings = 0
     let limited = false
-    for (let i = start; i < items.length; i++) {
+    for (let i = 0; i < items.length; i++) {
       if (i > 10_000) {
         limited = true
         for (const rest of items.slice(i)) {
@@ -157,27 +164,68 @@ export class MathEngine {
         break
       }
       const item = items[i]
-      const change: ScopeChange = {}
-      if (item.error) this.errors.set(item.pos, item.error)
-      else if (item.definition) {
-        const name = item.definition.name.toLowerCase()
-        this.functions[name] = item.definition
-        change.function = [name, item.definition]
-      } else if (item.kind === "para") {
-        const variable = this.processLine(item.text, item.pos)
-        if (variable) change.variable = variable
+      const group = candidates.get(item.key)
+      const oldIndex = group?.indexes[group.next++]
+      const old = oldIndex === undefined ? undefined : previous!.lines[oldIndex]
+      const before = this.budget.operations
+      let change: ScopeChange
+      let dependencies: DependencyStamp | null
+      let reuse = old && dependenciesMatch(old.dependencies, this.variables, this.functions) &&
+        this.budget.operations + old.operations <= this.budget.maxOperations
+      if (reuse && old!.operations) {
+        try { this.budget.check(old!.operations) }
+        catch { this.budget.exhausted = true; reuse = false }
       }
+      if (reuse) {
+        change = previous!.scopes.lines[oldIndex!]
+        dependencies = old!.dependencies
+        if (change.variable) {
+          const [name, value] = change.variable
+          if (change.variable.length === 1) delete this.variables[name]
+          else this.variables[name] = value
+        }
+        if (change.function) this.functions[change.function[0]] = change.function[1]
+        const result = previous!.resultsByPos[old!.pos]
+        const error = previous!.errorsByPos[old!.pos]
+        if (result) this.results.set(item.pos, result)
+        if (error) this.errors.set(item.pos, error)
+      } else {
+        change = {}
+        dependencies = {variables: [], functions: []}
+        if (item.error) this.errors.set(item.pos, item.error)
+        else if (item.definition) {
+          const name = item.definition.name.toLowerCase()
+          this.functions[name] = item.definition
+          change.function = [name, item.definition]
+        } else if (item.kind === "para") {
+          const arrow = answerArrowIndex(item.text)
+          const expression = (arrow < 0 ? item.text : item.text.slice(0, arrow)).trim()
+          const assignment = expression.match(/^([a-zA-Z_]\w*)\s*([=:](?![=>])|\+=|-=|\*=|\/=)\s*(.*)$/)
+          dependencies = captureDependencies(assignment?.[3] ?? expression, this.variables, this.functions)
+          if (dependencies && assignment && assignment[2] !== "=" && assignment[2] !== ":") {
+            dependencies.variables.push([assignment[1], this.variables[assignment[1]]])
+          }
+          const variable = this.processLine(item.text, item.pos)
+          if (variable) change.variable = variable
+        }
+      }
+      retainedBindings += dependencies ? dependencies.variables.length + dependencies.functions.length : 0
+      // Dependency metadata is optional. Bound it independently of result history;
+      // very broad expressions safely run again rather than retaining huge stamps.
+      if (retainedBindings > 250_000) dependencies = null
       scopes.lines[i] = change
+      lines[i] = {key: item.key, pos: item.pos, dependencies, operations: this.budget.operations - before}
     }
     const nextCache: MathEngineCache = {
       showSteps: this.options.showSteps,
       limited: limited || this.budget.exhausted,
       lineKeys: keys,
+      lines,
       scopes,
       resultsByPos: Object.fromEntries(this.results),
       errorsByPos: Object.fromEntries(this.errors),
     }
-    return { doc: this.snapshotDoc(), cache: nextCache }
+    return {doc: this.snapshotDoc(), cache: nextCache}
   }
 
   private snapshotDoc(): ProcessedDocument {

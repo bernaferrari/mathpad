@@ -12,7 +12,7 @@ vi.mock("../lib/notebook/images", () => ({
   },
 }))
 
-const notebook = {id: "one", title: "Notes", text: "# Ciência\n![pic](local:photo)", updatedAt: "2026-10-01T00:00:00.000Z"}
+const notebook = {id: "one", title: "Notes", text: "# Ciência\n![pic](local:photo)", decimal: "." as const, updatedAt: "2026-10-01T00:00:00.000Z"}
 
 it("builds compatible JSON one image at a time and preserves missing references", async () => {
   savedImages.photo = {type: "image/png", data: "YQ=="}

@@ -94,7 +94,7 @@ pnpm build
 
 | Path | What lives there |
 |---|---|
-| `lib/calculator.ts` | Stable compatibility entry point |
+| `lib/calculator.ts` | Public calculator exports |
 | `lib/math/` | Typed syntax and evaluation, built-ins, units/arithmetic, calculus, solver, budgets and worker transport |
 | `lib/math-engine.ts` | Evaluates a notebook incrementally; compact scope history preserves values at each line |
 | `lib/notebook/` | Formatting, show-your-work, storage, sharing, templates, cheatsheet |
@@ -119,8 +119,7 @@ open tab, prevent switching away, and offer retry and download actions. Backups
 include that draft even when browser storage is full. Damaged saved data is never
 replaced with an empty library; its original contents can be downloaded for recovery.
 Concurrent tab edits retain separate versioned heads; superseded text is reclaimed
-after its successor is durable. Existing journals remain readable and their old
-full-text copies are stripped during migration. Opening a tab never deletes empty notebooks.
+after its successor is durable. Opening a tab never deletes empty notebooks.
 Backups preserve notebook text and available photos, and list unavailable image IDs.
 Large JSON backups are restored incrementally, with bounded entries, so they can
 be imported even when the entire file is larger than 32 MB.

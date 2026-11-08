@@ -13,6 +13,7 @@ import {
 } from "@/lib/notebook/backup"
 import { MAX_CSV_IMPORT_BYTES, notebookFromCsv } from "@/lib/notebook/csv-import"
 import { MAX_IMPORT_BYTES } from "@/lib/math/limits"
+import {holdImageSession} from "@/lib/notebook/image-session"
 import { importImages } from "@/lib/notebook/images"
 import {backupBlob, streamBackup} from "@/lib/notebook/large-backup"
 import { addNotebooks, createNotebook, listNotebooks, titleFromText, uid, type Notebook } from "@/lib/notebook/storage"
@@ -79,6 +80,7 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
   const backup = useCallback(async () => {
     if (busy.current) return
     busy.current = true
+    const releaseImages = await holdImageSession()
     try {
       // Backups remain available when a quota failure prevents the draft saving.
       const saved = flush()
@@ -107,13 +109,14 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
       if (unverified.length) toast.warning("Some photos could not be verified", {description: `${unverified.length} photo(s) may be damaged, too large, or in an unsupported format. Their original bytes are in the backup.`})
     } catch (error) {
       toast.error("Couldn't back up notebooks", { description: error instanceof Error ? error.message : "Try downloading the current notebook as text." })
-    } finally { busy.current = false }
+    } finally { releaseImages(); busy.current = false }
   }, [flush, getSnapshot])
 
   const importFiles = useCallback(
     async (files: File[]) => {
       if (busy.current || !flush()) return
       busy.current = true
+      const releaseImages = await holdImageSession()
       let added: Notebook[] = []
       let images = 0
       let imagesMayHaveBeenStored = false
@@ -187,7 +190,7 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
         const reason = error instanceof Error ? error.message : "Your existing notebooks are unchanged."
         toast.error("Couldn't finish importing", { description: imagesMayHaveBeenStored ? `${reason} Some photos may have been saved before the import stopped; keep the backup file and retry.` : reason })
         if (added.length) onImported(added[0].id)
-      } finally { busy.current = false }
+      } finally { releaseImages(); busy.current = false }
     },
     [flush, onImported],
   )

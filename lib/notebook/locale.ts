@@ -132,3 +132,14 @@ export function localizeSource(text: string, decimal: DecimalMark = current.deci
     })
     .join("\n")
 }
+
+/** Change syntax without changing values. Keep prose, strings, diagrams and images intact. */
+export function convertSource(text: string, from: DecimalMark, to: DecimalMark): string {
+  if (from === to) return text
+  const lines = text.split("\n"), fenced = fencedLines(lines)
+  return lines.map((line, i) => {
+    if (fenced.has(i) || lineKind(line.trimStart()) !== "math") return line
+    const canonical = delocalize(line, from)
+    return to === "." ? canonical : mapCode(canonical, code => code.replace(/,/g, ";").replace(/(?<=\d)\.(?=\d)/g, ","))
+  }).join("\n")
+}

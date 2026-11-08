@@ -581,7 +581,6 @@ export const MathExtension = Extension.create<MathOptions>({
     return {
       // Keyboard access to show-your-work: ⌘/Ctrl+Enter on a line with an answer.
       "Mod-Enter": ({ editor }) => {
-        if (mathPluginKey.getState(editor.state)?.pendingCalculation) return true
         const { $from } = editor.state.selection
         if ($from.depth < 1 || !$from.parent.textContent.includes("=>")) return false
         editor.view.dispatch(
@@ -632,15 +631,15 @@ export const MathExtension = Extension.create<MathOptions>({
               return {...prev, open, decorations, evaluation: undefined, snapshot: undefined,
                 pendingCalculation: true, pendingScrub: scrub}
             }
-            if (prev.pendingCalculation && meta && !("evaluation" in meta)) {
-              if ("showAll" in meta) return {...prev, showAll: meta.showAll}
-              if ("refresh" in meta) return {...prev, decimal: getNumberStyle().decimal}
-              return prev
-            }
             if (meta && "toggle" in meta) {
               open = open.includes(meta.toggle)
                 ? open.filter((p) => p !== meta.toggle)
                 : [...open, meta.toggle]
+            }
+            if (prev.pendingCalculation && meta && !("evaluation" in meta)) {
+              if ("showAll" in meta) return {...prev, showAll: meta.showAll}
+              if ("refresh" in meta) return {...prev, decimal: getNumberStyle().decimal}
+              return {...prev, open}
             }
             // { refresh } just rebuilds: answers re-format in the new style.
             if (meta && "showAll" in meta) {

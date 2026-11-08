@@ -9,7 +9,8 @@
  *
  *   f(5)  with f(x) = x^2 + 1  →  f(5)  = 5^2 + 1  = 26
  */
-import { codeMask, mapCode } from "../math/source"
+import { tokenize } from "../math/parser"
+import { codeMask } from "../math/source"
 import { answerArrowIndex } from "./lines"
 import type { CustomFunctionDefinition, EvaluationResult } from "@/lib/calculator"
 import { formatResult, formatValue, isComparison } from "./format"
@@ -30,7 +31,6 @@ export interface Work {
 
 const ASSIGN_RE = /^\s*([a-zA-Z_]\w*)\s*(?:=(?![=>])|:)\s*(.+)$/
 const CALL_RE = /^\s*([a-zA-Z_]\w*)\s*\((.*)\)\s*$/
-const IDENT_RE = /\b[a-zA-Z_]\w*\b(?!\s*\()/g
 
 function splitArgs(args: string): string[] {
   const out: string[] = []
@@ -55,9 +55,30 @@ function wrap(text: string) {
   return /^[\w.]+$/.test(text) ? text : `(${text})`
 }
 
+/** Rewrite only identifier tokens, preserving properties, object keys and numeric literals. */
+function replaceNames(source: string, replace: (name: string, called: boolean) => string): string {
+  try {
+    const tokens = tokenize(source)
+    const chunks: string[] = []
+    let end = source.length
+    for (let i = tokens.length - 1; i >= 0; i--) {
+      const token = tokens[i]
+      if (token.type !== "identifier" || !token.value || tokens[i-1]?.type === "dot" || tokens[i+1]?.type === "colon") continue
+      const spelling = source.slice(token.start).match(/^[a-zA-Z_]\w*|^[π∞]/)?.[0]
+      if (!spelling) continue
+      const replacement = replace(token.value, tokens[i+1]?.type === "lparen")
+      chunks.push(source.slice(token.start + spelling.length, end), replacement)
+      end = token.start
+    }
+    chunks.push(source.slice(0, end))
+    return chunks.reverse().join("")
+  } catch { return source }
+}
+
 /** Replace variables with their values; arrays and unknown names stay as names. */
 function substitute(expr: string, scope: Record<string, unknown>): string {
-  return mapCode(expr, (code) => code.replace(IDENT_RE, (name) => {
+  return replaceNames(expr, (name, called) => {
+    if (called) return name
     const v = scope[name]
     if (typeof v === "number") {
       const shown = formatValue(v)
@@ -65,7 +86,7 @@ function substitute(expr: string, scope: Record<string, unknown>): string {
     }
     if (v && typeof v === "object" && "__custom_type" in v && v.__custom_type === "quantity") return `(${formatValue(v)})`
     return name
-  }))
+  })
 }
 
 function findFunction(functions: Record<string, CustomFunctionDefinition>, name: string) {
@@ -111,9 +132,9 @@ export function explainLine(
     const args = splitArgs(call[2]).map((a) => substitute(a, scope))
     const local: Record<string, string> = {}
     fn.params.forEach((p, i) => (local[p] = args[i] ?? p))
-    const expanded = mapCode(fn.body, (code) => code.replace(/\b[a-zA-Z_]\w*\b/g, (name) =>
+    const expanded = replaceNames(fn.body, (name) =>
       Object.hasOwn(local, name) ? wrap(local[name]) : name,
-    ))
+    )
     push(substitute(expanded, scope))
   } else {
     push(substitute(expr, scope))

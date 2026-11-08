@@ -40,7 +40,7 @@ test("restores a photo backup on the first import while offline", async ({page, 
   await expect(page.locator(".np-paper[contenteditable]")).toBeVisible()
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
   await context.setOffline(true)
-  const backup = {app: "mathpad", version: 1, notebooks: [{id: "offline-import", text: "# Offline import\n![photo](local:photo)"}],
+  const backup = {app: "mathpad", version: 1, notebooks: [{decimal: ".", updatedAt: "2026-10-01T00:00:00.000Z", id: "offline-import", title: "Offline import", text: "# Offline import\n![photo](local:photo)"}],
     images: {photo: {type: "image/png", data: readFileSync("e2e/fixtures/triangle.png").toString("base64")}}}
   const chooser = page.waitForEvent("filechooser")
   await page.getByRole("button", {name: /Notebook backups/}).click()

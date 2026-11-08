@@ -22,7 +22,7 @@ test("a missing backup photo never displays an unrelated existing photo", async 
   const chooser = page.waitForEvent("filechooser")
   await page.getByRole("button", {name: /Notebook backups/}).click()
   await page.getByRole("menuitem", {name: /Import a backup/}).click()
-  const backup = {app: "mathpad", version: 1, notebooks: [{id: "restored", title: "Restored", text: "# Restored missing\n![original](local:photo)"}], images: {}, missingImages: ["photo"]}
+  const backup = {app: "mathpad", version: 1, notebooks: [{decimal: ".", updatedAt: "2026-10-01T00:00:00.000Z", id: "restored", title: "Restored", text: "# Restored missing\n![original](local:photo)"}], images: {}, missingImages: ["photo"]}
   const file = {name: "missing.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup))}
   await (await chooser).setFiles(file)
   const editor = page.locator(".np-paper[contenteditable]")
@@ -50,7 +50,7 @@ test("a shared link cannot attach an unrelated local photo with the same id", as
   await page.goto("/app#new")
   await expect(page.locator(".np-paper[contenteditable]")).toBeVisible()
   await seedUnrelatedPhoto(page)
-  const payload = "0" + Buffer.from(JSON.stringify({t: "Shared", x: "# Shared\n![photo](local:photo)"})).toString("base64url")
+  const payload = "0" + Buffer.from(JSON.stringify({t: "Shared", d: ".", x: "# Shared\n![photo](local:photo)"})).toString("base64url")
   await page.goto(`/app#nb=${payload}`)
   await expect(page.locator(".np-image-missing")).toContainText("wasn't included")
   await expect(page.locator(".np-image img")).toHaveCount(0)
@@ -66,7 +66,7 @@ test("importing a photo cannot attach it to an existing notebook's missing photo
     editor.commands.setTextSelection(1)
   })
   await expect(page.locator(".np-image-missing")).toContainText("isn’t on this device")
-  const backup = {app: "mathpad", version: 1, notebooks: [{id: "imported", title: "Imported", text: "# Imported notebook\n![new](local:photo)"}], images: {photo: {type: "image/png", data: readFileSync(path.join(__dirname, "fixtures", "triangle.png")).toString("base64")}}}
+  const backup = {app: "mathpad", version: 1, notebooks: [{decimal: ".", updatedAt: "2026-10-01T00:00:00.000Z", id: "imported", title: "Imported", text: "# Imported notebook\n![new](local:photo)"}], images: {photo: {type: "image/png", data: readFileSync(path.join(__dirname, "fixtures", "triangle.png")).toString("base64")}}}
   const chooser = page.waitForEvent("filechooser")
   await page.getByRole("button", {name: /Notebook backups/}).click()
   await page.getByRole("menuitem", {name: /Import a backup/}).click()

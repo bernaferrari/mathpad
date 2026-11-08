@@ -417,28 +417,8 @@ const {solveForRoots, solveLinearSystem} = createSolver({
     ["i", "π", "∞"].includes(v) || v.toLowerCase() === "pi" || !!expressionUnit(v, false) || !!FUNCTIONS[v.toLowerCase()],
 });
 
-/**
- * Backward-compatible numeric solver. Returns the root (nearest the guess
- * when one is given) or null when there is no real solution.
- */
 export function solveEquationDetails(eq: string, vars: any = {}, customFunctions?: any, target?: string, guess?: number) {
   return solveForRoots(eq, vars, customFunctions, target, guess);
-}
-
-export function solveEquation(
-  eq: string,
-  vars: any,
-  explicitTarget?: string,
-  explicitGuess?: number,
-) {
-  try {
-    const { roots, name } = solveForRoots(eq, vars || {}, undefined, explicitTarget, explicitGuess);
-    const real = roots.filter((r): r is number => typeof r === "number");
-    if (!real.length) return null;
-    return { value: real[0], name };
-  } catch {
-    return null;
-  }
 }
 
 /** Store a result as a variable value: converted numbers keep their unit. */
@@ -471,13 +451,8 @@ export function evaluateExpression(
   customFunctions?: any,
   budget = new ExecutionBudget(),
 ): EvaluationResult {
-  // Support passing context object as second argument: { variables, customFunctions }
   let vars = variables;
   let funcs = customFunctions;
-  if (variables && typeof variables === "object" && Object.hasOwn(variables, "customFunctions") && Object.hasOwn(variables, "variables")) {
-    vars = variables.variables || {};
-    funcs = variables.customFunctions;
-  }
   // Only own names belong to a notebook scope; JavaScript prototypes aren't math.
   // Engine/ScopeReader maps already satisfy this invariant. Evaluation only reads
   // these maps, so copying them on every assignment makes long notebooks quadratic.

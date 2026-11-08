@@ -13,6 +13,7 @@ import {
   LIBRARY_KEY,
   type Notebook,
 } from "@/lib/notebook/storage"
+import {startImageSession} from "@/lib/notebook/image-session"
 import { NotebookAutosave } from "@/lib/notebook/autosave"
 import { readSharedFromHash } from "@/lib/notebook/share"
 import { localizeSource } from "@/lib/notebook/locale"
@@ -92,8 +93,11 @@ export function useLibrary() {
   // Boot: shared link → existing active → first notebook → welcome.
   useEffect(() => {
     let cancelled = false
+    let releaseImages: (() => void) | undefined
     void (async () => {
       try {
+        releaseImages = await startImageSession()
+        if (cancelled) { releaseImages(); return }
         // Everything the app reads from the URL lives in the #fragment:
         // #nb=… (share link), #template=projectile, #new. Changing the query
         // string would make Next remount the page; the fragment never does.
@@ -128,8 +132,11 @@ export function useLibrary() {
     })()
     return () => {
       cancelled = true
+      // Make pending photo references durable before another tab can collect.
+      flush()
+      releaseImages?.()
     }
-  }, [bootRevision, reportError])
+  }, [bootRevision, reportError, flush])
 
   // A link followed in an already-open tab only changes the #fragment:
   // share links, #template=…, #new all work without a reload.

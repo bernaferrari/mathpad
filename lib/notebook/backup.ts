@@ -4,7 +4,7 @@
  * already here are skipped, changed ones come in as copies.
  */
 import { parseImageLine } from "./lines"
-import type { Notebook } from "./storage"
+import {isNotebook, type Notebook} from "./storage"
 
 export interface BackupImage {
   type: string
@@ -39,14 +39,9 @@ function isBase64(data: string) {
 }
 
 /** Shared validation for regular and streamed backup imports. */
-export function backupNotebook(value: unknown, now = new Date().toISOString()): Notebook | null {
-  if (!isRecord(value) || !isString(value.id) || !value.id.trim() || !isString(value.text)) return null
-  return {
-    id: value.id,
-    title: isString(value.title) ? value.title : "Untitled",
-    text: value.text,
-    updatedAt: isString(value.updatedAt) && Number.isFinite(Date.parse(value.updatedAt)) ? new Date(value.updatedAt).toISOString() : now,
-  }
+export function backupNotebook(value: unknown): Notebook | null {
+  if (!isNotebook(value)) return null
+  return {id: value.id, title: value.title, text: value.text, decimal: value.decimal, updatedAt: new Date(value.updatedAt).toISOString()}
 }
 
 export function backupImage(id: string, value: unknown): BackupImage | null {
@@ -63,9 +58,8 @@ export function parseBackup(text: string): BackupFile | null {
   try { data = JSON.parse(text) } catch { return null }
   if (!isRecord(data) || data.app !== "mathpad" || data.version !== 1 || !Array.isArray(data.notebooks)) return null
   const notebooks: Notebook[] = []
-  const now = new Date().toISOString()
   for (const n of data.notebooks) {
-    const notebook = backupNotebook(n, now)
+    const notebook = backupNotebook(n)
     if (notebook) notebooks.push(notebook)
   }
   const images: Record<string, BackupImage> = Object.create(null)

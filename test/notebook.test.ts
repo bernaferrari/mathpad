@@ -94,7 +94,7 @@ describe("show your work", () => {
 
 describe("share links", () => {
   it("round-trips a notebook through the URL fragment", async () => {
-    const nb = { title: "Lab 3 · café ☕", text: "# Lab 3\nv = 12 m\nv * 2 =>" }
+    const nb = { decimal: "." as const, title: "Lab 3 · café ☕", text: "# Lab 3\nv = 12 m\nv * 2 =>" }
     const payload = await encodeNotebook(nb)
     expect(payload).toMatch(/^[01][A-Za-z0-9_-]+$/)
     expect(await decodeNotebook(payload)).toEqual(nb)

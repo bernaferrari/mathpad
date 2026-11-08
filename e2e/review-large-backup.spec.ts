@@ -7,7 +7,7 @@ test("a malformed photo does not prevent the notebook from being restored", asyn
   const chooser = page.waitForEvent("filechooser")
   await page.getByRole("button", {name: /Notebook backups/}).click()
   await page.getByRole("menuitem", {name: /Import a backup/}).click()
-  const backup = {app: "mathpad", version: 1, notebooks: [{id: "restored", title: "Restored", text: "# Restored work\n![photo](local:photo)"}], images: {photo: {type: "image/png", data: "AA="}}}
+  const backup = {app: "mathpad", version: 1, notebooks: [{decimal: ".", updatedAt: "2026-10-01T00:00:00.000Z", id: "restored", title: "Restored", text: "# Restored work\n![photo](local:photo)"}], images: {photo: {type: "image/png", data: "AA="}}}
   await (await chooser).setFiles({name: "partial.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup))})
   await expect(page.locator(".np-paper[contenteditable]")).toContainText("Restored work")
   await expect(page.getByText("Some photos are missing from the backup")).toBeVisible()
@@ -19,7 +19,7 @@ test("a corrupt but base64-valid photo is reported and kept for recovery", async
   const chooser = page.waitForEvent("filechooser")
   await page.getByRole("button", {name: /Notebook backups/}).click()
   await page.getByRole("menuitem", {name: /Import a backup/}).click()
-  const backup = {app: "mathpad", version: 1, notebooks: [{id: "restored", title: "Restored", text: "# Restored work\n![photo](local:photo)"}], images: {photo: {type: "image/png", data: Buffer.from("damaged bytes").toString("base64")}}}
+  const backup = {app: "mathpad", version: 1, notebooks: [{decimal: ".", updatedAt: "2026-10-01T00:00:00.000Z", id: "restored", title: "Restored", text: "# Restored work\n![photo](local:photo)"}], images: {photo: {type: "image/png", data: Buffer.from("damaged bytes").toString("base64")}}}
   await (await chooser).setFiles({name: "corrupt.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup))})
   await expect(page.getByText("Some photos could not be verified")).toBeVisible()
   await expect(page.locator(".np-image-missing")).toContainText("original bytes are still kept")

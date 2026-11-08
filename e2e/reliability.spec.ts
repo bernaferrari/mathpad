@@ -47,19 +47,20 @@ test("failed autosaves preserve drafts, back up the latest edits, and retry", as
 
 test("damaged storage stays intact and can be downloaded for recovery", async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem("mathpad.notebooks", "[damaged data")
+    localStorage.setItem("mathpad.notebooks.revision:v2:damaged", "[damaged data")
     localStorage.setItem("mathpad.lastBackup", "damaged timestamp")
   })
   await page.goto("/app")
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Your notebooks couldn't be opened")
-  expect(await page.evaluate(() => localStorage.getItem("mathpad.notebooks"))).toBe("[damaged data")
+  expect(await page.evaluate(() => localStorage.getItem("mathpad.notebooks.revision:v2:damaged"))).toBe("[damaged data")
   const download = page.waitForEvent("download")
   await page.getByRole("button", { name: "Download saved data" }).click()
-  expect(readFileSync((await (await download).path())!, "utf8")).toBe("[damaged data")
+  expect(JSON.parse(readFileSync((await (await download).path())!, "utf8")).revisions["mathpad.notebooks.revision:v2:damaged"]).toBe("[damaged data")
 
-  await page.evaluate(() => localStorage.setItem("mathpad.notebooks", JSON.stringify([
-    { id: "recovered", title: "Recovered", text: "# Recovered\nx = 9", updatedAt: new Date().toISOString() },
-  ])))
+  await page.evaluate(() => localStorage.setItem("mathpad.notebooks.revision:v2:damaged", JSON.stringify({
+    version: 2, id: "recovered", revision: "damaged", parent: null,
+    notebook: {id: "recovered", title: "Recovered", text: "# Recovered\nx = 9", decimal: ".", updatedAt: new Date().toISOString()},
+  })))
   await page.getByRole("button", { name: "Retry saving" }).click()
   await expect(page.locator(".np-paper")).toContainText("x = 9")
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0)
@@ -69,11 +70,7 @@ test("blocked storage shows recovery without crashing the app", async ({ page })
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
   await page.addInitScript(() => {
-    const original = Storage.prototype.getItem
-    Storage.prototype.getItem = function (key) {
-      if (key === "mathpad.notebooks") throw new DOMException("Blocked", "SecurityError")
-      return original.call(this, key)
-    }
+    Object.defineProperty(Storage.prototype, "length", {get() { throw new DOMException("Blocked", "SecurityError") }})
   })
   await page.goto("/app")
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Browser storage is unavailable")

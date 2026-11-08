@@ -9,6 +9,7 @@ import { readRecoveryData, titleFromText } from "@/lib/notebook/storage"
 import { parseImageLine } from "@/lib/notebook/lines"
 import {
   applyDecimalPreference,
+  convertSource,
   delocalize,
   getNumberStyle,
   localizeSource,
@@ -71,7 +72,14 @@ export function MathPadApp() {
     return pref
   })
   const changeDecimal = (pref: DecimalPreference) => {
+    const oldDecimal = getNumberStyle().decimal
+    const text = editorRef.current?.getText()
     applyDecimalPreference(pref)
+    if (text !== undefined) {
+      const converted = convertSource(text, oldDecimal, getNumberStyle().decimal)
+      editorRef.current?.setText(converted)
+      library.saveText(converted)
+    }
     setDecimalPref(pref)
     editorRef.current?.refresh()
     const { decimal } = getNumberStyle()
@@ -91,7 +99,7 @@ export function MathPadApp() {
     library.flush()
     const text = currentText()
     let url: string
-    try { url = await buildShareUrl({ title: active.title, text }, window.location.origin) }
+    try { url = await buildShareUrl({ title: active.title, text, decimal: getNumberStyle().decimal }, window.location.origin) }
     catch (error) {
       toast.error("Couldn't create a share link", { description: error instanceof Error ? error.message : "Download the notebook as text instead." })
       return

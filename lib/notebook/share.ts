@@ -1,3 +1,4 @@
+import {convertSource, getNumberStyle, type DecimalMark} from "./locale"
 /**
  * Share links carry the whole notebook in the URL fragment (`#nb=…`), so
  * nothing is uploaded: the fragment never reaches a server.
@@ -6,6 +7,7 @@
  */
 
 export interface SharedNotebook {
+  decimal: DecimalMark
   title: string
   text: string
 }
@@ -50,7 +52,7 @@ async function pipe(bytes: Uint8Array, stream: GenericTransformStream) {
 }
 
 export async function encodeNotebook(nb: SharedNotebook): Promise<string> {
-  const json = new TextEncoder().encode(JSON.stringify({ t: nb.title, x: nb.text }))
+  const json = new TextEncoder().encode(JSON.stringify({ t: nb.title, x: nb.text, d: nb.decimal }))
   if (json.length > MAX_SHARED_BYTES) throw new Error(TOO_LARGE)
   if (typeof CompressionStream !== "undefined") {
     try { return "1" + toBase64Url(await pipe(json, new CompressionStream("deflate-raw"))) }
@@ -74,8 +76,10 @@ export async function decodeNotebook(payload: string): Promise<SharedNotebook | 
     const data: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))
     if (!data || typeof data !== "object") return null
     const record = data as Record<string, unknown>
-    if (typeof record.x !== "string" || (record.t !== undefined && typeof record.t !== "string")) return null
-    return { title: typeof record.t === "string" ? record.t : "Shared notebook", text: record.x }
+    if (typeof record.x !== "string" || typeof record.t !== "string") return null
+    if (record.d !== "." && record.d !== ",") return null
+    const decimal = getNumberStyle().decimal
+    return { decimal, title: record.t, text: convertSource(record.x, record.d, decimal) }
   } catch {
     return null
   }

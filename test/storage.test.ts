@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { addNotebooks, createNotebook, getNotebook, listNotebooks, updateNotebook } from "../lib/notebook/storage"
 
 const KEY = "mathpad.notebooks"
-const valid = { id: "one", title: "Notes", text: "x = 1", updatedAt: "2026-10-01T00:00:00.000Z" }
+const valid = { id: "one", title: "Notes", text: "x = 1", decimal: "." as const, updatedAt: "2026-10-01T00:00:00.000Z" }
+const RECORD_KEY = `${KEY}.revision:v2:base`
+const seed = () => data.set(RECORD_KEY, JSON.stringify({version: 2, id: valid.id, revision: "base", parent: null, notebook: valid}))
 let data: Map<string, string>
 beforeEach(() => {
   data = new Map()
@@ -20,24 +22,24 @@ afterEach(() => vi.unstubAllGlobals())
 describe("durable notebook storage", () => {
   it.each(["bad json", "null", "{}", '[null]', JSON.stringify([{ ...valid, text: 5 }]), JSON.stringify([{ ...valid, updatedAt: "not a date" }]), JSON.stringify([valid, valid])])(
     "preserves damaged library data instead of silently overwriting it: %s", (raw) => {
-      data.set(KEY, raw)
-      expect(() => listNotebooks()).toThrow(/saved notebooks/i)
+      data.set(RECORD_KEY, raw)
+      expect(() => listNotebooks()).toThrow(/saved notebook revisions/i)
       expect(() => createNotebook({ title: "New", text: "new" })).toThrow()
-      expect(data.get(KEY)).toBe(raw)
+      expect(data.get(RECORD_KEY)).toBe(raw)
     },
   )
   it("keeps the existing library when a write exceeds the quota", () => {
-    data.set(KEY, JSON.stringify([valid]))
+    seed()
     localStorage.setItem = () => { throw new DOMException("Quota exceeded", "QuotaExceededError") }
     expect(() => updateNotebook(valid.id, { text: "new edits" })).toThrow(/storage.*full/i)
     expect(getNotebook(valid.id)?.text).toBe("x = 1")
   })
   it("reports blocked storage without replacing it with an empty library", () => {
-    localStorage.getItem = () => { throw new DOMException("Blocked", "SecurityError") }
+    Object.defineProperty(localStorage, "length", {get() { throw new DOMException("Blocked", "SecurityError") }})
     expect(() => listNotebooks()).toThrow(/storage.*unavailable/i)
   })
   it("rejects conflicting imports in one atomic write", () => {
-    data.set(KEY, JSON.stringify([valid]))
+    seed()
     expect(() => addNotebooks([{ ...valid, id: "two" }, { ...valid, text: "changed" }])).toThrow(/already exists/i)
     expect(listNotebooks()).toHaveLength(1)
     expect(getNotebook(valid.id)?.text).toBe("x = 1")
@@ -47,7 +49,7 @@ describe("durable notebook storage", () => {
 describe("autosave recovery", () => {
   it("retains the latest draft after quota failure, then retries it successfully", async () => {
     const { NotebookAutosave } = await import("../lib/notebook/autosave")
-    data.set(KEY, JSON.stringify([valid]))
+    seed()
     const save = new NotebookAutosave()
     save.queue(valid.id, "# Draft\nx = 9")
     const write = localStorage.setItem
@@ -137,17 +139,6 @@ it("preserves actual simultaneous saves while compacting, then keeps both branch
   for (const branch of listNotebooks()) expect(updateNotebook(branch.id, {text: branch.text + " edited"}, branch.revision)?.id).toBe(branch.id)
   expect(listNotebooks()).toHaveLength(2)
 })
-it("migrates old revision text without resurrecting it after later saves or deletion", async () => {
-  const {deleteNotebook} = await import("../lib/notebook/storage")
-  data.set(KEY, JSON.stringify([valid]))
-  data.set(`${KEY}.revision:old`, JSON.stringify({version: 1, revisions: [{id: valid.id, revision: "old", parent: `legacy:${valid.id}`, notebook: {...valid, text: "old latest"}}]}))
-  let current = getNotebook(valid.id)!
-  expect(current.text).toBe("old latest")
-  for (let i=0; i<3; i++) current = updateNotebook(current.id, {text: `new ${i}`}, current.revision)!
-  expect(listNotebooks().map(n => n.text)).toEqual(["new 2"])
-  deleteNotebook(current.id)
-  expect(listNotebooks()).toHaveLength(0)
-})
 it("rescue snapshots include the pending draft before React observes the failed save", async () => {
   const {NotebookAutosave} = await import("../lib/notebook/autosave")
   const original = createNotebook({title: "Notes", text: "old"})
@@ -158,13 +149,13 @@ it("rescue snapshots include the pending draft before React observes the failed 
   expect(autosave.snapshot(all)[0].text).toBe("latest")
 })
 
-it.each([true, false])("preserves corrupt cyclic revision data for recovery (v2: %s)", version2 => {
+it("preserves corrupt cyclic revision data for recovery", () => {
   const records = [
-    {id: valid.id, revision: "cycle-a", parent: "cycle-b", notebook: valid, legacyRevisions: []},
-    {id: valid.id, revision: "cycle-b", parent: "cycle-a", notebook: {...valid, text: "other"}, legacyRevisions: []},
+    {id: valid.id, revision: "cycle-a", parent: "cycle-b", notebook: valid},
+    {id: valid.id, revision: "cycle-b", parent: "cycle-a", notebook: {...valid, text: "other"}},
   ]
-  if (version2) for (const record of records) data.set(`${KEY}.revision:v2:${record.revision}`, JSON.stringify({version: 2, ...record}))
-  else data.set(`${KEY}.revision:cycle`, JSON.stringify({version: 1, revisions: records}))
+  for (const record of records) data.set(`${KEY}.revision:v2:${record.revision}`, JSON.stringify({version: 2, ...record}))
+
   const before = [...data]
   expect(() => listNotebooks()).toThrow(/revisions.*read/i)
   expect(() => createNotebook({title: "New", text: "new"})).toThrow()
@@ -173,8 +164,29 @@ it.each([true, false])("preserves corrupt cyclic revision data for recovery (v2:
 
 it("rejects ambiguous duplicate revision identities without compacting away their text", () => {
   for (const suffix of ["first", "second"])
-    data.set(`${KEY}.revision:${suffix}`, JSON.stringify({id: valid.id, revision: "duplicate", parent: null, notebook: {...valid, text: suffix}}))
+    data.set(`${KEY}.revision:v2:${suffix}`, JSON.stringify({version: 2, id: valid.id, revision: "duplicate", parent: null, notebook: {...valid, text: suffix}}))
   const before = [...data]
   expect(() => listNotebooks()).toThrow(/revisions.*read/i)
   expect([...data]).toEqual(before)
+})
+
+it("saving a small edit does not reread the text of unrelated immutable heads", () => {
+  const notebooks = Array.from({length: 50}, (_, i) => createNotebook({title: `N${i}`, text: "x".repeat(10_000)}))
+  listNotebooks()
+  const get = localStorage.getItem.bind(localStorage)
+  let characters = 0
+  localStorage.getItem = key => { const value = get(key); characters += value?.length ?? 0; return value }
+  updateNotebook(notebooks[0].id, {text: "x = 2"}, notebooks[0].revision)
+  listNotebooks()
+  expect(characters).toBeLessThan(20_000)
+})
+it("saved number grammar survives reopening in another locale", async () => {
+  const {setNumberStyle} = await import("../lib/notebook/locale")
+  setNumberStyle({locale: "en-US", decimal: "."})
+  const notebook = createNotebook({title: "N", text: "sum([1,2])"})
+  try {
+    setNumberStyle({locale: "de-DE", decimal: ","})
+    expect(listNotebooks().find(n => n.id === notebook.id)?.text).toBe("sum([1;2])")
+    expect(getNotebook(notebook.id)?.decimal).toBe(".")
+  } finally { setNumberStyle({locale: "en-US", decimal: "."}) }
 })

@@ -1,3 +1,4 @@
+import {getNumberStyle} from "./locale"
 import { titleFromText, updateNotebook, type Notebook } from "./storage"
 
 /** A failed write retains the latest draft until the same write succeeds. */
@@ -12,7 +13,7 @@ export class NotebookAutosave {
   snapshot(notebooks: Notebook[]): Notebook[] {
     const draft = this.pending
     return notebooks.map(notebook => draft?.id === notebook.id
-      ? {...notebook, text: draft.text, title: titleFromText(draft.text) ?? "Untitled"}
+      ? {...notebook, text: draft.text, decimal: getNumberStyle().decimal, title: titleFromText(draft.text) ?? "Untitled"}
       : notebook)
   }
 

@@ -43,6 +43,10 @@ followed by a space still separates (`[1, 2]`). Answers group digits with a
 thin space — `12 345,5` — so they can't be misread. A point always works as a
 decimal too.
 
+Saved notebooks, new share links, and backups retain their number grammar.
+Opening them with another number style converts the syntax while preserving
+values. Switching the number style also converts the open notebook.
+
 ## Percent
 
 `20% of 150`, `150 + 10%` (= 165), `price * (1 - 25%)`.
@@ -105,6 +109,11 @@ exactly as you wrote it.
 
 ## Images
 
+Unused local photos are reclaimed when the app opens with no other MathPad
+editing session active. Open tabs and imports protect their photos, including
+photos retained for undo. Cleanup requires the browser's Web Locks API and is
+skipped if notebook storage cannot be read safely.
+
 An image is a line of its own: `![caption](local:…)` for pictures added to
 this notebook, or `![caption](https://…)` for web images. Paste, drop, or use
 the image button (on phones it offers the camera). Pictures are stored on your
@@ -120,6 +129,13 @@ phone. Unsupported, oversized, or damaged photos in older backups are retained
 in later backups and reported as unverified; they are not displayed locally.
 
 ## Evaluation limits
+
+Calculations update incrementally. Editing a value recalculates expressions
+that depend on it, including through other variables or notebook functions;
+independent supported expressions reuse their previous results. Moving the
+caret or expanding an answer does not recalculate the notebook. Some dynamic
+expressions, including solvers, calculus, clock-based calculations and opaque
+function calls, recalculate conservatively when the notebook changes.
 
 Calculations run locally. `fetch(...)` and remote `read_csv(...)` requests are
 unsupported; they report an error without contacting a server. `read_csv(...)`
