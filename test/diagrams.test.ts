@@ -29,6 +29,29 @@ describe("live values in diagrams", () => {
       'pie\n  "Rent" : 650\n  "Food" : 280.5\n  "Both" : 930.5',
     )
   })
+  it("preserves integers and expands exponents into numbers the pie renderer accepts", async () => {
+    const result = interpolate('pie\n  "Exact" : ${exact}\n  "Small" : ${small}\n  "Large" : ${large}', ev => ({
+      value: {exact: 123456789012345, small: 1e-7, large: 1e21}[ev],
+    }))
+    expect(result.problems).toEqual([])
+    expect(result.source).toBe('pie\n  "Exact" : 123456789012345\n  "Small" : 0.0000001\n  "Large" : 1000000000000000000000')
+    const {renderAsync} = await import("pele/lazy")
+    expect((await renderAsync(result.source)).svg).toContain("<svg")
+  })
+
+  it("keeps quantity labels plain and reports unsupported values", () => {
+    const values: Record<string, unknown> = {
+      distance: {__custom_type: "quantity", val: 1e-7, unit: "m"},
+      complex: {__custom_type: "complex", re: 1, im: 2},
+      display: {__custom_type: "display", text: "table"},
+      record: {x: 1},
+      date: new Date(0),
+    }
+    const result = interpolate('A[${distance}] B[${complex}] C[${display}] D[${record}] E[${date}]', expr => ({value: values[expr]}))
+    expect(result.source).toBe("A[0.0000001 m] B[?] C[?] D[?] E[?]")
+    expect(result.problems.map(({expr}) => expr)).toEqual(["complex", "display", "record", "date"])
+  })
+
   it("reports what it couldn't compute", () => {
     const r = interpolate("A[${nope * 2}]", ev)
     expect(r.source).toBe("A[?]")

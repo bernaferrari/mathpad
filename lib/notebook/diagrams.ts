@@ -51,6 +51,23 @@ export interface Interpolated {
   problems: { expr: string; message: string }[]
 }
 
+function plainDecimal(value: number): string {
+  const [coefficient, exponent] = String(Number.isInteger(value) ? value : Number(value.toPrecision(12))).split("e")
+  if (exponent === undefined) return coefficient
+
+  const sign = coefficient.startsWith("-") ? "-" : ""
+  const [whole, fraction = ""] = coefficient.slice(sign.length).split(".")
+  const digits = whole + fraction
+  const point = whole.length + Number(exponent)
+  if (point <= 0) return sign + "0." + "0".repeat(-point) + digits
+  if (point >= digits.length) return sign + digits + "0".repeat(point - digits.length)
+  return sign + digits.slice(0, point) + "." + digits.slice(point)
+}
+
+function labelText(value: string): string {
+  return value.replace(/["`\r\n]/g, " ")
+}
+
 /**
  * Fill `${expr}` with values. Numbers are written plainly (point decimal, no
  * grouping) because Mermaid needs to parse them, e.g. in pie and xy charts.
@@ -60,26 +77,25 @@ export function interpolate(source: string, evaluate: (expr: string) => { value?
   const out = source.replace(/\$\{([^{}]+)\}/g, (_, raw: string) => {
     const expr = raw.trim()
     const r = evaluate(expr)
-    if (r.error !== undefined) {
-      problems.push({ expr, message: r.error })
+    const problem = (message: string) => {
+      problems.push({expr, message})
       return "?"
     }
+    if (r.error !== undefined) return problem(r.error)
     const v = r.value
-    if (v === undefined || v === null || (typeof v === "number" && !Number.isFinite(v))) {
-      problems.push({ expr, message: "This expression needs a finite value" })
-      return "?"
+    if (typeof v === "number") {
+      return Number.isFinite(v) ? plainDecimal(v) : problem("This expression needs a finite value")
     }
-    if (typeof v === "number") return String(Number(v.toPrecision(12)))
-    if (v && typeof v === "object" && (v as any).__custom_type === "quantity") {
-      const q = v as { val: unknown; unit: unknown }
-      if (typeof q.val !== "number" || !Number.isFinite(q.val) || typeof q.unit !== "string") {
-        problems.push({ expr, message: "This quantity needs a finite value and a unit" })
-        return "?"
+    if (typeof v === "string" || typeof v === "boolean") return labelText(String(v))
+    if (v && typeof v === "object" && "__custom_type" in v && v.__custom_type === "quantity") {
+      if (!("val" in v) || typeof v.val !== "number" || !Number.isFinite(v.val) ||
+          !("unit" in v) || typeof v.unit !== "string") {
+        return problem("This quantity needs a finite value and a unit")
       }
-      return `${Number(q.val.toPrecision(12))} ${q.unit.replace(/["`\r\n]/g, " ")}`
+      return `${plainDecimal(v.val)} ${labelText(v.unit)}`
     }
-    // Text goes into labels: keep it on one line and free of quotes/fences.
-    return String(v).replace(/["`\r\n]/g, " ")
+    if (v == null) return problem("This expression needs a finite value")
+    return problem("Use a number, quantity, text, or boolean in a diagram")
   })
   return { source: out, problems }
 }

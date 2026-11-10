@@ -129,3 +129,56 @@ test("comparisons answer true/false and matrices show their values", async ({ pa
   await expect(line(page, 0).locator(".np-answer-value")).toHaveText("true")
   await expect(line(page, 3).locator(".np-answer-value")).toHaveText("[1, 1]ᵀ")
 })
+
+test("graph ignores horizontal wheel input and samples continuously on the same worker", async ({page}) => {
+  await blankNotebook(page)
+  await page.keyboard.type("f(x) = x")
+  const spark = page.getByRole("button", {name: "Open the graph of f"})
+  await expect(spark).toBeVisible()
+  await page.evaluate(() => {
+    const traffic = {requests: 0, workers: 0}
+    Object.assign(window, {graphTraffic: traffic})
+    const workers = new WeakSet<Worker>()
+    const send = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, ...args: Parameters<typeof send>) {
+      if (args[0]?.kind === "graph") {
+        traffic.requests++
+        if (!workers.has(this)) {
+          workers.add(this)
+          traffic.workers++
+        }
+      }
+      Reflect.apply(send, this, args)
+    } as typeof send
+  })
+  const traffic = () => page.evaluate(() => Reflect.get(window, "graphTraffic") as {requests: number; workers: number})
+  await spark.click()
+  const graph = page.getByRole("img", {name: "Graph of f"})
+  await expect(graph.locator("path")).toHaveCount(1)
+  expect(await traffic()).toEqual({requests: 1, workers: 1})
+
+  await graph.dispatchEvent("wheel", {deltaX: 100, deltaY: 0})
+  await page.waitForTimeout(120)
+  expect(await traffic()).toEqual({requests: 1, workers: 1})
+
+  await graph.dispatchEvent("wheel", {deltaY: -100})
+  await expect.poll(traffic).toEqual({requests: 2, workers: 1})
+  const bounds = await graph.boundingBox()
+  expect(bounds).not.toBeNull()
+  const x = bounds!.x + 30, y = bounds!.y + bounds!.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  try {
+    const duringDrag = await graph.evaluate(async (svg, {x, y}) => {
+      for (let i = 1; i <= 20; i++) {
+        svg.dispatchEvent(new PointerEvent("pointermove", {bubbles: true, clientX: x + i * 3, clientY: y}))
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      return Reflect.get(window, "graphTraffic") as {requests: number; workers: number}
+    }, {x, y})
+    expect(duringDrag.requests).toBeGreaterThan(3)
+    expect(duringDrag.workers).toBe(1)
+  } finally {
+    await page.mouse.up()
+  }
+})

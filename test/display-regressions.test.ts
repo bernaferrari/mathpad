@@ -54,3 +54,18 @@ it("does not split quoted commas when expanding a function call", () => {
   const work = explainLine('f("a,b", 3) =>', {}, {f: {name: "f", params: ["text", "x"], body: "x * 2"}}, {type: "number", value: 6})!
   expect(work.steps[1]).toBe("3 × 2")
 })
+
+it.each([
+  ["2 * -3", "2 × −3"],
+  ["x = -3", "x = −3"],
+  ["f(a, -b)", "f(a, −b)"],
+  ["[1, -2]", "[1, −2]"],
+  ["2**3", "2^3"],
+  ["2 ** -3", "2^−3"],
+  ["5 % -2", "5 % −2"],
+  ["a < -1", "a < −1"],
+  ["a > -1", "a > −1"],
+  ["50% - 2", "50% − 2"],
+])("preserves operator meaning and spacing in %s", (input, expected) => {
+  expect(prettyMath(input)).toBe(expected)
+})

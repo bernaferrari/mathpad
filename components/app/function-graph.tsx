@@ -13,6 +13,7 @@ import { IconButton } from "./icon-button"
 const W = 320
 const H = 240
 const SAMPLES = 240
+const SAMPLE_INTERVAL_MS = 80
 const COLORS = ["var(--primary)", "oklch(0.62 0.17 30)", "oklch(0.6 0.14 160)", "oklch(0.58 0.16 320)"]
 
 interface Series {
@@ -20,6 +21,8 @@ interface Series {
   color: string
   points: (number | null)[]
 }
+
+const EMPTY_SERIES: Series[] = []
 
 function niceStep(raw: number) {
   const mag = 10 ** Math.floor(Math.log10(raw))
@@ -60,18 +63,6 @@ export function FunctionGraph({
   const drag = useRef<{ x: number; center: number } | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
 
-  // Native, non-passive wheel listener so zooming doesn't scroll the panel.
-  useEffect(() => {
-    const el = svgRef.current
-    if (!el) return
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault()
-      setHalfSpan((s) => Math.min(1e4, Math.max(0.01, s * (e.deltaY > 0 ? 1.15 : 0.87))))
-    }
-    el.addEventListener("wheel", onWheel, { passive: false })
-    return () => el.removeEventListener("wheel", onWheel)
-  })
-
   const xMin = center - halfSpan
   const xMax = center + halfSpan
   const available = Object.values(functions).filter((f) => f.params.length === 1)
@@ -83,26 +74,70 @@ export function FunctionGraph({
   const selectedKey = JSON.stringify(names)
   const plottable = names.flatMap(name => available.find(f => f.name === name) ?? [])
 
-  const [series, setSeries] = useState<Series[]>([])
-  const [sampleRange, setSampleRange] = useState({min: xMin, max: xMax, names: selectedKey, source, functions, variables})
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
-  const current = status === "ready" && sampleRange.min === xMin && sampleRange.max === xMax && sampleRange.names === selectedKey &&
-    sampleRange.source === source && sampleRange.functions === functions && sampleRange.variables === variables
+  const hasFunctions = plottable.length > 0
+  // Native, non-passive wheel listener so zooming doesn't scroll the panel.
   useEffect(() => {
-    setStatus("loading")
+    const el = svgRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY === 0) return
+      e.preventDefault()
+      setHalfSpan((s) => Math.min(1e4, Math.max(0.01, s * (e.deltaY > 0 ? 1.15 : 0.87))))
+    }
+    el.addEventListener("wheel", onWheel, { passive: false })
+    return () => el.removeEventListener("wheel", onWheel)
+  }, [hasFunctions])
+
+  const request = useMemo<GraphRequest>(() => ({
+    kind: "graph",
+    functions,
+    variables,
+    source,
+    functionNames: JSON.parse(selectedKey),
+    min: xMin,
+    max: xMax,
+    samples: SAMPLES,
+  }), [functions, variables, source, selectedKey, xMin, xMax])
+  const [result, setResult] = useState<{request: GraphRequest; series: Series[]; error?: true}>()
+  const scheduleSamples = useRef<((request: GraphRequest) => void) | null>(null)
+  useEffect(() => {
+    let queued: GraphRequest | undefined
+    let sent: GraphRequest | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
     const client = new MathWorkerClient<GraphRequest, {name: string; points: (number | null)[]}[]>(
-      (result) => {
-        setSeries(result.map((s, i) => ({...s, color: COLORS[i]})))
-        setSampleRange({min: xMin, max: xMax, names: selectedKey, source, functions, variables})
-        setStatus("ready")
+      samples => {
+        if (sent) setResult({request: sent, series: samples.map((series, i) => ({...series, color: COLORS[i]}))})
       },
-      () => { setSeries([]); setStatus("error") },
+      () => {
+        if (sent && !queued) setResult({request: sent, series: [], error: true})
+      },
     )
-    // Coalesce pointer moves and keep the previous, correctly positioned
-    // sample visible while the next range is calculated.
-    const timer = setTimeout(() => client.request({kind: "graph", functions, variables, source, functionNames: JSON.parse(selectedKey), min: xMin, max: xMax, samples: SAMPLES}), 80)
-    return () => { clearTimeout(timer); client.dispose() }
-  }, [functions, variables, source, xMin, xMax, selectedKey])
+    scheduleSamples.current = next => {
+      queued = next
+      // Coalesce moves without postponing the next sample during a drag.
+      timer ??= setTimeout(() => {
+        timer = undefined
+        if (!queued) return
+        sent = queued
+        queued = undefined
+        client.request(sent)
+      }, SAMPLE_INTERVAL_MS)
+    }
+    return () => {
+      scheduleSamples.current = null
+      clearTimeout(timer)
+      client.dispose()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (hasFunctions) scheduleSamples.current?.(request)
+  }, [hasFunctions, request])
+
+  const series = result?.series ?? EMPTY_SERIES
+  const sampleRange = result?.request ?? request
+  const status = result?.request !== request ? "loading" : result.error ? "error" : "ready"
+  const current = status === "ready"
 
   const [yMin, yMax] = useMemo(() => {
     const ys = series.flatMap((s) => s.points.filter((p): p is number => p !== null)).sort((a, b) => a - b)
