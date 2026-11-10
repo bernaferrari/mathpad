@@ -17,6 +17,7 @@ it("terminates runaway work, ignores stale responses, and recovers on the next r
   client.request("runaway")
   const old = WorkerStub.all[0]
   client.request("replacement")
+  vi.advanceTimersByTime(80)
   expect(old.terminate).toHaveBeenCalledOnce()
   old.onmessage?.({data: "stale answer"})
   expect(receive).not.toHaveBeenCalled()
@@ -29,5 +30,25 @@ it("terminates runaway work, ignores stale responses, and recovers on the next r
   client.request("recovered")
   WorkerStub.all[2].onmessage?.({data: 7})
   expect(receive).toHaveBeenLastCalledWith(7)
+  client.dispose()
+})
+
+
+it("keeps the warm worker when a superseded evaluation finishes during the grace period", () => {
+  const receive = vi.fn()
+  const client = new MathWorkerClient(receive, vi.fn())
+  client.request("first")
+  client.request("obsolete")
+  client.request("newest")
+  const worker = WorkerStub.all[0]
+  worker.onmessage?.({data: "stale"})
+  expect(worker.terminate).not.toHaveBeenCalled()
+  expect(worker.postMessage.mock.calls).toEqual([["first"], ["newest"]])
+  expect(receive).not.toHaveBeenCalled()
+  worker.onmessage?.({data: "current"})
+  expect(receive).toHaveBeenCalledExactlyOnceWith("current")
+  vi.advanceTimersByTime(3000)
+  expect(WorkerStub.all).toHaveLength(1)
+  expect(worker.terminate).not.toHaveBeenCalled()
   client.dispose()
 })

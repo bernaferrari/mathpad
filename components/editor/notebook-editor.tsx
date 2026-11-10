@@ -67,7 +67,7 @@ interface Props {
   /** Size to content (landing demo) instead of filling the page. */
   compact?: boolean
   /** A function's mini graph was clicked. */
-  onOpenGraph?: () => void
+  onOpenGraph?: (name: string) => void
 }
 
 export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
@@ -98,7 +98,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         }),
         MathExtension.configure({
           onEvaluate: (snapshot) => onEvaluateRef.current(snapshot),
-          onOpenGraph: () => onOpenGraphRef.current?.(),
+          onOpenGraph: (name) => onOpenGraphRef.current?.(name),
         }),
         SuggestExtension.configure({ onChange: setSuggest }),
         GreekExtension,

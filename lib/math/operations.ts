@@ -2,7 +2,7 @@ import type { AstNode } from "./parser";
 import type { Complex, Quantity } from "./types";
 import { ExecutionLimitError } from "./limits";
 import { assertFiniteValue as checkFinite } from "./values";
-import { resolveUnit, unitKey, convertTemperature, TIME_CALENDAR_UNITS, type UnitInfo } from "./units";
+import { resolveUnit, unitKey, convertTemperature, convertValue, TIME_CALENDAR_UNITS, type UnitInfo } from "./units";
 import { LinearAlgebra } from "../matrix";
 
 // Helpers
@@ -147,6 +147,15 @@ function quantityBinary(op: string, left: any, right: any, approximate = true): 
   if (!li) throw new Error(`Unknown unit: ${l.unit}`);
   if (!ri) throw new Error(`Unknown unit: ${r.unit}`);
 
+  if (op === "+" || op === "-") {
+    if (li.type === "temperature" && ri.type === "temperature difference") {
+      const difference = convertValue(r.val, r.unit, `delta${li.base}`);
+      return quantity(op === "+" ? l.val + difference : l.val - difference, l.unit);
+    }
+    if (op === "+" && li.type === "temperature difference" && ri.type === "temperature")
+      return quantityBinary(op, r, l, approximate);
+  }
+
   if (op === "+" || op === "-" || COMPARISON_OPS.has(op)) {
     ensureSameDimension(op, l, r, li, ri);
     let rVal: number;
@@ -160,7 +169,7 @@ function quantityBinary(op: string, left: any, right: any, approximate = true): 
       rVal = r.val * (ri.factor / li.factor);
     }
     if (op === "+") return quantity(l.val + rVal, l.unit);
-    if (op === "-") return quantity(l.val - rVal, l.unit);
+    if (op === "-") return quantity(l.val - rVal, li.type === "temperature" ? `delta${li.base}` : l.unit);
     return compareNumbers(op, l.val, rVal, approximate);
   }
 
@@ -177,8 +186,8 @@ function quantityBinary(op: string, left: any, right: any, approximate = true): 
     if (
       !li.type.includes("/") &&
       !ri.type.includes("/") &&
-      li.type !== "temperature" &&
-      ri.type !== "temperature"
+      !li.type.startsWith("temperature") &&
+      !ri.type.startsWith("temperature")
     ) {
       if (r.val === 0) throw new Error("Division by zero");
       return quantity(l.val / r.val, `${l.unit}/${r.unit}`);
@@ -243,6 +252,33 @@ function dateBinary(op: string, left: any, right: any): any {
   throw new Error(`Can't use "${op}" with a date and ${describe(other)}`);
 }
 
+/**
+ * Exact trig at multiples of π/2 (sin(pi) = 0, not 1.2e-16; tan(pi/2) is
+ * undefined, not 1.6e16). Returns the quarter-turn index or null.
+ */
+function quarterTurn(x: number): number | null {
+  if (!Number.isFinite(x) || Math.abs(x) > 1e9) return null;
+  const k = x / (Math.PI / 2);
+  const r = Math.round(k);
+  if (r === 0 && x !== 0) return null;
+  if (Math.abs(k - r) > 2 * Number.EPSILON * Math.abs(k)) return null;
+  return ((r % 4) + 4) % 4;
+}
+export function exactSin(x: number): number {
+  const q = quarterTurn(x);
+  return q === null ? Math.sin(x) : [0, 1, 0, -1][q];
+}
+export function exactCos(x: number): number {
+  const q = quarterTurn(x);
+  return q === null ? Math.cos(x) : [1, 0, -1, 0][q];
+}
+export function exactTan(x: number): number {
+  const q = quarterTurn(x);
+  if (q === null) return Math.tan(x);
+  if (q % 2 === 1) throw new Error("tan is undefined at π/2 (90°) and its odd multiples");
+  return 0;
+}
+
 export function complexPow(l: Complex, r: Complex): Complex {
   if (l.re === 0 && l.im === 0) {
     if (r.re > 0) return complex(0, 0);
@@ -254,7 +290,7 @@ export function complexPow(l: Complex, r: Complex): Complex {
   const re = r.re * lnMag - r.im * arg;
   const im = r.re * arg + r.im * lnMag;
   const mag = Math.exp(re);
-  return complex(mag * Math.cos(im), mag * Math.sin(im));
+  return complex(mag * exactCos(im), mag * exactSin(im));
 }
 
 function complexBinary(op: string, left: any, right: any): any {

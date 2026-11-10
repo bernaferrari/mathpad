@@ -3,7 +3,10 @@
 export let DYNAMIC_UNITS: Record<string, { factor: number; type: string; base: string }> = Object.create(null);
 export let DYNAMIC_CONSTANTS: Record<string, number> = Object.create(null);
 
+export let unitVocabularyVersion = 0;
+
 export function clearCaches() {
+  unitVocabularyVersion++;
   DYNAMIC_UNITS = Object.create(null);
   DYNAMIC_CONSTANTS = Object.create(null);
 }
@@ -14,6 +17,7 @@ export function registerUnit(
   type: string,
   base: string = "",
 ) {
+  unitVocabularyVersion++;
   DYNAMIC_UNITS[name.toLowerCase()] = { factor, type, base: base || name };
 }
 
@@ -75,6 +79,9 @@ export const UNIT_CONVERSIONS: Record<
   C: { factor: 1, type: "temperature", base: "C" },
   F: { factor: 1, type: "temperature", base: "F" },
   K: { factor: 1, type: "temperature", base: "K" },
+  deltaC: { factor: 1, type: "temperature difference", base: "deltaC" },
+  deltaF: { factor: 5 / 9, type: "temperature difference", base: "deltaC" },
+  deltaK: { factor: 1, type: "temperature difference", base: "deltaC" },
 };
 
 export const EXCHANGE_RATES: Record<string, number> = {
@@ -115,6 +122,7 @@ const UNIT_ALIASES: Record<string, string> = {
   radian: "rad", radians: "rad",
   knots: "knot", kt: "knot",
   kph: "km/hr", kmh: "km/hr",
+  deltac: "deltaC", deltaf: "deltaF", deltak: "deltaK",
   c: "C", celsius: "C",
   f: "F", fahrenheit: "F",
   k: "K", kelvin: "K",
@@ -150,7 +158,7 @@ export function resolveUnit(name: string): UnitInfo | null {
     const ia = resolveUnit(a.trim());
     const ib = resolveUnit(b.trim());
     if (!ia || !ib || ia.type.includes("/") || ib.type.includes("/")) return null;
-    if (ia.type === "temperature" || ib.type === "temperature") return null;
+    if (ia.type.startsWith("temperature") || ib.type.startsWith("temperature")) return null;
     return {
       factor: ia.factor / ib.factor,
       type: `${ia.type}/${ib.type}`,

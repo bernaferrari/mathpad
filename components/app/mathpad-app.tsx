@@ -55,6 +55,7 @@ export function MathPadApp() {
   const [snapshot, setSnapshot] = useState<NotebookSnapshot>(EMPTY_SNAPSHOT)
   const [panelTab, setPanelTab] = useState<PanelTab>("values")
   const [panelOpen, setPanelOpen] = useState(false)
+  const [graphFocus, setGraphFocus] = useState<{notebookId: string; name: string}>()
   const [navOpen, setNavOpen] = useState(false)
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [commandsOpen, setCommandsOpen] = useState(false)
@@ -338,6 +339,7 @@ export function MathPadApp() {
       variables={snapshot.variables}
       functions={snapshot.functions}
       notebookSource={delocalize(currentText())}
+      graphFocus={graphFocus?.notebookId === active?.id ? graphFocus : undefined}
       onInsert={insert}
       onBackup={() => void backupApi.backup()}
     />
@@ -455,7 +457,10 @@ export function MathPadApp() {
                     onChange={library.saveText}
                     onEvaluate={setSnapshot}
                     onReady={() => setEditorReadyId(active.id)}
-                    onOpenGraph={() => openPanel("graph")}
+                    onOpenGraph={name => {
+                      setGraphFocus({notebookId: active.id, name})
+                      openPanel("graph")
+                    }}
                   />
                 </>
               ) : library.saveError ? (

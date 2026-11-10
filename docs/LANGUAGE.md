@@ -47,6 +47,11 @@ Saved notebooks, new share links, and backups retain their number grammar.
 Opening them with another number style converts the syntax while preserving
 values. Switching the number style also converts the open notebook.
 
+Subtracting two temperatures in the same scale gives a difference. For example,
+`(30 C - 20 C) in F` gives `18 Δ°F`. A difference uses the scale factor without
+the offset for absolute temperatures. Use `deltaC`, `deltaF`, or `deltaK` to
+enter a difference directly.
+
 ## Percent
 
 `20% of 150`, `150 + 10%` (= 165), `price * (1 - 25%)`.
@@ -73,6 +78,8 @@ Adding different kinds of unit (`5 km + 3 kg`) is an error.
 Math: `sqrt cbrt nthroot abs round floor ceil exp ln log sin cos tan asin acos atan`
 (radians; `sin(30 deg)` for degrees). Lists: `[1, 2, 3]`, `sum mean median mode
 stdev variance min max len sort`. Calculus: `deriv(f, x)`, `integrate(f, a, b)`.
+If several values tie for most frequent, `mode` returns all of them in order.
+
 Algebra: `solve("2x + 3 = 11")`, `solve("x^2 - 9 = 0")` (both roots).
 Dates: `today + 3 days`.
 
@@ -242,7 +249,10 @@ minor-unit digits (`62.50 USD`, or `62,50 USD` in comma mode). Bare numbers rema
 ordinary numbers. Use underscores for grouped input (`sqrt(1_000)`); commas in
 point mode separate arguments. Extra arguments are rejected.
 
-Paper-style calls such as `sin 2x` mean `sin(2*x)`. Comparisons chain pairwise:
+Paper-style calls keep implicit products and powers in their argument. For
+example, `sin 2x` means `sin(2*x)` and `sin x^2` means `sin(x^2)`.
+An explicit operator or a following paper-style function ends the argument, so
+`sin x * cos x` means `sin(x) * cos(x)`. Comparisons chain pairwise:
 `3 > 2 > 1` is true. Two percentages add as fractions (`10% + 10% = 0.2`), while
 `150 + 10%` increases 150 by ten percent. Matrix powers use matrix multiplication;
 negative whole-number powers use the inverse. Unit names act as units after a
@@ -250,8 +260,11 @@ value (`5 m`); an undefined `m` in `m * 9.81` is reported as undefined.
 
 Solving defaults to `x` when it appears, including when `x` already has a value;
 other defined names remain coefficients. Use an explicit target to disambiguate.
-Linear and quadratic coefficients are derived from syntax. A numeric search that
-finds no root reports its search limit rather than claiming no solution exists.
+Linear and quadratic coefficients come from the expression. Decimal literals
+are checked exactly when rounding could change whether a quadratic has a
+repeated root. Other equations use a bounded numerical search. Its answers
+carry a notice because the search can miss roots. If it finds none, it reports
+that limit.
 Derivatives are numerical and must agree across several step sizes and from both
 sides; corners and unstable estimates report an error.
 

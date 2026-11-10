@@ -28,7 +28,7 @@ export type { LineOutcome, NotebookSnapshot }
 interface MathOptions {
   onEvaluate: (snapshot: NotebookSnapshot) => void
   /** Clicking a function's mini graph opens the full graph. */
-  onOpenGraph: () => void
+  onOpenGraph: (name: string) => void
 }
 
 export interface EvaluatedSnapshot extends NotebookSnapshot { text: string; decimal: DecimalMark }
@@ -199,7 +199,7 @@ function build(
       const spark = evaluation?.sparklines[pos]
       if (spark) {
         decorations.push(
-          Decoration.widget(end, () => sparkEl(fn.name, spark, options.onOpenGraph), {
+          Decoration.widget(end, () => sparkEl(fn.name, spark, () => options.onOpenGraph(fn.name)), {
             side: 1,
             key: `s:${spark.path}`,
             ignoreSelection: true,

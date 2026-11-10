@@ -26,9 +26,10 @@ interface Props {
   onInsert: (code: string) => void
   onBackup: () => void
   notebookSource?: string
+  graphFocus?: {name: string}
 }
 
-export function SidePanel({ tab, onTabChange, onClose, variables, functions, onInsert, onBackup, notebookSource }: Props) {
+export function SidePanel({ tab, onTabChange, onClose, variables, functions, onInsert, onBackup, notebookSource, graphFocus }: Props) {
   return (
     <Tabs value={tab} onValueChange={(v) => onTabChange(v as PanelTab)} className="flex h-full flex-col gap-0 bg-card">
       <div className="flex items-center gap-2 border-b px-3 py-2">
@@ -49,7 +50,7 @@ export function SidePanel({ tab, onTabChange, onClose, variables, functions, onI
           <Values variables={variables} functions={functions} />
         </TabsContent>
         <TabsContent value="graph">
-          <FunctionGraph functions={functions} variables={variables} source={notebookSource} />
+          <FunctionGraph functions={functions} variables={variables} source={notebookSource} focus={graphFocus} />
         </TabsContent>
         <TabsContent value="cheatsheet">
           <ExampleBrowser onInsert={onInsert} onGraph={() => onTabChange("graph")} onBackup={onBackup} variables={variables} functions={functions} />

@@ -46,15 +46,17 @@ export function FunctionGraph({
   functions,
   variables,
   source,
+  focus,
 }: {
   functions: Record<string, CustomFunctionDefinition>
   variables: Record<string, unknown>
   source?: string
+  focus?: {name: string}
 }) {
   const [center, setCenter] = useState(0)
   const [halfSpan, setHalfSpan] = useState(10)
   const [hoverX, setHoverX] = useState<number | null>(null)
-  const [chosen, setChosen] = useState<string[] | null>(null)
+  const [chosen, setChosen] = useState<{focus: typeof focus; names: string[]}>()
   const drag = useRef<{ x: number; center: number } | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
 
@@ -73,8 +75,11 @@ export function FunctionGraph({
   const xMin = center - halfSpan
   const xMax = center + halfSpan
   const available = Object.values(functions).filter((f) => f.params.length === 1)
-  const names = chosen?.length === Math.min(4, available.length) && chosen.every(name => available.some(f => f.name === name))
-    ? chosen : available.slice(0, 4).map(f => f.name)
+  const focused = available.find(fn => fn.name === focus?.name)
+  const defaults = focused ? [focused, ...available.filter(fn => fn !== focused)] : available
+  const names = chosen && chosen.focus === focus && chosen.names.length === Math.min(4, available.length) &&
+    chosen.names.every(name => available.some(fn => fn.name === name))
+    ? chosen.names : defaults.slice(0, 4).map(fn => fn.name)
   const selectedKey = JSON.stringify(names)
   const plottable = names.flatMap(name => available.find(f => f.name === name) ?? [])
 
@@ -244,7 +249,7 @@ export function FunctionGraph({
           {names.map((name, index) => <label key={index} className="text-xs text-muted-foreground">
             Function {index + 1}
             <select aria-label={`Function ${index + 1}`} value={name} className="block min-h-11 w-full rounded border bg-background px-2 text-sm text-foreground"
-              onChange={event => {const next = [...names]; next[index] = event.target.value; setChosen(next)}}>
+              onChange={event => {const next = [...names]; next[index] = event.target.value; setChosen({focus, names: next})}}>
               {available.map(fn => <option key={fn.name} value={fn.name} disabled={fn.name !== name && names.includes(fn.name)}>{fn.name}</option>)}
             </select>
           </label>)}

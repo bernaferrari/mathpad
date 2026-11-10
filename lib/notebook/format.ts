@@ -20,13 +20,20 @@ export function cleanNumber(n: number): number {
 }
 
 /** 5600 → "5,600", 1.5e20 → "1.5 × 10²⁰", Infinity → "∞". */
-export function formatNumber(n: number): string {
+export function formatNumber(n: number, useGrouping = true): string {
   if (Number.isNaN(n)) return "undefined"
   if (n === Infinity) return "∞"
   if (n === -Infinity) return "−∞"
   const v = cleanNumber(n)
   const abs = Math.abs(v)
-  if (Number.isSafeInteger(v)) return formatDecimal(v, 0)
+  const distinguishInteger = (rounded: number) => {
+    if (Number.isInteger(n) || !Number.isInteger(rounded)) return null
+    for (let digits = 5; digits <= 17; digits++) {
+      if (!Number.isInteger(Number(n.toPrecision(digits)))) return formatSignificant(n, digits, useGrouping)
+    }
+    return null
+  }
+  if (Number.isSafeInteger(v)) return distinguishInteger(v) ?? formatDecimal(v, 0, 0, useGrouping)
   if (abs !== 0 && (abs >= 1e15 || abs < 1e-6)) {
     const [mantissa, exp] = v.toExponential(6).split("e")
     const m = formatDecimal(Number(mantissa))
@@ -36,11 +43,11 @@ export function formatNumber(n: number): string {
   // Students read answers, not floats: 4 decimals for everyday sizes,
   // 4 significant digits for small values (0.0001234).
   const shown = abs >= 0.01 ? Number(v.toFixed(4)) : Number(v.toPrecision(4))
-  return formatDecimal(shown)
+  return distinguishInteger(shown) ?? formatDecimal(shown, 10, 0, useGrouping)
 }
 
 /** Extra precision is used only when ordinary formatting merges distinct list values. */
-function formatSignificant(n: number, precision: number): string {
+function formatSignificant(n: number, precision: number, useGrouping = true): string {
   const abs = Math.abs(n)
   const decimals = Math.max(0, precision - 1 - Math.floor(Math.log10(abs || 1)))
   if (abs !== 0 && (abs >= 1e15 || abs < 1e-6 || decimals > 20)) {
@@ -48,7 +55,7 @@ function formatSignificant(n: number, precision: number): string {
     const shownExponent = String(Number(exponent)).replace(/./g, c => SUPERSCRIPT[c] ?? c)
     return `${formatDecimal(Number(mantissa), precision - 1)} × 10${shownExponent}`
   }
-  return formatDecimal(n, decimals)
+  return formatDecimal(n, decimals, 0, useGrouping)
 }
 
 function distinguishNumbers(values: unknown[], displayed: string[], tick: () => void = () => {}): void {
@@ -77,6 +84,7 @@ function distinguishNumbers(values: unknown[], displayed: string[], tick: () => 
 
 const UNIT_LABELS: Record<string, string> = {
   usd: "USD", eur: "EUR", gbp: "GBP", jpy: "JPY", brl: "BRL",
+  deltaC: "Δ°C", deltaF: "Δ°F", deltaK: "ΔK",
   c: "°C", f: "°F", C: "°C", F: "°F", celsius: "°C", fahrenheit: "°F",
 }
 
@@ -85,12 +93,12 @@ export function formatUnit(unit: string | undefined): string {
   return Object.hasOwn(UNIT_LABELS, unit) ? UNIT_LABELS[unit] : Object.hasOwn(UNIT_LABELS, unit.toLowerCase()) ? UNIT_LABELS[unit.toLowerCase()] : unit
 }
 
-function formatAmount(value: number, unit?: string): string {
+export function formatAmount(value: number, unit?: string, useGrouping = true): string {
   if (unit && /^(usd|eur|gbp|brl|jpy)$/i.test(unit)) {
     const digits = unit.toLowerCase() === "jpy" ? 0 : 2
-    return formatDecimal(value, digits, digits)
+    return formatDecimal(value, digits, digits, useGrouping)
   }
-  return formatNumber(value)
+  return formatNumber(value, useGrouping)
 }
 
 function isObj(v: unknown): v is Record<string, any> {
@@ -205,7 +213,7 @@ export function isComparison(expr: string): boolean {
 }
 
 /** The same answer text is used for on-screen results and exported notebooks. */
-export function formatAnswer(expression: string, result: EvaluationResult, options: {complete?: boolean; deadline?: number} = {}): string {
+function formatAnswerValue(expression: string, result: EvaluationResult, options: {complete?: boolean; deadline?: number} = {}): string {
   const asked = expression.replace(/^\s*[a-zA-Z_]\w*\s*=(?!=)/, "")
   if (isComparison(asked) && (result.value === 0 || result.value === 1 || typeof result.value === "boolean"))
     return result.value ? "true" : "false"
@@ -213,6 +221,11 @@ export function formatAnswer(expression: string, result: EvaluationResult, optio
   if (result.type === "dataframe") return `${formatResult(result)} (table contents omitted)`
   if (result.type === "plot") return "graph (visualization omitted)"
   return renderValue(result.value, result.unit, {items: 0, characters: 0, work: 0, deadline: options.deadline ?? performance.now() + 1000}, 0)
+}
+
+export function formatAnswer(expression: string, result: EvaluationResult, options: {complete?: boolean; deadline?: number} = {}): string {
+  const value = formatAnswerValue(expression, result, options)
+  return result.notice ? `${value} · ${result.notice}` : value
 }
 
 export interface FriendlyError {

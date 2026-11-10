@@ -6,6 +6,7 @@ export interface AlgebraResult {result: string; steps: Step[]}
 export interface EvaluationResult {
   value: any;
   steps?: Step[];
+  notice?: string;
   unit?: string;
   type:
     | "number"
@@ -41,6 +42,7 @@ export interface Quantity {
 
 export interface ExecutionContext {
   variables: any;
+  diagnostics?: {numericalRoots?: boolean};
   budget?: ExecutionBudget;
   customFunctions?: any;
   evaluateAst: (node: AstNode, ctx: ExecutionContext, item?: any) => any;

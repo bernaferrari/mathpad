@@ -1,3 +1,5 @@
+import {childBindings, readBinding} from "./bindings"
+import {exactQuadraticDiscriminant} from "./polynomial"
 import { tokenize, type AstNode } from "./parser"
 import { polynomialCoefficients, linearCoefficients } from "./polynomial"
 import { ExecutionBudget, ExecutionLimitError } from "./limits"
@@ -10,8 +12,9 @@ interface SolverRuntime {
   evalBinary: (operator: string, left: any, right: any) => any
   isQuantity: (value: any) => value is Quantity
   complex: (re: number, im: number) => Complex
-  toNum: (value: any, where: string) => number
+  isComplex: (value: unknown) => value is Complex
   knownIdentifier: (name: string) => boolean
+  unitIdentifier: (name: string) => boolean
 }
 
 // --- Equation solving --------------------------------------------------------
@@ -47,7 +50,7 @@ export function findEquationSign(s: string): number {
 }
 
 
-export function createSolver({parseExpression, evaluateAst, evalBinary, isQuantity, complex, toNum, knownIdentifier}: SolverRuntime) {
+export function createSolver({parseExpression, evaluateAst, evalBinary, isQuantity, isComplex, complex, knownIdentifier, unitIdentifier}: SolverRuntime) {
 function unknownsIn(src: string, vars: any, funcs: any): string[] {
   const tokens = tokenize(src);
   const out = new Set<string>();
@@ -55,7 +58,7 @@ function unknownsIn(src: string, vars: any, funcs: any): string[] {
     if (t.type !== "identifier") return;
     const v = t.value!;
     if (tokens[k + 1]?.type === "lparen") return; // function call
-    if (vars && Object.hasOwn(vars, v) && vars[v] !== undefined) return;
+    if (readBinding(vars, v) !== undefined) return;
     if (knownIdentifier(v) || funcs?.[v.toLowerCase()]) return;
     out.add(v);
   });
@@ -88,7 +91,7 @@ function solveForRoots(
   explicitTarget?: string,
   guess?: number,
   budget = new ExecutionBudget(),
-): { roots: (number | Complex)[]; name: string } {
+): { roots: (number | Complex)[]; name: string; numerical?: true } {
   const pos = findEquationSign(eq);
   if (pos < 0) throw new Error(`"${eq}" isn't an equation — it needs exactly one "="`);
   const lhsSrc = eq.slice(0, pos), rhsSrc = eq.slice(pos + 1);
@@ -97,8 +100,16 @@ function solveForRoots(
   let target = explicitTarget;
   if (!target) {
     const allNames = [...new Set([...unknownsIn(lhsSrc, {}, funcs), ...unknownsIn(rhsSrc, {}, funcs)])];
-    const unknowns = allNames.includes("x") ? ["x"] : allNames.filter((n) => vars[n] === undefined);
+    const unknowns = allNames.includes("x") ? ["x"] : allNames.filter((n) => readBinding(vars, n) === undefined);
     if (!unknowns.length && allNames.length === 1) unknowns.push(allNames[0]);
+    if (!unknowns.length) {
+      // Compact coefficient notation can name a variable that is also a unit.
+      const tokens = tokenize(eq);
+      const compactNames = new Set(tokens.flatMap((token, i) => token.type === "identifier" &&
+        !token.spaced && tokens[i - 1]?.type === "number" && unitIdentifier(token.value!) &&
+        readBinding(vars, token.value!) === undefined ? [token.value!] : []));
+      if (compactNames.size === 1) unknowns.push(...compactNames);
+    }
     if (unknowns.length === 0) throw new Error("The equation has no unknown to solve for");
     if (unknowns.length > 1)
       throw new Error(`Can only solve for one unknown (found ${unknowns.join(", ")})`);
@@ -106,7 +117,7 @@ function solveForRoots(
   }
   const lhs = parseExpression(lhsSrc), rhs = parseExpression(rhsSrc);
   const baseCtx: ExecutionContext = {
-    variables: vars,
+    variables: vars ?? Object.create(null),
     customFunctions: funcs,
     budget,
     evaluateAst,
@@ -115,9 +126,16 @@ function solveForRoots(
     depth: 0,
   };
   const f = (x: number): number => {
-    const ctx = { ...baseCtx, variables: { ...vars, [target!]: x }, opsCount: 0 };
+    const ctx = { ...baseCtx, variables: childBindings(baseCtx.variables, [target!], [x]), opsCount: 0 };
     const l = evaluateAst(lhs, ctx), r = evaluateAst(rhs, ctx);
-    const d = evalBinary("-", l, r);
+    if (isComplex(l) || isComplex(r)) {
+      if (isComplex(l) && l.im !== 0 || isComplex(r) && r.im !== 0) return NaN;
+    }
+    const realLeft = isComplex(l) ? l.re : l;
+    const realRight = isComplex(r) ? r.re : r;
+    if (![realLeft, realRight].every(value => typeof value === "number" || isQuantity(value)))
+      throw new Error("solve works with plain numbers");
+    const d = evalBinary("-", realLeft, realRight);
     if (isQuantity(d)) return d.val;
     if (typeof d !== "number") throw new Error("solve works with plain numbers");
     return d;
@@ -148,7 +166,8 @@ function solveForRoots(
     }
   }
   if (lhs.type === "call" && lhs.args.length === 1 && rightConstant !== null &&
-      lhs.args[0].type === "identifier" && lhs.args[0].name === name) {
+      lhs.args[0].type === "identifier" && lhs.args[0].name === name &&
+      !funcs?.[lhs.name.toLowerCase()] && !funcs?.[lhs.name] && readBinding(vars, lhs.name) === undefined) {
     const functionName = lhs.name.toLowerCase();
     if ((functionName === "asin" && Math.abs(rightConstant) > Math.PI/2) ||
         (functionName === "acos" && (rightConstant < 0 || rightConstant > Math.PI)) ||
@@ -200,7 +219,10 @@ function solveForRoots(
     const scaled = coefficients.map((v) => v / coefficientScale);
     if (scaled.some((value, i) => value === 0 && coefficients[i] !== 0)) throw new Error("The coefficient scales exceed numeric precision — rescale the equation");
     const [c = 0, b = 0, a = 0] = scaled;
-    const disc = b * b - 4 * a * c;
+    const approximateDisc = b * b - 4 * a * c;
+    const disc = Math.abs(approximateDisc) <= 8 * Number.EPSILON * (b * b + Math.abs(4 * a * c))
+      ? exactQuadraticDiscriminant(lhs, rhs, name, coefficientScale) ?? approximateDisc
+      : approximateDisc;
     if (disc === 0)
       return { roots: [cleanRoot(-b / (2 * a))], name };
     if (disc < 0) {
@@ -209,22 +231,35 @@ function solveForRoots(
     }
     const sq = Math.sqrt(disc);
     const qv = -(b + (b >= 0 ? sq : -sq)) / 2;
-    const roots = [qv / a, c / qv].map(cleanRoot).sort((x, y) => x - y);
+    const rawRoots = [qv / a, c / qv].sort((x, y) => x - y);
+    if (rawRoots[0] === rawRoots[1]) throw new Error("The roots are too close to distinguish at this precision");
+    const rounded = rawRoots.map(cleanRoot);
+    const roots = rounded[0] === rounded[1] ? rawRoots : rounded;
     if (guess !== undefined) {
-      roots.sort((x, y) => Math.abs(x - guess) - Math.abs(y - guess));
-      return { roots: [roots[0]], name };
+      const nearest = Math.abs(rawRoots[0] - guess) <= Math.abs(rawRoots[1] - guess) ? 0 : 1;
+      return { roots: [roots[nearest]], name };
     }
     return { roots, name };
   }
 
   // 2) Numeric root finding
-  const isRoot = (x: number) => {
-    const y = safe(x);
-    const scope = {...baseCtx, variables: {...vars, [name]: x}};
-    try {
-      const l = toNum(evaluateAst(lhs, scope), "solve"), r = toNum(evaluateAst(rhs, scope), "solve");
-      return Number.isFinite(y) && Math.abs(y) <= 1e-10 * Math.max(Number.MIN_VALUE, Math.abs(l), Math.abs(r));
-    } catch (error) { if (error instanceof ExecutionLimitError) throw error; return false; }
+  const isRoot = (x: number, y = safe(x)) => {
+    if (!Number.isFinite(y)) return false;
+    // Near a continuous zero the neighboring residuals shrink as the probe
+    // closes in. A jump or pole does not pass this check.
+    const span = 1e-5 * Math.max(1, Math.abs(x));
+    const innerLeft = safe(x - span / 16), innerRight = safe(x + span / 16);
+    if (y === 0) {
+      // An isolated zero has a nonzero sample on each side within the domain.
+      // Underflow can turn an entire interval into zeros, even for exp(x).
+      return innerLeft !== 0 && innerRight !== 0 &&
+        (Number.isFinite(innerLeft) || Number.isFinite(innerRight));
+    }
+    if (!Number.isFinite(innerLeft) || !Number.isFinite(innerRight) ||
+        Math.sign(innerLeft) === Math.sign(innerRight)) return false;
+    const outer = Math.max(Math.abs(safe(x - span)), Math.abs(safe(x + span)));
+    const inner = Math.max(Math.abs(innerLeft), Math.abs(innerRight));
+    return Number.isFinite(outer) && outer > 0 && inner < outer / 2 && Math.abs(y) <= outer * 1e-4;
   };
   const bisect = (lo: number, hi: number, flo: number): number | null => {
     for (let k = 0; k < 200; k++) {
@@ -243,7 +278,7 @@ function solveForRoots(
     const r = (lo + hi) / 2;
     // reject sign changes across poles (e.g. 1/x, tan)
     const fr = safe(r);
-    if (!Number.isFinite(fr) || !isRoot(r)) return null;
+    if (!isRoot(r, fr)) return null;
     return r;
   };
 
@@ -260,12 +295,13 @@ function solveForRoots(
       x1 = x2;
       if (Math.abs(x1 - x0) <= 1e-14 * Math.max(1, Math.abs(x1))) break;
     }
-    if (Number.isFinite(x1) && isRoot(x1)) return { roots: [cleanRoot(x1)], name };
+    if (Number.isFinite(x1) && isRoot(x1)) return { roots: [cleanRoot(x1)], name, numerical: true };
   }
 
   const grid = new Set<number>();
   for (let k = -2000; k <= 2000; k++) grid.add(k / 100); // -20..20
   for (let k = -1000; k <= 1000; k++) grid.add(k); // -1000..1000
+  for (let k = 11; k < 100; k++) { grid.add(k * 100); grid.add(-k * 100); }
   for (const p of [1e4, 1e5, 1e6, 1e7]) {
     grid.add(p);
     grid.add(-p);
@@ -275,15 +311,48 @@ function solveForRoots(
   const addRoot = (r: number) => {
     if (!found.some((x) => Math.abs(x - r) <= 1e-7 * Math.max(1, Math.abs(r)))) found.push(r);
   };
-  let prevX = xs[0], prevY = safe(prevX);
-  if (prevY === 0) addRoot(prevX);
+  // Search a bounded number of valleys/peaks for pairs of roots or tangencies
+  // that fall between the grid points.
+  let refinements = 0;
+  const refineExtremum = (lo: number, hi: number, left: number, center: number, right: number) => {
+    if (refinements >= 48 || ![left, center, right].every(Number.isFinite)) return;
+    const sign = Math.sign(left);
+    if (!sign || sign !== Math.sign(right) || sign * center >= Math.min(Math.abs(left), Math.abs(right))) return;
+    refinements++;
+    let a = lo, b = hi;
+    for (let i = 0; i < 96; i++) {
+      const p = a + (b - a) / 3, q = b - (b - a) / 3;
+      if (p === a || q === b || p >= q) break;
+      const fp = safe(p), fq = safe(q);
+      if (!Number.isFinite(fp) || !Number.isFinite(fq)) return;
+      if (fp === 0 && isRoot(p, fp)) { addRoot(p); return; }
+      if (fq === 0 && isRoot(q, fq)) { addRoot(q); return; }
+      if (sign * fp <= sign * fq) b = q;
+      else a = p;
+    }
+    const candidate = (a + b) / 2;
+    const y = safe(candidate);
+    if (!Number.isFinite(y) || Math.abs(y) > Math.abs(center) && sign * y > 0) return;
+    if (Math.sign(y) === -sign) {
+      const first = bisect(lo, candidate, left), second = bisect(candidate, hi, y);
+      if (first !== null) addRoot(first);
+      if (second !== null) addRoot(second);
+    } else if (y === 0 && isRoot(candidate, y)) addRoot(candidate);
+  };
+  let prevX = xs[0], prevY = safe(prevX), earlierY = NaN;
+  if (prevY === 0 && isRoot(prevX, prevY)) addRoot(prevX);
   for (let k = 1; k < xs.length; k++) {
     const x = xs[k], y = safe(x);
-    if (y === 0) addRoot(x);
+    if (y === 0) {
+      if (isRoot(x, y)) addRoot(x);
+    }
     else if (Number.isFinite(y) && Number.isFinite(prevY) && prevY !== 0 && Math.sign(y) !== Math.sign(prevY)) {
       const r = bisect(prevX, x, prevY);
       if (r !== null) addRoot(r);
     }
+    if (k >= 2 && prevY !== 0 && Math.sign(prevY) === Math.sign(y))
+      refineExtremum(xs[k - 2], x, earlierY, prevY, y);
+    earlierY = prevY;
     prevX = x;
     prevY = y;
     if (found.length > 20) break;
@@ -298,7 +367,7 @@ function solveForRoots(
     roots.sort((p, q2) => Math.abs(p - guess) - Math.abs(q2 - guess));
     roots = [roots[0]];
   }
-  return { roots, name };
+  return { roots, name, numerical: true };
 }
 
 /** 2×2 linear system, any two unknowns. Returns "x = 5, y = 0". */
@@ -327,8 +396,9 @@ function solveLinearSystem(eqs: string[], ctx: any): string {
     return {c: -coefficients[0] / scale, a: coefficients[1] / scale, b: coefficients[2] / scale};
   });
   const [e1, e2] = coeffs;
-  const D = e1.a * e2.b - e2.a * e1.b;
-  if (D === 0) throw new Error("The system has no unique solution");
+  const forward = e1.a * e2.b, backward = e2.a * e1.b;
+  const D = forward - backward;
+  if (Math.abs(D) <= 4 * Number.EPSILON * (Math.abs(forward) + Math.abs(backward))) throw new Error("The system has no unique solution");
   const x = cleanRoot((e1.c * e2.b - e2.c * e1.b) / D);
   const y = cleanRoot((e1.a * e2.c - e2.a * e1.c) / D);
   checkFinite([x, y]);

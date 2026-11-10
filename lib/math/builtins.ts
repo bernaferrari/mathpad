@@ -2,14 +2,13 @@ import type { AstNode } from "./parser";
 import type { ExecutionContext } from "./types";
 import { matrixDimensions } from "./limits";
 import { assertFiniteValue, flattenValues } from "./values";
-import { complexPow, isComplex, complex, isQuantity, quantity, describe, toNum, evalBinary, strictNumericCompare, requireMatrix, requireSquare } from "./operations";
+import { exactCos, exactSin, exactTan, complexPow, isComplex, complex, isQuantity, quantity, describe, toNum, evalBinary, strictNumericCompare, requireMatrix, requireSquare } from "./operations";
 import { derivative, integral } from "./calculus";
 import { compensatedSum, scaledNumbers, median, standardDeviation, correlation, linearRegression } from "./statistics";
 import { LinearSimplifier } from "./simplify";
 import { LinearAlgebra } from "../matrix";
 import { DataFrame } from "../dataframe";
 import * as Papa from "papaparse";
-import * as ss from "simple-statistics";
 
 interface BuiltinRuntime {
   evaluateAst: (node: AstNode, context: ExecutionContext, item?: unknown) => any;
@@ -110,33 +109,6 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     return sign * shift(rounded, -digits);
   }
 
-  /**
-   * Exact trig at multiples of π/2 (sin(pi) = 0, not 1.2e-16; tan(pi/2) is
-   * undefined, not 1.6e16). Returns the quarter-turn index or null.
-   */
-  function quarterTurn(x: number): number | null {
-    if (!Number.isFinite(x) || Math.abs(x) > 1e9) return null;
-    const k = x / (Math.PI / 2);
-    const r = Math.round(k);
-    if (r === 0 && x !== 0) return null;
-    if (Math.abs(k - r) > 2 * Number.EPSILON * Math.abs(k)) return null;
-    return ((r % 4) + 4) % 4;
-  }
-  function exactSin(x: number): number {
-    const q = quarterTurn(x);
-    return q === null ? Math.sin(x) : [0, 1, 0, -1][q];
-  }
-  function exactCos(x: number): number {
-    const q = quarterTurn(x);
-    return q === null ? Math.cos(x) : [1, 0, -1, 0][q];
-  }
-  function exactTan(x: number): number {
-    const q = quarterTurn(x);
-    if (q === null) return Math.tan(x);
-    if (q % 2 === 1) throw new Error("tan is undefined at π/2 (90°) and its odd multiples");
-    return 0;
-  }
-
   function makeMatrix(args: any[], fill: number): number[][] {
     const rows = toNum(args[0], "Matrix rows");
     const cols = toNum(args[1] ?? args[0], "Matrix columns");
@@ -224,7 +196,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     exp: (a) => {
       if (isComplex(a[0])) {
         const mag = Math.exp(a[0].re);
-        return complex(mag * Math.cos(a[0].im), mag * Math.sin(a[0].im));
+        return complex(mag * exactCos(a[0].im), mag * exactSin(a[0].im));
       }
       return Math.exp(toNum(a[0], "exp"));
     },
@@ -370,11 +342,24 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       Array.isArray(a[0]) ? a[0].filter((it) => evaluateAst(a[1], ctx, it)) : [],
     pluck: (a: any[]) =>
       Array.isArray(a[0]) ? a[0].map((it: any) => it[a[1]]) : [],
-    sort: (a: any[]) =>
-      [...(Array.isArray(a[0]) ? a[0] : [])].sort((x: any, y: any) => {
-        const left = a[1] ? x[a[1]] : x, right = a[1] ? y[a[1]] : y;
-        return left > right ? 1 : left < right ? -1 : 0;
-      }),
+    sort: (a: any[]) => {
+      if (!Array.isArray(a[0])) throw new Error("sort needs a list");
+      const keyed = a[0].map((item: unknown) => ({
+        item,
+        key: a[1] === undefined ? item : item !== null && typeof item === "object" && Object.hasOwn(item, a[1])
+          ? (item as Record<string, unknown>)[a[1]] : undefined,
+      }));
+      const keys = keyed.map(({key}) => key);
+      const text = keys.every(key => typeof key === "string");
+      const numbers = keys.every(key => typeof key === "number");
+      const quantities = keys.every(isQuantity);
+      if (!text && !numbers && !quantities) throw new Error("sort needs all numbers, all text, or quantities with compatible units");
+      return keyed.sort((a, b) => {
+        if (typeof a.key === "string" && typeof b.key === "string")
+          return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+        return strictNumericCompare("<", a.key, b.key) ? -1 : strictNumericCompare(">", a.key, b.key) ? 1 : 0;
+      }).map(({item}) => item);
+    },
     // deriv / integrate are evaluated lazily in evaluateAst (they accept
     // expressions in x); these entries serve pipes and pre-evaluated args.
     deriv: (a: any[], ctx: any) =>
@@ -471,7 +456,17 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       return correlation(x, y);
     },
     correl: (a: any[]) => FUNCTIONS.corr(a),
-    mode: (a: any[]) => ss.mode(numberList(a, "mode")),
+    mode: (a: any[]) => {
+      const counts = new Map<number, number>();
+      let highest = 0;
+      for (const value of numberList(a, "mode")) {
+        const count = (counts.get(value) ?? 0) + 1;
+        counts.set(value, count);
+        highest = Math.max(highest, count);
+      }
+      const modes = [...counts].filter(([, count]) => count === highest).map(([value]) => value).sort((x, y) => x - y);
+      return modes.length === 1 ? modes[0] : modes;
+    },
     solve: runtime.solve,
     simplify: (a: any[]) => {
       const expr = String(a[0]);

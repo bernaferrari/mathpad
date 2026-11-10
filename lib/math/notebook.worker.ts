@@ -56,10 +56,15 @@ self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest>) => {
     const selected = request.functionNames
       ? request.functionNames.slice(0, 4).flatMap(name => candidates.find(fn => fn.name === name) ?? [])
       : candidates.slice(0, 4)
+    const intervals = Number.isFinite(request.samples) ? Math.max(1, Math.min(500, Math.floor(request.samples))) : 1
+    const span = request.max - request.min
     const points = selected.map(fn => {
       const ys: (number | null)[] = []
-      for (let i = 0; i <= Math.min(request.samples, 500); i++) {
-        const x = request.min + (request.max - request.min) * i / request.samples
+      for (let i = 0; i <= intervals; i++) {
+        const fraction = i / intervals
+        const x = i === intervals ? request.max : Number.isFinite(span)
+          ? request.min + span * fraction
+          : request.min * (1 - fraction) + request.max * fraction
         const r = evaluateExpression(`${fn.name}(${x})`, variables, false, functions, budget)
         ys.push(typeof r.value === "number" && Number.isFinite(r.value) ? r.value : null)
         if (budget.operations > budget.maxOperations || Date.now() - budget.started > budget.maxTimeMs) break

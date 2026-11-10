@@ -238,11 +238,13 @@ export class MathEngine {
     // Same grammar for assignment detection and answer display; == is a comparison.
     const target = expression.match(/^([a-zA-Z_]\w*)\s*(?:[=:](?![=>])|\+=|-=|\*=|\/=)/)?.[1]
     let failure: string | null = null
+    let notice: string | undefined
     if (target) {
       try {
         const assignment = parseVariableAssignment(expression, this.variables, this.functions, this.budget)
         if (!assignment) throw new Error("The assignment needs a value after the operator")
         if (assignment.result.type === "error") throw new Error(String(assignment.result.value))
+        notice = assignment.result.notice
         this.variables[target] = applyAssignmentOperator(this.variables[target], assignment.value, assignment.operator)
       } catch (error) {
         if (error instanceof ExecutionLimitError) this.budget.exhausted = true
@@ -259,7 +261,8 @@ export class MathEngine {
     const change: VariableChange | undefined = target ? [target, this.variables[target]] : undefined
     if (arrowIndex < 0) return change
     try {
-      this.results.set(pos, evaluateExpression(target ?? expression, this.variables, this.options.showSteps, this.functions, this.budget))
+      const result = evaluateExpression(target ?? expression, this.variables, this.options.showSteps, this.functions, this.budget)
+      this.results.set(pos, notice ? {...result, notice} : result)
     } catch (error) {
       if (error instanceof ExecutionLimitError) this.budget.exhausted = true
       this.errors.set(pos, humanError(error))

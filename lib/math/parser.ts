@@ -29,7 +29,7 @@ interface Token {
   spaced?: boolean;
 }
 export type AstNode =
-  | { type: "number"; value: number }
+  | { type: "number"; value: number; literal?: string }
   | { type: "string"; value: string }
   | { type: "identifier"; name: string; /** written right after a value: prefer unit meaning */ unit?: boolean }
   | { type: "binary"; op: string; left: AstNode; right: AstNode }
@@ -133,7 +133,7 @@ export function tokenize(input: string): Token[] {
       }
       const num = parseFloat(v);
       if (!Number.isFinite(num)) throw new Error(`The number ${v} is too large (overflow)`);
-      push({ type: "number", num });
+      push({ type: "number", num, value: v });
       continue;
     }
     if (ch === ".") {
@@ -247,6 +247,16 @@ function describeToken(t: Token): string {
   return `"${t.value}"`;
 }
 
+/** Length of a conversion suffix starting at the given token. */
+export function conversionTokenCount(tokens: readonly Token[], index: number): number {
+  const keyword = tokens[index], unit = tokens[index + 1], slash = tokens[index + 2];
+  const endsExpression = (token: Token | undefined) => !token || TERMINATORS.has(token.type) ||
+    token.type === "operator" && token.value === "=>";
+  if (keyword?.type !== "identifier" || !CONVERSION_WORDS.has(keyword.value!.toLowerCase()) || unit?.type !== "identifier") return 0;
+  if (endsExpression(slash)) return 2;
+  return slash?.type === "operator" && slash.value === "/" && tokens[index + 3]?.type === "identifier" && endsExpression(tokens[index + 4]) ? 4 : 0;
+}
+
 export function parseExpression(input: string, expressionUnit: (name: string, afterNumber: boolean) => string | null): AstNode {
   const tokens = tokenize(input);
   let idx = 0;
@@ -260,24 +270,7 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
     if (curr().type === "eof") throw new Error(`Missing ${what}`);
     throw new Error(`Expected ${what} but found ${describeToken(curr())}`);
   };
-  const isTerminator = (t: Token) =>
-    TERMINATORS.has(t.type) || (t.type === "operator" && t.value === "=>");
-
-  /** `in miles`, `to km/h` ahead (followed by end of expression)? */
-  const conversionLength = (): number => {
-    const t = curr();
-    if (t.type !== "identifier" || !CONVERSION_WORDS.has(t.value!.toLowerCase())) return 0;
-    if (peek(1).type !== "identifier") return 0;
-    if (isTerminator(peek(2))) return 2;
-    if (
-      peek(2).type === "operator" &&
-      peek(2).value === "/" &&
-      peek(3).type === "identifier" &&
-      isTerminator(peek(4))
-    )
-      return 4;
-    return 0;
-  };
+  const conversionLength = () => conversionTokenCount(tokens, idx);
 
   const parseArgs = (closer: TokenType, what: string): AstNode[] => {
     const args: AstNode[] = [];
@@ -297,18 +290,20 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
   const percentAhead = () => {
     if (!(curr().type === "operator" && curr().value === "%")) return false;
     const n = peek(1);
-    if (n.type === "identifier" && n.value!.toLowerCase() === "of") return true;
+    if (n.type === "identifier" && (n.value!.toLowerCase() === "of" || tipAhead(1))) return true;
     if (curr().spaced) return false;
-    if (n.type === "identifier") return CONVERSION_WORDS.has(n.value!.toLowerCase());
+    if (n.type === "identifier") return CONVERSION_WORDS.has(n.value!.toLowerCase()) || !!expressionUnit(n.value!, true);
     return !["number", "lparen", "lbracket", "string"].includes(n.type);
   };
+
+  const tipAhead = (offset = 0) => peek(offset).value?.toLowerCase() === "tip" && peek(offset + 1).value?.toLowerCase() === "on";
 
   const prim = (): AstNode => {
     const t = curr();
     let node: AstNode;
     if (t.type === "number") {
       next();
-      node = { type: "number", value: t.num! };
+      node = { type: "number", value: t.num!, literal: t.value };
     } else if (t.type === "string") {
       next();
       node = { type: "string", value: t.value! };
@@ -327,7 +322,7 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
         node = { type: "call", name, args: parseArgs("rparen", `closing parenthesis ) for ${name}(`) };
       } else if (PAPER_FUNCTIONS.has(name.toLowerCase()) && curr().spaced &&
                  ["number", "identifier"].includes(curr().type) && !curr().newline) {
-        node = {type: "call", name, args: [binary(3, unary())]};
+        node = {type: "call", name, args: [binary(3, unary(), true)]};
       } else node = { type: "identifier", name };
     } else if (consume("lparen")) {
       node = pipe();
@@ -378,7 +373,10 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
       } else if (percentAhead()) {
         next();
         node = { type: "postfix", op: "%", expr: node };
-        if (curr().type === "identifier" && curr().value!.toLowerCase() === "of") {
+        if (tipAhead()) {
+          next(); next();
+          node = { type: "binary", op: "*", left: node, right: binary(3, unary(), true) };
+        } else if (curr().type === "identifier" && curr().value!.toLowerCase() === "of") {
           next();
           // `20% of 150` — binds like multiplication
           const right = binary(precedence("^")!, unary());
@@ -418,10 +416,10 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
     if (!prev) return null;
     if (conversionLength()) return null;
     if (t.type === "identifier" && t.value!.toLowerCase() === "of") return null;
+    const unitAfterNumber = t.type === "identifier" && (prev.type === "number" || prev.type === "operator" && (prev.value === "!" || prev.value === "%")) && expressionUnit(t.value!, true);
+    if (unitAfterNumber) return { op: "*", prec: 3.5, implicit: true };
     const prevOk = prev.type === "number" || prev.type === "rparen" || prev.type === "identifier";
     if (!prevOk) return null;
-    if (t.type === "identifier" && prev.type === "number" && expressionUnit(t.value!, true))
-      return { op: "*", prec: 3.5, implicit: true }; // `100 km / 2 hr`: 2 hr is one quantity
     if (t.type === "identifier" || (t.type === "lparen" && prev.type !== "identifier"))
       return { op: "*", prec: 3, implicit: true };
     return null;
@@ -431,20 +429,32 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
     (n.type === "identifier" && !!n.unit) ||
     (n.type === "binary" && n.op === "*" && endsWithUnit(n.right));
 
-  const binary = (lev: number, left: AstNode): AstNode => {
+  const binary = (lev: number, left: AstNode, implicitOnly = false): AstNode => {
     while (true) {
       const o = peekOp();
-      if (!o || o.prec < lev) break;
+      if (!o || o.prec < lev || (implicitOnly && (!o.implicit && o.op !== "^" || o.implicit &&
+          curr().type === "identifier" && PAPER_FUNCTIONS.has(curr().value!.toLowerCase())))) break;
       if (!o.implicit) next();
       let right = unary();
-      if (right.type === "identifier" && ((o.implicit && (left.type === "number" || left.type === "identifier" || left.type === "call" || endsWithUnit(left))) || (o.op === "/" && endsWithUnit(left))))
-        right = { ...right, unit: true }; // `5 km/h`: h means hours here
+      if (right.type === "identifier" && ((o.implicit && (expressionUnit(right.name, true) || left.type === "number" || left.type === "identifier" || left.type === "call" || endsWithUnit(left))) || (o.op === "/" && endsWithUnit(left)))) {
+        right = { ...right, unit: true };
+        // A rate suffix belongs to the quantity even on the right of * or /.
+        if (o.implicit && expressionUnit(right.name, true) && curr().value === "/" && peek(1).type === "identifier" &&
+            expressionUnit(peek(1).value!, true) && !["lparen", "dot", "lbracket"].includes(peek(2).type) && peek(2).value !== "^") {
+          next();
+          right = {type: "binary", op: "/", left: right, right: {type: "identifier", name: next().value!, unit: true}};
+        }
+      }
       // ^ is right-associative: 2^3^2 = 2^(3^2)
       while (true) {
         const n = peekOp();
         if (!n) break;
-        if (n.prec > o.prec) right = binary(n.prec, right);
-        else if (n.op === "^" && o.op === "^" && !n.implicit) right = binary(n.prec, right);
+        if (n.prec > o.prec) {
+          const following = binary(n.prec, right, implicitOnly);
+          if (following === right) break;
+          right = following;
+        }
+        else if (n.op === "^" && o.op === "^" && !n.implicit) right = binary(n.prec, right, implicitOnly);
         else break;
       }
       if ([">", "<", ">=", "<=", "==", "!="].includes(o.op)) {

@@ -37,6 +37,12 @@ it("transfers a compact display contract while diagrams and graphs retain full h
   worker.onmessage!({data: {kind: "graph", source: source.join("\n"), variables: response.doc.variables,
     functions: response.doc.functions, functionNames: ["f"], min: 0, max: 2, samples: 2}})
   expect(responses.at(-1)).toEqual([{name: "f", points: [9, 10, 11]}])
+  worker.onmessage!({data: {kind: "graph", variables: response.doc.variables,
+    functions: response.doc.functions, functionNames: ["f"], min: 0, max: 10, samples: 1000}})
+  const [{points}] = responses.at(-1) as {points: number[]}[]
+  expect(points).toHaveLength(501)
+  expect(points[0]).toBe(9)
+  expect(points.at(-1)).toBe(19)
 })
 
 it("evaluates frozen null-prototype scopes without mutating their bindings", () => {

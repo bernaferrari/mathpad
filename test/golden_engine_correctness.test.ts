@@ -58,7 +58,7 @@ describe("1. mixed-unit arithmetic", () => {
 
   it("temperatures: same scale adds, cross-scale is an error", () => {
     expect(vu("10 C + 5 C")).toEqual([15, "C"])
-    expect(vu("30 C - 10 C")).toEqual([20, "C"])
+    expect(vu("30 C - 10 C")).toEqual([20, "deltaC"])
     expectError("10 C + 50 F", /temperature/i)
   })
 

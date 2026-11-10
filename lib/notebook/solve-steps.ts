@@ -7,7 +7,7 @@
  */
 import { evaluateExpression, parseExpression } from "@/lib/calculator"
 import { tokenize } from "../math/parser"
-import { polynomialCoefficients } from "../math/polynomial"
+import { exactQuadraticDiscriminant, polynomialCoefficients } from "../math/polynomial"
 import { formatDecimal } from "./locale"
 import { formatNumber } from "./format"
 import { prettyMath } from "./math-text"
@@ -113,9 +113,13 @@ export function explainSolve(equation: string, scope: Record<string, unknown> = 
     .join(" ")
   push(`${standard} = 0`, normalize ? `divide both sides by ${num(coefficientScale)}` : "standard form")
   push(`a = ${num(a)}, b = ${num(b)}, c = ${num(c)}`)
-  const disc = b * b - 4 * a * c
-  // Rounded work cannot honestly distinguish almost repeated roots.
-  if (disc !== 0 && Math.abs(disc) <= Number.EPSILON * Math.max(b*b, Math.abs(4*a*c))) return null
+  let disc = b * b - 4 * a * c
+  if (Math.abs(disc) <= 8 * Number.EPSILON * (b * b + Math.abs(4 * a * c))) {
+    const exact = exactQuadraticDiscriminant(parseExpression(lhs), parseExpression(rhs), v, normalize ? coefficientScale : 1)
+    // Rounded working can only show this case if the literals give a repeated root.
+    if (exact !== 0) return null
+    disc = 0
+  }
   const sq = (n: number) => (n < 0 ? `(${num(n)})²` : `${num(n)}²`)
   push(`Δ = b² − 4ac = ${sq(b)} − 4 × ${num(a)} × ${c < 0 ? `(${num(c)})` : num(c)} = ${num(disc)}`, "discriminant")
   if (disc < 0) {

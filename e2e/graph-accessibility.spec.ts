@@ -7,8 +7,8 @@ test("graph controls work without a pointer and explain the four-function limit"
   await expect(editor).toBeVisible()
   await editor.evaluate(el => (el as any).editor.commands.setContent({type: "doc", content:
     ["f(x) = x", "g(x) = x+1", "h(x) = x+2", "j(x) = x+3", "k(x) = x+4"].map(text => ({type: "paragraph", content: [{type: "text", text}]}))}))
-  await page.getByRole("button", {name: "Open the graph of f"}).click()
-  const graph = page.getByRole("img", {name: /Graph of f/})
+  await page.getByRole("button", {name: "Open the graph of k"}).click()
+  const graph = page.getByRole("img", {name: /Graph of k, f, g,/})
   await expect(graph.locator("path")).toHaveCount(4)
   await expect(page.getByText("Showing 4 of 5 functions. Choose which to graph.")).toBeVisible()
   const inspect = page.getByRole("slider", {name: "Inspect graph at x"})
@@ -20,8 +20,8 @@ test("graph controls work without a pointer and explain the four-function limit"
   await page.keyboard.press("Enter")
   await expect(page.getByRole("status").filter({hasText: "Updating graph"})).toHaveCount(0)
   await expect(graph.locator("path")).toHaveCount(4)
-  await page.getByRole("combobox", {name: "Function 4"}).selectOption("k")
-  await expect(page.getByRole("img", {name: /Graph of f, g, h, k/}).locator("path")).toHaveCount(4)
+  await page.getByRole("combobox", {name: "Function 4"}).selectOption("j")
+  await expect(page.getByRole("img", {name: /Graph of k, f, g, j/}).locator("path")).toHaveCount(4)
   await expect(page.getByRole("tabpanel", {name: "Graph"}).getByText("k(x) = x+4", {exact: true})).toBeVisible()
   expect((await new AxeBuilder({page}).include('[role="tabpanel"]').analyze()).violations).toEqual([])
   for (const name of ["Zoom in", "Zoom out", "Reset view", "Move graph left", "Move graph right"]) {

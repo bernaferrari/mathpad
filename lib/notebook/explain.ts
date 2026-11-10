@@ -9,11 +9,11 @@
  *
  *   f(5)  with f(x) = x^2 + 1  →  f(5)  = 5^2 + 1  = 26
  */
-import { tokenize } from "../math/parser"
+import { conversionTokenCount, tokenize } from "../math/parser"
 import { codeMask } from "../math/source"
 import { answerArrowIndex } from "./lines"
 import type { CustomFunctionDefinition, EvaluationResult } from "@/lib/calculator"
-import { formatResult, formatValue, isComparison } from "./format"
+import { formatAmount, formatNumber, formatResult, formatUnit, isComparison } from "./format"
 import { prettyName } from "./greek"
 import { prettyMath } from "./math-text"
 export { prettyMath } from "./math-text"
@@ -56,18 +56,27 @@ function wrap(text: string) {
 }
 
 /** Rewrite only identifier tokens, preserving properties, object keys and numeric literals. */
-function replaceNames(source: string, replace: (name: string, called: boolean) => string): string {
+function replaceNames(source: string, replace: (name: string, called: boolean, nested: boolean) => string): string {
   try {
     const tokens = tokenize(source)
+    const conversionTokens = new Set<number>()
+    for (let i = 0; i < tokens.length; i++) {
+      const length = conversionTokenCount(tokens, i)
+      for (let j = 0; j < length; j++) conversionTokens.add(i + j)
+    }
     const chunks: string[] = []
+    let depth = 0
     let end = source.length
     for (let i = tokens.length - 1; i >= 0; i--) {
       const token = tokens[i]
-      if (token.type !== "identifier" || !token.value || tokens[i-1]?.type === "dot" || tokens[i+1]?.type === "colon") continue
+      if (token.type === "rparen" || token.type === "rbracket" || token.type === "rbrace") depth++
+      if (token.type === "lparen" || token.type === "lbracket" || token.type === "lbrace") depth--
+      if (conversionTokens.has(i) || token.type !== "identifier" || !token.value || tokens[i-1]?.type === "dot" || tokens[i+1]?.type === "colon") continue
       const spelling = source.slice(token.start).match(/^[a-zA-Z_]\w*|^[π∞]/)?.[0]
       if (!spelling) continue
-      const replacement = replace(token.value, tokens[i+1]?.type === "lparen")
-      chunks.push(source.slice(token.start + spelling.length, end), replacement)
+      const replacement = replace(token.value, tokens[i+1]?.type === "lparen", depth > 0)
+      const multiply = replacement !== token.value && tokens[i-1]?.type === "number" ? " * " : ""
+      chunks.push(source.slice(token.start + spelling.length, end), multiply + replacement)
       end = token.start
     }
     chunks.push(source.slice(0, end))
@@ -76,15 +85,18 @@ function replaceNames(source: string, replace: (name: string, called: boolean) =
 }
 
 /** Replace variables with their values; arrays and unknown names stay as names. */
-function substitute(expr: string, scope: Record<string, unknown>): string {
-  return replaceNames(expr, (name, called) => {
+function substitute(expr: string, scope: Record<string, unknown>, group = true): string {
+  return replaceNames(expr, (name, called, nested) => {
     if (called) return name
     const v = scope[name]
+    const useGrouping = group && !nested
     if (typeof v === "number") {
-      const shown = formatValue(v)
-      return v < 0 ? `(${shown})` : shown
+      const shown = formatNumber(v, useGrouping)
+      return v < 0 || shown.includes("×") ? `(${shown})` : shown
     }
-    if (v && typeof v === "object" && "__custom_type" in v && v.__custom_type === "quantity") return `(${formatValue(v)})`
+    if (v && typeof v === "object" && "__custom_type" in v && v.__custom_type === "quantity" &&
+        "val" in v && typeof v.val === "number" && "unit" in v && typeof v.unit === "string")
+      return `(${formatAmount(v.val, v.unit, useGrouping)} ${formatUnit(v.unit)})`
     return name
   })
 }
@@ -129,7 +141,7 @@ export function explainLine(
   const call = expr.match(CALL_RE)
   const fn = call ? findFunction(functions, call[1]) : undefined
   if (call && fn && fn.params.length > 0 && !fn.body.includes("\n")) {
-    const args = splitArgs(call[2]).map((a) => substitute(a, scope))
+    const args = splitArgs(call[2]).map((a) => substitute(a, scope, false))
     const local: Record<string, string> = {}
     fn.params.forEach((p, i) => (local[p] = args[i] ?? p))
     const expanded = replaceNames(fn.body, (name) =>

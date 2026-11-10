@@ -1,3 +1,4 @@
+import {childBindings, readBinding} from "./bindings";
 // =============================================================================
 // Expression execution owns AST dispatch and scope. Units, operations, built-ins,
 // numerical algorithms and validation are separate modules. Notebook execution
@@ -25,7 +26,7 @@ import { DataFrame, GroupedDataFrame } from "../dataframe";
 import { isPercentExpression, isComplex, complex, isQuantity, quantity, describe, toNum, evalBinary, factorial, negate } from "./operations";
 export { nearlyEqual } from "./operations";
 
-import { expressionUnit, resolveUnit, convertValue, MATH_CONSTANTS, DYNAMIC_CONSTANTS } from "./units";
+import { expressionUnit, resolveUnit, convertValue, unitVocabularyVersion, MATH_CONSTANTS, DYNAMIC_CONSTANTS } from "./units";
 export { clearCaches, registerUnit, registerConstant, isUnitName, MATH_CONSTANTS, UNIT_CONVERSIONS } from "./units";
 
 export const logs: string[] = [];
@@ -58,7 +59,8 @@ const {functions: FUNCTIONS, zeroArgFunctions: ZERO_ARG_FUNCTIONS} = createBuilt
     const eq = String(a[0]);
     const targetVar = a[1] !== undefined ? String(a[1]) : undefined;
     const guess = a[2] !== undefined ? toNum(a[2], "solve") : undefined;
-    const { roots } = solveForRoots(eq, ctx.variables || {}, ctx.customFunctions, targetVar, guess, ctx.budget);
+    const { roots, numerical } = solveForRoots(eq, ctx.variables || {}, ctx.customFunctions, targetVar, guess, ctx.budget);
+    if (numerical && ctx.diagnostics) ctx.diagnostics.numericalRoots = true;
     return roots.length === 1 ? roots[0] : roots;
   },
 });
@@ -77,7 +79,7 @@ function callableFromValue(v: any, ctx: any, where: string): RealFn {
     if (typeof v === "string") {
       // treat as an expression in x
       const ast = parseExpression(v);
-      return (x) => toNum(evaluateAst(ast, { ...ctx, variables: { ...ctx.variables, x } }), where);
+      return (x) => toNum(evaluateAst(ast, { ...ctx, variables: childBindings(ctx.variables, ["x"], [x]) }), where);
     }
     throw new Error(`${where}: unknown function ${name}`);
   }
@@ -89,12 +91,12 @@ function lookupCallable(name: string, ctx: any): RealFn | null {
   const custom = ctx.customFunctions?.[lower] ?? ctx.customFunctions?.[name];
   if (custom && typeof custom === "object" && Array.isArray(custom.params)) {
     if (custom.params.length !== 1) throw new Error(`${name}: calculus needs a function with exactly one parameter`);
-    const ast = parseExpression(custom.body);
+    const ast = parsedBody(custom.body);
     return (x) =>
       toNum(
         evaluateAst(ast, {
           ...ctx,
-          variables: { ...ctx.variables, [custom.params[0]]: x },
+          variables: childBindings(ctx.variables, custom.params, [x]),
           depth: (ctx.depth ?? 0) + 1,
         }),
         name,
@@ -109,17 +111,17 @@ function lookupCallable(name: string, ctx: any): RealFn | null {
 /** Callable from an unevaluated argument: f, sin, "x^2", x^2, sin(x). */
 function callableFromAst(node: AstNode, ctx: ExecutionContext, where: string): RealFn {
   if (node.type === "identifier") {
-    const userVal = Object.hasOwn(ctx.variables ?? {}, node.name) ? ctx.variables[node.name] : undefined;
-    if (userVal !== undefined && !(userVal && userVal.__customFn))
+    const userVal = readBinding(ctx.variables, node.name);
+    if (userVal !== undefined && !isFunctionAlias(userVal))
       throw new Error(`${where} needs a function — ${node.name} is a value`);
-    const fn = lookupCallable(userVal?.__customFn ?? node.name, ctx);
+    const fn = lookupCallable(isFunctionAlias(userVal) ? userVal.__customFn : node.name, ctx);
     if (fn) return fn;
     if (node.name !== "x") throw new Error(`${where}: unknown function ${node.name}`);
   }
   if (node.type === "string") return callableFromValue(node.value, ctx, where);
   // An expression in x
   return (x) =>
-    toNum(evaluateAst(node, { ...ctx, variables: { ...ctx.variables, x } }), where);
+    toNum(evaluateAst(node, { ...ctx, variables: childBindings(ctx.variables, ["x"], [x]) }), where);
 }
 
 /** Public parser entry point, retaining the calculator's unit vocabulary. */
@@ -127,26 +129,65 @@ export function parseExpression(input: string): AstNode {
   return parseMathExpression(input, expressionUnit);
 }
 
+const bodyCache = new Map<string, AstNode>();
+let bodyCacheVersion = unitVocabularyVersion;
+
+function parsedBody(body: string): AstNode {
+  if (bodyCacheVersion !== unitVocabularyVersion) {
+    bodyCache.clear();
+    bodyCacheVersion = unitVocabularyVersion;
+  }
+  const cached = bodyCache.get(body);
+  if (cached) return cached;
+  const ast = parseExpression(body);
+  // Large bodies can still run, but they do not occupy the long-lived cache.
+  if (body.length <= 4096) {
+    if (bodyCache.size >= 128) {
+      const oldest = bodyCache.keys().next();
+      if (!oldest.done) bodyCache.delete(oldest.value);
+    }
+    bodyCache.set(body, ast);
+  }
+  return ast;
+}
+
 const DATAFRAME_METHODS = new Set(["head", "tail", "select", "filter", "sort", "groupBy", "col", "describe"]);
 const isSafeProperty = (name: string) => !["constructor", "prototype", "__proto__"].includes(name);
+
+function isFunctionAlias(value: unknown): value is {__customFn: string} {
+  return !!value && typeof value === "object" && Object.hasOwn(value, "__customFn") &&
+    "__customFn" in value && typeof value.__customFn === "string";
+}
 
 /** Resolve notebook functions and their aliases consistently for calls and pipes. */
 function customFunction(name: string, ctx: ExecutionContext): CustomFunctionDefinition | undefined {
   const direct = ctx.customFunctions?.[name.toLowerCase()] ?? ctx.customFunctions?.[name];
   if (direct) return direct;
-  const alias = Object.hasOwn(ctx.variables ?? {}, name) ? ctx.variables[name] : undefined;
-  if (alias && typeof alias === "object" && Object.hasOwn(alias, "__customFn") && typeof alias.__customFn === "string")
+  const alias = readBinding(ctx.variables, name);
+  if (isFunctionAlias(alias))
     return ctx.customFunctions?.[alias.__customFn];
 }
 
-function convertNode(value: any, unit: string, keyword: string): any {
+function isSignedNumberLiteral(node: AstNode): boolean {
+  if (node.type === "number") return true;
+  return node.type === "unary" && (node.op === "+" || node.op === "-") && isSignedNumberLiteral(node.expr);
+}
+
+function convertNode(value: any, unit: string, implicitInches: boolean): any {
   if (Array.isArray(value)) checkFinite(value);
   return convert(value);
 
   function convert(value: any): any {
     if (Array.isArray(value)) return value.map(convert);
-    if (isQuantity(value)) return quantity(convertValue(value.val, value.unit, unit), unit);
-    if (typeof value === "number" && keyword === "in") {
+    if (isQuantity(value)) {
+      const target = resolveUnit(unit);
+      const from = resolveUnit(value.unit);
+      const destination = from?.type === "temperature difference" && target?.type === "temperature" ? `delta${target.base}` : unit;
+      return quantity(convertValue(value.val, value.unit, destination), destination);
+    }
+    if (typeof value === "number" && resolveUnit(unit)?.type === "angle")
+      return quantity(convertValue(value, "rad", unit), unit);
+    if (typeof value === "number" && implicitInches) {
       // `5 in cm` → 5 inches in cm
       return quantity(convertValue(value, "in", unit), unit);
     }
@@ -208,10 +249,14 @@ export function evaluateAst(
     case "identifier": {
       const n = node.name,
         nl = n.toLowerCase();
-      if (item && typeof item === "object" && Object.hasOwn(item, n)) return item[n];
       if (n === "it" && item !== undefined) return item;
+      if (item && typeof item === "object" && !Object.hasOwn(item, "__custom_type")) {
+        const prototype = Object.getPrototypeOf(item);
+        if ((prototype === null || prototype === Object.prototype) && Object.hasOwn(item, n)) return item[n];
+      }
       // User variables win over constants, units and i/e
-      if (ctx.variables && Object.hasOwn(ctx.variables, n) && ctx.variables[n] !== undefined) return ctx.variables[n];
+      const value = readBinding(ctx.variables, n);
+      if (value !== undefined) return value;
       if (node.unit) {
         const u = expressionUnit(n, true);
         if (u) return quantity(1, u);
@@ -249,7 +294,7 @@ export function evaluateAst(
       return evalBinary("/", v, 100);
     }
     case "convert":
-      return convertNode(evaluateAst(node.expr, ctx, item), node.unit, node.keyword);
+      return convertNode(evaluateAst(node.expr, ctx, item), node.unit, node.keyword === "in" && isSignedNumberLiteral(node.expr));
     case "comparison": {
       let previous = evaluateAst(node.operands[0], ctx, item);
       for (let i = 0; i < node.operators.length; i++) {
@@ -321,8 +366,8 @@ export function evaluateAst(
       }
 
       // `x(3)` where x is a number variable → implicit multiplication
-      const userVal = Object.hasOwn(ctx.variables ?? {}, node.name) ? ctx.variables[node.name] : undefined;
-      if (!custom && userVal !== undefined && !(userVal && userVal.__customFn)) {
+      const userVal = readBinding(ctx.variables, node.name);
+      if (!custom && userVal !== undefined && !isFunctionAlias(userVal)) {
         if (typeof userVal === "number" || isQuantity(userVal) || isComplex(userVal)) {
           if (node.args.length !== 1)
             throw new Error(`${node.name} is a value, not a function`);
@@ -402,9 +447,8 @@ function invokeCustom(f: CustomFunctionDefinition, name: string, args: any[], ct
     throw new Error(
       `${f.name || name} expects ${f.params.length} argument${f.params.length === 1 ? "" : "s"}, got ${args.length}`,
     );
-  const scope = { ...ctx.variables };
-  f.params.forEach((p: string, i: number) => (scope[p] = args[i]));
-  return evaluateAst(parseExpression(f.body), {
+  const scope = childBindings(ctx.variables, f.params, args);
+  return evaluateAst(parsedBody(f.body), {
     ...ctx,
     variables: scope,
     depth: ctx.depth + 1,
@@ -412,7 +456,8 @@ function invokeCustom(f: CustomFunctionDefinition, name: string, args: any[], ct
 }
 
 const {solveForRoots, solveLinearSystem} = createSolver({
-  parseExpression, evaluateAst, evalBinary, isQuantity, complex, toNum,
+  parseExpression, evaluateAst, evalBinary, isQuantity, isComplex, complex,
+  unitIdentifier: (v) => MATH_CONSTANTS[v] === undefined && DYNAMIC_CONSTANTS[v] === undefined && !!expressionUnit(v, false),
   knownIdentifier: (v) => MATH_CONSTANTS[v] !== undefined || DYNAMIC_CONSTANTS[v] !== undefined ||
     ["i", "π", "∞"].includes(v) || v.toLowerCase() === "pi" || !!expressionUnit(v, false) || !!FUNCTIONS[v.toLowerCase()],
 });
@@ -444,6 +489,8 @@ function classify(res: any): EvaluationResult["type"] {
   return "object";
 }
 
+const numericalRootNotice = "Numerical search may miss other roots";
+
 export function evaluateExpression(
   expr: string,
   variables: any = {},
@@ -474,12 +521,12 @@ export function evaluateExpression(
       const lhsRes = evaluateExpression(lhsExpr, vars, showSteps, funcs, budget);
       if (lhsRes.type === "error") return lhsRes;
       const newVars = { ...vars, [varName]: resultToValue(lhsRes) };
-      return evaluateExpression(rhsExpr, newVars, showSteps, funcs, budget);
+      const result = evaluateExpression(rhsExpr, newVars, showSteps, funcs, budget);
+      return lhsRes.notice && result.type !== "error" ? {...result, notice: lhsRes.notice} : result;
     }
 
     // NLP pre-processing
     p = p.replace(/^what\s+is\s+/i, "");
-    p = mapCode(p, (code) => code.replace(/(?<![\w.])(\d+(?:\.\d+)?)%\s*tip\s*on\s*/gi, "($1/100) * "));
 
     // Date NLP: "5 days from now", "3 days ago"
     const dateMatch = p.match(/^(\d+)\s+days?\s+(from\s+now|ago)$/i);
@@ -503,13 +550,13 @@ export function evaluateExpression(
 
     // Geometry NLP applies only to code, never string values.
     p = mapCode(p, (code) => {
-    code = code.replace(/area\s+(?:of\s+)?rectangle\s+([\d.]+)\s+by\s+([\d.]+)/gi, "$1 * $2");
-    code = code.replace(/area\s+(?:of\s+)?circle\s+radius\s+([\d.]+)/gi, "pi * $1^2");
-    code = code.replace(/area\s+(?:of\s+)?square\s+side\s+([\d.]+)/gi, "$1^2");
-    code = code.replace(/volume\s+(?:of\s+)?cube\s+side\s+([\d.]+)/gi, "$1^3");
+    code = code.replace(/area\s+(?:of\s+)?rectangle\s+([\d.]+)\s+by\s+([\d.]+)/gi, "($1 * $2)");
+    code = code.replace(/area\s+(?:of\s+)?circle\s+radius\s+([\d.]+)/gi, "(pi * $1^2)");
+    code = code.replace(/area\s+(?:of\s+)?square\s+side\s+([\d.]+)/gi, "($1^2)");
+    code = code.replace(/volume\s+(?:of\s+)?cube\s+side\s+([\d.]+)/gi, "($1^3)");
     code = code.replace(
       /volume\s+(?:of\s+)?cylinder\s+radius\s+([\d.]+)\s+height\s+([\d.]+)/gi,
-      "pi * $1^2 * $2",
+      "(pi * $1^2 * $2)",
     );
 
       return code;
@@ -522,21 +569,24 @@ export function evaluateExpression(
     // Equation: exactly one top-level "=" → solve for the unknown
     const eqPos = findEquationSign(p);
     if (eqPos >= 0) {
-      const { roots, name } = solveForRoots(p, vars, funcs, undefined, undefined, budget);
+      const { roots, name, numerical } = solveForRoots(p, vars, funcs, undefined, undefined, budget);
       const value = roots.length === 1 ? roots[0] : roots;
       checkFinite(value);
       const shown = roots.map((r) => (isComplex(r) ? formatComplex(r) : String(r))).join(", ");
       return {
         value,
         type: classify(value),
+        ...(numerical ? {notice: numericalRootNotice} : {}),
         steps: [{ latex: `${name} = ${shown}`, description: `Solved for ${name}` }],
       };
     }
 
     const ast = parseExpression(p);
 
+    const diagnostics: NonNullable<ExecutionContext["diagnostics"]> = {};
     const ctx: ExecutionContext = {
       variables: vars,
+      diagnostics,
       customFunctions: funcs,
       budget,
       evaluateAst,
@@ -548,12 +598,13 @@ export function evaluateExpression(
     const res = evaluateAst(ast, ctx);
     checkFinite(res, tokenize(p).some((t) => t.type === "identifier" && /^(?:infinity|∞)$/i.test(t.value!)));
 
+    const notice = diagnostics.numericalRoots ? {notice: numericalRootNotice} : {};
     // `X in unit` at the top level keeps the historical shape
     if (ast.type === "convert" && isQuantity(res))
-      return { value: res.val, type: "number", unit: res.unit, steps: [] };
+      return { value: res.val, type: "number", unit: res.unit, steps: [], ...notice };
     const type = classify(res);
-    if (type === "quantity") return { value: res, type, unit: res.unit, steps: [] };
-    return { value: res, steps: [], type };
+    if (type === "quantity") return { value: res, type, unit: res.unit, steps: [], ...notice };
+    return { value: res, steps: [], type, ...notice };
   } catch (e: any) {
     if (e instanceof ExecutionLimitError) budget.exhausted = true;
     return { value: e?.message || "Error", type: "error", steps: [] };
