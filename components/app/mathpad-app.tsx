@@ -379,10 +379,10 @@ export function MathPadApp() {
             <span className="hidden sm:inline">Share</span>
           </Button>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <IconButton label="Export" className="hidden sm:inline-flex">
-                <Download className="size-4" />
-              </IconButton>
+            <DropdownMenuTrigger
+              render={<IconButton label="Export" className="hidden sm:inline-flex" />}
+            >
+              <Download className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60">
               <DropdownMenuItem onClick={() => void copyWithAnswers()}>
@@ -398,8 +398,10 @@ export function MathPadApp() {
             </DropdownMenuContent>
           </DropdownMenu>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <IconButton label="More notebook actions" className="sm:hidden"><MoreHorizontal className="size-4" /></IconButton>
+            <DropdownMenuTrigger
+              render={<IconButton label="More notebook actions" className="sm:hidden" />}
+            >
+              <MoreHorizontal className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={() => void share()}><Link2 /> Share a copy</DropdownMenuItem>

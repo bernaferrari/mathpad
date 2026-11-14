@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -102,15 +103,17 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
               </span>
             </button>
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`More actions for ${n.title}`}
-                  className="absolute right-1 top-1/2 size-7 -translate-y-1/2 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100"
-                >
-                  <MoreHorizontal className="size-4" />
-                </Button>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`More actions for ${n.title}`}
+                    className="absolute right-1 top-1/2 size-7 -translate-y-1/2 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-popup-open:opacity-100 max-md:opacity-100"
+                  />
+                }
+              >
+                <MoreHorizontal className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem variant="destructive" onClick={() => onDelete(n.id)}>
@@ -128,8 +131,11 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
 
       <div className="flex items-center justify-between gap-2 px-1.5">
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="sm" className="press -ml-2 h-auto min-w-0 flex-1 justify-start gap-2 px-2 py-1.5 text-left">
+          <DropdownMenuTrigger
+            render={
+              <Button variant="ghost" size="sm" className="press -ml-2 h-auto min-w-0 flex-1 justify-start gap-2 px-2 py-1.5 text-left" />
+            }
+          >
               <span className="relative shrink-0">
                 <ShieldCheck className={cn("size-4", backup.saveError ? "text-destructive" : "text-muted-foreground")} />
                 {backup.needsBackup && <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-[color:var(--error-ink)]" />}
@@ -142,7 +148,6 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
                     : "Not backed up yet"}
                 </span>
               </span>
-            </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top" className="w-72">
             <DropdownMenuItem onClick={backup.onBackup}>
@@ -159,19 +164,23 @@ export function Sidebar({ notebooks, activeId, onOpen, onNew, onDelete, onTempla
           </DropdownMenuContent>
         </DropdownMenu>
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="outline"
-              size="sm"
-              className="press h-7 shrink-0 px-2 font-mono text-xs"
-              title="Decimal mark"
-              aria-label={`${getNumberStyle().decimal === "," ? "3,5" : "3.5"} — decimal mark`}
-            >
-              {getNumberStyle().decimal === "," ? "3,5" : "3.5"}
-            </Button>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="outline"
+                size="sm"
+                className="press h-7 shrink-0 px-2 font-mono text-xs"
+                title="Decimal mark"
+                aria-label={`${getNumberStyle().decimal === "," ? "3,5" : "3.5"} — decimal mark`}
+              />
+            }
+          >
+            {getNumberStyle().decimal === "," ? "3,5" : "3.5"}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" side="top" className="w-56">
-            <DropdownMenuLabel>Decimal mark</DropdownMenuLabel>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Decimal mark</DropdownMenuLabel>
+            </DropdownMenuGroup>
             <DropdownMenuRadioGroup value={decimalPref} onValueChange={(v) => onDecimalChange(v as DecimalPreference)}>
               <DropdownMenuRadioItem value="auto">Automatic (from your language)</DropdownMenuRadioItem>
               <DropdownMenuRadioItem value=".">Point · 3.5 · lists with ,</DropdownMenuRadioItem>

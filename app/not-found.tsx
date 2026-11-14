@@ -11,11 +11,11 @@ export default function NotFound() {
     >
       <p>Your notebooks are safe — they live on your device.</p>
       <div className="mt-6 flex justify-center gap-3">
-        <Button asChild className="press">
-          <Link href="/app">Open MathPad</Link>
+        <Button render={<Link href="/app" />} className="press">
+          Open MathPad
         </Button>
-        <Button asChild variant="outline" className="press">
-          <Link href="/">Home</Link>
+        <Button render={<Link href="/" />} variant="outline" className="press">
+          Home
         </Button>
       </div>
     </PaperMessage>

@@ -10,17 +10,19 @@ type Props = ComponentProps<typeof Button> & {
   /** Tooltip text; also the accessible name. */
   label: string
   shortcut?: string
-  children: ReactNode
+  children?: ReactNode
 }
 
-/** Icon-only button with a tooltip. Spreads props so it can sit inside other `asChild` triggers. */
+/** Icon-only button with a tooltip. Spreads props so it can sit inside menu triggers. */
 export function IconButton({ label, shortcut, className, children, variant = "ghost", size = "icon", ...props }: Props) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <Button variant={variant} size={size} aria-label={label} className={cn("press", className)} {...props}>
-          {children}
-        </Button>
+      <TooltipTrigger
+        render={
+          <Button variant={variant} size={size} aria-label={label} className={cn("press", className)} {...props} />
+        }
+      >
+        {children}
       </TooltipTrigger>
       <TooltipContent className="flex items-center gap-2">
         {label}

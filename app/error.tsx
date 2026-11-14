@@ -15,8 +15,8 @@ export default function ErrorPage({ reset }: { error: Error; reset: () => void }
         <Button className="press" onClick={reset}>
           Try again
         </Button>
-        <Button asChild variant="outline" className="press">
-          <Link href="/">Home</Link>
+        <Button render={<Link href="/" />} variant="outline" className="press">
+          Home
         </Button>
       </div>
     </PaperMessage>

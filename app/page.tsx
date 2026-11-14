@@ -54,8 +54,8 @@ export default function LandingPage() {
           </nav>
           <div className="ml-auto flex items-center gap-1">
             <ThemeToggle />
-            <Button asChild className="press">
-              <Link href={site.appPath}>Open MathPad</Link>
+            <Button render={<Link href={site.appPath} />} className="press">
+              Open MathPad
             </Button>
           </div>
         </div>
@@ -81,14 +81,12 @@ export default function LandingPage() {
                 just copy it.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
-                <Button asChild size="lg" className="press h-12 px-6 text-base">
-                  <Link href={site.appPath}>
-                    Start writing
-                    <ArrowRight className="size-4" />
-                  </Link>
+                <Button render={<Link href={site.appPath} />} size="lg" className="press h-12 px-6 text-base">
+                  Start writing
+                  <ArrowRight className="size-4" />
                 </Button>
-                <Button asChild size="lg" variant="outline" className="press h-12 px-6 text-base">
-                  <a href="#how">See how it works</a>
+                <Button render={<a href="#how" />} size="lg" variant="outline" className="press h-12 px-6 text-base">
+                  See how it works
                 </Button>
               </div>
             </div>
@@ -210,11 +208,9 @@ export default function LandingPage() {
             <p className="mx-auto mt-4 max-w-lg text-muted-foreground">
               Free for every student, everywhere. No sign-up — your notebooks stay on your device.
             </p>
-            <Button asChild size="lg" className="press mt-8 h-12 px-7 text-base">
-              <Link href={site.appPath}>
-                Open MathPad
-                <ArrowRight className="size-4" />
-              </Link>
+            <Button render={<Link href={site.appPath} />} size="lg" className="press mt-8 h-12 px-7 text-base">
+              Open MathPad
+              <ArrowRight className="size-4" />
             </Button>
           </div>
         </section>

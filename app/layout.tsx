@@ -59,7 +59,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     >
       <body className="font-sans">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          <TooltipProvider delayDuration={400}>
+          <TooltipProvider delay={400}>
             {children}
             <Toaster position="bottom-center" />
           </TooltipProvider>
