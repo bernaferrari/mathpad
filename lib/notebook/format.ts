@@ -3,6 +3,8 @@
  * Pure functions — shared by the editor decorations, exports and tests.
  */
 import { codeMask } from "../math/source"
+import type { ExactIntegers } from "../math/exact-value"
+import { isWideInteger } from "../math/exact-scalar"
 import type { EvaluationResult } from "@/lib/calculator"
 import { formatDecimal, listSeparator } from "./locale"
 
@@ -118,14 +120,16 @@ function tick(budget: RenderBudget) {
     throw new Error("Export took too long. Split the notebook into smaller parts and try again.")
 }
 
-function renderValue(value: unknown, unit: string | undefined, budget: RenderBudget, depth: number): string {
+function renderValue(value: unknown, unit: string | undefined, budget: RenderBudget, depth: number, exact?: string | ExactIntegers): string {
   const complete = budget.deadline !== undefined
   tick(budget)
   if (++budget.items > (complete ? 100_000 : 128) || depth > (complete ? 100 : 8)) {
     if (complete) throw new Error("The answer is too large or deeply nested to export in full.")
     return "…"
   }
-  const child = (item: unknown) => renderValue(item, undefined, budget, depth+1)
+  const child = (item: unknown, entry?: string | ExactIntegers) => renderValue(item, undefined, budget, depth+1, entry)
+  if (typeof exact === "string") return formatDecimal(BigInt(exact), 0)
+  if (isWideInteger(value)) return formatDecimal(BigInt(value.digits), 0)
   if (typeof value === "number") {
     const u = formatUnit(unit)
     return u ? `${formatAmount(value, unit)} ${u}` : formatNumber(value)
@@ -146,15 +150,23 @@ function renderValue(value: unknown, unit: string | undefined, budget: RenderBud
   if (value === null || value === undefined) return "—"
   if (Array.isArray(value)) {
     const sep = listSeparator()
+    const entry = (index: number) => exact?.[index]
     if (value.length > 0 && value.every(Array.isArray)) {
       const rows = complete ? value : value.slice(0, 8)
       // A column vector reads better as a transposed row: [1, 2, 3]ᵀ
-      if (value.every((row) => row.length === 1)) return `${child(rows.map((row) => row[0]))}ᵀ${rows.length < value.length ? ` (${value.length} rows)` : ""}`
-      return `[${rows.map((row) => child(row)).join(sep)}${rows.length < value.length ? `${sep}… ${value.length} rows` : ""}]`
+      if (value.every((row) => row.length === 1)) {
+        const column: ExactIntegers = {}
+        rows.forEach((_, i) => {
+          const row = entry(i)
+          if (typeof row === "object" && row[0] !== undefined) column[i] = row[0]
+        })
+        return `${child(rows.map(row => row[0]), column)}ᵀ${rows.length < value.length ? ` (${value.length} rows)` : ""}`
+      }
+      return `[${rows.map((row, i) => child(row, entry(i))).join(sep)}${rows.length < value.length ? `${sep}… ${value.length} rows` : ""}]`
     }
     const entries = complete ? value : value.slice(0, 8)
-    const shown = entries.map((v) => child(v))
-    distinguishNumbers(entries, shown, complete ? () => tick(budget) : undefined)
+    const shown = entries.map((v, i) => child(v, entry(i)))
+    distinguishNumbers(entries.map((v, i) => entry(i) === undefined ? v : undefined), shown, complete ? () => tick(budget) : undefined)
     return `[${shown.join(sep)}${entries.length < value.length ? `${sep}… ${value.length} items` : ""}]`
   }
   if (isObj(value)) {
@@ -187,12 +199,13 @@ function renderValue(value: unknown, unit: string | undefined, budget: RenderBud
 }
 
 export function formatResult(result: EvaluationResult): string {
+  if (result.exactInteger !== undefined) return formatDecimal(BigInt(result.exactInteger), 0)
   if (result.type === "plot") return "graph"
   // A list of records is a table; a list of lists is a matrix and shows its values.
   if (result.type === "table" && Array.isArray(result.value) && !result.value.every(Array.isArray)) {
     return `table · ${result.value.length} rows`
   }
-  return formatValue(result.value, result.unit)
+  return renderValue(result.value, result.unit, {items: 0, characters: 0, work: 0}, 0, result.exactIntegers)
 }
 
 /**
@@ -217,10 +230,10 @@ function formatAnswerValue(expression: string, result: EvaluationResult, options
   const asked = expression.replace(/^\s*[a-zA-Z_]\w*\s*=(?!=)/, "")
   if (isComparison(asked) && (result.value === 0 || result.value === 1 || typeof result.value === "boolean"))
     return result.value ? "true" : "false"
-  if (!options.complete) return formatResult(result)
+  if (!options.complete || result.exactInteger !== undefined) return formatResult(result)
   if (result.type === "dataframe") return `${formatResult(result)} (table contents omitted)`
   if (result.type === "plot") return "graph (visualization omitted)"
-  return renderValue(result.value, result.unit, {items: 0, characters: 0, work: 0, deadline: options.deadline ?? performance.now() + 1000}, 0)
+  return renderValue(result.value, result.unit, {items: 0, characters: 0, work: 0, deadline: options.deadline ?? performance.now() + 1000}, 0, result.exactIntegers)
 }
 
 export function formatAnswer(expression: string, result: EvaluationResult, options: {complete?: boolean; deadline?: number} = {}): string {

@@ -1,5 +1,6 @@
 import { MathEngine, type MathEngineCache } from "../math-engine"
 import { evaluateExpression, type CustomFunctionDefinition } from "../calculator"
+import { applyVariableChange, copyBindings } from "./bindings"
 import { transport } from "./transport"
 import { ExecutionBudget } from "./limits"
 import { findFences, interpolate, type Interpolated } from "../notebook/diagrams"
@@ -45,10 +46,12 @@ self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest>) => {
         let pos = 0
         for (const text of paragraphs) { visit({type: {name: "paragraph"}, textContent: text}, pos); pos += text.length + 2 }
       }})
-      variables = {...doc.variables}
+      variables = copyBindings(doc.variables)
       for (const [name, value] of Object.entries(request.variables)) {
+        if (Object.is(value, variables[name])) continue
         if (value === null || typeof value !== "object" || Array.isArray(value) || value instanceof Date ||
-            (value as Record<string, unknown>).__custom_type && (value as Record<string, unknown>).__custom_type !== "display") variables[name] = value
+            (value as Record<string, unknown>).__custom_type && (value as Record<string, unknown>).__custom_type !== "display")
+          applyVariableChange(variables, [name, value])
       }
       functions = doc.functions
     }

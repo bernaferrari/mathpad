@@ -2,17 +2,25 @@ import type { ReactNode } from "react"
 import { typeset } from "@/lib/notebook/typeset"
 import { cn } from "@/lib/utils"
 
-/** Static notebook snippets for the landing page, styled exactly like the editor. */
+/** Static notebook snippets for the landing page, styled like the editor sheet. */
 export function Paper({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("np-sheet np-static rounded-xl border px-5 py-4", className)}>{children}</div>
+  return (
+    <div className={cn("np-sheet np-static rounded-xl px-5 py-4 shadow-(--elevation-paper)", className)}>
+      {children}
+    </div>
+  )
 }
 
 export function Line({ children }: { children?: ReactNode }) {
-  return <div className="min-h-[30px] whitespace-pre">{children}</div>
+  return <div className="min-h-[30px] whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</div>
 }
 
 export function Var({ children }: { children: ReactNode }) {
   return <span className="np-var">{children}</span>
+}
+
+export function Fn({ children }: { children: ReactNode }) {
+  return <span className="np-fn">{children}</span>
 }
 
 export function Num({ children }: { children: ReactNode }) {
@@ -49,6 +57,7 @@ export function Work({ label, steps }: { label?: string; steps: string[] }) {
           <span className={i === steps.length - 1 ? "np-work-rhs np-work-final" : "np-work-rhs"}>
             {typeset(step).map((seg, j) => (seg.sup ? <sup key={j}>{seg.text}</sup> : seg.text))}
           </span>
+          <span className="np-work-note" aria-hidden />
         </span>
       ))}
     </span>

@@ -162,6 +162,17 @@ export const SuggestExtension = Extension.create<Options>({
               view.dispatch(view.state.tr.setMeta(suggestPluginKey, { index } satisfies Meta))
               return true
             }
+            // Alt+1..6 picks a suggestion directly without clashing with Cmd+1 browser tabs.
+            if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+              const digit = event.code.match(/^Digit([1-9])$/)?.[1]
+              if (digit) {
+                const pickIndex = Number(digit) - 1
+                if (pickIndex < n) {
+                  event.preventDefault()
+                  return acceptSuggestion(view, pickIndex)
+                }
+              }
+            }
             switch (event.key) {
               case "ArrowDown":
                 return move((active.index + 1) % n)

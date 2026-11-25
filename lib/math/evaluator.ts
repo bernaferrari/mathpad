@@ -1,4 +1,10 @@
-import {childBindings, readBinding} from "./bindings";
+import { applyVariableChange, childBindings, copyBindings, ownMetadata, readBinding, type VariableChange } from "./bindings";
+import { exactEntryAt, exactIntegersIn, isCompleteExactList, isExactList, projectExactList, rememberEntries } from "./exact-collections";
+import { projectRational } from "./rational";
+import { isCompactExact, type ExactIntegers } from "./exact-value";
+import { isRational, signOfExact } from "./symbolic-scalar";
+import { buildNumericRecipe, opaqueNumber, operationRecipe, recipeFromValue, refineNumericRecipe, type ScalarMetadata } from "./numeric-recipe";
+import { combineExact, combineExactLists, exactExpression, isWideInteger, projectExact, type WideInteger } from "./exact-scalar";
 // =============================================================================
 // Expression execution owns AST dispatch and scope. Units, operations, built-ins,
 // numerical algorithms and validation are separate modules. Notebook execution
@@ -13,9 +19,9 @@ import type { EvaluationResult, CustomFunctionDefinition, Complex, ExecutionCont
 export type { EvaluationResult, CustomFunctionDefinition, Complex, Quantity, ExecutionContext } from "./types";
 import { createBuiltins } from "./builtins";
 import { derivative, integral } from "./calculus";
-import { ExecutionBudget, ExecutionLimitError } from "./limits";
+import { ExecutionBudget, ExecutionLimitError, PrecisionError } from "./limits";
 import { assertFiniteValue as checkFinite, compareValues } from "./values";
-import { parseExpression as parseMathExpression, tokenize, type AstNode } from "./parser";
+import { parseExpression as parseMathExpression, relativePercentOperand, tokenize, type AstNode } from "./parser";
 export type { AstNode } from "./parser";
 
 import { createSolver, findEquationSign } from "./solver";
@@ -23,7 +29,7 @@ import { mapCode } from "./source";
 import { answerArrowIndex } from "../notebook/lines";
 
 import { DataFrame, GroupedDataFrame } from "../dataframe";
-import { isPercentExpression, isComplex, complex, isQuantity, quantity, describe, toNum, evalBinary, factorial, negate } from "./operations";
+import { isComplex, complex, isQuantity, quantity, describe, toNum, evalBinary, factorial, negate } from "./operations";
 export { nearlyEqual } from "./operations";
 
 import { expressionUnit, resolveUnit, convertValue, unitVocabularyVersion, MATH_CONSTANTS, DYNAMIC_CONSTANTS } from "./units";
@@ -111,7 +117,7 @@ function lookupCallable(name: string, ctx: any): RealFn | null {
 /** Callable from an unevaluated argument: f, sin, "x^2", x^2, sin(x). */
 function callableFromAst(node: AstNode, ctx: ExecutionContext, where: string): RealFn {
   if (node.type === "identifier") {
-    const userVal = readBinding(ctx.variables, node.name);
+    const userVal = numericProjection(readBinding(ctx.variables, node.name));
     if (userVal !== undefined && !isFunctionAlias(userVal))
       throw new Error(`${where} needs a function — ${node.name} is a value`);
     const fn = lookupCallable(isFunctionAlias(userVal) ? userVal.__customFn : node.name, ctx);
@@ -160,12 +166,33 @@ function isFunctionAlias(value: unknown): value is {__customFn: string} {
 }
 
 /** Resolve notebook functions and their aliases consistently for calls and pipes. */
-function customFunction(name: string, ctx: ExecutionContext): CustomFunctionDefinition | undefined {
+function customFunction(name: string, ctx: Pick<ExecutionContext, "variables" | "customFunctions">): CustomFunctionDefinition | undefined {
   const direct = ctx.customFunctions?.[name.toLowerCase()] ?? ctx.customFunctions?.[name];
   if (direct) return direct;
   const alias = readBinding(ctx.variables, name);
   if (isFunctionAlias(alias))
     return ctx.customFunctions?.[alias.__customFn];
+}
+
+function precisionFunctions(variables: ExecutionContext["variables"], customFunctions: ExecutionContext["customFunctions"]) {
+  return {
+    lookup: (name: string, includeAlias: boolean) => customFunction(name, {
+      variables: includeAlias ? variables : undefined, customFunctions,
+    }),
+    parseBody: parsedBody,
+  };
+}
+
+function evaluateExact(node: AstNode, variables: ExecutionContext["variables"], budget: ExecutionBudget, customFunctions?: ExecutionContext["customFunctions"]) {
+  return exactExpression(node, variables, budget, precisionFunctions(variables, customFunctions));
+}
+
+function likelyCancellation(op: string, left: unknown, right: unknown): boolean {
+  if ((op !== "+" && op !== "-") || typeof left !== "number" || typeof right !== "number" ||
+      !Number.isFinite(left) || !Number.isFinite(right) || left === 0 || right === 0) return false;
+  const term = op === "+" ? right : -right;
+  const sum = left + term;
+  return Math.abs(sum) < 1e-6 * Math.max(Math.abs(left), Math.abs(term)) || sum === left || sum === term;
 }
 
 function isSignedNumberLiteral(node: AstNode): boolean {
@@ -223,9 +250,13 @@ export function evaluateAst(
           const n = toNum(i, "List index");
           if (!Number.isInteger(n) || n < 0 || n >= obj.length)
             throw new Error(`Index ${n} is out of range (the list has ${obj.length} items, numbered from 0)`);
-          return obj[n];
+          return { value: obj[n], exact: exactEntryAt(obj, n) };
         };
-        return Array.isArray(idx) ? idx.map(pick) : pick(idx);
+        if (!Array.isArray(idx)) return pick(idx).value;
+        const entries = idx.map(pick);
+        const values = entries.map(entry => entry.value);
+        rememberEntries(values, entries.map(entry => entry.exact));
+        return values;
       }
       if (obj !== null && typeof obj === "object" && (typeof idx === "string" || typeof idx === "number")) {
         if (!Object.hasOwn(obj, idx) || !isSafeProperty(String(idx))) throw new Error(`No entry ${JSON.stringify(idx)}`);
@@ -256,7 +287,7 @@ export function evaluateAst(
       }
       // User variables win over constants, units and i/e
       const value = readBinding(ctx.variables, n);
-      if (value !== undefined) return value;
+      if (value !== undefined) return numericProjection(value);
       if (node.unit) {
         const u = expressionUnit(n, true);
         if (u) return quantity(1, u);
@@ -272,8 +303,24 @@ export function evaluateAst(
       if (FUNCTIONS[nl]) throw functionValueError(n);
       throw new Error(`Undefined variable: ${n}`);
     }
-    case "array":
-      return node.elements.map((e) => evaluateAst(e, ctx, item));
+    case "array": {
+      const entries = node.elements.map(element => {
+        if (item === undefined && ctx.budget && element.type !== "array") {
+          try {
+            const exact = evaluateExact(element, ctx.variables, ctx.budget, ctx.customFunctions);
+            if (exact && !isExactList(exact) && isRational(exact))
+              return { value: projectRational(exact).value, exact };
+          } catch (error) {
+            if (error instanceof ExecutionLimitError) throw error;
+            // Unsupported or unrepresentable entries keep their usual evaluation.
+          }
+        }
+        return { value: evaluateAst(element, ctx, item) };
+      });
+      const values = entries.map(entry => entry.value);
+      rememberEntries(values, entries.map(entry => entry.exact));
+      return values;
+    }
     case "member": {
       const obj = evaluateAst(node.object, ctx, item);
       const prop = node.property;
@@ -311,23 +358,18 @@ export function evaluateAst(
         if (node.op === "||" && left) return 1;
         return toNum(evaluateAst(node.right, ctx, item), "Logical operator") ? 1 : 0;
       }
-      // Soulver-style percent: 150 + 10% = 165, 150 - 10% = 135
-      if (
-        (node.op === "+" || node.op === "-") &&
-        node.right.type === "postfix" &&
-        node.right.op === "%" &&
-        !isPercentExpression(node.left)
-      ) {
+      const relativePercent = relativePercentOperand(node);
+      if (relativePercent) {
         const base = evaluateAst(node.left, ctx, item);
-        const pct = evaluateAst(node.right.expr, ctx, item);
+        const pct = evaluateAst(relativePercent, ctx, item);
         const delta = evalBinary("*", base, evalBinary("/", pct, 100));
+        if (ctx.diagnostics && likelyCancellation(node.op, base, delta)) ctx.diagnostics.cancellation = true;
         return evalBinary(node.op, base, delta);
       }
-      return evalBinary(
-        node.op,
-        evaluateAst(node.left, ctx, item),
-        evaluateAst(node.right, ctx, item),
-      );
+      const left = evaluateAst(node.left, ctx, item);
+      const right = evaluateAst(node.right, ctx, item);
+      if (ctx.diagnostics && likelyCancellation(node.op, left, right)) ctx.diagnostics.cancellation = true;
+      return evalBinary(node.op, left, right);
     }
     case "call": {
       const name = node.name.toLowerCase();
@@ -335,7 +377,9 @@ export function evaluateAst(
       // Lazy evaluation for 'if'
       if (name === "if") {
         if (node.args.length < 2 || node.args.length > 3) throw new Error("if needs (condition, then, else)");
-        const cond = evaluateAst(node.args[0], ctx, item);
+        const exactCondition = item === undefined && ctx.budget
+          ? evaluateExact(node.args[0], ctx.variables, ctx.budget, ctx.customFunctions) : undefined;
+        const cond = exactCondition && !isExactList(exactCondition) ? signOfExact(exactCondition) !== 0 : evaluateAst(node.args[0], ctx, item);
         if (cond) return evaluateAst(node.args[1], ctx, item);
         if (node.args.length < 3) throw new Error("if needs an else value: if(cond, a, b)");
         return evaluateAst(node.args[2], ctx, item);
@@ -366,7 +410,7 @@ export function evaluateAst(
       }
 
       // `x(3)` where x is a number variable → implicit multiplication
-      const userVal = readBinding(ctx.variables, node.name);
+      const userVal = numericProjection(readBinding(ctx.variables, node.name));
       if (!custom && userVal !== undefined && !isFunctionAlias(userVal)) {
         if (typeof userVal === "number" || isQuantity(userVal) || isComplex(userVal)) {
           if (node.args.length !== 1)
@@ -467,7 +511,16 @@ export function solveEquationDetails(eq: string, vars: any = {}, customFunctions
 }
 
 /** Store a result as a variable value: converted numbers keep their unit. */
+function numericProjection(value: unknown): any {
+  return isWideInteger(value) ? Number(value.digits) : value;
+}
+
+function wideInteger(digits: string): WideInteger {
+  return { __custom_type: "wide-integer", digits };
+}
+
 function resultToValue(r: EvaluationResult): any {
+  if (r.exactInteger !== undefined) return wideInteger(r.exactInteger);
   if (r.type === "number" && r.unit && typeof r.value === "number")
     return quantity(r.value, r.unit);
   return r.value;
@@ -490,6 +543,11 @@ function classify(res: any): EvaluationResult["type"] {
 }
 
 const numericalRootNotice = "Numerical search may miss other roots";
+const retainedMetadata = new WeakMap<EvaluationResult, ScalarMetadata>();
+
+function metadataOf(result: EvaluationResult): ScalarMetadata | undefined {
+  return result.exact ?? retainedMetadata.get(result);
+}
 
 export function evaluateExpression(
   expr: string,
@@ -497,13 +555,14 @@ export function evaluateExpression(
   showSteps = false,
   customFunctions?: any,
   budget = new ExecutionBudget(),
+  capturePrecision = false,
 ): EvaluationResult {
   let vars = variables;
   let funcs = customFunctions;
   // Only own names belong to a notebook scope; JavaScript prototypes aren't math.
   // Engine/ScopeReader maps already satisfy this invariant. Evaluation only reads
   // these maps, so copying them on every assignment makes long notebooks quadratic.
-  vars = vars && Object.getPrototypeOf(vars) === null ? vars : Object.assign(Object.create(null), vars || {});
+  vars = vars && Object.getPrototypeOf(vars) === null ? vars : copyBindings(vars || {});
   funcs = funcs && Object.getPrototypeOf(funcs) === null ? funcs : Object.assign(Object.create(null), funcs || {});
 
   let p = expr.trim();
@@ -518,11 +577,13 @@ export function evaluateExpression(
       const [, varName, lhsExpr] = chainMatch;
       const rhsExpr = p.slice(arrow + 2).trim();
       if (!rhsExpr) throw new Error("The answer chain needs an expression after =>");
-      const lhsRes = evaluateExpression(lhsExpr, vars, showSteps, funcs, budget);
+      const lhsRes = evaluateExpression(lhsExpr, vars, showSteps, funcs, budget, true);
       if (lhsRes.type === "error") return lhsRes;
-      const newVars = { ...vars, [varName]: resultToValue(lhsRes) };
-      const result = evaluateExpression(rhsExpr, newVars, showSteps, funcs, budget);
-      return lhsRes.notice && result.type !== "error" ? {...result, notice: lhsRes.notice} : result;
+      const newVars = copyBindings(vars);
+      applyVariableChange(newVars, [varName, resultToValue(lhsRes), metadataOf(lhsRes)]);
+      const result = evaluateExpression(rhsExpr, newVars, showSteps, funcs, budget, capturePrecision);
+      if (lhsRes.notice && result.type !== "error") result.notice = lhsRes.notice;
+      return result;
     }
 
     // NLP pre-processing
@@ -564,7 +625,7 @@ export function evaluateExpression(
 
     // `name = expr` / `name: expr` → value of the right-hand side
     const assign = p.match(/^([a-zA-Z_]\w*)\s*(?:=(?![=>])|:)\s*(.+)$/);
-    if (assign) return evaluateExpression(assign[2], vars, showSteps, funcs, budget);
+    if (assign) return evaluateExpression(assign[2], vars, showSteps, funcs, budget, capturePrecision);
 
     // Equation: exactly one top-level "=" → solve for the unknown
     const eqPos = findEquationSign(p);
@@ -582,6 +643,31 @@ export function evaluateExpression(
     }
 
     const ast = parseExpression(p);
+    let uncertain: PrecisionError | undefined;
+    try {
+      // A named array already carries its exact entries. Preserve its identity.
+      const exact = ast.type === "identifier" && Array.isArray(readBinding(vars, ast.name))
+        ? undefined : evaluateExact(ast, vars, budget, funcs);
+      if (isExactList(exact)) {
+        if (isCompleteExactList(exact, budget)) {
+          const value = projectExactList(exact, budget);
+          checkFinite(value);
+          const exactIntegers = exactIntegersIn(value, budget);
+          return { value, type: classify(value), steps: [], ...(exactIntegers && { exactIntegers }) };
+        }
+      } else if (exact) {
+        const { exact: metadata, ...numeric } = projectExact(exact);
+        const result: EvaluationResult = { ...numeric, type: "number", steps: [] };
+        if (metadata) {
+          if (isCompactExact(metadata)) result.exact = metadata;
+          else retainedMetadata.set(result, metadata);
+        }
+        return result;
+      }
+    } catch (error) {
+      if (!(error instanceof PrecisionError)) throw error;
+      uncertain = error;
+    }
 
     const diagnostics: NonNullable<ExecutionContext["diagnostics"]> = {};
     const ctx: ExecutionContext = {
@@ -595,8 +681,29 @@ export function evaluateExpression(
       depth: 0,
     };
 
-    const res = evaluateAst(ast, ctx);
-    checkFinite(res, tokenize(p).some((t) => t.type === "identifier" && /^(?:infinity|∞)$/i.test(t.value!)));
+    let res: any;
+    let fastError: { error: unknown } | undefined;
+    try {
+      res = evaluateAst(ast, ctx);
+      checkFinite(res, tokenize(p).some((t) => t.type === "identifier" && /^(?:infinity|∞)$/i.test(t.value!)));
+    } catch (error) {
+      if (error instanceof ExecutionLimitError || !(uncertain || diagnostics.cancellation)) throw error;
+      fastError = { error };
+    }
+
+    const retry = uncertain || (diagnostics.cancellation && (fastError || typeof res === "number"));
+    const recipe = retry || (capturePrecision && typeof res === "number")
+      ? buildNumericRecipe(ast, vars, budget, precisionFunctions(vars, funcs)) : undefined;
+    if (retry && recipe) {
+      const refined = refineNumericRecipe(recipe, budget);
+      if (refined) {
+        const result: EvaluationResult = { ...refined, type: "number", steps: [] };
+        if (capturePrecision) retainedMetadata.set(result, { kind: "recipe", recipe });
+        return result;
+      }
+    }
+    if (uncertain) throw uncertain;
+    if (fastError) throw fastError.error;
 
     const notice = diagnostics.numericalRoots ? {notice: numericalRootNotice} : {};
     // `X in unit` at the top level keeps the historical shape
@@ -604,7 +711,11 @@ export function evaluateExpression(
       return { value: res.val, type: "number", unit: res.unit, steps: [], ...notice };
     const type = classify(res);
     if (type === "quantity") return { value: res, type, unit: res.unit, steps: [], ...notice };
-    return { value: res, steps: [], type, ...notice };
+    const exactIntegers = Array.isArray(res) ? exactIntegersIn(res, budget) : undefined;
+    const result: EvaluationResult = { value: res, steps: [], type, ...notice, ...(exactIntegers && { exactIntegers }) };
+    if (capturePrecision && type === "number")
+      retainedMetadata.set(result, recipe ? { kind: "recipe", recipe } : opaqueNumber);
+    return result;
   } catch (e: any) {
     if (e instanceof ExecutionLimitError) budget.exhausted = true;
     return { value: e?.message || "Error", type: "error", steps: [] };
@@ -626,7 +737,7 @@ export function parseVariableAssignment(
   const m = text.match(/^([a-zA-Z_]\w*)\s*([=:](?![=>])|\+=|-=|\*=|\/=)\s*(.+)$/);
   if (!m) return null;
   try {
-    const result = evaluateExpression(m[3], vars, false, funcs, budget);
+    const result = evaluateExpression(m[3], vars, false, funcs, budget, true);
     return {
       name: m[1],
       value: resultToValue(result),
@@ -648,13 +759,54 @@ export function parseExpressionAssignment(text: string, vars: any, funcs: any) {
  * division by zero, incompatible units).
  */
 export function applyAssignmentOperator(prev: any, next: any, op: string): any {
-  if (op === "=" || op === ":") return next;
+  return assignmentValue(prev, next, op).value;
+}
+
+function assignmentValue(
+  prev: unknown, next: unknown, op: string, left?: ScalarMetadata, right?: ScalarMetadata, budget?: ExecutionBudget,
+): { value: unknown; metadata?: ScalarMetadata } {
   const bin = { "+=": "+", "-=": "-", "*=": "*", "/=": "/" }[op];
-  if (!bin) return next;
+  if (!bin) return { value: next, metadata: right };
   if (prev === undefined) throw new Error(`Can't use ${op} before the variable has a value`);
-  const value = evalBinary(bin, prev, next);
+  if (budget) {
+    const list = combineExactLists(bin, prev, next, budget, left, right);
+    if (list) {
+      const value = projectExactList(list, budget);
+      checkFinite(value);
+      return { value };
+    }
+  }
+  let uncertain: PrecisionError | undefined;
+  try {
+    const exact = combineExact(bin, prev, next, left, right);
+    if (exact) return {
+      value: exact.exactInteger ? wideInteger(exact.exactInteger) : exact.value,
+      metadata: exact.exact,
+    };
+  } catch (error) {
+    if (!(error instanceof PrecisionError)) throw error;
+    uncertain = error;
+  }
+  const recipe = budget && operationRecipe(bin, recipeFromValue(prev, left), recipeFromValue(next, right));
+  const a = numericProjection(prev), b = numericProjection(next);
+  if (recipe && budget && (uncertain || likelyCancellation(bin, a, b))) {
+    const refined = refineNumericRecipe(recipe, budget);
+    if (refined) return { value: refined.value, metadata: { kind: "recipe", recipe } };
+  }
+  if (uncertain) throw uncertain;
+  const value = evalBinary(bin, a, b);
   checkFinite(value, false);
-  return value;
+  return { value, metadata: typeof value === "number" ? recipe ? { kind: "recipe", recipe } : opaqueNumber : undefined };
+}
+
+export function assignVariable(
+  variables: Record<string, unknown>, assignment: NonNullable<ReturnType<typeof parseVariableAssignment>>, budget?: ExecutionBudget,
+): VariableChange {
+  const { name, value: next, operator, result } = assignment;
+  const { value, metadata } = assignmentValue(variables[name], next, operator, ownMetadata(variables, name), metadataOf(result), budget);
+  const change: VariableChange = metadata ? [name, value, metadata] : [name, value];
+  applyVariableChange(variables, change);
+  return change;
 }
 
 /** Display-only cleanup of float noise (0.1 + 0.2, sin(pi)); raw values are untouched. */
@@ -673,13 +825,15 @@ function formatComplex(c: Complex): string {
   return `${displayNumber(re)} ${im > 0 ? "+" : "-"} ${imStr(Math.abs(im))}`;
 }
 
-function formatValue(v: any): string {
+function formatValue(v: unknown, exact?: string | ExactIntegers): string {
+  if (typeof exact === "string") return exact;
   if (typeof v === "number") return displayNumber(v);
   if (isQuantity(v)) return `${displayNumber(v.val)} ${v.unit}`;
   if (isComplex(v)) return formatComplex(v);
   if (Array.isArray(v)) {
-    if (v.length > 10) return `[${v.slice(0, 5).map(formatValue).join(", ")}, ... (${v.length})]`;
-    return `[${v.map(formatValue).join(", ")}]`;
+    const entries = v.length > 10 ? v.slice(0, 5) : v;
+    const shown = entries.map((entry, i) => formatValue(entry, exact?.[i])).join(", ");
+    return v.length > 10 ? `[${shown}, ... (${v.length})]` : `[${shown}]`;
   }
   if (v instanceof Date) return v.toDateString();
   if (v && typeof v === "object") return JSON.stringify(v);
@@ -687,13 +841,14 @@ function formatValue(v: any): string {
 }
 
 export function formatResult(r: any) {
+  if (r.exactInteger !== undefined) return r.exactInteger;
   if (!r.value && r.value !== 0) return "";
   if (r.type === "error") return String(r.value);
   if (r.type === "plot") return "[Plot]";
   if (r.type === "table") return `[Table ${r.value.length}]`;
   if (r.type === "dataframe") return (r.value as DataFrame).toString();
   if (typeof r.value === "number" && r.unit) return `${displayNumber(r.value)} ${r.unit}`;
-  return formatValue(r.value);
+  return formatValue(r.value, r.exactIntegers);
 }
 
 function parseParamList(params: string): string[] {

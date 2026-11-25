@@ -243,6 +243,15 @@ export function useLibrary() {
     [flush, refresh, reportError],
   )
 
+  const moveToFolder = useCallback(
+    (id: string, folder: string | undefined) => {
+      if (!flush()) return
+      try { updateNotebook(id, { folder }); refresh() }
+      catch (error) { reportError(error) }
+    },
+    [flush, refresh, reportError],
+  )
+
   const create = useCallback(
     (input: { title: string; text: string }) => {
       if (!flush()) return
@@ -275,7 +284,7 @@ export function useLibrary() {
               label: "Undo",
               onClick: () => {
                 try {
-                  const restored = createNotebook({ title: removed.title, text: removed.text })
+                  const restored = createNotebook({ title: removed.title, text: removed.text, folder: removed.folder })
                   refresh()
                   open(restored.id)
                 } catch (error) { reportError(error) }
@@ -305,5 +314,5 @@ export function useLibrary() {
     else setBootRevision((n) => n + 1)
   }, [flush])
 
-  return { ready, getSnapshot, editorRevision, notebooks, saving, saveError, retrySave, active, open, create, rename, remove, saveText, flush, external, reload }
+  return { ready, getSnapshot, editorRevision, notebooks, saving, saveError, retrySave, active, open, create, rename, moveToFolder, remove, saveText, flush, external, reload }
 }

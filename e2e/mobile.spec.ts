@@ -106,6 +106,21 @@ test("phone controls have touch targets and editing a longer notebook stays resp
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test("wide worked answers fit a narrow screen", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto("/app#new")
+  const paper = page.locator(".np-paper[contenteditable]")
+  await expect(paper).toBeVisible()
+  await paper.evaluate(el => (el as any).editor.commands.setContent({
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text: "longVariableNameWithSeveralWords = 10^100 + 1 =>" }] }],
+  }))
+  await page.getByRole("button", { name: /^Answer/ }).tap()
+  const work = page.locator(".np-work")
+  await expect(work).toBeVisible()
+  expect(await work.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+})
+
 test("a phone can add a photo and back up and reimport the notebook", async ({page, browser, browserName}) => {
   await page.goto("/app#new")
   const paper = page.locator(".np-paper[contenteditable]")

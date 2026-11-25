@@ -76,7 +76,7 @@ export function listSeparator(decimal: DecimalMark = current.decimal): string {
 const THIN_SPACE = "\u202F" // narrow no-break space
 
 /** Format a plain decimal number in the current style (no exponent handling). */
-export function formatDecimal(n: number, maximumFractionDigits = 10, minimumFractionDigits = 0, useGrouping = true): string {
+export function formatDecimal(n: number | bigint, maximumFractionDigits = 10, minimumFractionDigits = 0, useGrouping = true): string {
   const parts = new Intl.NumberFormat(current.locale, { maximumFractionDigits, minimumFractionDigits, useGrouping, numberingSystem: "latn" }).formatToParts(n)
   return parts
     .map((p) => {

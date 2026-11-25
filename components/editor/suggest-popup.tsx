@@ -2,7 +2,6 @@
 
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 import { createPortal } from "react-dom"
-import { Braces, Pi, Ruler, SquareFunction, Variable } from "lucide-react"
 import { evaluateExpression } from "@/lib/calculator"
 import { formatResult } from "@/lib/notebook/format"
 import { prettyName } from "@/lib/notebook/greek"
@@ -11,12 +10,12 @@ import { cn } from "@/lib/utils"
 import { useTap } from "@/components/app/use-tap"
 import type { SuggestView } from "./suggest-extension"
 
-const KIND: Record<SuggestionKind, { icon: typeof Ruler; label: string; className: string }> = {
-  variable: { icon: Variable, label: "yours", className: "text-[color:var(--var-ink)]" },
-  "your-function": { icon: Braces, label: "yours", className: "text-[color:var(--fn-ink)]" },
-  function: { icon: SquareFunction, label: "function", className: "text-[color:var(--fn-ink)]" },
-  constant: { icon: Pi, label: "constant", className: "text-primary" },
-  unit: { icon: Ruler, label: "unit", className: "text-[color:var(--num-ink)]" },
+const KIND_BADGE: Record<SuggestionKind, { fallback: string; className: string }> = {
+  variable: { fallback: "x", className: "bg-muted/80 text-[color:var(--var-ink)]" },
+  "your-function": { fallback: "f", className: "bg-muted/80 text-[color:var(--fn-ink)]" },
+  function: { fallback: "f(x)", className: "bg-muted/80 text-[color:var(--fn-ink)]" },
+  constant: { fallback: "π", className: "bg-muted/80 text-[color:var(--var-ink)]" },
+  unit: { fallback: "u", className: "bg-muted/80 text-[color:var(--num-ink)]" },
 }
 
 function exampleAnswer(s: Suggestion): string | null {
@@ -69,14 +68,14 @@ export function SuggestPopup({
     setPlaceAbove(view.bottom + 8 + h > window.innerHeight && view.top - 8 - h > 0)
   }, [view.bottom, view.top, view.items.length])
 
-  const width = Math.min(360, window.innerWidth - 16)
+  const width = Math.min(390, window.innerWidth - 16)
   const left = Math.max(8, Math.min(view.left - 12, window.innerWidth - width - 8))
 
   return createPortal(
     <div
       ref={ref}
       aria-label="Suggestions"
-      className="np-suggest fixed z-50 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg"
+      className="np-suggest fixed z-50 overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-(--elevation-popover)"
       style={{
         left,
         width,
@@ -90,27 +89,48 @@ export function SuggestPopup({
     >
       <ul id="np-suggest-list" role="listbox" aria-label="Suggestions" className="max-h-72 overflow-y-auto p-1">
         {view.items.map((s, i) => {
-          const kind = KIND[s.kind]
-          const Icon = kind.icon
+          const badge = KIND_BADGE[s.kind]
+          const glyph = s.glyph ?? badge.fallback
+          const active = i === view.index
           return (
             <li
               key={`${s.kind}:${s.label}`}
               id={`np-suggest-${i}`}
               role="option"
-              aria-selected={i === view.index}
+              aria-selected={active}
               onPointerMove={(e) => onRowPointerMove(e, i)}
               {...tap(() => onPick(i))}
               className={cn(
-                "flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5",
-                i === view.index && "bg-accent",
+                "flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5",
+                active && "bg-accent",
               )}
             >
-              <Icon className={cn("size-4 shrink-0", kind.className)} />
+              <span
+                aria-hidden
+                className={cn(
+                  "flex h-6 min-w-8 shrink-0 items-center justify-center rounded-md px-1 font-serif text-[12.5px] font-medium tracking-tight",
+                  active ? "bg-background/90 shadow-xs" : badge.className,
+                  active && badge.className.split(" ").find((c) => c.startsWith("text-")),
+                )}
+              >
+                {glyph}
+              </span>
               <span className="shrink-0 font-mono text-[13.5px]">
                 <Name label={s.label} query={view.query} />
                 {s.call && <span className="opacity-50">()</span>}
               </span>
-              <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{s.detail}</span>
+              <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">{s.detail}</span>
+              {s.category && (
+                <span className="hidden shrink-0 text-[10.5px] text-muted-foreground/75 sm:inline">
+                  {s.category}
+                </span>
+              )}
+              <kbd
+                aria-hidden
+                className="hidden shrink-0 rounded bg-muted/60 px-1 py-0.5 font-mono text-[10px] text-muted-foreground/80 sm:inline"
+              >
+                ⌥{i + 1}
+              </kbd>
             </li>
           )
         })}

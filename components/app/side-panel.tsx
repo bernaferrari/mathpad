@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect } from "react"
 import { BookOpen, LineChart, Variable, X } from "lucide-react"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { formatValue } from "@/lib/notebook/format"
@@ -8,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { IconButton } from "./icon-button"
 import { ExampleBrowser } from "./example-browser"
 import { FunctionGraph } from "./function-graph"
+import { SymbolPalette } from "./symbol-palette"
 
 export type PanelTab = "values" | "graph" | "cheatsheet"
 
@@ -24,36 +26,76 @@ interface Props {
   variables: Record<string, unknown>
   functions: Record<string, CustomFunctionDefinition>
   onInsert: (code: string) => void
+  onInsertText?: (text: string, caretOffset?: number) => void
+  onHighlightSymbol?: (name: string | null) => void
+  onFocusSymbol?: (name: string) => void
   onBackup: () => void
   notebookSource?: string
-  graphFocus?: {name: string}
+  graphFocus?: { name: string }
 }
 
-export function SidePanel({ tab, onTabChange, onClose, variables, functions, onInsert, onBackup, notebookSource, graphFocus }: Props) {
+export function SidePanel({
+  tab,
+  onTabChange,
+  onClose,
+  variables,
+  functions,
+  onInsert,
+  onInsertText,
+  onHighlightSymbol,
+  onFocusSymbol,
+  onBackup,
+  notebookSource,
+  graphFocus,
+}: Props) {
+  useEffect(() => {
+    if (tab !== "values") onHighlightSymbol?.(null)
+  }, [tab, onHighlightSymbol])
+
+  useEffect(() => () => onHighlightSymbol?.(null), [onHighlightSymbol])
+
   return (
-    <Tabs value={tab} onValueChange={(v) => onTabChange(v as PanelTab)} className="flex h-full flex-col gap-0 bg-card">
-      <div className="flex items-center gap-2 border-b px-3 py-2">
-        <TabsList className="h-11 flex-1">
+    <Tabs
+      value={tab}
+      onValueChange={(v) => {
+        if (v === "values" || v === "graph" || v === "cheatsheet") onTabChange(v)
+      }}
+      className="flex h-full flex-col gap-0 bg-card"
+    >
+      <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border/70 px-3">
+        <TabsList aria-label="Notebook tools" className="h-9 min-w-0 flex-1 bg-muted/80 p-0.5">
           {TABS.map(({ id, label, icon: Icon }) => (
-            <TabsTrigger key={id} value={id} className="gap-1.5 text-foreground">
-              <Icon />
+            <TabsTrigger key={id} value={id} className="gap-1.5 text-[13px] data-active:bg-paper">
+              <Icon aria-hidden className="size-3.5 max-[380px]:hidden" />
               {label}
             </TabsTrigger>
           ))}
         </TabsList>
-        <IconButton label="Close panel" className="size-11" onClick={onClose}>
+        <IconButton label="Close panel" className="size-9 shrink-0 text-muted-foreground hover:text-foreground" onClick={onClose}>
           <X className="size-4" />
         </IconButton>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <TabsContent value="values">
-          <Values variables={variables} functions={functions} />
+          <Values
+            variables={variables}
+            functions={functions}
+            onHighlight={onHighlightSymbol}
+            onFocus={onFocusSymbol}
+          />
         </TabsContent>
         <TabsContent value="graph">
           <FunctionGraph functions={functions} variables={variables} source={notebookSource} focus={graphFocus} />
         </TabsContent>
         <TabsContent value="cheatsheet">
-          <ExampleBrowser onInsert={onInsert} onGraph={() => onTabChange("graph")} onBackup={onBackup} variables={variables} functions={functions} />
+          {onInsertText && <SymbolPalette onInsertText={onInsertText} />}
+          <ExampleBrowser
+            onInsert={onInsert}
+            onGraph={() => onTabChange("graph")}
+            onBackup={onBackup}
+            variables={variables}
+            functions={functions}
+          />
         </TabsContent>
       </div>
     </Tabs>
@@ -63,46 +105,87 @@ export function SidePanel({ tab, onTabChange, onClose, variables, functions, onI
 function Values({
   variables,
   functions,
+  onHighlight,
+  onFocus,
 }: {
   variables: Record<string, unknown>
   functions: Record<string, CustomFunctionDefinition>
+  onHighlight?: (name: string | null) => void
+  onFocus?: (name: string) => void
 }) {
   const vars = Object.entries(variables)
   const fns = Object.values(functions)
   if (vars.length === 0 && fns.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground">
-        Values you define show up here. Try <code className="font-mono text-foreground">x = 5</code>.
-      </p>
+      <div className="rounded-xl border border-dashed border-border bg-paper/50 p-5 text-sm text-muted-foreground">
+        <p className="font-medium text-foreground">No named values yet</p>
+        <p className="mt-1 leading-relaxed">
+          Values you define appear here as you write. Try{" "}
+          <code className="rounded bg-secondary px-1 py-0.5 font-mono text-[13px] text-foreground">x = 5</code>.
+        </p>
+      </div>
     )
   }
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {vars.length > 0 && (
         <section>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Variables</h3>
-          <dl className="divide-y rounded-xl border bg-paper">
+          <h2 className="mb-2 px-0.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+            Variables
+          </h2>
+          <ul
+            className="divide-y divide-border/60 overflow-hidden rounded-xl bg-paper shadow-(--elevation-subtle)"
+            onMouseLeave={() => onHighlight?.(null)}
+          >
             {vars.map(([name, value]) => (
-              <div key={name} className="flex items-baseline justify-between gap-4 px-3 py-2 font-mono text-sm">
-                <dt className="truncate font-semibold text-[color:var(--var-ink)]">{prettyName(name)}</dt>
-                <dd className="truncate text-right tabular-nums">{formatValue(value)}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
-      {fns.length > 0 && (
-        <section>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Functions</h3>
-          <ul className="divide-y rounded-xl border bg-paper">
-            {fns.map((f) => (
-              <li key={f.name} className="truncate px-3 py-2 font-mono text-sm">
-                <span className="font-semibold text-[color:var(--fn-ink)]">{f.name}</span>({f.params.join(", ")}) = {f.body}
+              <li key={name}>
+                <button
+                  type="button"
+                  onMouseEnter={() => onHighlight?.(name)}
+                  onFocus={() => onHighlight?.(name)}
+                  onBlur={() => onHighlight?.(null)}
+                  onClick={() => onFocus?.(name)}
+                  title={`Jump to ${name}`}
+                  className="flex w-full items-baseline justify-between gap-4 px-3.5 py-2.5 text-left font-mono text-[13.5px] transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
+                >
+                  <span className="truncate font-semibold text-[color:var(--var-ink)]">{prettyName(name)}</span>
+                  <span className="min-w-0 text-right text-foreground tabular-nums [overflow-wrap:anywhere]">{formatValue(value)}</span>
+                </button>
               </li>
             ))}
           </ul>
         </section>
       )}
+      {fns.length > 0 && (
+        <section>
+          <h2 className="mb-2 px-0.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+            Functions
+          </h2>
+          <ul
+            className="divide-y divide-border/60 overflow-hidden rounded-xl bg-paper shadow-(--elevation-subtle)"
+            onMouseLeave={() => onHighlight?.(null)}
+          >
+            {fns.map((f) => (
+              <li key={f.name}>
+                <button
+                  type="button"
+                  onMouseEnter={() => onHighlight?.(f.name)}
+                  onFocus={() => onHighlight?.(f.name)}
+                  onBlur={() => onHighlight?.(null)}
+                  onClick={() => onFocus?.(f.name)}
+                  title={`Jump to ${f.name}`}
+                  className="block w-full px-3.5 py-2.5 text-left font-mono text-[13.5px] text-foreground transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none [overflow-wrap:anywhere]"
+                >
+                  <span className="font-semibold text-[color:var(--fn-ink)]">{f.name}</span>({f.params.join(", ")}) = {f.body}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <p className="px-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
+        Hover to highlight references · click to jump to definition.
+      </p>
     </div>
   )
 }

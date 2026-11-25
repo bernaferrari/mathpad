@@ -73,23 +73,26 @@ test("large function values produce finite mini and full graph coordinates", asy
   expect(path).not.toMatch(/NaN|Infinity/)
 })
 
-test.describe("accessibility (axe)", () => {
-  for (const [name, url] of [
-    ["landing", "/"],
-    ["notebook", "/app#template=welcome"],
-  ] as const) {
-    test(`${name} has no accessibility violations`, async ({ page }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" })
-      await page.goto(url)
-      await expect(page.getByRole("heading", {level: 1})).toBeVisible()
-      if (name === "notebook") await expect(page.locator("button.np-answer").first()).toBeVisible()
-      const results = await new AxeBuilder({ page }).analyze()
-      expect(
-        results.violations.map((v) => `${v.id}: ${v.help} → ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`),
-      ).toEqual([])
-    })
-  }
-})
+for (const colorScheme of ["light", "dark"] as const) {
+  test.describe(`accessibility (${colorScheme})`, () => {
+    test.use({ colorScheme, reducedMotion: "reduce" })
+    for (const [name, url] of [
+      ["landing", "/"],
+      ["notebook", "/app#template=welcome"],
+    ] as const) {
+      test(`${name} has no accessibility violations`, async ({ page }) => {
+        await page.goto(url)
+        await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${colorScheme}\\b`))
+        await expect(page.getByRole("heading", {level: 1})).toBeVisible()
+        if (name === "notebook") await expect(page.locator("button.np-answer").first()).toBeVisible()
+        const results = await new AxeBuilder({ page }).analyze()
+        expect(
+          results.violations.map((v) => `${v.id}: ${v.help} → ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`),
+        ).toEqual([])
+      })
+    }
+  })
+}
 
 test("two tabs stay in sync", async ({ context }) => {
   const a = await context.newPage()

@@ -1,8 +1,10 @@
 import { Extension } from "@tiptap/core"
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
+import { codeMask } from "@/lib/math/source"
 import { fencedLines } from "@/lib/notebook/diagrams"
-import { lineKind } from "@/lib/notebook/lines"
+import { formatValue } from "@/lib/notebook/format"
+import { answerArrowIndex, lineKind } from "@/lib/notebook/lines"
 import { getNumberStyle } from "@/lib/notebook/locale"
 import { typesetLine, type TypesetLine } from "@/lib/notebook/mathml"
 import { registerSourcePosition } from "./source-position"
@@ -11,7 +13,10 @@ import { docLines, mathPluginKey } from "./math-extension"
 /*
  * Live notation: lines you aren't editing read as typeset math (fractions,
  * radicals, superscripts, Greek), built from the engine's parse tree. The
- * line with the caret shows exactly what you typed. Numbers stay draggable.
+ * line with the caret shows exactly what you typed. Numbers stay draggable,
+ * and clicking anywhere on typeset math places the caret right at that token
+ * on the first click. Note lines also interpolate `${variable}` tokens with
+ * live values when the caret is elsewhere.
  */
 
 const PREF_KEY = "mathpad.typeset"
@@ -34,16 +39,82 @@ export function setTypeset(view: EditorView, on: boolean) {
 
 const cache = new Map<string, TypesetLine | null>()
 
-function cachedTypeset(line: string, variables: Set<string>): TypesetLine | null {
+function cachedTypeset(line: string, variables: Set<string>, functions: Set<string>): TypesetLine | null {
   const decimal = getNumberStyle().decimal
-  // A variable can shadow a unit name, so the names in play are part of the key.
-  const names = [...new Set(line.match(/\b[a-zA-Z_]\w*\b/g) ?? [])].filter((n) => variables.has(n)).join(",")
-  const key = `${decimal}|${names}|${line}`
+  // A variable can shadow a unit name, and functions/variables carry ink styling.
+  const idents = [...new Set(line.match(/\b[a-zA-Z_]\w*\b/g) ?? [])]
+  const vNames = idents.filter((n) => variables.has(n)).join(",")
+  const fNames = idents.filter((n) => functions.has(n) || functions.has(n.toLowerCase())).join(",")
+  const key = `${decimal}|${vNames}|${fNames}|${line}`
   if (cache.has(key)) return cache.get(key)!
-  const out = typesetLine(line, { decimal, variables })
+  const out = typesetLine(line, { decimal, variables, functions, styleSymbols: true })
   if (cache.size > 800) cache.delete(cache.keys().next().value!)
   cache.set(key, out)
   return out
+}
+
+function parseSpan(el: Element, t: TypesetLine): [number, number] | null {
+  const raw = el.getAttribute("data-np-src")
+  if (raw) {
+    const [a, b] = raw.split(":").map(Number)
+    if (Number.isFinite(a) && Number.isFinite(b)) return [a, b]
+  }
+  const k = el.getAttribute("data-np-k")
+  if (k !== null) {
+    const num = t.numbers[Number(k)]
+    if (num) return [num.start, num.start + num.text.length]
+  }
+  return null
+}
+
+/** Map a pointer coordinate inside a typeset MathML widget to its source character range. */
+function clickOffsetInTypeset(
+  span: HTMLElement,
+  e: MouseEvent,
+  t: TypesetLine,
+): { from: number; to: number } {
+  const hit = (e.target as Element | null)?.closest("[data-np-src], [data-np-k]")
+  const hitSpan = hit ? parseSpan(hit, t) : null
+  if (hit && hitSpan && !hit.querySelector("[data-np-src], [data-np-k]")) {
+    // Leaf token hit directly (e.g. a variable, operator, unit, numerator, denominator).
+    if (e.detail >= 2) return { from: hitSpan[0], to: hitSpan[1] }
+    const rect = hit.getBoundingClientRect()
+    const ratio = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0.5
+    const pos = Math.round(hitSpan[0] + ratio * (hitSpan[1] - hitSpan[0]))
+    return { from: pos, to: pos }
+  }
+
+  // Clicked container space (e.g. padding around a fraction or between tokens):
+  // find the nearest leaf token in 2D space so numerators and denominators resolve accurately.
+  const leaves = [...span.querySelectorAll("[data-np-src], [data-np-k]")].filter(
+    (el) => !el.querySelector("[data-np-src], [data-np-k]"),
+  )
+  let best: { el: Element; span: [number, number]; rect: DOMRect; dist: number } | null = null
+  for (const el of leaves) {
+    const s = parseSpan(el, t)
+    if (!s) continue
+    const rect = el.getBoundingClientRect()
+    if (rect.width === 0 && rect.height === 0) continue
+    const dx = e.clientX < rect.left ? rect.left - e.clientX : e.clientX > rect.right ? e.clientX - rect.right : 0
+    const dy = e.clientY < rect.top ? rect.top - e.clientY : e.clientY > rect.bottom ? e.clientY - rect.bottom : 0
+    // Slightly weight vertical distance so clicks on a fraction's numerator don't snap to the denominator.
+    const dist = dx * dx + dy * dy * 2.5
+    if (!best || dist < best.dist) best = { el, span: s, rect, dist }
+  }
+  if (best) {
+    if (e.detail >= 2) return { from: best.span[0], to: best.span[1] }
+    const { rect, span: s } = best
+    if (e.clientX <= rect.left) return { from: s[0], to: s[0] }
+    if (e.clientX >= rect.right) return { from: s[1], to: s[1] }
+    const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5
+    const pos = Math.round(s[0] + ratio * (s[1] - s[0]))
+    return { from: pos, to: pos }
+  }
+
+  if (hitSpan) return { from: hitSpan[1], to: hitSpan[1] }
+  const outer = span.getBoundingClientRect()
+  const fallback = e.clientX <= outer.left + 8 ? 0 : t.replaces
+  return { from: fallback, to: fallback }
 }
 
 function widget(view: EditorView, t: TypesetLine, getPos: () => number | undefined) {
@@ -65,33 +136,109 @@ function widget(view: EditorView, t: TypesetLine, getPos: () => number | undefin
   span.addEventListener("mousedown", (e) => {
     if ((e.target as Element).closest("[data-np-num]")) return // dragging is handled by the math plugin
     e.preventDefault()
-    // Clicking the notation edits the line, caret at the end of what was typed.
     const at = getPos()
     if (at === undefined) return
-    const end = at + t.replaces
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, Math.min(end, view.state.doc.content.size))))
+    const { from, to } = clickOffsetInTypeset(span, e, t)
+    const max = view.state.doc.content.size
+    const selFrom = Math.min(at + from, max)
+    const selTo = Math.min(at + to, max)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, selFrom, selTo)))
     view.focus()
   })
   return span
 }
 
+function inlineValueWidget(
+  view: EditorView,
+  name: string,
+  formatted: string,
+  tokenLength: number,
+  getPos: () => number | undefined,
+) {
+  const chip = document.createElement("span")
+  chip.className = "np-inline-val"
+  chip.contentEditable = "false"
+  chip.textContent = formatted
+  chip.title = `${name} = ${formatted} · click to edit`
+  chip.addEventListener("mousedown", (e) => {
+    e.preventDefault()
+    const at = getPos()
+    if (at === undefined) return
+    const target = Math.min(at + tokenLength, view.state.doc.content.size)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target)))
+    view.focus()
+  })
+  return chip
+}
+
+const INTERP_RE = /\$\{([a-zA-Z_]\w*)\}/g
+
 function build(state: EditorState): DecorationSet {
-  if (!enabled) return DecorationSet.empty
   const math = mathPluginKey.getState(state)
-  const variables = new Set(Object.keys(math?.variables ?? {}))
+  const rawVars = math?.variables ?? {}
+  const variables = new Set(Object.keys(rawVars))
+  const functions = new Set(Object.keys(math?.functions ?? {}))
   const lines = docLines(state.doc)
   const fenced = fencedLines(lines)
   const { from: selFrom, to: selTo } = state.selection
   const decorations: Decoration[] = []
 
   state.doc.forEach((node, pos, index) => {
+    if (fenced.has(index)) return
     const text = node.textContent
-    if (fenced.has(index) || lineKind(text) !== "math") return
+    const kind = lineKind(text)
     const start = pos + 1
     const end = pos + node.nodeSize - 1
-    if (selTo >= start && selFrom <= end) return // the line being edited stays as typed
-    const t = cachedTypeset(text, variables)
+    const onCaretLine = selTo >= start && selFrom <= end
+
+    // Live `${variable}` interpolation in plain notes.
+    if (kind === "note" && text.includes("${")) {
+      for (const m of text.matchAll(INTERP_RE)) {
+        const name = m[1]
+        if (!Object.hasOwn(rawVars, name)) continue
+        const from = start + m.index!
+        const to = from + m[0].length
+        if (onCaretLine) {
+          decorations.push(Decoration.inline(from, to, { class: "np-var" }))
+        } else {
+          const formatted = formatValue(rawVars[name])
+          decorations.push(Decoration.inline(from, to, { class: "np-raw-hidden" }))
+          decorations.push(
+            Decoration.widget(from, (view, getPos) => inlineValueWidget(view, name, formatted, m[0].length, getPos), {
+              side: -1,
+              key: `iv:${index}:${m.index}:${name}:${formatted}`,
+              ignoreSelection: true,
+            }),
+          )
+        }
+      }
+      return
+    }
+
+    if (!enabled || kind !== "math") return
+    const t = cachedTypeset(text, variables, functions)
     if (!t) return
+    const hasFraction = t.mathml.includes("<mfrac")
+    decorations.push(
+      Decoration.node(pos, pos + node.nodeSize, {
+        class: hasFraction ? "np-line-math np-line-frac" : "np-line-math",
+      }),
+    )
+    const caret = state.selection.empty ? selFrom : -1
+    const arrow = answerArrowIndex(text)
+    if (arrow !== -1 && (caret < start + arrow || caret > start + arrow + 2)) {
+      decorations.push(
+        Decoration.inline(start + arrow, start + arrow + 2, { class: "np-glyph", "data-glyph": "⇒" }),
+      )
+    }
+    if (onCaretLine) {
+      for (const m of codeMask(text.slice(0, t.replaces)).matchAll(/(?<!\*)\*(?!\*)/g)) {
+        const from = start + m.index!
+        if (caret === from || caret === from + 1) continue
+        decorations.push(Decoration.inline(from, from + 1, { class: "np-glyph", "data-glyph": "×" }))
+      }
+      return
+    }
     decorations.push(Decoration.inline(start, start + t.replaces, { class: "np-raw-hidden" }))
     decorations.push(
       Decoration.widget(start, (view, getPos) => widget(view, t, getPos), {

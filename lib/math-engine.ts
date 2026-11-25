@@ -1,5 +1,5 @@
 import {
-  applyAssignmentOperator,
+  assignVariable,
   evaluateExpression,
   parseFunctionDefinition,
   parseFunctionHeader,
@@ -9,7 +9,8 @@ import {
 } from "@/lib/math/evaluator"
 import { ExecutionBudget, ExecutionLimitError } from "./math/limits"
 import { captureDependencies, dependenciesMatch, type DependencyStamp } from "./math/dependencies"
-import { ScopeReader, type ScopeHistory, type ScopeChange, type VariableChange } from "./math/scope-history"
+import { ScopeReader, type ScopeHistory, type ScopeChange } from "./math/scope-history"
+import { applyVariableChange, copyBindings, ownMetadata, type VariableChange } from "./math/bindings"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { answerArrowIndex, isPictureLine, lineKind } from "@/lib/notebook/lines"
 
@@ -60,10 +61,6 @@ interface WorkItem {
   text: string
   error?: string
   definition?: CustomFunctionDefinition
-}
-
-function cloneVars(variables: Variables): Variables {
-  return Object.assign(Object.create(null), variables)
 }
 
 function humanError(error: unknown): string {
@@ -133,7 +130,7 @@ export class MathEngine {
     const previous = cache && !cache.limited && cache.lines && cache.showSteps === this.options.showSteps ? cache : undefined
     if (previous && keys.length === previous.lineKeys.length && keys.every((key, i) => key === previous.lineKeys[i])) {
       const scope = new ScopeReader(previous.scopes).at(previous.scopes.lines.length - 1)
-      this.variables = cloneVars(scope?.variables ?? {})
+      this.variables = copyBindings(scope?.variables ?? {})
       this.functions = Object.assign(Object.create(null), scope?.functions)
       this.results = new Map(Object.entries(previous.resultsByPos).map(([key, value]) => [Number(key), value]))
       this.errors = new Map(Object.entries(previous.errorsByPos).map(([key, value]) => [Number(key), value]))
@@ -179,11 +176,7 @@ export class MathEngine {
       if (reuse) {
         change = previous!.scopes.lines[oldIndex!]
         dependencies = old!.dependencies
-        if (change.variable) {
-          const [name, value] = change.variable
-          if (change.variable.length === 1) delete this.variables[name]
-          else this.variables[name] = value
-        }
+        if (change.variable) applyVariableChange(this.variables, change.variable)
         if (change.function) this.functions[change.function[0]] = change.function[1]
         const result = previous!.resultsByPos[old!.pos]
         const error = previous!.errorsByPos[old!.pos]
@@ -203,7 +196,7 @@ export class MathEngine {
           const assignment = expression.match(/^([a-zA-Z_]\w*)\s*([=:](?![=>])|\+=|-=|\*=|\/=)\s*(.*)$/)
           dependencies = captureDependencies(assignment?.[3] ?? expression, this.variables, this.functions)
           if (dependencies && assignment && assignment[2] !== "=" && assignment[2] !== ":") {
-            dependencies.variables.push([assignment[1], this.variables[assignment[1]]])
+            dependencies.variables.push([assignment[1], this.variables[assignment[1]], ownMetadata(this.variables, assignment[1])])
           }
           const variable = this.processLine(item.text, item.pos)
           if (variable) change.variable = variable
@@ -239,17 +232,18 @@ export class MathEngine {
     const target = expression.match(/^([a-zA-Z_]\w*)\s*(?:[=:](?![=>])|\+=|-=|\*=|\/=)/)?.[1]
     let failure: string | null = null
     let notice: string | undefined
+    let change: VariableChange | undefined
     if (target) {
       try {
         const assignment = parseVariableAssignment(expression, this.variables, this.functions, this.budget)
         if (!assignment) throw new Error("The assignment needs a value after the operator")
         if (assignment.result.type === "error") throw new Error(String(assignment.result.value))
         notice = assignment.result.notice
-        this.variables[target] = applyAssignmentOperator(this.variables[target], assignment.value, assignment.operator)
+        change = assignVariable(this.variables, assignment, this.budget)
       } catch (error) {
         if (error instanceof ExecutionLimitError) this.budget.exhausted = true
         // A failed new definition must not quietly reuse an earlier answer.
-        delete this.variables[target]
+        applyVariableChange(this.variables, [target])
         failure = humanError(error)
       }
     }
@@ -258,7 +252,6 @@ export class MathEngine {
       else this.results.set(pos, { type: "error", value: failure })
       return target ? [target] : undefined
     }
-    const change: VariableChange | undefined = target ? [target, this.variables[target]] : undefined
     if (arrowIndex < 0) return change
     try {
       const result = evaluateExpression(target ?? expression, this.variables, this.options.showSteps, this.functions, this.budget)

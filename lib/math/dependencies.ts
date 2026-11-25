@@ -1,9 +1,12 @@
 import {parseExpression, type CustomFunctionDefinition} from "./evaluator"
+import { ownMetadata } from "./bindings"
+import type { ScalarMetadata } from "./numeric-recipe"
+import { sameExactValue } from "./exact-value"
 import type {AstNode} from "./parser"
 
 /** Exact binding identities for a supported expression, including missing names. */
 export interface DependencyStamp {
-  variables: [name: string, value: unknown][]
+  variables: [name: string, value: unknown, exact?: ScalarMetadata][]
   functions: [name: string, value: CustomFunctionDefinition | undefined][]
 }
 type Variables = Record<string, unknown>
@@ -76,13 +79,19 @@ export function captureDependencies(source: string, variables: Variables, functi
   }
   try {
     visit(parseExpression(source), new Set())
-    return {variables: [...variableReads], functions: [...functionReads]}
+    return {variables: Array.from(variableReads, ([name, value]) => [name, value, ownMetadata(variables, name)]), functions: [...functionReads]}
   } catch {
     return null
   }
 }
 
+function sameMetadata(a: ScalarMetadata | undefined, b: ScalarMetadata | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b || a.kind === "recipe" || a.kind === "opaque" || b.kind === "recipe" || b.kind === "opaque") return false
+  return sameExactValue(a, b)
+}
+
 export function dependenciesMatch(stamp: DependencyStamp | null, variables: Variables, functions: Functions): boolean {
-  return stamp !== null && stamp.variables.every(([name, value]) => Object.is(variables[name], value)) &&
-    stamp.functions.every(([name, value]) => functions[name] === value)
+  return stamp !== null && stamp.variables.every(([name, value, exact]) =>
+    Object.is(variables[name], value) && sameMetadata(ownMetadata(variables, name), exact)) && stamp.functions.every(([name, value]) => functions[name] === value)
 }

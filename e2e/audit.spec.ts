@@ -84,9 +84,10 @@ test("answer buttons work with Enter and Space without changing notebook text", 
   await answer.focus()
   await page.keyboard.press("Enter")
   await expect(page.locator(".np-work")).toBeVisible()
-  await answer.focus()
+  await expect(answer).toBeFocused()
   await page.keyboard.press("Space")
   await expect(page.locator(".np-work")).toHaveCount(0)
+  await expect(answer).toBeFocused()
   expect(await page.locator(".np-paper[contenteditable]").evaluate(el => (el as any).editor.getText())).toBe("6 * 7 =>")
 })
 

@@ -1,202 +1,328 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
-import { MousePointerClick, MoveHorizontal, RotateCcw } from "lucide-react"
+import { useEffect, useRef, useState, type MouseEvent } from "react"
+import { PencilLine, RotateCcw } from "lucide-react"
 import dynamic from "next/dynamic"
 import type { NotebookEditorHandle } from "@/components/editor/notebook-editor"
+import { Button } from "@/components/ui/button"
+import { applyDecimalPreference, localizeNumberText, localizeSource, readDecimalPreference, type DecimalMark } from "@/lib/notebook/locale"
+import { cn } from "@/lib/utils"
+import { Answer, Arrow, Fn, Num, Var } from "./paper"
 
-const NotebookEditor = dynamic(() => import("@/components/editor/notebook-editor").then(m => m.NotebookEditor), {ssr: false, loading: () => <div className="h-[310px]" aria-busy="true" />})
-import { applyDecimalPreference, localizeSource, readDecimalPreference } from "@/lib/notebook/locale"
+const loadEditor = () => import("@/components/editor/notebook-editor")
+const NotebookEditor = dynamic(() => loadEditor().then((m) => m.NotebookEditor), { ssr: false })
 
-const demoSource = (pizzas: number) => `# Pizza night
-pizzas = ${pizzas}
+type DemoId = "quick" | "physics" | "algebra" | "stats"
+
+interface ClickIntent {
+  lineIndex: number
+  offset?: number
+  selectText?: string
+  toggleWork?: boolean
+}
+
+const DEMOS: { id: DemoId; label: string; hint: string; source: string }[] = [
+  {
+    id: "quick",
+    label: "Quick math",
+    hint: "Click any line or number to edit live, or click an answer to unfold the work.",
+    source: `# Pizza night
+pizzas = 3
 slices = pizzas * 8 =>
 friends = 5
 each = slices / friends =>
 
 price = 14.50
 cost = pizzas * price =>
-cost / friends =>`
+cost / friends =>`,
+  },
+  {
+    id: "physics",
+    label: "Physics",
+    hint: "Click or drag the launch speed or angle to recompute flight time, range, and peak height.",
+    source: `# Projectile motion
+v0 = 24
+theta = 38 deg
+g = 9.81
 
-const demoText = (pizzas: number) => localizeSource(demoSource(pizzas))
+flight = 2 * v0 * sin(theta) / g =>
+range = v0 * cos(theta) * flight =>
+peak = (v0 * sin(theta))^2 / (2 * g) =>`,
+  },
+  {
+    id: "algebra",
+    label: "Algebra",
+    hint: "Define functions, solve equations symbolically, and take derivatives or integrals.",
+    source: `# Solving & calculus
+f(x) = x^2 - 5x + 6
+f(4) =>
 
-const PIZZAS_LINE = 1
-const EACH_LINE = 4
+solve("x^2 - 5x + 6 = 0", "x") =>
+deriv(f, 2.5) =>
+integrate(f, 0, 3) =>`,
+  },
+  {
+    id: "stats",
+    label: "Lab stats",
+    hint: "Paste trial data, compute spread, and reference values inside your notes with \${avg}.",
+    source: `# Pendulum lab
+trials = [9.78, 9.84, 9.81, 9.79, 9.83]
+avg = mean(trials) =>
+spread = stdev(trials) =>
+err = abs(avg - 9.81) / 9.81 * 100 =>
 
-const wait = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    const t = setTimeout(resolve, ms)
-    signal.addEventListener("abort", () => {
-      clearTimeout(t)
-      reject(new DOMException("aborted", "AbortError"))
-    })
-  })
+Measured gravity averaged \${avg}.`,
+  },
+]
 
-/**
- * A real, editable notebook. When it first scrolls into view, a cursor drags
- * a number and opens an answer's work — then hands control to the visitor.
- */
-export function LiveDemo() {
-  // Numbers in the visitor's own style (3.5 or 3,5), before the editor mounts.
-  useState(() => applyDecimalPreference(readDecimalPreference(), false))
+const ignore = () => {}
 
-  const editorRef = useRef<NotebookEditorHandle>(null)
-  const boxRef = useRef<HTMLDivElement>(null)
-  const cursorRef = useRef<HTMLDivElement>(null)
-  const abortRef = useRef<AbortController | null>(null)
-  const [previewText, setPreviewText] = useState(demoSource(3))
-  useEffect(() => setPreviewText(demoText(3)), [])
-  const [activated, setActivated] = useState(false)
-  const [editorLoaded, setEditorLoaded] = useState(false)
-  const [played, setPlayed] = useState(false)
-
-  const stop = useCallback(() => {
-    abortRef.current?.abort()
-    abortRef.current = null
-    cursorRef.current?.setAttribute("data-visible", "false")
-  }, [])
-
-  const play = useCallback(async () => {
-    const box = boxRef.current
-    const cursor = cursorRef.current
-    const editor = editorRef.current
-    if (!box || !cursor || !editor) return
-    stop()
-    const controller = new AbortController()
-    abortRef.current = controller
-    const { signal } = controller
-
-    // Where things are, relative to the demo box.
-    const center = (el: Element | null | undefined) => {
-      if (!el) return null
-      const b = box.getBoundingClientRect()
-      const r = el.getBoundingClientRect()
-      return { x: r.left - b.left + r.width / 2, y: r.top - b.top + r.height / 2 }
+/** Estimate character offset within a preview `<p>` (excluding trailing answer text). */
+function offsetInPreviewLine(p: HTMLElement, e: MouseEvent): number {
+  const doc = document as Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
+    caretRangeFromPoint?: (x: number, y: number) => Range | null
+  }
+  let targetNode: Node | null = null
+  let localOffset = 0
+  if (doc.caretPositionFromPoint) {
+    const pos = doc.caretPositionFromPoint(e.clientX, e.clientY)
+    if (pos) {
+      targetNode = pos.offsetNode
+      localOffset = pos.offset
     }
-    const line = (i: number) => box.querySelectorAll(".np-paper > p")[i]
-    const moveTo = (p: { x: number; y: number }, ms: number) => {
-      cursor.style.transitionDuration = `${ms}ms`
-      cursor.style.transform = `translate(${p.x}px, ${p.y}px)`
+  } else if (doc.caretRangeFromPoint) {
+    const range = doc.caretRangeFromPoint(e.clientX, e.clientY)
+    if (range) {
+      targetNode = range.startContainer
+      localOffset = range.startOffset
     }
+  }
+  if (!targetNode || !p.contains(targetNode)) return Number.MAX_SAFE_INTEGER
 
-    try {
-      editor.setText(demoText(3))
-      setPlayed(true)
-      await wait(50, signal)
-      const start = { x: box.clientWidth * 0.82, y: box.clientHeight * 0.9 }
-      cursor.style.transitionDuration = "0ms"
-      cursor.style.transform = `translate(${start.x}px, ${start.y}px)`
-      cursor.setAttribute("data-visible", "true")
-      await wait(400, signal)
+  let total = 0
+  const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) {
+    const node = walker.currentNode
+    if ((node.parentElement)?.closest(".np-answer")) break
+    if (node === targetNode) return total + localOffset
+    total += node.textContent?.length ?? 0
+  }
+  return total
+}
 
-      // 1. Drag "pizzas" from 3 to 6 — every answer follows.
-      const num = center(line(PIZZAS_LINE)?.querySelector("[data-np-num]:not(.np-raw-hidden)"))
-      if (!num) return
-      moveTo(num, 900)
-      await wait(1000, signal)
-      cursor.setAttribute("data-pressed", "true")
-      for (let p = 4; p <= 6; p++) {
-        await wait(380, signal)
-        moveTo({ x: num.x + (p - 3) * 22, y: num.y }, 300)
-        editor.setText(demoText(p))
-      }
-      await wait(350, signal)
-      cursor.setAttribute("data-pressed", "false")
-      await wait(700, signal)
+function PreviewLines({
+  demoId,
+  decimal,
+  onInteract,
+}: {
+  demoId: DemoId
+  decimal: DecimalMark
+  onInteract: (intent: ClickIntent) => void
+}) {
+  const n = (v: string) => localizeNumberText(v, decimal)
+  const sep = decimal === "," ? "; " : ", "
 
-      // 2. Click an answer — its work unfolds.
-      const answer = center(line(EACH_LINE)?.querySelector("[data-np-answer]"))
-      if (!answer) return
-      moveTo(answer, 800)
-      await wait(950, signal)
-      cursor.setAttribute("data-pressed", "true")
-      await wait(140, signal)
-      editor.toggleWork(EACH_LINE)
-      cursor.setAttribute("data-pressed", "false")
-      await wait(1600, signal)
-      cursor.setAttribute("data-visible", "false")
-    } catch {
-      // aborted by the visitor
-    } finally {
-      if (abortRef.current === controller) abortRef.current = null
+  const handleClick = (e: MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null
+    const p = target?.closest<HTMLParagraphElement>("p")
+    const container = e.currentTarget
+    const paragraphs = [...container.querySelectorAll("p")]
+    const lineIndex = p ? paragraphs.indexOf(p) : -1
+    if (lineIndex < 0 || !p) {
+      onInteract({ lineIndex: Math.max(0, paragraphs.length - 1) })
+      return
     }
-  }, [stop])
-
-  // Play once, the first time the demo is mostly on screen.
-  useEffect(() => {
-    if (!editorLoaded || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
-    const box = boxRef.current
-    if (!box) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          io.disconnect()
-          timer = setTimeout(() => void play(), 700)
-        }
-      },
-      { threshold: 0.6 },
-    )
-    io.observe(box)
-    return () => {
-      io.disconnect()
-      clearTimeout(timer)
-      stop()
+    if (target?.closest(".np-answer")) {
+      onInteract({ lineIndex, toggleWork: true })
+      return
     }
-  }, [play, stop, editorLoaded])
+    const numEl = target?.closest<HTMLElement>(".np-num")
+    if (numEl?.textContent) {
+      onInteract({ lineIndex, selectText: numEl.textContent })
+      return
+    }
+    onInteract({ lineIndex, offset: offsetInPreviewLine(p, e) })
+  }
 
   return (
-    <div className="relative">
+    <div className="np-editor">
       <div
-        ref={boxRef}
-        // Any touch from the visitor takes over immediately.
-        onPointerDownCapture={stop}
-        onKeyDownCapture={stop}
-        className="np-sheet relative rounded-2xl border px-6 py-7 shadow-[0_1px_0_var(--border),0_30px_80px_-40px_oklch(0.3_0.08_262/45%)] sm:px-10 sm:py-9"
+        className="np-paper np-compact cursor-text"
+        aria-label="Notebook preview"
+        onClick={handleClick}
       >
-        {!activated ? <div className="np-editor"><div className="np-paper np-compact" aria-label="Notebook preview">
-          {previewText.split("\n").map((line, i) => <p key={i} className={i === 0 ? "np-heading" : undefined}>{line || "\u00a0"}{i === 4 && <span className="np-answer"><span className="np-answer-value">4.8</span></span>}</p>)}
-          <button className="press mt-4 rounded-lg bg-primary px-4 py-2 font-sans text-sm font-medium text-primary-foreground" onClick={() => setActivated(true)}>Try the live notebook</button>
-        </div></div> : <NotebookEditor
-          onReady={() => setEditorLoaded(true)}
-          ref={editorRef}
-          compact
-          docKey="demo"
-          initialText={demoText(3)}
-          onChange={() => {}}
-          onEvaluate={() => {}}
-        />}
-        <div ref={cursorRef} className="demo-cursor" data-visible="false" aria-hidden>
-          <svg viewBox="0 0 24 24" width="22" height="22">
-            <path
-              d="M4 2.5l15 9.2-6.6 1.4 3.9 6.9-2.6 1.5-3.9-6.9L5 19.5z"
-              fill="var(--foreground)"
-              stroke="var(--background)"
-              strokeWidth="1.5"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </div>
-      </div>
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <MoveHorizontal className="size-4 text-[color:var(--num-ink)]" />
-          Drag an underlined number
-        </span>
-        <span className="flex items-center gap-1.5">
-          <MousePointerClick className="size-4 text-[color:var(--highlight-ink)]" />
-          Click a yellow answer to see the work
-        </span>
-        {played && (
-          <button
-            onClick={() => void play()}
-            className="press flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:text-foreground"
-          >
-            <RotateCcw className="size-3.5" />
-            Replay
-          </button>
+        {demoId === "physics" ? (
+          <>
+            <p className="np-heading"><span className="np-marker"># </span>Projectile motion</p>
+            <p><Var>v0</Var> = <Num>24</Num></p>
+            <p><Var>theta</Var> = <Num>38</Num> deg</p>
+            <p><Var>g</Var> = <Num>{n("9.81")}</Num></p>
+            <p>{"\u00a0"}</p>
+            <p><Var>flight</Var> = <Num>2</Num> * <Var>v0</Var> * sin(<Var>theta</Var>) / <Var>g</Var> <Arrow /><Answer>{n("3.0124")}</Answer></p>
+            <p><Var>range</Var> = <Var>v0</Var> * cos(<Var>theta</Var>) * <Var>flight</Var> <Arrow /><Answer>{n("56.9715")}</Answer></p>
+            <p><Var>peak</Var> = (<Var>v0</Var> * sin(<Var>theta</Var>))^<Num>2</Num> / (<Num>2</Num> * <Var>g</Var>) <Arrow /><Answer>{n("11.1278")}</Answer></p>
+          </>
+        ) : demoId === "algebra" ? (
+          <>
+            <p className="np-heading"><span className="np-marker"># </span>Solving &amp; calculus</p>
+            <p><Fn>f</Fn>(x) = x^<Num>2</Num> - <Num>5</Num>x + <Num>6</Num></p>
+            <p><Fn>f</Fn>(<Num>4</Num>) <Arrow /><Answer>2</Answer></p>
+            <p>{"\u00a0"}</p>
+            <p>solve(&quot;x^2 - 5x + 6 = 0&quot;{sep}&quot;x&quot;) <Arrow /><Answer>x = 2 or x = 3</Answer></p>
+            <p>deriv(<Fn>f</Fn>{sep}<Num>{n("2.5")}</Num>) <Arrow /><Answer>0</Answer></p>
+            <p>integrate(<Fn>f</Fn>{sep}<Num>0</Num>{sep}<Num>3</Num>) <Arrow /><Answer>{n("4.5")}</Answer></p>
+          </>
+        ) : demoId === "stats" ? (
+          <>
+            <p className="np-heading"><span className="np-marker"># </span>Pendulum lab</p>
+            <p><Var>trials</Var> = [<Num>{n("9.78")}</Num>{sep}<Num>{n("9.84")}</Num>{sep}<Num>{n("9.81")}</Num>{sep}<Num>{n("9.79")}</Num>{sep}<Num>{n("9.83")}</Num>]</p>
+            <p><Var>avg</Var> = mean(<Var>trials</Var>) <Arrow /><Answer>{n("9.81")}</Answer></p>
+            <p><Var>spread</Var> = stdev(<Var>trials</Var>) <Arrow /><Answer>{n("0.0228")}</Answer></p>
+            <p><Var>err</Var> = abs(<Var>avg</Var> - <Num>{n("9.81")}</Num>) / <Num>{n("9.81")}</Num> * <Num>100</Num> <Arrow /><Answer>0</Answer></p>
+            <p>{"\u00a0"}</p>
+            <p className="np-note">Measured gravity averaged <span className="np-inline-val">{n("9.81")}</span>.</p>
+          </>
+        ) : (
+          <>
+            <p className="np-heading"><span className="np-marker"># </span>Pizza night</p>
+            <p><Var>pizzas</Var> = <Num>3</Num></p>
+            <p><Var>slices</Var> = <Var>pizzas</Var> * <Num>8</Num> <Arrow /><Answer>{n("24")}</Answer></p>
+            <p><Var>friends</Var> = <Num>5</Num></p>
+            <p><Var>each</Var> = <Var>slices</Var> / <Var>friends</Var> <Arrow /><Answer>{n("4.8")}</Answer></p>
+            <p>{"\u00a0"}</p>
+            <p><Var>price</Var> = <Num>{n("14.50")}</Num></p>
+            <p><Var>cost</Var> = <Var>pizzas</Var> * <Var>price</Var> <Arrow /><Answer>{n("43.5")}</Answer></p>
+            <p><Var>cost</Var> / <Var>friends</Var> <Arrow /><Answer>{n("8.7")}</Answer></p>
+          </>
         )}
       </div>
     </div>
+  )
+}
+
+export function LiveDemo() {
+  const editor = useRef<NotebookEditorHandle>(null)
+  const pendingIntent = useRef<ClickIntent | null>(null)
+  const preloaded = useRef(false)
+  const [decimal, setDecimal] = useState<DecimalMark>(".")
+  const [activeTab, setActiveTab] = useState<DemoId>("quick")
+  const [started, setStarted] = useState(false)
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => setDecimal(applyDecimalPreference(readDecimalPreference(), false).decimal), [])
+
+  const currentDemo = DEMOS.find((d) => d.id === activeTab) ?? DEMOS[0]
+  const source = localizeSource(currentDemo.source, decimal)
+
+  const warmPreload = () => {
+    if (preloaded.current) return
+    preloaded.current = true
+    void loadEditor()
+  }
+
+  const selectTab = (id: DemoId) => {
+    setActiveTab(id)
+    if (ready) {
+      const next = DEMOS.find((d) => d.id === id) ?? DEMOS[0]
+      editor.current?.setText(localizeSource(next.source, decimal))
+    }
+  }
+
+  const handlePreviewInteract = (intent: ClickIntent) => {
+    pendingIntent.current = intent
+    setStarted(true)
+  }
+
+  const handleReady = () => {
+    setReady(true)
+    const intent = pendingIntent.current
+    pendingIntent.current = null
+    if (intent) {
+      // Wait one frame for the editor div to unhide before focusing/selecting.
+      requestAnimationFrame(() => {
+        editor.current?.focusLine(intent.lineIndex, {
+          offset: intent.offset,
+          selectText: intent.selectText,
+          toggleWork: intent.toggleWork,
+        })
+      })
+    }
+  }
+
+  return (
+    <section
+      aria-label="Interactive example"
+      className="min-w-0"
+      onPointerEnter={warmPreload}
+      onFocus={warmPreload}
+    >
+      <div className="overflow-hidden rounded-2xl bg-paper shadow-(--demo-shadow)">
+        <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-card/70 px-3 py-1.5 sm:px-5">
+          <div role="tablist" aria-label="Example topics" className="flex flex-wrap items-center gap-0.5">
+            {DEMOS.map((d) => {
+              const selected = d.id === activeTab
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => selectTab(d.id)}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                    selected
+                      ? "bg-paper text-foreground shadow-(--elevation-item)"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {d.label}
+                </button>
+              )
+            })}
+          </div>
+          <Button
+            className="press min-h-11 text-xs sm:h-8 sm:min-h-0"
+            variant={ready ? "ghost" : "secondary"}
+            size="sm"
+            aria-disabled={started && !ready ? true : undefined}
+            onClick={() => {
+              if (ready) editor.current?.setText(source)
+              else setStarted(true)
+            }}
+          >
+            {ready ? <RotateCcw aria-hidden /> : <PencilLine aria-hidden />}
+            {ready ? "Reset example" : started ? "Opening…" : "Try the live notebook"}
+          </Button>
+        </div>
+
+        <div className="np-sheet relative px-4 py-5 sm:px-7 sm:py-6" aria-busy={started && !ready}>
+          {!ready && (
+            <PreviewLines
+              demoId={activeTab}
+              decimal={decimal}
+              onInteract={handlePreviewInteract}
+            />
+          )}
+          {started && (
+            <div hidden={!ready}>
+              <NotebookEditor
+                ref={editor}
+                compact
+                docKey="demo"
+                initialText={source}
+                onReady={handleReady}
+                onChange={ignore}
+                onEvaluate={ignore}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      <p className="mt-3 px-1 text-xs leading-relaxed text-muted-foreground">
+        {currentDemo.hint}
+      </p>
+    </section>
   )
 }

@@ -27,13 +27,17 @@ export function lineKind(text: string): LineKind {
   // more words (including before a single `=`) is an unmarked note. Keep
   // conversion and natural-language math forms on the calculation path.
   if (answerArrowIndex(t) !== -1) return "math"
-  const equal = t.indexOf("=")
-  const phrase = (equal < 0 ? t.replace(/[.!?]$/u, "") : t.slice(0, equal)).trim()
+  const unbulleted = t.replace(/^[-*]\s+(?=\p{L})/u, "")
+  const equal = unbulleted.indexOf("=")
+  const phrase = (equal < 0 ? unbulleted.replace(/[.!?]$/u, "") : unbulleted.slice(0, equal)).trim()
   const words = phrase.toLowerCase().split(/\s+/u)
-  if ((equal < 0 || (t[equal + 1] !== "=" && t[equal + 1] !== ">")) &&
-      words.length >= 2 && words.every(word => /^[\p{L}][\p{L}'’\-]*$/u.test(word))) {
-    if (!words.some(word => ["in", "to", "as", "of", "until", "from", "ago"].includes(word)) &&
-        !/^what\s+is\b/i.test(phrase) && !isUnitName(words[words.length - 1])) return "note"
+  const isNoteToken = (word: string) =>
+    /^[\p{L}][\p{L}'’\-]*[,:;]?$/u.test(word) || /^\$\{[a-z_]\w*\}[.,:;!?]?$/i.test(word)
+  if ((equal < 0 || (unbulleted[equal + 1] !== "=" && unbulleted[equal + 1] !== ">")) &&
+      words.length >= 2 && words.every(isNoteToken)) {
+    const plainWords = words.map((w) => w.replace(/[.,:;!?]+$/, ""))
+    if (!plainWords.some(word => ["in", "to", "as", "of", "until", "from", "ago"].includes(word)) &&
+        !/^what\s+is\b/i.test(phrase) && !isUnitName(plainWords[plainWords.length - 1])) return "note"
   }
   return "math"
 }

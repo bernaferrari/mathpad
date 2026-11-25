@@ -4,6 +4,7 @@ import {
   BookOpen,
   Copy,
   Download,
+  FileCode2,
   FileText,
   FolderInput,
   HardDriveDownload,
@@ -35,7 +36,10 @@ export type CommandAction =
   | "templates"
   | "share"
   | "copy"
+  | "copy-latex"
   | "download"
+  | "download-latex"
+  | "download-markdown"
   | "print"
   | "values"
   | "graph"
@@ -48,7 +52,10 @@ export type CommandAction =
   | "backup"
   | "import"
 
-const ACTIONS: { group: string; items: { id: CommandAction; label: string; icon: typeof Plus; hint?: string }[] }[] = [
+const ACTIONS: {
+  group: string
+  items: { id: CommandAction; label: string; icon: typeof Plus; hint?: string; keywords?: string[] }[]
+}[] = [
   {
     group: "Notebook",
     items: [
@@ -63,10 +70,13 @@ const ACTIONS: { group: string; items: { id: CommandAction; label: string; icon:
     items: [
       { id: "share", label: "Copy share link", icon: Link2 },
       { id: "copy", label: "Copy with answers", icon: Copy },
+      { id: "copy-latex", label: "Copy as LaTeX", icon: Sigma, keywords: ["tex", "overleaf", "equation"] },
       { id: "download", label: "Download as text", icon: Download },
+      { id: "download-latex", label: "Download as LaTeX (.tex)", icon: FileCode2, keywords: ["tex", "overleaf", "latex"] },
+      { id: "download-markdown", label: "Download as Markdown (.md)", icon: FileText, keywords: ["md", "obsidian", "notion"] },
       { id: "print", label: "Print or save as PDF (with work)", icon: Printer, hint: "⌘P" },
       { id: "backup", label: "Back up all notebooks", icon: HardDriveDownload },
-      { id: "import", label: "Import notebooks, text or CSV files", icon: FolderInput },
+      { id: "import", label: "Import notebooks, text or CSV files", icon: FolderInput, keywords: ["csv", "data", "table"] },
     ],
   },
   {
@@ -102,8 +112,8 @@ export function CommandMenu({ open, onOpenChange, notebooks, onAction, onOpenNot
         <CommandEmpty>Nothing found.</CommandEmpty>
         {ACTIONS.map((g) => (
           <CommandGroup key={g.group} heading={g.group}>
-            {g.items.map(({ id, label, icon: Icon, hint }) => (
-              <CommandItem key={id} keywords={id === "import" ? ["csv", "data", "table"] : undefined} onSelect={() => run(() => onAction(id))}>
+            {g.items.map(({ id, label, icon: Icon, hint, keywords }) => (
+              <CommandItem key={id} keywords={keywords} onSelect={() => run(() => onAction(id))}>
                 <Icon />
                 {label}
                 {hint && <CommandShortcut>{hint}</CommandShortcut>}

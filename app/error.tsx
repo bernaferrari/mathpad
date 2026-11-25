@@ -1,8 +1,10 @@
 "use client"
 
+import { cn } from "@/lib/utils"
+
 import Link from "next/link"
 import { PaperMessage } from "@/components/landing/paper-message"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 
 export default function ErrorPage({ reset }: { error: Error; reset: () => void }) {
   return (
@@ -15,9 +17,9 @@ export default function ErrorPage({ reset }: { error: Error; reset: () => void }
         <Button className="press" onClick={reset}>
           Try again
         </Button>
-        <Button render={<Link href="/" />} variant="outline" className="press">
+        <Link href="/" className={cn(buttonVariants({ variant: "outline", className: "press" }))}>
           Home
-        </Button>
+        </Link>
       </div>
     </PaperMessage>
   )

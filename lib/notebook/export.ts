@@ -1,5 +1,7 @@
-import { answerArrowIndex, type LineOutcome } from "./lines"
+import { fencedLines } from "./diagrams"
 import { formatAnswer, friendlyError } from "./format"
+import { lineToLatex } from "./latex"
+import { answerArrowIndex, isPictureLine, lineKind, type LineOutcome } from "./lines"
 
 /** Keep comments authored after the answer marker, but not markers inside quoted text. */
 function trailingComment(line: string, start: number): string {
@@ -41,8 +43,32 @@ export function textWithAnswers(text: string, outcomes: LineOutcome[]): string {
   return lines.join("\n")
 }
 
-export function downloadText(filename: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }))
+/** Export a notebook as clean Markdown with LaTeX math (`$$...$$`) and notes. */
+export function notebookToMarkdown(text: string, outcomes: LineOutcome[]): string {
+  const rawLines = text.split("\n")
+  const fenced = fencedLines(rawLines)
+  const out: string[] = []
+  rawLines.forEach((line, i) => {
+    if (fenced.has(i) || isPictureLine(line)) {
+      out.push(line)
+      return
+    }
+    const kind = lineKind(line)
+    if (kind === "blank" || kind === "heading" || kind === "subheading") {
+      out.push(line)
+      return
+    }
+    if (kind === "note") {
+      out.push(line.replace(/^(\s*)\/\/\s?/, "$1"))
+      return
+    }
+    out.push(`$$${lineToLatex(line, outcomes[i])}$$`)
+  })
+  return out.join("\n")
+}
+
+export function downloadText(filename: string, text: string, mime = "text/plain;charset=utf-8") {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }))
   const a = Object.assign(document.createElement("a"), { href: url, download: filename })
   document.body.appendChild(a)
   a.click()

@@ -25,7 +25,7 @@ describe("typesetting lines", () => {
   it("writes implicit multiplication and quantities the way people do", () => {
     expect(ml("2a + 3")).toContain('<mn data-np-k="0">2</mn><mo>&#x2062;</mo><mi>a</mi>')
     expect(ml("5 km in miles =>")).toBe(
-      '<mn data-np-k="0">5</mn><mspace width="0.2em"/><mi mathvariant="normal" class="np-tunit">km</mi><mtext>&#x2004;in&#x2004;</mtext><mi mathvariant="normal" class="np-tunit">miles</mi>',
+      '<mn data-np-k="0">5</mn><mspace width="0.2em"/><mi mathvariant="normal" class="np-tunit">km</mi><mtext class="np-tkw">&#x2004;in&#x2004;</mtext><mi mathvariant="normal" class="np-tunit">miles</mi>',
     )
     // A variable named m is a value, not metres
     expect(ml("2 * m")).toContain(">×</mo><mi>m</mi>")

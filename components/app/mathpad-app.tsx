@@ -1,12 +1,12 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { AlertCircle, BookOpen, Copy, Download, ImagePlus, Link2, Menu, MoreHorizontal, PanelRight, Printer } from "lucide-react"
+import { AlertCircle, BookOpen, Command, Copy, Download, FileCode2, FileText, ImagePlus, Link2, Menu, MoreHorizontal, PanelRight, Printer, Sigma } from "lucide-react"
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import { buildShareUrl } from "@/lib/notebook/share"
 import { readRecoveryData, titleFromText } from "@/lib/notebook/storage"
-import { parseImageLine } from "@/lib/notebook/lines"
+import { lineKind, parseImageLine } from "@/lib/notebook/lines"
 import {
   applyDecimalPreference,
   convertSource,
@@ -16,19 +16,20 @@ import {
   readDecimalPreference,
   type DecimalPreference,
 } from "@/lib/notebook/locale"
-import { downloadText, slugify, textWithAnswers } from "@/lib/notebook/export"
+import { downloadText, notebookToMarkdown, slugify, textWithAnswers } from "@/lib/notebook/export"
+import { lineToLatex, notebookToLatex } from "@/lib/notebook/latex"
 import type { NotebookSnapshot } from "@/lib/notebook/lines"
-import { WELCOME, type Template } from "@/lib/notebook/templates"
+import type { Template } from "@/lib/notebook/templates"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { NotebookEditor, type NotebookEditorHandle } from "@/components/editor/notebook-editor"
 import type { ImageInsertion } from "@/components/editor/image-extension"
@@ -52,14 +53,19 @@ export function MathPadApp() {
   const { active } = library
   const editorRef = useRef<NotebookEditorHandle>(null)
   const [editorReadyId, setEditorReadyId] = useState<string | null>(null)
-  const [snapshot, setSnapshot] = useState<NotebookSnapshot>(EMPTY_SNAPSHOT)
+  const [evaluation, setEvaluation] = useState<{ notebookId: string; revision: number; snapshot: NotebookSnapshot }>()
+  const snapshot = evaluation?.notebookId === active?.id && evaluation?.revision === library.editorRevision
+    ? evaluation.snapshot
+    : EMPTY_SNAPSHOT
   const [panelTab, setPanelTab] = useState<PanelTab>("values")
   const [panelOpen, setPanelOpen] = useState(false)
+  const dockedPanel = useRef<HTMLElement>(null)
+  const panelOpener = useRef<HTMLElement | null>(null)
   const [graphFocus, setGraphFocus] = useState<{notebookId: string; name: string}>()
   const [navOpen, setNavOpen] = useState(false)
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [commandsOpen, setCommandsOpen] = useState(false)
-  const isDesktop = useMediaQuery("(min-width: 1024px)")
+  const isDesktop = useMediaQuery("(min-width: 1280px)")
   const backupApi = useBackup({ flush: library.flush, onImported: library.reload, notebooks: library.notebooks, getSnapshot: library.getSnapshot })
   const importInput = useRef<HTMLInputElement>(null)
   const imageInput = useRef<HTMLInputElement>(null)
@@ -89,9 +95,23 @@ export function MathPadApp() {
   const { theme, setTheme } = useTheme()
 
   const openPanel = useCallback((tab: PanelTab) => {
+    if (!panelOpen && document.activeElement instanceof HTMLElement) {
+      panelOpener.current = document.activeElement
+    }
     setPanelTab(tab)
     setPanelOpen(true)
-  }, [])
+  }, [panelOpen])
+
+  const closePanel = () => {
+    if (dockedPanel.current?.contains(document.activeElement)) panelOpener.current?.focus()
+    setPanelOpen(false)
+  }
+
+  useEffect(() => {
+    if (isDesktop && panelOpen) {
+      dockedPanel.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus()
+    }
+  }, [isDesktop, panelOpen])
 
   const currentText = () => editorRef.current?.getText() ?? active?.text ?? ""
 
@@ -143,6 +163,44 @@ export function MathPadApp() {
       const evaluated = await editorRef.current?.evaluated()
       if (evaluated) downloadText(`${slugify(active.title)}.txt`, textWithAnswers(evaluated.text, evaluated.lines))
     } catch (error) { toast.error("Couldn't export the calculation", {description: error instanceof Error ? error.message : "Retry when the answers appear."}) }
+  }
+
+  const copyLatex = async () => {
+    if (!active) return
+    try {
+      const evaluated = await editorRef.current?.evaluated()
+      if (!evaluated) return
+      const cur = editorRef.current?.currentLine()
+      if (cur && lineKind(cur.text) === "math") {
+        await navigator.clipboard.writeText(lineToLatex(cur.text, evaluated.lines[cur.index]))
+        toast.success("Copied line as LaTeX")
+      } else {
+        await navigator.clipboard.writeText(notebookToLatex(active.title, evaluated.text, evaluated.lines))
+        toast.success("Copied notebook as LaTeX")
+      }
+    } catch (error) {
+      toast.error("Couldn't copy LaTeX", { description: error instanceof Error ? error.message : "Check clipboard permission and try again." })
+    }
+  }
+
+  const downloadLatex = async () => {
+    if (!active) return
+    try {
+      const evaluated = await editorRef.current?.evaluated()
+      if (evaluated) {
+        downloadText(`${slugify(active.title)}.tex`, notebookToLatex(active.title, evaluated.text, evaluated.lines), "application/x-tex;charset=utf-8")
+      }
+    } catch (error) { toast.error("Couldn't export LaTeX", { description: error instanceof Error ? error.message : "Retry when the answers appear." }) }
+  }
+
+  const downloadMarkdown = async () => {
+    if (!active) return
+    try {
+      const evaluated = await editorRef.current?.evaluated()
+      if (evaluated) {
+        downloadText(`${slugify(active.title)}.md`, notebookToMarkdown(evaluated.text, evaluated.lines), "text/markdown;charset=utf-8")
+      }
+    } catch (error) { toast.error("Couldn't export Markdown", { description: error instanceof Error ? error.message : "Retry when the answers appear." }) }
   }
 
   // Homework mode: print with every answer's work unfolded, then fold back.
@@ -216,7 +274,10 @@ export function MathPadApp() {
       case "templates": return setTemplatesOpen(true)
       case "share": return void share()
       case "copy": return void copyWithAnswers()
+      case "copy-latex": return void copyLatex()
       case "download": return download()
+      case "download-latex": return void downloadLatex()
+      case "download-markdown": return void downloadMarkdown()
       case "print": return print()
       case "values":
       case "graph":
@@ -315,7 +376,9 @@ export function MathPadApp() {
         setNavOpen(false)
       }}
       onNew={newNotebook}
+      onClose={navOpen ? () => setNavOpen(false) : undefined}
       onDelete={library.remove}
+      onMoveToFolder={library.moveToFolder}
       onTemplates={() => setTemplatesOpen(true)}
       decimalPref={decimalPref}
       onDecimalChange={changeDecimal}
@@ -331,94 +394,119 @@ export function MathPadApp() {
     />
   )
 
+  const handleHighlightSymbol = useCallback((name: string | null) => {
+    editorRef.current?.highlightSymbol(name)
+  }, [])
+
   const panel = (
     <SidePanel
       tab={panelTab}
       onTabChange={setPanelTab}
-      onClose={() => setPanelOpen(false)}
+      onClose={closePanel}
       variables={snapshot.variables}
       functions={snapshot.functions}
-      notebookSource={delocalize(currentText())}
+      notebookSource={panelTab === "graph" ? delocalize(currentText()) : undefined}
       graphFocus={graphFocus?.notebookId === active?.id ? graphFocus : undefined}
       onInsert={insert}
+      onInsertText={(text, caret) => editorRef.current?.insertText(text, caret)}
+      onHighlightSymbol={handleHighlightSymbol}
+      onFocusSymbol={(name) => {
+        editorRef.current?.focusSymbol(name)
+        if (!isDesktop) setPanelOpen(false)
+      }}
       onBackup={() => void backupApi.backup()}
     />
   )
 
   return (
-    <div className="flex h-dvh overflow-hidden">
-      <aside className="no-print hidden w-64 shrink-0 border-r bg-card md:block">{sidebar}</aside>
+    <div className="np-app-shell flex h-dvh overflow-hidden bg-background">
+      <aside className="no-print hidden w-56 shrink-0 border-r border-border/70 bg-card md:block lg:w-60">{sidebar}</aside>
 
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print flex h-14 shrink-0 flex-nowrap items-center gap-1 border-b bg-background/80 px-2 py-1 backdrop-blur sm:h-14 sm:flex-nowrap sm:px-4 sm:py-0">
-          <IconButton label="Notebooks" className="md:hidden" onClick={() => setNavOpen(true)}>
+        <header className="no-print flex h-14 shrink-0 items-center gap-1 border-b border-border/70 bg-background/90 px-2 backdrop-blur-sm sm:px-4">
+          <IconButton label="Notebooks" className="text-muted-foreground hover:text-foreground md:hidden" onClick={() => setNavOpen(true)}>
             <Menu className="size-5" />
           </IconButton>
-          <div className="min-w-0 flex-1 px-1">
-            <h1 className="truncate font-display text-base font-semibold sm:text-lg" title={active?.title}>{active?.title ?? ""}</h1>
-            {active && <p className={cn("truncate text-[11px]", library.saveError ? "text-destructive" : "text-muted-foreground")}>
+          <div className="min-w-0 flex-1 px-1.5">
+            <h1 className="truncate text-sm font-semibold tracking-[-0.01em] text-foreground sm:text-[15px]" title={active?.title}>{active?.title ?? "MathPad"}</h1>
+            {active && <p className={cn("truncate text-[11px] leading-tight", library.saveError ? "text-destructive" : "text-muted-foreground")}>
               {library.saveError ? "Changes not saved" : library.saving ? "Saving…" : "Saved in this browser"}
             </p>}
           </div>
-          <div className="flex shrink-0 items-center justify-end gap-1">
-          <Button variant="ghost" size="sm" className="press hidden gap-2 text-muted-foreground sm:flex" onClick={() => setCommandsOpen(true)}>
-            Commands
-            <KbdGroup>
-              <Kbd>⌘</Kbd>
-              <Kbd>K</Kbd>
-            </KbdGroup>
-          </Button>
-          <Button variant="ghost" size="sm" className="press min-h-11 min-w-11 shrink-0 gap-1.5" aria-label="Examples" onClick={() => openPanel("cheatsheet")}>
-            <BookOpen className="size-4" aria-hidden /><span className="hidden sm:inline">Examples</span>
-          </Button>
-          <IconButton label="Add an image or photo" className="hidden sm:inline-flex" onClick={openImagePicker}>
-            <ImagePlus className="size-4" />
-          </IconButton>
-          <Button variant="ghost" size="sm" className="press hidden gap-2 sm:flex" onClick={() => void share()}>
-            <Link2 className="size-4" />
-            <span className="hidden sm:inline">Share</span>
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<IconButton label="Export" className="hidden sm:inline-flex" />}
+          <div className="flex shrink-0 items-center justify-end gap-0.5 sm:gap-1">
+            <Button variant="ghost" size="sm" className="press min-h-11 min-w-11 shrink-0 gap-1.5 text-muted-foreground hover:text-foreground lg:min-h-8 lg:min-w-0" aria-label="Examples" onClick={() => openPanel("cheatsheet")}>
+              <BookOpen className="size-4" aria-hidden /><span className="hidden lg:inline">Examples</span>
+            </Button>
+            <IconButton label="Add an image or photo" className="hidden text-muted-foreground hover:text-foreground lg:inline-flex" onClick={openImagePicker}>
+              <ImagePlus className="size-4" />
+            </IconButton>
+            <IconButton label="Commands" className="hidden text-muted-foreground hover:text-foreground lg:inline-flex" shortcut="⌘/Ctrl K" onClick={() => setCommandsOpen(true)}>
+              <Command className="size-4" />
+            </IconButton>
+            <span aria-hidden className="mx-1 hidden h-4 w-px bg-border/80 lg:block" />
+            <Button variant="ghost" size="sm" className="press hidden gap-1.5 text-muted-foreground hover:text-foreground lg:flex" onClick={() => void share()}>
+              <Link2 className="size-4" />
+              <span>Share</span>
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<IconButton label="Export" className="hidden text-muted-foreground hover:text-foreground lg:inline-flex" />}
+              >
+                <Download className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                <DropdownMenuItem onClick={() => void copyWithAnswers()}>
+                  <Copy /> Copy with answers
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void copyLatex()}>
+                  <Sigma /> Copy as LaTeX
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={download}>
+                  <Download /> Download as text
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void downloadLatex()}>
+                  <FileCode2 /> Download as LaTeX (.tex)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void downloadMarkdown()}>
+                  <FileText /> Download as Markdown (.md)
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={print}>
+                  <Printer /> Print with work shown
+                  <DropdownMenuShortcut>Ctrl/⌘ P</DropdownMenuShortcut>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<IconButton label="More notebook actions" className="text-muted-foreground hover:text-foreground lg:hidden" />}
+              >
+                <MoreHorizontal className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => void share()}><Link2 /> Share a copy</DropdownMenuItem>
+                <DropdownMenuItem onClick={openImagePicker}><ImagePlus /> Add an image or photo</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void copyWithAnswers()}><Copy /> Copy with answers</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void copyLatex()}><Sigma /> Copy as LaTeX</DropdownMenuItem>
+                <DropdownMenuItem onClick={download}><Download /> Download as text</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void downloadLatex()}><FileCode2 /> Download as LaTeX (.tex)</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void downloadMarkdown()}><FileText /> Download as Markdown (.md)</DropdownMenuItem>
+                <DropdownMenuItem onClick={print}><Printer /> Print with work shown</DropdownMenuItem>
+                <DropdownMenuItem className="min-[360px]:hidden" onClick={() => openPanel("values")}><PanelRight /> Values, graph &amp; examples</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void backupApi.backup()}><Download /> Back up all notebooks</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setCommandsOpen(true)}><BookOpen /> All commands</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <IconButton
+              label={panelOpen ? "Close side panel" : "Values, graph & examples"}
+              className={cn("hidden min-[360px]:inline-flex", !panelOpen && "text-muted-foreground hover:text-foreground")}
+              aria-expanded={panelOpen}
+              variant={panelOpen ? "secondary" : "ghost"}
+              onClick={() => (panelOpen ? closePanel() : openPanel(panelTab))}
             >
-              <Download className="size-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60">
-              <DropdownMenuItem onClick={() => void copyWithAnswers()}>
-                <Copy /> Copy with answers
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={download}>
-                <Download /> Download as text
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={print}>
-                <Printer /> Print with work shown
-                <DropdownMenuShortcut>⌘P</DropdownMenuShortcut>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<IconButton label="More notebook actions" className="sm:hidden" />}
-            >
-              <MoreHorizontal className="size-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => void share()}><Link2 /> Share a copy</DropdownMenuItem>
-              <DropdownMenuItem onClick={openImagePicker}><ImagePlus /> Add an image or photo</DropdownMenuItem>
-              <DropdownMenuItem onClick={download}><Download /> Download as text</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => void backupApi.backup()}><Download /> Back up all notebooks</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setCommandsOpen(true)}><BookOpen /> All commands</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <IconButton
-            label={panelOpen ? "Close side panel" : "Values, graph & examples"}
-            variant={panelOpen ? "secondary" : "ghost"}
-            aria-pressed={panelOpen}
-            onClick={() => (panelOpen ? setPanelOpen(false) : openPanel(panelTab))}
-          >
-            <PanelRight className="size-4" />
-          </IconButton>
+              <PanelRight className="size-4" />
+            </IconButton>
           </div>
         </header>
 
@@ -440,15 +528,16 @@ export function MathPadApp() {
         )}
 
         <div className="np-print-root min-h-0 flex-1 overflow-y-auto bg-background">
-          <div className="mx-auto max-w-[860px] px-0 sm:px-6 sm:py-8">
-            <div className="np-sheet min-h-[calc(100dvh-3.5rem)] px-5 py-8 sm:min-h-0 sm:rounded-2xl sm:border sm:px-14 sm:py-12 sm:shadow-[0_1px_0_var(--border),0_12px_40px_-24px_oklch(0.3_0.05_260/25%)]">
+          <div className="mx-auto max-w-[820px] sm:px-6 sm:py-7">
+            <div className="np-sheet min-h-[calc(100dvh-7.4rem)] px-5 py-6 sm:min-h-[calc(100dvh-9rem)] sm:rounded-xl sm:px-10 sm:py-9 sm:shadow-(--elevation-paper) lg:px-12">
               {library.ready && active ? (
                 <>
                   {editorReadyId === active.id && <QuickStart key={active.id}
-                    offered={!active.text.trim() || active.text === localizeSource(WELCOME.text)}
+                    initiallyOffered={!active.text.trim()}
                     hasAnswer={/\b6\s*\*\s*7\s*=>/.test(active.text) && snapshot.lines.some((line) => line.result?.value === 42)}
                     hasEditedAnswer={/\b6\s*\*\s*8\s*=>/.test(active.text) && snapshot.lines.some((line) => line.result?.value === 48)}
                     onInsert={() => insert("6 * 7 =>")}
+                    onWrite={() => editorRef.current?.focus()}
                     onExamples={() => openPanel("cheatsheet")}
                   />}
                   <NotebookEditor
@@ -457,7 +546,7 @@ export function MathPadApp() {
                     docKey={active.id}
                     initialText={active.text}
                     onChange={library.saveText}
-                    onEvaluate={setSnapshot}
+                    onEvaluate={(snapshot) => setEvaluation({ notebookId: active.id, revision: library.editorRevision, snapshot })}
                     onReady={() => setEditorReadyId(active.id)}
                     onOpenGraph={name => {
                       setGraphFocus({notebookId: active.id, name})
@@ -468,13 +557,12 @@ export function MathPadApp() {
               ) : library.saveError ? (
                 <p className="max-w-prose text-sm text-muted-foreground">Your saved data has been preserved. Use the recovery options above to continue.</p>
               ) : (
-                <div className="h-[60vh]" aria-busy="true" />
+                <p role="status" className="text-sm text-muted-foreground">Opening your notebooks…</p>
               )}
             </div>
-            <p className="no-print hidden py-6 text-center text-xs text-muted-foreground sm:block">
-              End a line with <code className="font-mono">=&gt;</code> for an answer · drag underlined numbers ·{" "}
-              <button className="underline underline-offset-2 hover:text-foreground" onClick={() => openPanel("cheatsheet")}>
-                <BookOpen className="mr-1 inline size-3" />
+            <p className="no-print hidden py-5 text-center text-xs text-muted-foreground sm:block">
+              End a line with <code className="rounded bg-secondary px-1 py-0.5 font-mono text-[11px] text-foreground">=&gt;</code> for an answer · drag underlined numbers ·{" "}
+              <button className="underline decoration-border underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground" onClick={() => openPanel("cheatsheet")}>
                 examples and syntax help
               </button>
             </p>
@@ -484,22 +572,38 @@ export function MathPadApp() {
       </main>
 
       {isDesktop && panelOpen && (
-        <aside aria-label="Notebook tools" className="no-print w-[360px] shrink-0 border-l">{panel}</aside>
+        <aside
+          ref={dockedPanel}
+          aria-label="Notebook tools"
+          className="no-print w-[332px] shrink-0 border-l border-border/70 2xl:w-[360px]"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !event.defaultPrevented) closePanel()
+          }}
+        >
+          {panel}
+        </aside>
       )}
 
       <Sheet open={navOpen} onOpenChange={setNavOpen}>
-        <SheetContent side="left" className="w-[85vw] max-w-xs p-0">
+        <SheetContent side="left" className="w-[85vw] max-w-xs p-0" showCloseButton={false}>
           <SheetTitle className="sr-only">Notebooks</SheetTitle>
           {sidebar}
         </SheetContent>
       </Sheet>
 
-      <Sheet open={!isDesktop && panelOpen} onOpenChange={setPanelOpen}>
-        <SheetContent side="bottom" className={cn("h-[80dvh] rounded-t-2xl p-0 [&>button]:hidden")}>
-          <SheetTitle className="sr-only">Side panel</SheetTitle>
-          {panel}
-        </SheetContent>
-      </Sheet>
+      {!isDesktop && (
+        <Sheet open={panelOpen} onOpenChange={setPanelOpen}>
+          <SheetContent
+            side="bottom"
+            className="rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] data-[side=bottom]:h-[80dvh]"
+            showCloseButton={false}
+            finalFocus={() => panelOpener.current?.getClientRects().length ? panelOpener.current : undefined}
+          >
+            <SheetTitle className="sr-only">Notebook tools</SheetTitle>
+            {panel}
+          </SheetContent>
+        </Sheet>
+      )}
 
       {/* Pickers. image/* lets phones offer the camera. */}
       <input

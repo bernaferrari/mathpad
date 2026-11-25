@@ -82,15 +82,6 @@ const NUMBER_RE = {
 }
 const IDENT_RE = /\b[a-zA-Z_]\w*\b/g
 
-/** Unfold or fold the work under the answer on line `lineIndex`. */
-export function toggleWorkOnLine(view: EditorView, lineIndex: number) {
-  let pos = -1
-  view.state.doc.forEach((_node, offset, index) => {
-    if (index === lineIndex) pos = offset
-  })
-  if (pos >= 0) view.dispatch(view.state.tr.setMeta(mathPluginKey, { toggle: pos } satisfies WorkMeta))
-}
-
 /** Re-render answers after the number style changes. */
 export function refreshMath(view: EditorView) {
   view.dispatch(view.state.tr.setMeta(mathPluginKey, { refresh: true } satisfies WorkMeta))
@@ -161,11 +152,23 @@ function build(
     const lead = text.length - text.trimStart().length
 
     if (kind === "heading" || kind === "subheading" || kind === "note") {
-      decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: `np-${kind}` }))
-      const marker = kind === "note" ? (text.trimStart().startsWith("//") ? 2 : 0) : kind === "heading" ? 2 : 3
-      if (marker) decorations.push(
-        Decoration.inline(from + lead, from + lead + marker, { class: "np-marker" }),
+      const trimmed = text.trimStart()
+      const isBullet = kind === "note" && /^[-*]\s+\S/.test(trimmed)
+      decorations.push(
+        Decoration.node(pos, pos + node.nodeSize, {
+          class: isBullet ? "np-note np-note-bullet" : `np-${kind}`,
+        }),
       )
+      const marker = kind === "note" ? (trimmed.startsWith("//") ? 2 : 0) : kind === "heading" ? 2 : 3
+      if (marker) {
+        decorations.push(
+          Decoration.inline(from + lead, from + lead + marker, { class: "np-marker" }),
+        )
+      } else if (isBullet) {
+        decorations.push(
+          Decoration.inline(from + lead, from + lead + 1, { class: "np-bullet-marker" }),
+        )
+      }
       return
     }
     if (kind === "blank") return
@@ -278,7 +281,7 @@ function build(
             return element
           }, {
             side: 2,
-            key: `w:${work.steps.join("|")}`,
+            key: `w:${JSON.stringify(work)}`,
             ignoreSelection: true,
           }),
         )
@@ -473,7 +476,8 @@ function workEl(work: Work) {
     const lhs = document.createElement("span")
     lhs.className = "np-work-lhs"
     // Equations (solve) are whole lines; otherwise rows read "= value".
-    lhs.textContent = work.equations ? (i === 0 && work.label ? `${work.label}:` : "") : i === 0 ? (work.label ? `${work.label} =` : "") : "="
+    const relation = work.approximate && i === work.steps.length - 1 ? "≈" : "="
+    lhs.textContent = work.equations ? (i === 0 && work.label ? `${work.label}:` : "") : i === 0 ? (work.label ? `${work.label} =` : "") : relation
     const rhs = document.createElement("span")
     rhs.className = i === work.steps.length - 1 ? "np-work-rhs np-work-final" : "np-work-rhs"
     typesetInto(rhs, step)
@@ -489,10 +493,15 @@ function workEl(work: Work) {
   copy.className = "np-work-copy"
   copy.textContent = "Copy LaTeX"
   copy.addEventListener("mousedown", (e) => e.preventDefault())
-  copy.addEventListener("click", () => {
-    void navigator.clipboard?.writeText(workToLatex(work))
-    copy.textContent = "Copied"
-    setTimeout(() => (copy.textContent = "Copy LaTeX"), 1200)
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(workToLatex(work))
+      copy.textContent = "Copied"
+      setTimeout(() => (copy.textContent = "Copy LaTeX"), 1200)
+    } catch {
+      copy.textContent = "Copy LaTeX"
+      toast.error("Couldn’t copy the LaTeX", { description: "Check your browser’s clipboard permission and try again." })
+    }
   })
   el.appendChild(copy)
   return el
@@ -511,6 +520,7 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
   const mark: DecimalMark = original.includes(",") ? "," : original.includes(".") ? "." : getNumberStyle().decimal
   const decimals = original.split(/[.,]/)[1]?.length ?? 0
   const baseStep = decimals === 0 ? 1 : 10 ** -Math.min(decimals, 1)
+  const whole = /^\d{1,309}$/.test(original) ? BigInt(original) : undefined
   const startX = event.clientX
   const startY = event.clientY
   let length = original.length
@@ -524,12 +534,21 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
     if (!dragging && Math.abs(dx) < (event.pointerType === "touch" ? 8 : 3)) return
     if (!dragging) document.body.classList.add("np-scrubbing")
     dragging = true
-    let step = baseStep
-    if (e.shiftKey) step *= 10
-    if (e.altKey) step /= 10
-    const next = Math.max(0, initial + Math.round(dx / 6) * step)
-    const shownDecimals = e.altKey ? decimals + 1 : decimals
-    const text = localizeNumberText(next.toFixed(Math.min(shownDecimals, 6)), mark)
+    const steps = Math.round(dx / 6)
+    let nextText: string
+    if (whole !== undefined) {
+      const scale = e.altKey ? 10n : 1n
+      const delta = BigInt(steps) * (e.shiftKey ? 10n : 1n)
+      const scaled = whole * scale + delta
+      const next = scaled < 0n ? 0n : scaled
+      nextText = e.altKey ? `${next / 10n}.${next % 10n}` : String(next)
+    } else {
+      const step = baseStep * (e.shiftKey ? 10 : 1) / (e.altKey ? 10 : 1)
+      const next = Math.max(0, initial + steps * step)
+      const shownDecimals = e.altKey ? decimals + 1 : decimals
+      nextText = next.toFixed(Math.min(shownDecimals, 6))
+    }
+    const text = localizeNumberText(nextText, mark)
     if (text === view.state.doc.textBetween(from, from + length)) return
     view.dispatch(view.state.tr.insertText(text, from, from + length).setMeta(mathPluginKey, {scrub: true} satisfies WorkMeta))
     length = text.length
@@ -722,7 +741,14 @@ export const MathExtension = Extension.create<MathOptions>({
               if (!answer) return false
               event.preventDefault()
               const toggle = sourcePosition(answer) ?? Number(answer.dataset.npAnswer)
+              const restoreFocus = answer.ownerDocument.activeElement === answer
               view.dispatch(view.state.tr.setMeta(mathPluginKey, {toggle} satisfies WorkMeta))
+              if (restoreFocus) {
+                const line = view.nodeDOM(toggle)
+                if (line instanceof Element) {
+                  line.querySelector<HTMLElement>("[data-np-answer]")?.focus({preventScroll: true})
+                }
+              }
               return true
             },
             keydown(_view, event) {

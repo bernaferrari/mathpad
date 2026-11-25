@@ -32,7 +32,7 @@ export function dependencyKey(
   const stamp = captureDependencies(`${name}(0)`, variables, functions)
   if (!stamp) throw new ExecutionLimitError("Graph dependencies cannot be cached")
   for (const [, value] of stamp.variables) value !== undefined && assertFiniteValue(value, true)
-  const key = JSON.stringify([stamp.functions, stamp.variables.map(([name, value]) => [name, typeof value, value])])
+  const key = JSON.stringify([stamp.functions, stamp.variables.map(([name, value, fraction]) => [name, typeof value, value, fraction])])
   if (key.length > 100_000) throw new ExecutionLimitError("Graph dependencies are too large")
   return key
 }

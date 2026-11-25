@@ -16,6 +16,8 @@ export interface Notebook {
   updatedAt: string
   /** Grammar of the stored text. */
   decimal: DecimalMark
+  /** Optional subject / folder group for sidebar organization. */
+  folder?: string
   /** Immutable revision used to detect concurrent edits. */
   revision?: string
 }
@@ -36,7 +38,8 @@ export function isNotebook(value: unknown): value is Notebook {
   return typeof n.id === "string" && n.id.trim().length > 0 &&
     typeof n.title === "string" && typeof n.text === "string" &&
     typeof n.updatedAt === "string" && Number.isFinite(Date.parse(n.updatedAt)) &&
-    (n.decimal === "." || n.decimal === ",")
+    (n.decimal === "." || n.decimal === ",") &&
+    (n.folder === undefined || typeof n.folder === "string")
 }
 
 export function uid() {
@@ -218,13 +221,15 @@ export function getNotebook(id: string): Notebook | undefined {
   return readAll().find((n) => n.id === id)
 }
 
-export function createNotebook(input: { title: string; text: string }): Notebook {
+export function createNotebook(input: { title: string; text: string; folder?: string }): Notebook {
+  const folder = input.folder?.trim() || undefined
   const notebook: Notebook = {
     id: uid(),
     title: input.title.trim() || "Untitled",
     text: input.text,
     decimal: getNumberStyle().decimal,
     updatedAt: new Date().toISOString(),
+    ...(folder ? { folder } : {}),
   }
   readAll() // Validate existing data before writing.
   notebook.revision = appendHead(notebook.id, null, notebook).revision
@@ -233,7 +238,7 @@ export function createNotebook(input: { title: string; text: string }): Notebook
 
 export function updateNotebook(
   id: string,
-  patch: Partial<Pick<Notebook, "title" | "text">>,
+  patch: Partial<Pick<Notebook, "title" | "text" | "folder">>,
   expectedRevision?: string,
 ): Notebook | undefined {
   const state = readState()
@@ -243,12 +248,15 @@ export function updateNotebook(
   // A stale editor gets its own notebook; compaction never needs its old full text.
   const stale = expectedRevision !== undefined && expectedRevision !== head.revision
   const targetId = stale ? `${id}-conflict-${uid()}` : id
+  const nextFolder = "folder" in patch ? (patch.folder?.trim() || undefined) : here.folder
   const next: Notebook = {
     ...here, ...patch, id: targetId,
     ...(patch.text !== undefined ? {decimal: getNumberStyle().decimal} : {}),
     title: (patch.title ?? here.title).trim() || "Untitled",
     updatedAt: new Date().toISOString(),
   }
+  if (nextFolder) next.folder = nextFolder
+  else delete next.folder
   const saved = appendHead(targetId, stale ? expectedRevision! : head.revision, next)
   return {...next, revision: saved.revision}
 }

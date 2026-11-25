@@ -26,3 +26,11 @@ export function matrixDimensions(rows: number, cols: number) {
 export const MAX_NOTEBOOK_CHARACTERS = 1_000_000
 export const MAX_IMPORT_BYTES = 32 * 1024 * 1024
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+
+/** A valid supported expression whose numerical error still obscures the result. */
+export class PrecisionError extends Error {
+  constructor() {
+    super("Not enough precision to resolve this result")
+    this.name = "PrecisionError"
+  }
+}

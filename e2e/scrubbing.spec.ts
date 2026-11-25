@@ -27,6 +27,10 @@ for (const notation of ["on", "off"]) test(`scrubbing keeps answers and expanded
   await expect(page.locator(".np-work")).toBeVisible()
   const gap = () => editor.evaluate(el => el.querySelector("p.np-note")!.getBoundingClientRect().y - el.querySelector("button.np-answer")!.getBoundingClientRect().y)
   const before = await gap()
+  const firstLine = editor.locator("p").first()
+  const originalTop = await firstLine.evaluate(el => el.getBoundingClientRect().top)
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible()
+  expect(await firstLine.evaluate(el => el.getBoundingClientRect().top)).toBe(originalTop)
   await page.evaluate(() => { (window as any).holdMath = true })
   const number = editor.locator("p").filter({hasText: "x = 6"}).locator("[data-np-num]:visible")
   const box = (await number.boundingBox())!

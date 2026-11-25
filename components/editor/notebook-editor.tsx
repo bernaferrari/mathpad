@@ -7,11 +7,12 @@ import Paragraph from "@tiptap/extension-paragraph"
 import Text from "@tiptap/extension-text"
 import { Placeholder, UndoRedo } from "@tiptap/extensions"
 import type { JSONContent } from "@tiptap/core"
+import { DependencyExtension, focusSymbol, setHighlightedSymbol } from "./dependency-extension"
 import { DiagramExtension } from "./diagram-extension"
 import { GreekExtension } from "./greek-extension"
 import { ImageExtension, insertImageFiles, prepareImageInsertion, type ImageInsertion } from "./image-extension"
 import { TypesetExtension, setTypeset } from "./typeset-extension"
-import { MathExtension, evaluatedSnapshot, type EvaluatedSnapshot, refreshMath, setShowAllWork, toggleWorkOnLine, type NotebookSnapshot } from "./math-extension"
+import { MathExtension, evaluatedSnapshot, mathPluginKey, type EvaluatedSnapshot, refreshMath, setShowAllWork, type NotebookSnapshot } from "./math-extension"
 import { SuggestExtension, acceptSuggestion, suggestPluginKey, type SuggestView } from "./suggest-extension"
 import { SuggestPopup } from "./suggest-popup"
 
@@ -51,8 +52,14 @@ export interface NotebookEditorHandle {
   prepareImages: () => ImageInsertion | null
   /** Show math as notation (true) or exactly as typed (false). */
   setTypeset: (on: boolean) => void
-  /** Unfold/fold the work under the answer on a line (landing demo). */
-  toggleWork: (lineIndex: number) => void
+  /** Highlight definition & references for a symbol (from the Values panel). */
+  highlightSymbol: (name: string | null) => void
+  /** Jump to where a variable or function is defined. */
+  focusSymbol: (name: string) => void
+  /** Focus a specific line (0-based), optionally selecting a token or unfolding its work. */
+  focusLine: (lineIndex: number, opts?: { offset?: number; selectText?: string; toggleWork?: boolean }) => void
+  /** Current line index and raw text under the caret (for Copy line as LaTeX). */
+  currentLine: () => { index: number; text: string } | null
   getText: () => string
   evaluated: () => Promise<EvaluatedSnapshot>
 }
@@ -105,6 +112,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         DiagramExtension,
         ImageExtension,
         TypesetExtension,
+        DependencyExtension,
       ],
       [],
     )
@@ -157,11 +165,52 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         setTypeset: (on: boolean) => {
           if (editor) setTypeset(editor.view, on)
         },
+        highlightSymbol: (name: string | null) => {
+          if (editor) setHighlightedSymbol(editor.view, name)
+        },
+        focusSymbol: (name: string) => {
+          if (editor) focusSymbol(editor.view, name)
+        },
+        focusLine: (lineIndex, opts) => {
+          if (!editor) return
+          let targetPos: number | null = null
+          let targetText = ""
+          editor.state.doc.forEach((node, pos, index) => {
+            if (index === lineIndex) {
+              targetPos = pos
+              targetText = node.textContent
+            }
+          })
+          if (targetPos === null) {
+            editor.commands.focus()
+            return
+          }
+          const view = editor.view
+          if (opts?.toggleWork) {
+            view.dispatch(view.state.tr.setMeta(mathPluginKey, { toggle: targetPos }))
+            return
+          }
+          const lineStart = targetPos + 1
+          let from = lineStart + Math.max(0, Math.min(opts?.offset ?? targetText.length, targetText.length))
+          let to = from
+          if (opts?.selectText) {
+            const idx = targetText.indexOf(opts.selectText)
+            if (idx >= 0) {
+              from = lineStart + idx
+              to = from + opts.selectText.length
+            }
+          }
+          editor.commands.focus()
+          editor.commands.setTextSelection({ from, to })
+        },
+        currentLine: () => {
+          if (!editor) return null
+          const { $from } = editor.state.selection
+          if ($from.depth < 1) return null
+          return { index: $from.index(0), text: $from.parent.textContent }
+        },
         setText: (text: string) => {
           editor?.commands.setContent(textToDoc(text), { emitUpdate: false })
-        },
-        toggleWork: (lineIndex: number) => {
-          if (editor) toggleWorkOnLine(editor.view, lineIndex)
         },
         insertText: (text: string, caretOffset = 0) => {
           if (!editor) return

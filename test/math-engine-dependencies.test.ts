@@ -144,3 +144,24 @@ it("charges reused calculations to the shared operation budget", () => {
   expect(next.cache.lines[0].operations).toBe(first.cache.lines[0].operations)
   expect(next.cache.lines[0].operations).toBeGreaterThan(1000)
 })
+
+it("invalidates downstream results when an exact value changes below double precision", () => {
+  const engine = new MathEngine()
+  const first = engine.process(document(["x = 0.99999999999999999", "x < 1 =>"]))
+  const second = engine.process(document(["x = 1.00000000000000001", "x < 1 =>"]), first.cache)
+  const restored = engine.process(document(["x = 1.00000000000000001", "x < 1 =>"]), second.cache)
+  expect(first.doc.variables.x).toBe(second.doc.variables.x)
+  expect([...first.doc.results.values()][0].value).toBe(1)
+  expect([...second.doc.results.values()][0].value).toBe(0)
+  expect(evaluator.evaluateExpression("x > 1", restored.doc.variables).value).toBe(1)
+})
+
+
+it("invalidates cached answers when a symbol changes to its rounded decimal", () => {
+  const engine = new MathEngine()
+  const first = engine.process(document(["angle = pi", "angle == pi =>"]))
+  const second = engine.process(document(["angle = 3.141592653589793", "angle == pi =>"]), first.cache)
+  expect(first.doc.variables.angle).toBe(second.doc.variables.angle)
+  expect(answers(first)).toEqual([1])
+  expect(answers(second)).toEqual([0])
+})

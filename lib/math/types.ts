@@ -1,3 +1,4 @@
+import type { ExactIntegers, ExactValue } from "./exact-value";
 import type { AstNode } from "./parser";
 import type { ExecutionBudget } from "./limits";
 export interface Step {latex: string; description: string}
@@ -8,6 +9,10 @@ export interface EvaluationResult {
   steps?: Step[];
   notice?: string;
   unit?: string;
+  exactInteger?: string;
+  exactIntegers?: ExactIntegers;
+  exact?: ExactValue;
+  precision?: number;
   type:
     | "number"
     | "string"
@@ -42,7 +47,7 @@ export interface Quantity {
 
 export interface ExecutionContext {
   variables: any;
-  diagnostics?: {numericalRoots?: boolean};
+  diagnostics?: {numericalRoots?: boolean; cancellation?: boolean};
   budget?: ExecutionBudget;
   customFunctions?: any;
   evaluateAst: (node: AstNode, ctx: ExecutionContext, item?: any) => any;

@@ -24,26 +24,42 @@ export function MathKeys({ onKey }: { onKey: (text: string, caret?: number) => v
   const tap = useTap()
   const scroller = useRef<HTMLDivElement>(null)
   const [atEnd, setAtEnd] = useState(false)
-  const more = () => {
+  const scrollKeys = () => {
     const el = scroller.current
-    el?.scrollTo({left: el.scrollWidth, behavior: "instant"})
+    if (el) el.scrollTo({ left: atEnd ? 0 : el.scrollWidth, behavior: "instant" })
   }
   return (
-    <div className="no-print relative shrink-0 border-t bg-card/95 backdrop-blur sm:hidden">
-      <div ref={scroller} role="toolbar" aria-label="Math keys — swipe for more" onScroll={(event) => {
-        const el = event.currentTarget
-        setAtEnd(el.scrollLeft + el.clientWidth >= el.scrollWidth - 2)
-      }} className="flex gap-1.5 overflow-x-auto px-2 py-2 pr-14 [scrollbar-width:none]">
+    <div className="no-print flex shrink-0 items-start border-t border-border/70 bg-card/95 backdrop-blur-sm sm:hidden">
+      <div
+        ref={scroller}
+        role="group"
+        aria-label="Math keys"
+        onScroll={(event) => {
+          const el = event.currentTarget
+          setAtEnd(el.scrollLeft + el.clientWidth >= el.scrollWidth - 2)
+        }}
+        className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] [scrollbar-width:none]"
+      >
         {KEYS.map((k) => (
-          <button key={k.label} type="button" aria-label={k.aria} {...tap(() => onKey(k.text, k.caret))}
-            className="press h-11 min-w-11 shrink-0 rounded-lg border bg-background px-3 font-mono text-base font-semibold text-ink shadow-[0_1px_0_var(--border)] [font-variant-ligatures:none] active:bg-accent">
+          <button
+            key={k.label}
+            type="button"
+            aria-label={k.aria}
+            {...tap(() => onKey(k.text, k.caret))}
+            className="press h-11 min-w-11 shrink-0 rounded-lg bg-paper px-3 font-mono text-base font-semibold text-ink shadow-(--elevation-subtle) [font-variant-ligatures:none] active:bg-accent"
+          >
             {k.label}
           </button>
         ))}
       </div>
-      {!atEnd && <button type="button" aria-label="More math keys" {...tap(more)} className="absolute inset-y-2 right-1 grid w-11 place-items-center rounded-lg border bg-card text-foreground shadow-sm">
-        <ChevronRight className="size-4" aria-hidden />
-      </button>}
+      <button
+        type="button"
+        aria-label={atEnd ? "First math keys" : "More math keys"}
+        {...tap(scrollKeys)}
+        className="press m-2 ml-0 grid size-11 shrink-0 place-items-center rounded-lg bg-paper text-foreground shadow-(--elevation-subtle)"
+      >
+        <ChevronRight className={atEnd ? "size-4 rotate-180" : "size-4"} aria-hidden />
+      </button>
     </div>
   )
 }

@@ -1,7 +1,9 @@
 import type { CustomFunctionDefinition } from "./evaluator"
 
-/** A one-item tuple deletes a binding; two items define it, even as undefined. */
-export type VariableChange = [name: string] | [name: string, value: unknown]
+import { applyVariableChange, type VariableChange } from "./bindings"
+import { isCompactExact } from "./exact-value"
+import { isWideInteger } from "./exact-scalar"
+import { opaqueNumber } from "./numeric-recipe"
 export interface ScopeChange {
   variable?: VariableChange
   function?: [name: string, definition: CustomFunctionDefinition]
@@ -27,11 +29,7 @@ export class ScopeReader {
     if (line < this.line) { this.line = -1; this.scope = this.empty() }
     while (this.line < line) {
       const change = this.history.lines[++this.line]
-      if (change.variable) {
-        const [name, value] = change.variable
-        if (change.variable.length === 1) delete this.scope.variables[name]
-        else this.scope.variables[name] = value
-      }
+      if (change.variable) applyVariableChange(this.scope.variables, change.variable)
       if (change.function) this.scope.functions[change.function[0]] = change.function[1]
     }
     return this.scope
@@ -46,10 +44,14 @@ export class ScopeReader {
 export function explanationScopes(history: ScopeHistory): ScopeHistory {
   return {lines: history.lines.map(change => {
     if (!change.variable || change.variable.length === 1) return change
-    const [name, value] = change.variable
-    const usable = typeof value === "number" || value && typeof value === "object" &&
+    const [name, value, exact] = change.variable
+    const usable = typeof value === "number" || isWideInteger(value) || value && typeof value === "object" &&
       "__custom_type" in value && value.__custom_type === "quantity"
-    // A non-scalar reassignment removes any earlier scalar from this projection.
-    return usable ? change : {...change, variable: [name]}
+    // Leave very large exact values as named terms in the working.
+    if (!usable) return {...change, variable: [name]}
+    if (exact?.kind === "recipe") return {...change, variable: [name, value, opaqueNumber]}
+    if (exact?.kind === "opaque") return change
+    if (exact && !isCompactExact(exact)) return {...change, variable: [name]}
+    return change
   })}
 }

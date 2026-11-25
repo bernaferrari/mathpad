@@ -1,6 +1,7 @@
+import { cn } from "@/lib/utils"
 import Link from "next/link"
 import { PaperMessage } from "@/components/landing/paper-message"
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 
 export default function NotFound() {
   return (
@@ -11,12 +12,12 @@ export default function NotFound() {
     >
       <p>Your notebooks are safe — they live on your device.</p>
       <div className="mt-6 flex justify-center gap-3">
-        <Button render={<Link href="/app" />} className="press">
+        <Link href="/app" className={cn(buttonVariants({ className: "press" }))}>
           Open MathPad
-        </Button>
-        <Button render={<Link href="/" />} variant="outline" className="press">
+        </Link>
+        <Link href="/" className={cn(buttonVariants({ variant: "outline", className: "press" }))}>
           Home
-        </Button>
+        </Link>
       </div>
     </PaperMessage>
   )

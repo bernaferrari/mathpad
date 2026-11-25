@@ -32,9 +32,16 @@ export interface TypesetContext {
   decimal: DecimalMark
   /** Names the notebook defines as values (they shadow unit names). */
   variables: Set<string>
+  /** Custom functions defined in the notebook. */
+  functions?: Set<string>
+  /** Annotate defined variables/functions and source character spans for click-to-edit. */
+  styleSymbols?: boolean
 }
 
+type Span = [number, number]
+
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 const CONSTANTS: Record<string, string> = { pi: "π", tau: "τ", phi: "φ", inf: "∞", infinity: "∞" }
 const OPS: Record<string, string> = { "+": "+", "-": "−", "==": "=", "!=": "≠", ">=": "≥", "<=": "≤", ">": "&gt;", "<": "&lt;", mod: "mod", "%": "mod" }
@@ -49,25 +56,89 @@ interface Out {
   prec: number
 }
 
+const spanAttr = (ctx: TypesetContext, span?: Span | null) =>
+  ctx.styleSymbols && span ? ` data-np-src="${span[0]}:${span[1]}"` : ""
+
 const mrow = (ml: string) => `<mrow>${ml}</mrow>`
 /** Binary operators and relations get the breathing room typeset math has. */
-const bin = (sym: string) => `<mo lspace="0.22em" rspace="0.22em">${sym}</mo>`
-const rel = (sym: string) => `<mo lspace="0.3em" rspace="0.3em">${sym}</mo>`
+const bin = (sym: string, extra = "") => `<mo lspace="0.22em" rspace="0.22em"${extra}>${sym}</mo>`
+const rel = (sym: string, extra = "") => `<mo lspace="0.3em" rspace="0.3em"${extra}>${sym}</mo>`
 /** Function-call brackets stay text-sized; grouping brackets may stretch. */
 const open = `<mo stretchy="false">(</mo>`
 const close = `<mo stretchy="false">)</mo>`
 const paren = (o: Out, min: number) => (o.prec < min ? `<mo>(</mo>${o.ml}<mo>)</mo>` : o.ml)
 
-function nameML(name: string, ctx: TypesetContext, asUnit = false): string {
-  if (asUnit) return `<mi mathvariant="normal" class="np-tunit">${esc(name)}</mi>`
+function symbolClass(name: string, ctx: TypesetContext, role?: "var" | "fn"): string {
+  if (!ctx.styleSymbols) return ""
+  if (role === "fn" || ctx.functions?.has(name) || ctx.functions?.has(name.toLowerCase())) return "np-fn"
+  if (role === "var" || ctx.variables.has(name)) return "np-var"
+  return ""
+}
+
+function nameML(
+  name: string,
+  ctx: TypesetContext,
+  asUnit = false,
+  role?: "var" | "fn",
+  span?: Span | null,
+  nested = false,
+): string {
+  const src = spanAttr(ctx, span)
+  if (asUnit) return `<mi mathvariant="normal" class="np-tunit"${src}>${esc(name)}</mi>`
+  const cls = symbolClass(name, ctx, role)
+  // Dependency tracing finds symbols by name; a subscript's base is not the symbol itself.
+  const attr = (cls ? ` class="${cls}"${nested ? "" : ` data-np-name="${esc(name)}"`}` : "") + src
   const greek = Object.hasOwn(GREEK, name) ? GREEK[name] : Object.hasOwn(CONSTANTS, name) ? CONSTANTS[name] : undefined
-  if (greek) return `<mi>${greek}</mi>`
+  if (greek) return `<mi${attr}>${greek}</mi>`
   // v0, x_1, theta_2 → subscripts
   const sub = name.match(/^([a-zA-Z]+?)_?(\d+|[a-zA-Z])$/)
-  if (sub && name.includes("_")) return `<msub>${nameML(sub[1], ctx)}<mi>${esc(sub[2])}</mi></msub>`
+  if (sub && name.includes("_")) return `<msub${attr}>${nameML(sub[1], ctx, false, role, null, true)}<mi>${esc(sub[2])}</mi></msub>`
   const digits = name.match(/^([a-zA-Z]+)(\d+)$/)
-  if (digits) return `<msub>${nameML(digits[1], ctx)}<mn>${digits[2]}</mn></msub>`
-  return `<mi>${esc(name)}</mi>`
+  if (digits) return `<msub${attr}>${nameML(digits[1], ctx, false, role, null, true)}<mn>${digits[2]}</mn></msub>`
+  return `<mi${attr}>${esc(name)}</mi>`
+}
+
+/** Monotonic left-to-right scanner that maps emitted tokens back to source character spans. */
+class SourceCursor {
+  pos = 0
+  private masked: string
+  constructor(private raw: string, private base: number) {
+    this.masked = codeMask(raw)
+  }
+
+  advanceTo(lineOffset: number) {
+    const relOffset = lineOffset - this.base
+    if (relOffset > this.pos) this.pos = relOffset
+  }
+
+  nextIdent(name: string): Span | null {
+    const re = new RegExp(`\\b${escRe(name)}\\b`, "g")
+    re.lastIndex = this.pos
+    const m = re.exec(this.masked)
+    if (!m) return null
+    this.pos = m.index + m[0].length
+    return [this.base + m.index, this.base + this.pos]
+  }
+
+  nextOp(op: string): Span | null {
+    const rest = this.masked.slice(this.pos)
+    const m = rest.match(/^[\s)\],;]*/)
+    const start = this.pos + (m?.[0].length ?? 0)
+    if (this.masked.startsWith(op, start)) {
+      this.pos = start + op.length
+      return [this.base + start, this.base + this.pos]
+    }
+    return null
+  }
+
+  nextString(): Span | null {
+    const slice = this.raw.slice(this.pos)
+    const m = slice.match(/["'](?:\\.|[^"'\\])*["']/)
+    if (!m || m.index === undefined) return null
+    const start = this.pos + m.index
+    this.pos = start + m[0].length
+    return [this.base + start, this.base + this.pos]
+  }
 }
 
 class Emitter {
@@ -76,12 +147,16 @@ class Emitter {
     private ctx: TypesetContext,
     private numbers: TypesetNumber[],
     private numbersOk: boolean,
+    private cursor?: SourceCursor,
   ) {}
 
   number(value: number): Out {
     const i = this.k++
     const src = this.numbers[i]
-    if (this.numbersOk && src) return { ml: `<mn data-np-k="${i}">${esc(src.text)}</mn>`, prec: P.atom }
+    if (this.numbersOk && src) {
+      this.cursor?.advanceTo(src.start + src.text.length)
+      return { ml: `<mn data-np-k="${i}">${esc(src.text)}</mn>`, prec: P.atom }
+    }
     return { ml: `<mn>${esc(String(value))}</mn>`, prec: P.atom }
   }
 
@@ -93,31 +168,48 @@ class Emitter {
     switch (node.type) {
       case "number":
         return this.number(node.value)
-      case "identifier":
-        return { ml: nameML(node.name, this.ctx, this.isUnit(node)), prec: P.atom }
-      case "string":
-        return { ml: `<mtext>“${esc(node.value)}”</mtext>`, prec: P.atom }
+      case "identifier": {
+        const span = this.cursor?.nextIdent(node.name)
+        return { ml: nameML(node.name, this.ctx, this.isUnit(node), undefined, span), prec: P.atom }
+      }
+      case "string": {
+        const span = this.cursor?.nextString()
+        return { ml: `<mtext${spanAttr(this.ctx, span)}>“${esc(node.value)}”</mtext>`, prec: P.atom }
+      }
       case "unary": {
+        const opSpan = this.cursor?.nextOp(node.op)
         const inner = this.emit(node.expr)
-        if (node.op === "-") return { ml: `<mo lspace="0" rspace="0.05em">−</mo>${paren(inner, P.neg)}`, prec: P.neg }
+        if (node.op === "-") return { ml: `<mo lspace="0" rspace="0.05em"${spanAttr(this.ctx, opSpan)}>−</mo>${paren(inner, P.neg)}`, prec: P.neg }
         if (node.op === "+") return inner
-        if (node.op === "!") return { ml: `<mo>¬</mo>${paren(inner, P.neg)}`, prec: P.neg }
+        if (node.op === "!") return { ml: `<mo${spanAttr(this.ctx, opSpan)}>¬</mo>${paren(inner, P.neg)}`, prec: P.neg }
         throw new Unsupported()
       }
       case "postfix": {
         const inner = this.emit(node.expr)
-        return { ml: `${paren(inner, P.atom)}<mo>${node.op}</mo>`, prec: P.frac }
+        const opSpan = this.cursor?.nextOp(node.op)
+        return { ml: `${paren(inner, P.atom)}<mo${spanAttr(this.ctx, opSpan)}>${node.op}</mo>`, prec: P.frac }
       }
       case "comparison": {
-        const operators: Record<string, string> = {">": ">", "<": "&lt;", ">=": "≥", "<=": "≤", "==": "=", "!=": "≠"}
-        return {ml: node.operands.map((operand, i) => `${i ? `<mo lspace="0.3em" rspace="0.3em">${operators[node.operators[i-1]]}</mo>` : ""}${this.emit(operand).ml}`).join(""), prec: P.cmp}
+        const operators: Record<string, string> = { ">": ">", "<": "&lt;", ">=": "≥", "<=": "≤", "==": "=", "!=": "≠" }
+        const parts: string[] = []
+        node.operands.forEach((operand, i) => {
+          if (i) {
+            const rawOp = node.operators[i - 1]
+            const opSpan = this.cursor?.nextOp(rawOp)
+            parts.push(`<mo lspace="0.3em" rspace="0.3em"${spanAttr(this.ctx, opSpan)}>${operators[rawOp]}</mo>`)
+          }
+          parts.push(this.emit(operand).ml)
+        })
+        return { ml: parts.join(""), prec: P.cmp }
       }
       case "binary":
         return this.binary(node)
       case "convert": {
         const inner = this.emit(node.expr)
+        const kwSpan = this.cursor?.nextIdent(node.keyword)
+        const unitSpan = this.cursor?.nextIdent(node.unit)
         return {
-          ml: `${paren(inner, P.add)}<mtext>&#x2004;${esc(node.keyword)}&#x2004;</mtext>${nameML(node.unit, this.ctx, true)}`,
+          ml: `${paren(inner, P.add)}<mtext class="np-tkw"${spanAttr(this.ctx, kwSpan)}>&#x2004;${esc(node.keyword)}&#x2004;</mtext>${nameML(node.unit, this.ctx, true, undefined, unitSpan)}`,
           prec: P.cmp,
         }
       }
@@ -142,54 +234,64 @@ class Emitter {
   binary(node: Extract<AstNode, { type: "binary" }>): Out {
     const { op } = node
     if (op === "/") {
-      return { ml: `<mfrac>${mrow(this.emit(node.left).ml)}${mrow(this.emit(node.right).ml)}</mfrac>`, prec: P.frac }
+      const left = this.emit(node.left)
+      const opSpan = this.cursor?.nextOp("/")
+      const right = this.emit(node.right)
+      return { ml: `<mfrac${spanAttr(this.ctx, opSpan)}>${mrow(left.ml)}${mrow(right.ml)}</mfrac>`, prec: P.frac }
     }
     if (op === "^") {
       const base = this.emit(node.left)
+      const opSpan = this.cursor?.nextOp("^")
       const exp = this.emit(node.right)
-      return { ml: `<msup>${mrow(paren(base, P.atom))}${mrow(exp.ml)}</msup>`, prec: P.pow }
+      return { ml: `<msup${spanAttr(this.ctx, opSpan)}>${mrow(paren(base, P.atom))}${mrow(exp.ml)}</msup>`, prec: P.pow }
     }
     if (op === "*") {
       const left = this.emit(node.left)
-      const right = this.emit(node.right)
-      // 5 km: a quantity — thin space, upright unit
-      if (this.isUnit(node.right)) return { ml: `${paren(left, P.mul)}<mspace width="0.2em"/>${right.ml}`, prec: P.mul }
-      // 2x, 3(a + b): implicit multiplication, as written
+      const isUnit = this.isUnit(node.right)
       const implicit =
         node.left.type === "number" &&
         ((node.right.type === "identifier" && (node.right as any).unit) || node.right.type === "call")
+      const opSpan = !isUnit && !implicit ? this.cursor?.nextOp("*") : null
+      const right = this.emit(node.right)
+      // 5 km: a quantity — thin space, upright unit
+      if (isUnit) return { ml: `${paren(left, P.mul)}<mspace width="0.2em"/>${right.ml}`, prec: P.mul }
+      // 2x, 3(a + b): implicit multiplication, as written
       if (implicit) return { ml: `${left.ml}<mo>&#x2062;</mo>${paren(right, P.pow)}`, prec: P.mul }
-      return { ml: `${paren(left, P.mul)}${bin("×")}${paren(right, P.neg)}`, prec: P.mul }
+      return { ml: `${paren(left, P.mul)}${bin("×", spanAttr(this.ctx, opSpan))}${paren(right, P.neg)}`, prec: P.mul }
     }
     const symbol = OPS[op]
     if (!symbol) throw new Unsupported()
     const prec = op === "+" || op === "-" ? P.add : op === "mod" || op === "%" ? P.mul : P.cmp
     const left = this.emit(node.left)
+    const opSpan = op === "mod" ? this.cursor?.nextIdent("mod") : this.cursor?.nextOp(op)
     const right = this.emit(node.right)
-    const mo = prec === P.cmp ? rel(symbol) : bin(symbol)
+    const mo = prec === P.cmp ? rel(symbol, spanAttr(this.ctx, opSpan)) : bin(symbol, spanAttr(this.ctx, opSpan))
     return { ml: `${paren(left, prec)}${mo}${paren(right, prec + 1)}`, prec }
   }
 
   call(name: string, args: AstNode[]): Out {
     const lower = name.toLowerCase()
+    const nameSpan = this.cursor?.nextIdent(name)
     const a = (i: number) => this.emit(args[i])
-    if (lower === "sqrt" && args.length === 1) return { ml: `<msqrt>${a(0).ml}</msqrt>`, prec: P.atom }
-    if (lower === "cbrt" && args.length === 1) return { ml: `<mroot>${mrow(a(0).ml)}<mn>3</mn></mroot>`, prec: P.atom }
-    if (lower === "nthroot" && args.length === 2) return { ml: `<mroot>${mrow(a(0).ml)}${mrow(a(1).ml)}</mroot>`, prec: P.atom }
-    if (lower === "abs" && args.length === 1) return { ml: `<mo>|</mo>${a(0).ml}<mo>|</mo>`, prec: P.atom }
-    if (lower === "floor" && args.length === 1) return { ml: `<mo>⌊</mo>${a(0).ml}<mo>⌋</mo>`, prec: P.atom }
-    if (lower === "ceil" && args.length === 1) return { ml: `<mo>⌈</mo>${a(0).ml}<mo>⌉</mo>`, prec: P.atom }
+    if (lower === "sqrt" && args.length === 1) return { ml: `<msqrt${spanAttr(this.ctx, nameSpan)}>${a(0).ml}</msqrt>`, prec: P.atom }
+    if (lower === "cbrt" && args.length === 1) return { ml: `<mroot${spanAttr(this.ctx, nameSpan)}>${mrow(a(0).ml)}<mn>3</mn></mroot>`, prec: P.atom }
+    if (lower === "nthroot" && args.length === 2) return { ml: `<mroot${spanAttr(this.ctx, nameSpan)}>${mrow(a(0).ml)}${mrow(a(1).ml)}</mroot>`, prec: P.atom }
+    if (lower === "abs" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>|</mo>${a(0).ml}<mo>|</mo>`, prec: P.atom }
+    if (lower === "floor" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>⌊</mo>${a(0).ml}<mo>⌋</mo>`, prec: P.atom }
+    if (lower === "ceil" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>⌈</mo>${a(0).ml}<mo>⌉</mo>`, prec: P.atom }
     // solve("2x + 3 = 11"): typeset the equation itself
     if (lower === "solve" && args[0]?.type === "string") {
+      const strSpan = this.cursor?.nextString()
       const eq = equationML(args[0].value, this.ctx)
       if (eq) {
         const rest = args.slice(1).map((x) => `<mo>,</mo>${this.emit(x).ml}`).join("")
-        return { ml: `<mi>solve</mi><mo>&#x2061;</mo>${open}${eq}${rest}${close}`, prec: P.atom }
+        return { ml: `<mi${spanAttr(this.ctx, nameSpan)}>solve</mi><mo>&#x2061;</mo>${open}<mrow${spanAttr(this.ctx, strSpan)}>${eq}</mrow>${rest}${close}`, prec: P.atom }
       }
     }
     const sep = this.ctx.decimal === "," ? ";" : ","
     const inside = args.map((x) => this.emit(x).ml).join(`<mo separator="true">${sep}</mo>`)
-    return { ml: `${nameML(name, this.ctx)}<mo>&#x2061;</mo>${open}${inside}${close}`, prec: P.atom }
+    const fnRole = this.ctx.functions?.has(name) || this.ctx.functions?.has(name.toLowerCase()) ? "fn" : undefined
+    return { ml: `${nameML(name, this.ctx, false, fnRole, nameSpan)}<mo>&#x2061;</mo>${open}${inside}${close}`, prec: P.atom }
   }
 }
 
@@ -240,7 +342,7 @@ function countNumbers(node: AstNode): number {
 }
 
 const ASSIGN = /^(\s*)([a-zA-Z_]\w*)(\s*)(=|:)(?!=)(\s*)(.+)$/
-const FN_DEF = /^(\s*)([a-zA-Z_]\w*)\s*\(([^)]*)\)(\s*)=(?![=>])(\s*)(.+)$/
+const FN_DEF = /^(\s*)([a-zA-Z_]\w*)(\s*\()([^)]*)(\)\s*)=(?![=>])(\s*)(.+)$/
 
 /** Typeset one notebook line, or null to leave it as typed. */
 export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | null {
@@ -254,16 +356,27 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
   const fn = input.match(FN_DEF)
   const assign = fn ? null : input.match(ASSIGN)
   if (fn) {
-    const [, lead, name, params, , , body] = fn
+    const [, lead, name, openP, params, closeP, , body] = fn
     const ps = params.split(",").map((p) => p.trim()).filter(Boolean)
     if (!ps.every((p) => /^[a-zA-Z_]\w*$/.test(p))) return null
-    lhs = `${nameML(name, ctx)}<mo>&#x2061;</mo>${open}${ps.map((p) => nameML(p, ctx)).join("<mo>,</mo>")}${close}${rel("=")}`
+    const nameStart = lead.length
+    const paramsStart = nameStart + name.length + openP.length
+    let pCursor = 0
+    const paramML = ps.map((p) => {
+      const idx = params.indexOf(p, pCursor)
+      const pSpan: Span | null = idx >= 0 ? [paramsStart + idx, paramsStart + idx + p.length] : null
+      if (idx >= 0) pCursor = idx + p.length
+      return nameML(p, ctx, false, undefined, pSpan)
+    })
+    const eqPos = paramsStart + params.length + closeP.length
+    lhs = `${nameML(name, ctx, false, "fn", [nameStart, nameStart + name.length])}<mo>&#x2061;</mo>${open}${paramML.join("<mo>,</mo>")}${close}${rel("=", spanAttr(ctx, [eqPos, eqPos + 1]))}`
     exprOffset = input.length - body.length
     exprText = body
-    void lead
   } else if (assign) {
-    const [, , name, , , , rhs] = assign
-    lhs = `${nameML(name, ctx)}${rel("=")}`
+    const [, lead, name, sp1, , , rhs] = assign
+    const nameStart = lead.length
+    const eqPos = nameStart + name.length + sp1.length
+    lhs = `${nameML(name, ctx, false, "var", [nameStart, nameStart + name.length])}${rel("=", spanAttr(ctx, [eqPos, eqPos + 1]))}`
     exprOffset = input.length - rhs.length
     exprText = rhs
   }
@@ -276,8 +389,9 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
   }
   const numbers = sourceNumbers(exprText, exprOffset, ctx.decimal)
   const numbersOk = numbers.length === countNumbers(ast)
+  const cursor = ctx.styleSymbols ? new SourceCursor(exprText, exprOffset) : undefined
   try {
-    const out = new Emitter(ctx, numbers, numbersOk).emit(ast)
+    const out = new Emitter(ctx, numbers, numbersOk, cursor).emit(ast)
     return { mathml: lhs + out.ml, replaces: input.length, numbers: numbersOk ? numbers : [] }
   } catch (e) {
     if (e instanceof Unsupported) return null

@@ -45,6 +45,19 @@ export type AstNode =
   | { type: "index"; object: AstNode; index: AstNode }
   | { type: "invocation"; callee: AstNode; args: AstNode[] };
 
+function isPercentExpression(node: AstNode): boolean {
+  return (node.type === "postfix" && node.op === "%") ||
+    (node.type === "binary" && (node.op === "+" || node.op === "-") &&
+      isPercentExpression(node.left) && isPercentExpression(node.right));
+}
+
+/** In `150 + 10%` the right operand is relative to 150. A sum of percentages stays a sum. */
+export function relativePercentOperand(node: Extract<AstNode, { type: "binary" }>): AstNode | undefined {
+  if ((node.op === "+" || node.op === "-") && node.right.type === "postfix" &&
+      node.right.op === "%" && !isPercentExpression(node.left))
+    return node.right.expr;
+}
+
 const PAPER_FUNCTIONS = new Set(["sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "ln", "log", "sqrt", "cbrt", "exp", "abs"]);
 
 const OPERATOR_ALIASES: Record<string, string> = {

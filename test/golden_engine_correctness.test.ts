@@ -470,7 +470,7 @@ describe("golden: equality is mathematical", () => {
     expect(v("1e-20 == 0")).toBe(0)
     expect(v("2 > 1")).toBe(1)
   })
-  it("the floating-point error itself stays visible", () => {
-    expect(v("0.1 + 0.2 - 0.3")).toBeCloseTo(5.551115123125783e-17, 30)
+  it("cancels exact decimal arithmetic to zero", () => {
+    expect(v("0.1 + 0.2 - 0.3")).toBe(0)
   })
 })

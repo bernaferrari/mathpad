@@ -198,7 +198,10 @@ export function createBuiltins(runtime: BuiltinRuntime) {
         const mag = Math.exp(a[0].re);
         return complex(mag * exactCos(a[0].im), mag * exactSin(a[0].im));
       }
-      return Math.exp(toNum(a[0], "exp"));
+      const x = toNum(a[0], "exp");
+      const result = Math.exp(x);
+      if (result === 0 && Number.isFinite(x)) throw new Error("The exponential is too small to represent (underflow)");
+      return result;
     },
     transpose: (a) => {
       if (!Array.isArray(a[0])) throw new Error("transpose needs a matrix");

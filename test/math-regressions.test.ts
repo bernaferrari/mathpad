@@ -36,8 +36,9 @@ describe("numeric edge cases", () => {
     expect(result.value.im).toBe(-result.value.re)
   })
   it("computes modulo without overflowing the intermediate quotient", () => {
-    expect(value("1e308 mod 3")).toBe(2)
-    expect(value("1 mod 1e-308")).toBe(1 % 1e-308)
+    expect(value("1e308 mod 3")).toBe(1)
+    expect(value("1 mod 1e-308")).toBe(0)
+    expect(evaluateExpression("x mod 3", { x: 1e308 }).value).toBe(1e308 % 3)
     expect(value("-7 mod 3")).toBe(2)
     expect(value("7 mod -3")).toBe(-2)
   })

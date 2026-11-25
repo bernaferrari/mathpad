@@ -31,23 +31,60 @@ test.describe("landing page", () => {
     await expect(page.locator(".np-paper")).toContainText("Welcome to MathPad")
   })
 
-  test("the demo plays: a number is dragged and an answer unfolds", async ({ page }) => {
+  test("fits on a narrow screen and opens a working editor", async ({page}) => {
+    const errors: string[] = []
+    page.on("pageerror", error => errors.push(error.message))
+    page.on("console", message => {
+      if (message.type() === "error" || message.text().startsWith("Base UI:")) errors.push(message.text())
+    })
+    await page.setViewportSize({width: 320, height: 720})
     await page.goto("/")
-    await page.getByRole("button", {name: "Try the live notebook"}).click()
-    const demo = page.locator(".np-sheet.relative")
-    await expect(demo.locator(".np-paper > p").nth(1).locator("[data-np-num]:visible")).toHaveText("6", { timeout: 10_000 })
-    await expect(demo.locator(".np-work")).toContainText("48 ÷ 5", { timeout: 10_000 })
+    const preview = page.getByLabel("Notebook preview")
+    await expect(preview.locator(".np-answer-value")).toHaveText(["24", "4.8", "43.5", "8.7"])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+    await page.getByRole("link", {name: "See how it works"}).click()
+    await expect(page).toHaveURL(/#how$/)
+    await page.getByRole("link", {name: "Open MathPad", exact: true}).first().click()
+    const editor = page.getByRole("textbox", {name: "Notebook", exact: true})
+    await expect(editor.locator(".np-answer-value")).toHaveText("50.00 USD")
+    await expect(editor.locator(".np-answer-error")).toHaveCount(0)
+    expect(errors).toEqual([])
   })
 
-  test("reduced motion: the demo stays still", async ({ browser }) => {
-    const context = await browser.newContext({ reducedMotion: "reduce" })
-    const page = await context.newPage()
+  test("the live demo keeps the visitor's edit, opens the work, and resets on request", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" })
     await page.goto("/")
-    await page.getByRole("button", {name: "Try the live notebook"}).click()
-    await page.waitForTimeout(3500)
-    await expect(page.locator(".np-sheet.relative .np-paper > p").nth(1).locator("[data-np-num]:visible")).toHaveText("3")
-    await context.close()
+    await page.getByRole("button", { name: "Try the live notebook" }).click()
+    const demo = page.getByRole("region", { name: "Interactive example" })
+    const notebook = demo.getByRole("textbox", { name: "Notebook" })
+    const pizzas = notebook.locator("p").nth(1).locator("[data-np-num]:visible")
+    await expect(pizzas).toHaveText("3")
+    await pizzas.click()
+    await page.keyboard.type("6")
+    await expect(notebook.locator(".np-answer-value")).toHaveText(["48", "9.6", "87", "17.4"])
+    await notebook.getByRole("button", { name: /Answer 9\.6/ }).click()
+    await expect(notebook.locator(".np-work")).toContainText("48 ÷ 5")
+    await demo.getByRole("button", { name: "Reset example" }).click()
+    await expect(notebook.locator(".np-answer-value")).toHaveText(["24", "4.8", "43.5", "8.7"])
   })
+})
+
+test("notebook tools keep the title visible and return keyboard focus", async ({ page }) => {
+  await page.goto("/app")
+  const title = page.locator("main > header h1")
+  const examples = page.getByRole("button", { name: "Examples", exact: true })
+  await expect(title).toHaveText("Welcome to MathPad")
+
+  for (const width of [1024, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await examples.press("Enter")
+    const tab = page.getByRole("tab", { name: "Examples", selected: true })
+    await expect(tab).toBeFocused()
+    expect(await title.evaluate(el => el.clientWidth >= el.scrollWidth)).toBe(true)
+    await page.keyboard.press("Escape")
+    await expect(tab).toBeHidden()
+    await expect(examples).toBeFocused()
+  }
 })
 
 test.describe("writing math", () => {

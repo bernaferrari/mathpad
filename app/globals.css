@@ -5,80 +5,109 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * MathPad — "graph-paper notebook".
- * Warm paper, ink-blue math, answers marked like a highlighter.
+ * MathPad — "quiet studio notebook".
+ * Warm archival desk, crisp graph paper, fountain-pen ink, butter-yellow answers.
  */
 
 :root {
-  --background: oklch(0.975 0.008 85);
-  --foreground: oklch(0.24 0.02 260);
-  --card: oklch(0.993 0.004 85);
+  --background: oklch(0.96 0.008 82);
+  --foreground: oklch(0.22 0.018 255);
+  --card: oklch(0.98 0.006 82);
   --card-foreground: var(--foreground);
-  --popover: oklch(0.995 0.003 85);
+  --popover: oklch(0.996 0.003 82);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.5 0.17 262);
-  --primary-foreground: oklch(0.99 0.005 85);
-  --secondary: oklch(0.945 0.01 85);
+  --primary: oklch(0.24 0.024 255);
+  --primary-foreground: oklch(0.988 0.004 82);
+  --secondary: oklch(0.935 0.009 82);
   --secondary-foreground: var(--foreground);
-  --muted: oklch(0.945 0.01 85);
-  --muted-foreground: oklch(0.5 0.02 260);
-  --accent: oklch(0.93 0.015 85);
+  --muted: oklch(0.935 0.009 82);
+  --muted-foreground: oklch(0.47 0.016 255);
+  --accent: oklch(0.925 0.011 82);
   --accent-foreground: var(--foreground);
-  --destructive: oklch(0.56 0.19 28);
+  --destructive: oklch(0.55 0.185 26);
   --destructive-foreground: oklch(0.99 0 0);
-  --border: oklch(0.9 0.012 85);
-  --input: oklch(0.9 0.012 85);
-  --ring: oklch(0.5 0.17 262 / 45%);
+  --border: oklch(0.89 0.01 82);
+  --input: oklch(0.88 0.01 82);
+  --ring: oklch(0.38 0.018 255 / 40%);
   --radius: 0.75rem;
 
   /* Notebook */
-  --paper: oklch(0.993 0.004 85);
-  --grid: oklch(0.5 0.08 240 / 7%);
-  --ink: oklch(0.3 0.06 262);
-  --ink-soft: oklch(0.52 0.03 260);
-  --highlight: oklch(0.93 0.13 100);
-  --highlight-ink: oklch(0.32 0.07 110);
-  --var-ink: oklch(0.45 0.16 262);
-  --fn-ink: oklch(0.5 0.15 320);
-  --num-ink: oklch(0.42 0.14 250);
-  --error-bg: oklch(0.95 0.04 28);
-  --error-ink: oklch(0.5 0.17 28);
+  --paper: oklch(0.996 0.003 82);
+  --grid: oklch(0.45 0.035 250 / 5.5%);
+  --ink: oklch(0.26 0.038 252);
+  --ink-soft: oklch(0.49 0.02 255);
+  --highlight: oklch(0.935 0.115 96);
+  --highlight-ink: oklch(0.3 0.065 88);
+  --var-ink: oklch(0.45 0.145 252);
+  --fn-ink: oklch(0.47 0.14 318);
+  --num-ink: oklch(0.41 0.125 235);
+  --error-bg: oklch(0.955 0.035 26);
+  --error-ink: oklch(0.49 0.17 26);
+
+  /* Surfaces & Elevation */
+  --elevation-paper:
+    0 0 0 1px oklch(0.22 0.02 255 / 0.06),
+    0 1px 2px oklch(0.22 0.02 255 / 0.04),
+    0 12px 32px -12px oklch(0.22 0.03 255 / 0.09);
+  --elevation-subtle:
+    0 0 0 1px oklch(0.22 0.02 255 / 0.07),
+    0 1px 2px oklch(0.22 0.02 255 / 0.03);
+  --elevation-subtle-hover:
+    0 0 0 1px oklch(0.22 0.02 255 / 0.14),
+    0 3px 10px -4px oklch(0.22 0.03 255 / 0.09);
+  --elevation-item:
+    0 0 0 1px oklch(0.22 0.02 255 / 0.07),
+    0 1px 2px oklch(0.22 0.02 255 / 0.04);
+  --elevation-popover:
+    0 0 0 1px oklch(0.22 0.02 255 / 0.08),
+    0 4px 12px -2px oklch(0.22 0.02 255 / 0.08),
+    0 16px 36px -8px oklch(0.22 0.03 255 / 0.12);
+  --demo-shadow:
+    0 0 0 1px oklch(0.22 0.02 255 / 0.07),
+    0 2px 4px oklch(0.22 0.02 255 / 0.04),
+    0 24px 56px -24px oklch(0.22 0.04 255 / 0.16);
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 .dark {
-  --background: oklch(0.17 0.012 260);
-  --foreground: oklch(0.93 0.008 85);
-  --card: oklch(0.205 0.014 260);
+  --background: oklch(0.175 0.01 255);
+  --foreground: oklch(0.935 0.008 82);
+  --card: oklch(0.205 0.011 255);
   --card-foreground: var(--foreground);
-  --popover: oklch(0.22 0.015 260);
+  --popover: oklch(0.245 0.012 255);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.74 0.13 262);
-  --primary-foreground: oklch(0.18 0.02 260);
-  --secondary: oklch(0.26 0.014 260);
+  --primary: oklch(0.93 0.01 82);
+  --primary-foreground: oklch(0.19 0.015 255);
+  --secondary: oklch(0.265 0.012 255);
   --secondary-foreground: var(--foreground);
-  --muted: oklch(0.26 0.014 260);
-  --muted-foreground: oklch(0.68 0.015 260);
-  --accent: oklch(0.27 0.016 260);
+  --muted: oklch(0.255 0.012 255);
+  --muted-foreground: oklch(0.74 0.012 255);
+  --accent: oklch(0.285 0.014 255);
   --accent-foreground: var(--foreground);
-  --destructive: oklch(0.66 0.17 28);
-  --border: oklch(0.3 0.014 260);
-  --input: oklch(0.3 0.014 260);
-  --ring: oklch(0.74 0.13 262 / 45%);
+  --destructive: oklch(0.67 0.165 26);
+  --border: oklch(0.305 0.012 255);
+  --input: oklch(0.32 0.012 255);
+  --ring: oklch(0.82 0.01 82 / 40%);
 
-  --paper: oklch(0.205 0.014 260);
-  --grid: oklch(0.8 0.05 240 / 5%);
-  --ink: oklch(0.9 0.02 250);
-  --ink-soft: oklch(0.68 0.02 260);
-  --highlight: oklch(0.79 0.10 88);
-  --highlight-ink: oklch(0.23 0.025 80);
-  --var-ink: oklch(0.8 0.11 262);
-  --fn-ink: oklch(0.8 0.11 320);
-  --num-ink: oklch(0.82 0.1 230);
-  --error-bg: oklch(0.32 0.07 28);
-  --error-ink: oklch(0.85 0.09 35);
+  --paper: oklch(0.228 0.012 255);
+  --grid: oklch(0.84 0.015 250 / 4%);
+  --ink: oklch(0.91 0.014 250);
+  --ink-soft: oklch(0.73 0.014 255);
+  --highlight: oklch(0.35 0.055 90);
+  --highlight-ink: oklch(0.92 0.085 92);
+  --var-ink: oklch(0.77 0.105 250);
+  --fn-ink: oklch(0.78 0.105 318);
+  --num-ink: oklch(0.79 0.095 225);
+  --error-bg: oklch(0.31 0.068 26);
+  --error-ink: oklch(0.86 0.09 32);
+
+  --elevation-paper: 0 0 0 1px oklch(1 0 0 / 0.08);
+  --elevation-subtle: 0 0 0 1px oklch(1 0 0 / 0.08);
+  --elevation-subtle-hover: 0 0 0 1px oklch(1 0 0 / 0.16);
+  --elevation-item: 0 0 0 1px oklch(1 0 0 / 0.09);
+  --elevation-popover: 0 0 0 1px oklch(1 0 0 / 0.12), 0 18px 40px -12px oklch(0 0 0 / 0.55);
+  --demo-shadow: 0 0 0 1px oklch(1 0 0 / 0.09), 0 24px 60px -24px oklch(0 0 0 / 0.55);
 }
 
 @theme inline {
@@ -130,6 +159,11 @@
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "ss01", "cv11";
+    font-synthesis-weight: none;
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--highlight) 70%, transparent);
+    color: var(--foreground);
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
@@ -162,15 +196,15 @@
 }
 
 .np-editor .np-paper {
-  --np-font-size: 15.5px;
+  --np-font-size: 16px;
   font-family: var(--font-mono);
   font-size: var(--np-font-size);
   line-height: 32px;
   color: var(--ink);
   outline: none;
-  min-height: 60vh;
-  padding-bottom: 40vh;
-  caret-color: var(--primary);
+  min-height: 55dvh;
+  padding-bottom: 24dvh;
+  caret-color: var(--var-ink);
   font-variant-ligatures: none;
   tab-size: 2;
 }
@@ -221,8 +255,10 @@
 }
 
 /* Greek names drawn as symbols; the plain text stays underneath */
+/* line-height: 0 keeps the zero-size source text from reserving its own line box. */
 .np-greek {
   font-size: 0;
+  line-height: 0;
   letter-spacing: 0;
 }
 .np-greek::after {
@@ -267,7 +303,9 @@ body.np-scrubbing * {
   gap: 10px;
   margin-left: 10px;
   user-select: none;
-  white-space: nowrap;
+  max-width: calc(100% - 10px);
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 button.np-answer {
   cursor: pointer;
@@ -276,22 +314,36 @@ button.np-answer {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
   font-weight: 650;
+  /* Shorter than the 32px line so an answer never makes its line taller. */
+  line-height: 24px;
   color: var(--highlight-ink);
   padding: 2px 8px;
   border-radius: 5px;
+  --np-answer-bg: var(--highlight);
   background:
-    linear-gradient(100deg, transparent 0 1.5%, var(--highlight) 3% 97%, transparent 98.5%)
-    no-repeat center / 100% 80%;
-  transition: background-size 160ms var(--ease-out), box-shadow 160ms ease;
+    linear-gradient(100deg, transparent 0 1.5%, var(--np-answer-bg) 3% 97%, transparent 98.5%)
+    no-repeat center / 100% 100%;
+  transition: --np-answer-bg 160ms ease;
+}
+@property --np-answer-bg {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
 }
 @media (hover: hover) and (pointer: fine) {
   button.np-answer:hover .np-answer-value {
-    background-size: 100% 100%;
+    --np-answer-bg: color-mix(in oklch, var(--highlight) 82%, var(--highlight-ink));
   }
 }
-button.np-answer:focus-visible .np-answer-value,
 button.np-answer[aria-expanded="true"] .np-answer-value {
-  box-shadow: 0 0 0 2px color-mix(in oklch, var(--highlight-ink) 35%, transparent);
+  --np-answer-bg: color-mix(in oklch, var(--highlight) 82%, var(--highlight-ink));
+}
+button.np-answer:focus-visible {
+  outline: none;
+}
+button.np-answer:focus-visible .np-answer-value {
+  outline: 2px solid color-mix(in oklch, var(--highlight-ink) 45%, transparent);
+  outline-offset: 2px;
 }
 .np-answer-error .np-answer-value {
   font-family: var(--font-sans);
@@ -370,9 +422,11 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   grid-template-columns: auto auto 1fr;
   column-gap: 10px;
   white-space: normal;
-  margin: 0 0 4px 18px;
-  padding: 4px 0 4px 14px;
-  border-left: 2px solid var(--highlight);
+  overflow-wrap: anywhere;
+  position: relative;
+  margin: 2px 0 8px 3px;
+  padding: 2px 0 2px 17px;
+  border-left: 1px solid color-mix(in oklch, var(--ink-soft) 24%, transparent);
   font-size: 14.5px;
   line-height: 28px;
   color: var(--ink-soft);
@@ -427,7 +481,6 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
 }
 .np-work-lhs {
   text-align: right;
-  white-space: nowrap;
 }
 .np-work-final {
   color: var(--ink);
@@ -445,26 +498,33 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   font-style: italic;
   color: var(--ink-soft);
   opacity: 0.85;
-  white-space: nowrap;
 }
 .np-work-copy {
   all: unset;
-  grid-column: 2;
-  justify-self: start;
-  margin-top: 2px;
+  position: absolute;
+  top: 4px;
+  right: 0;
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 500;
   line-height: 20px;
   color: var(--ink-soft);
   cursor: pointer;
-  border-radius: 4px;
-  padding: 0 4px;
-  margin-left: -4px;
-  opacity: 0.7;
+  border-radius: 5px;
+  padding: 0 7px;
+  opacity: 0.6;
   transition: opacity 150ms ease, background-color 150ms ease;
 }
-.np-work-copy:hover,
-.np-work-copy:focus-visible {
+@media (hover: hover) and (pointer: fine) {
+  .np-work-copy {
+    opacity: 0;
+  }
+  .np-work:hover .np-work-copy {
+    opacity: 0.7;
+  }
+}
+.np-work .np-work-copy:hover,
+.np-work .np-work-copy:focus-visible {
   opacity: 1;
   background: color-mix(in oklch, var(--ink-soft) 12%, transparent);
 }
@@ -487,6 +547,11 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
+.dark .highlight-stroke {
+  color: var(--highlight-ink);
+  background-size: 100% 15%;
+}
+
 /* Graph paper behind the hero, fading out downward (content unaffected) */
 .np-sheet-fade {
   isolation: isolate;
@@ -503,45 +568,6 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, black 40%, transparent);
 }
 
-/* Landing demo cursor: moves on screen (ease-in-out), presses with a ring */
-.demo-cursor {
-  position: absolute;
-  left: -3px;
-  top: -2px;
-  pointer-events: none;
-  z-index: 20;
-  opacity: 0;
-  transition-property: transform, opacity;
-  transition-timing-function: var(--ease-in-out), ease;
-  filter: drop-shadow(0 2px 3px oklch(0 0 0 / 25%));
-}
-.demo-cursor[data-visible="true"] {
-  opacity: 1;
-}
-.demo-cursor::after {
-  content: "";
-  position: absolute;
-  left: -6px;
-  top: -6px;
-  width: 16px;
-  height: 16px;
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--primary) 35%, transparent);
-  transform: scale(0.4);
-  opacity: 0;
-  transition: transform 160ms var(--ease-out), opacity 160ms ease;
-}
-.demo-cursor[data-pressed="true"]::after {
-  transform: scale(1);
-  opacity: 1;
-}
-.demo-cursor[data-pressed="true"] svg {
-  transform: scale(0.9);
-}
-.demo-cursor svg {
-  transition: transform 140ms var(--ease-out);
-}
-
 /* ───────────────────────── Live notation ───────────────────────── */
 
 .np-raw-hidden {
@@ -552,17 +578,23 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
 }
 .np-typeset math {
   font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math;
-  font-size: 1.14em;
+  font-size: 1.12em;
+  line-height: 1;
   color: var(--ink);
   math-style: normal;
 }
-.np-typeset .np-tunit {
-  font-family: var(--font-sans);
-  font-size: 0.86em;
+.np-typeset .np-tunit,
+.np-typeset .np-tkw {
   color: var(--ink-soft);
 }
 .np-typeset mfrac {
-  padding: 0 0.12em;
+  math-style: compact;
+  padding: 0 0.14em;
+}
+/* Keep fraction lines steady (0px vertical shift) between typeset notation and plain-text editing */
+.np-editor .np-paper p.np-line-frac {
+  min-height: 40px;
+  line-height: 40px;
 }
 .np-typeset mn.np-num {
   color: var(--num-ink);
@@ -573,6 +605,91 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
 .np-typeset mn.np-num:hover {
   background: color-mix(in oklch, var(--num-ink) 12%, transparent);
   border-radius: 3px;
+}
+.np-typeset .np-var {
+  color: var(--var-ink);
+}
+.np-typeset .np-fn {
+  color: var(--fn-ink);
+}
+
+/*
+ * The line being edited is set in the same face and size as its typeset form,
+ * so moving the caret onto a line changes notation, never the size of the text.
+ */
+.np-editor .np-paper p.np-line-math {
+  font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math, serif;
+  font-size: calc(var(--np-font-size) * 1.12);
+}
+.np-editor .np-paper p.np-line-math .np-typeset math {
+  font-size: 1em;
+}
+.np-editor .np-paper p.np-line-math .np-var,
+.np-editor .np-paper p.np-line-math .np-fn {
+  font-weight: 400;
+}
+.np-editor .np-paper p.np-line-math .np-answer {
+  font-size: var(--np-font-size);
+}
+.np-editor .np-paper p.np-line-math .np-greek::after {
+  font-size: calc(var(--np-font-size) * 1.12);
+}
+
+/*
+ * Occurrence highlighting, as in a code editor: every occurrence of the symbol
+ * under the caret gets the same flat, neutral box. The definition (where the
+ * value is written) is a step stronger. Underlines would collide with fraction bars.
+ */
+.np-editor .np-paper .np-dep-ref,
+.np-editor .np-paper .np-dep-def {
+  border-radius: 2px;
+  background: var(--np-dep-tint);
+  box-shadow: -1px 0 0 var(--np-dep-tint), 1px 0 0 var(--np-dep-tint);
+}
+.np-editor .np-paper .np-dep-ref {
+  --np-dep-tint: color-mix(in oklch, var(--foreground) 9%, transparent);
+}
+.np-editor .np-paper .np-dep-def {
+  --np-dep-tint: color-mix(in oklch, var(--foreground) 15%, transparent);
+}
+
+/* `*` is drawn as × like its typeset form; the source text stays underneath. */
+.np-glyph {
+  font-size: 0;
+  line-height: 0;
+  letter-spacing: 0;
+}
+.np-glyph::after {
+  content: attr(data-glyph);
+  font-size: var(--np-font-size, 15.5px);
+}
+.np-editor .np-paper p.np-line-math .np-glyph::after {
+  font-size: calc(var(--np-font-size) * 1.12);
+}
+.np-glyph[data-glyph="⇒"]::after {
+  margin-inline: 0.18em 0.05em;
+}
+
+/* Inline ${variable} chip and clean bullets in plain notes */
+.np-inline-val {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  line-height: 1.4;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--highlight);
+  color: var(--highlight-ink);
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.np-editor .np-paper p.np-note-bullet {
+  padding-left: 0.35rem;
+}
+.np-bullet-marker {
+  color: var(--ink-soft);
+  font-weight: 600;
 }
 
 /* ───────────────────────── Diagrams (Pele) ───────────────────────── */
@@ -586,7 +703,7 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   --pele-surface: var(--card);
   --pele-surface-alt: var(--secondary);
   --pele-border: color-mix(in oklch, var(--ink-soft) 45%, transparent);
-  --pele-accent: var(--primary);
+  --pele-accent: var(--var-ink);
   --pele-critical: var(--error-ink);
   --pele-error: var(--error-ink);
   --pele-font: var(--font-sans);
@@ -727,6 +844,11 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   max-height: 520px;
   object-fit: contain;
   border-radius: 12px;
+  outline: 1px solid rgb(0 0 0 / 0.1);
+  outline-offset: -1px;
+}
+.dark .np-image-frame img {
+  outline-color: rgb(255 255 255 / 0.1);
 }
 .np-image-loading {
   min-height: 160px;
@@ -823,13 +945,11 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   float: left;
   height: 0;
   pointer-events: none;
-  white-space: pre;
+  white-space: pre-wrap;
 }
 
 @media (max-width: 640px) {
   .np-editor .np-paper {
-    --np-font-size: 15px;
-    font-size: 15px;
     line-height: 34px;
   }
   .np-editor .np-paper .np-heading {
@@ -854,6 +974,24 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   body {
     background: white !important;
   }
+  .np-app-shell {
+    display: block;
+    height: auto;
+    overflow: visible;
+    --foreground: #191f29;
+    --ink: #202a3a;
+    --ink-soft: #485466;
+    --var-ink: #214ea1;
+    --fn-ink: #652385;
+    --num-ink: #174a7e;
+    --highlight: #fff19b;
+    --highlight-ink: #302a12;
+    --error-bg: #ffefed;
+    --error-ink: #942f2a;
+  }
+  .np-app-shell main {
+    display: block;
+  }
   .no-print {
     display: none !important;
   }
@@ -863,9 +1001,19 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
     border: none !important;
   }
   .np-print-root {
+    background: white !important;
     padding: 0 !important;
     overflow: visible !important;
     height: auto !important;
+  }
+  .np-print-root > div, .np-print-root .np-sheet {
+    max-width: none;
+    min-height: 0;
+    padding: 0;
+  }
+  .np-print-root .np-paper {
+    min-height: 0;
+    padding-bottom: 0;
   }
   .np-num {
     text-decoration: none;
@@ -893,4 +1041,8 @@ button.np-answer[aria-expanded="true"] .np-answer-value {
   }
   button.np-answer { min-height: 44px; }
   .np-suggest [role="option"] { min-height: 44px; }
+}
+
+@media (pointer: coarse) {
+  input[data-slot="input"] { font-size: 16px; }
 }

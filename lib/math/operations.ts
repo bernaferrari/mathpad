@@ -1,4 +1,3 @@
-import type { AstNode } from "./parser";
 import type { Complex, Quantity } from "./types";
 import { ExecutionLimitError } from "./limits";
 import { assertFiniteValue as checkFinite } from "./values";
@@ -66,9 +65,8 @@ function ensureSameDimension(op: string, l: Quantity, r: Quantity, li: UnitInfo,
 const COMPARISON_OPS = new Set([">", "<", ">=", "<=", "==", "!="]);
 
 /**
- * Mathematical equality: 0.1 + 0.2 == 0.3 is true, as on paper. Values agree
- * to ~12 significant digits — the precision answers are shown with. (The
- * floating-point error itself stays visible: 0.1 + 0.2 - 0.3 is 5.55e-17.)
+ * Compare numerical results to about 12 significant digits. Wholly rational
+ * scalar expressions compare exactly before reaching this fallback.
  */
 export function nearlyEqual(l: number, r: number): boolean {
   if (l === r) return true;
@@ -258,10 +256,11 @@ function dateBinary(op: string, left: any, right: any): any {
  */
 function quarterTurn(x: number): number | null {
   if (!Number.isFinite(x) || Math.abs(x) > 1e9) return null;
-  const k = x / (Math.PI / 2);
-  const r = Math.round(k);
-  if (r === 0 && x !== 0) return null;
-  if (Math.abs(k - r) > 2 * Number.EPSILON * Math.abs(k)) return null;
+  const quarter = Math.PI / 2;
+  const r = Math.round(x / quarter);
+  // An angle one representable step away can have a small nonzero sine or
+  // cosine, or a large but finite tangent. Keep those results numerical.
+  if (x !== r * quarter) return null;
   return ((r % 4) + 4) % 4;
 }
 export function exactSin(x: number): number {
@@ -349,7 +348,10 @@ function evalNumber(op: string, l: number, r: number): any {
     case "^": {
       if (l < 0 && !Number.isInteger(r)) return complexPow(complex(l, 0), complex(r, 0));
       if (l === 0 && r < 0) throw new Error("Division by zero (0 to a negative power)");
-      return Math.pow(l, r);
+      const power = Math.pow(l, r);
+      if (power === 0 && l !== 0 && Number.isFinite(l) && Number.isFinite(r))
+        throw new Error("The power is too small to represent (underflow)");
+      return power;
     }
     case "%":
     case "mod":
@@ -374,11 +376,6 @@ function evalNumber(op: string, l: number, r: number): any {
   }
   if (COMPARISON_OPS.has(op)) return compareNumbers(op, l, r);
   throw new Error(`Unknown operator "${op}"`);
-}
-
-export function isPercentExpression(node: AstNode): boolean {
-  return (node.type === "postfix" && node.op === "%") ||
-    (node.type === "binary" && ["+", "-"].includes(node.op) && isPercentExpression(node.left) && isPercentExpression(node.right));
 }
 
 export function evalBinary(op: string, left: any, right: any): any {

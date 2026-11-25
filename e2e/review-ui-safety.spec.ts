@@ -28,6 +28,146 @@ test("graph labels and crosshair identify the same sample as the displayed value
   await expect(graph.locator("line[stroke-dasharray]")).toHaveAttribute("x1", "160")
 })
 
+test("a long notebook prints across pages with readable ink in dark mode", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" })
+  await openBlank(page)
+  await setLines(page, ["# Print review", "2 + 2 =>", ...Array.from({ length: 55 }, (_, i) => `// Notebook line ${i + 1}`)])
+  await page.getByRole("button", { name: /Answer 4/ }).click()
+  await page.emulateMedia({ media: "print" })
+  const paper = page.getByRole("textbox", { name: "Notebook" })
+  await expect(paper).toHaveCSS("color", "rgb(32, 42, 58)")
+  const pdf = await page.pdf({ format: "A4" })
+  expect(pdf.toString("latin1").match(/\/Type \/Page\b/g)?.length).toBeGreaterThan(1)
+})
+
+test("Copy LaTeX reports a denied clipboard write and can be retried", async ({ page }) => {
+  await page.addInitScript(() => {
+    let denied = true
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async () => {
+        if (denied) {
+          denied = false
+          throw new DOMException("Denied", "NotAllowedError")
+        }
+      } },
+    })
+  })
+  await openBlank(page)
+  await setLines(page, ["2 + 2 =>"])
+  await page.getByRole("button", { name: /Answer 4/ }).click()
+  const copy = page.getByRole("button", { name: "Copy LaTeX" })
+  await copy.click()
+  await expect(page.getByText("Couldn’t copy the LaTeX")).toBeVisible()
+  await expect(copy).toBeVisible()
+  await copy.click()
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible()
+})
+
+test("wide exact answers survive the worker and can be reused and exported", async ({ page }) => {
+  await openBlank(page)
+  await setLines(page, ["base = 9007199254740992", "next = base + 1 =>", "next - base =>"])
+  await expect(page.locator(".np-answer-value")).toHaveText(["9,007,199,254,740,993", "1"])
+  await page.getByRole("button", { name: "Export", exact: true }).click()
+  await page.getByRole("menuitem", { name: "Copy with answers" }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("9,007,199,254,740,993")
+  const number = page.locator(".np-paper [data-np-num]:visible").first()
+  const box = await number.boundingBox()
+  if (!box) throw new Error("Expected the first notebook number")
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 6, y)
+  await page.mouse.up()
+  await expect(page.locator(".np-answer-value")).toHaveText(["9,007,199,254,740,994", "1"])
+})
+
+test("reused fractions stay exact, with a clearly marked rounded result in working", async ({ page }) => {
+  await openBlank(page)
+  await setLines(page, [
+    "portion = 1/3",
+    "portion * 2 =>",
+    "near = 0.99999999999999999",
+    "near < 1 =>",
+  ])
+  const values = page.locator(".np-answer-value")
+  await expect(values).toHaveText(["0.6667", "true"])
+  await page.getByRole("button", { name: /Answer 0.6667/ }).click()
+  const work = page.locator(".np-work")
+  await expect(work).toContainText("(1 ÷ 3) × 2")
+  await expect(work).toContainText("2 ÷ 3")
+  await expect(work.locator(".np-work-lhs").last()).toHaveText("≈")
+  await work.getByRole("button", { name: "Copy LaTeX" }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("&\\approx 0.6667")
+
+  await setLines(page, [
+    "portion = 1/3",
+    "portion * 2 =>",
+    "near = 1.00000000000000001",
+    "near < 1 =>",
+  ])
+  await expect(values).toHaveText(["0.6667", "false"])
+})
+
+test("stored percentages and perfect roots stay exact in the notebook", async ({ page }) => {
+  await openBlank(page)
+  await setLines(page, [
+    "discount = 30%",
+    "discount * 3 - 0.9 =>",
+    "portion = sqrt(1/9)",
+    "portion > 0.3333333333333333 =>",
+    "sqrt((10^100 + 1)^2) - 10^100 =>",
+  ])
+  await expect(page.locator(".np-answer-value")).toHaveText(["0", "true", "1"])
+})
+
+test("π and square roots survive notebook reuse, worked answers, and reload", async ({ page }) => {
+  await openBlank(page)
+  await setLines(page, [
+    "radius = sqrt(2)",
+    "turn = 2pi",
+    "area(r) = pi * r^2",
+    "area(radius) / pi =>",
+    "sin(turn / 12) =>",
+    "pi * radius =>",
+  ])
+  const answers = page.locator(".np-answer-value")
+  await expect(answers).toHaveText(["2", "0.5", "4.4429"])
+  await page.getByRole("button", { name: /Answer 4.4429/ }).click()
+  const work = page.locator(".np-work")
+  await expect(work).toContainText("π × √(2)")
+  await expect(work.locator(".np-work-lhs").last()).toHaveText("≈")
+  await work.getByRole("button", { name: "Copy LaTeX" }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("\\sqrt{2}")
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(answers).toHaveText(["2", "0.5", "4.4429"])
+})
+
+test("cube roots, e, and logarithms survive reuse and show exact working", async ({ page }) => {
+  await openBlank(page)
+  await setLines(page, [
+    "root = cbrt(2)",
+    "growth = e^3",
+    "weight = ln(12)",
+    "root^3 =>",
+    "ln(growth) =>",
+    "(weight - ln(3)) / ln(2) =>",
+    "2root =>",
+  ])
+  const answers = page.locator(".np-answer-value")
+  await expect(answers).toHaveText(["2", "3", "2", "2.5198"])
+  await page.getByRole("button", { name: /Answer 2.5198/ }).click()
+  const work = page.locator(".np-work")
+  await expect(work).toContainText("2 × ∛(2)")
+  await expect(work.locator(".np-work-lhs").last()).toHaveText("≈")
+  await work.getByRole("button", { name: "Copy LaTeX" }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("\\sqrt[3]{2}")
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(answers).toHaveText(["2", "3", "2", "2.5198"])
+})
+
 test("printing restores the previously open work, even when printing throws", async ({page}) => {
   await openBlank(page)
   await setLines(page, ["1+1 =>", "2+2 =>"])
@@ -192,4 +332,53 @@ test("image actions are separately accessible and support keyboard activation", 
   await edit.focus()
   await page.keyboard.press("Space")
   await expect(page.locator(".np-image-source")).toHaveCount(1)
+})
+
+test("reused approximate values recover missing digits in notebook answers", async ({ page }) => {
+  await openBlank(page)
+  await setLines(page, [
+    "x = exp(1e-35)",
+    "copy = x",
+    "x = 2",
+    "(copy - 1) / 1e-35 =>",
+    "(1 - cos(1e-30)) / 1e-60 =>",
+  ])
+  const answers = page.locator(".np-answer-value")
+  await expect(answers).toHaveText(["1", "0.5"])
+  await page.getByRole("button", { name: /^Answer 1\./ }).click()
+  const work = page.locator(".np-work")
+  await expect(work).toContainText("copy")
+  await expect(work.locator(".np-work-lhs").last()).toHaveText("≈")
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(answers).toHaveText(["1", "0.5"])
+})
+
+test("exact list entries and determinants survive edits, export, and reload", async ({ page }) => {
+  await openBlank(page)
+  const lines = [
+    "entries = [1e16 + 1, -1e16] =>",
+    "copy = entries",
+    "sum(copy) =>",
+    "dot(copy, [1, 1]) =>",
+    "m = [[1, 1], [1, 1 + 1e-16]]",
+    "det(m) * 1e16 =>",
+    "transpose([[1e16 + 1]]) =>",
+  ]
+  await setLines(page, lines)
+  const answers = page.locator(".np-answer-value")
+  await expect(answers).toHaveText(["[10,000,000,000,000,001, −10,000,000,000,000,000]", "1", "1", "1", "[10,000,000,000,000,001]ᵀ"])
+  await page.getByRole("button", { name: "Export", exact: true }).click()
+  await page.getByRole("menuitem", { name: "Copy with answers" }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("10,000,000,000,000,001")
+
+  // Both entries round to the same double, so the edit must invalidate by provenance.
+  lines[0] = "entries = [1e16, -1e16] =>"
+  await setLines(page, lines)
+  await expect(answers.nth(1)).toHaveText("0")
+  await expect(answers.nth(2)).toHaveText("0")
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(answers.nth(1)).toHaveText("0")
+  await expect(answers.nth(3)).toHaveText("1")
 })

@@ -20,7 +20,8 @@ it("orders quantities after conversion while retaining the selected value's unit
   expect(evaluateExpression("min([1 m,1 s])").type).toBe("error")
 })
 
-it("keeps approximate expression equality", () => {
+it("uses exact equality for rational arithmetic and a tolerance for numerical functions", () => {
   expect(evaluateExpression("0.1 + 0.2 == 0.3").value).toBe(1)
-  expect(evaluateExpression("1000000000000 == 1000000000001").value).toBe(1)
+  expect(evaluateExpression("1000000000000 == 1000000000001").value).toBe(0)
+  expect(evaluateExpression("sqrt(2)^2 == 2").value).toBe(1)
 })

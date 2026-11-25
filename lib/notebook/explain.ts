@@ -9,8 +9,13 @@
  *
  *   f(5)  with f(x) = x^2 + 1  →  f(5)  = 5^2 + 1  = 26
  */
+import { readExact, readMetadata } from "../math/bindings"
+import { isCompactExact, type ExactValue, type SymbolicFactor } from "../math/exact-value"
+import { isWideInteger } from "../math/exact-scalar"
+import { fractionEqualsDecimal } from "../math/rational"
 import { conversionTokenCount, tokenize } from "../math/parser"
 import { codeMask } from "../math/source"
+import { formatDecimal, getNumberStyle } from "./locale"
 import { answerArrowIndex } from "./lines"
 import type { CustomFunctionDefinition, EvaluationResult } from "@/lib/calculator"
 import { formatAmount, formatNumber, formatResult, formatUnit, isComparison } from "./format"
@@ -23,13 +28,15 @@ export interface Work {
   /** Left-hand label, e.g. `total` (absent for bare expressions). */
   label?: string
   steps: string[]
+  /** Render the final row with ≈ when its decimal was rounded. */
+  approximate?: true
   /** Each step is a whole equation (solve), not "= value". */
   equations?: boolean
   /** Side notes per step, e.g. "subtract 3". */
   notes?: (string | undefined)[]
 }
 
-const ASSIGN_RE = /^\s*([a-zA-Z_]\w*)\s*(?:=(?![=>])|:)\s*(.+)$/
+const ASSIGN_RE = /^\s*([a-zA-Z_]\w*)\s*(=(?![=>])|:|[+\-*/]=)\s*(.+)$/
 const CALL_RE = /^\s*([a-zA-Z_]\w*)\s*\((.*)\)\s*$/
 
 function splitArgs(args: string): string[] {
@@ -84,14 +91,68 @@ function replaceNames(source: string, replace: (name: string, called: boolean, n
   } catch { return source }
 }
 
+function isExactDecimal(shown: string, exact: ExactValue): boolean {
+  if (exact.kind !== "fraction") return false
+  const comma = getNumberStyle().decimal === ","
+  const ungrouped = shown.replace(/[\s\u061c\u200e\u200f]/g, "").replace("−", "-")
+  const decimal = comma ? ungrouped.replace(",", ".") : ungrouped.replace(/,/g, "")
+  const pointText = decimal.replace(/×10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)$/, (_, exponent: string) =>
+    "e" + exponent.replace(/./g, digit => digit === "⁻" ? "-" : String("⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(digit))),
+  )
+  return fractionEqualsDecimal(exact.fraction, pointText)
+}
+
+function symbolicPieces(factor: SymbolicFactor): string[] {
+  if (factor.kind === "log") return [`ln(${factor.prime})`]
+  const pieces: string[] = []
+  if (factor.piPower !== 0) pieces.push(factor.piPower === 1 ? "π" : `π^${factor.piPower}`)
+  if (factor.ePower !== 0) pieces.push(factor.ePower === 1 ? "e" : `e^${factor.ePower}`)
+  if (factor.square !== 1) pieces.push(`sqrt(${factor.square})`)
+  if (factor.cube !== 1) pieces.push(`cbrt(${factor.cube})`)
+  return pieces
+}
+
+function exactSource(exact: ExactValue): string {
+  if (exact.kind === "fraction") return exact.fraction.join(" / ")
+  return exact.terms.map(({ coefficient, factor }, i) => {
+    const [signed, denominator] = coefficient
+    const negative = signed.startsWith("-")
+    const numerator = negative ? signed.slice(1) : signed
+    const factors = symbolicPieces(factor)
+    if (numerator !== "1" || factors.length === 0) factors.unshift(numerator)
+    const product = factors.join(" * ")
+    const magnitude = denominator === "1" ? product : `${factors.length > 1 ? `(${product})` : product} / ${denominator}`
+    const sign = negative ? i === 0 ? "-" : " - " : i === 0 ? "" : " + "
+    return sign + magnitude
+  }).join("")
+}
+
 /** Replace variables with their values; arrays and unknown names stay as names. */
-function substitute(expr: string, scope: Record<string, unknown>, group = true): string {
+function substitute(expr: string, scope: Record<string, unknown>, group = true, preserveApproximate = false): string {
   return replaceNames(expr, (name, called, nested) => {
     if (called) return name
     const v = scope[name]
     const useGrouping = group && !nested
+    if (isWideInteger(v)) {
+      const shown = formatDecimal(BigInt(v.digits), 0, 0, useGrouping)
+      return v.digits.startsWith("-") ? `(${shown})` : shown
+    }
     if (typeof v === "number") {
+      const metadata = preserveApproximate && readMetadata(scope, name)
+      if (metadata && (metadata.kind === "recipe" || metadata.kind === "opaque")) return name
       const shown = formatNumber(v, useGrouping)
+      const exact = readExact(scope, name)
+      if (exact && !isExactDecimal(shown, exact)) {
+        if (!isCompactExact(exact)) return name
+        const source = exactSource(exact)
+        if (exact.kind === "symbolic" && exact.terms.length === 1) {
+          const [{ coefficient, factor }] = exact.terms
+          const pieces = symbolicPieces(factor)
+          if (coefficient[0] === "1" && coefficient[1] === "1" && pieces.length === 1 && !pieces[0].includes("^"))
+            return source
+        }
+        return `(${source})`
+      }
       return v < 0 || shown.includes("×") ? `(${shown})` : shown
     }
     if (v && typeof v === "object" && "__custom_type" in v && v.__custom_type === "quantity" &&
@@ -121,7 +182,8 @@ export function explainLine(
   const assign = input.match(ASSIGN_RE)
   if (assign && !/^\s*[a-zA-Z_]\w*\s*\(/.test(input)) {
     label = assign[1]
-    expr = assign[2]
+    const [, , operator, rhs] = assign
+    expr = operator.length === 2 ? `${label} ${operator[0]} (${rhs})` : rhs
   }
 
   // solve("2x + 3 = 11"): the algebra, step by step.
@@ -131,6 +193,7 @@ export function explainLine(
     if (solved) return { label: label && prettyName(label), steps: solved.steps, notes: solved.notes, equations: true }
   }
 
+  const refined = result.precision !== undefined
   const steps: string[] = [prettyMath(expr)]
   const push = (s: string) => {
     const p = prettyMath(s)
@@ -141,20 +204,24 @@ export function explainLine(
   const call = expr.match(CALL_RE)
   const fn = call ? findFunction(functions, call[1]) : undefined
   if (call && fn && fn.params.length > 0 && !fn.body.includes("\n")) {
-    const args = splitArgs(call[2]).map((a) => substitute(a, scope, false))
+    const args = splitArgs(call[2]).map((a) => substitute(a, scope, false, refined))
     const local: Record<string, string> = {}
     fn.params.forEach((p, i) => (local[p] = args[i] ?? p))
     const expanded = replaceNames(fn.body, (name) =>
       Object.hasOwn(local, name) ? wrap(local[name]) : name,
     )
-    push(substitute(expanded, scope))
+    push(substitute(expanded, scope, true, refined))
   } else {
-    push(substitute(expr, scope))
+    push(substitute(expr, scope, true, refined))
   }
 
   const answer =
     isComparison(expr) && (result.value === 0 || result.value === 1) ? (result.value ? "true" : "false") : formatResult(result)
+  const exact = result.exact
+  const roundedExact = exact !== undefined && !isExactDecimal(answer, exact)
+  const approximate = roundedExact || (refined && result.value !== 0)
+  if (roundedExact) push(exactSource(exact))
   if (steps[steps.length - 1] !== answer) steps.push(answer)
   if (steps.length < 2) return null
-  return { label: label && prettyName(label), steps }
+  return { label: label && prettyName(label), steps, ...(approximate ? { approximate: true } : {}) }
 }
