@@ -86,7 +86,7 @@ const ACTIONS: {
       { id: "download-markdown", label: "Download as Markdown (.md)", icon: FileText, keywords: ["md", "obsidian", "notion"] },
       { id: "print", label: "Print or save as PDF (with work)", icon: Printer, hint: "⌘P" },
       { id: "backup", label: "Back up all notebooks", icon: HardDriveDownload },
-      { id: "import", label: "Import notebooks, text or CSV files", icon: FolderInput, keywords: ["csv", "data", "table"] },
+      { id: "import", label: "Import notebooks, LaTeX (.tex), text or CSV", icon: FolderInput, keywords: ["csv", "data", "table", "tex", "latex", "overleaf"] },
     ],
   },
   {

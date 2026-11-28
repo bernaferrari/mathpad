@@ -193,6 +193,17 @@ export function explainLine(
     if (solved) return { label: label && prettyName(label), steps: solved.steps, notes: solved.notes, equations: true }
   }
 
+  // Symbolic CAS results carry their own pedagogical steps (deriv, integrate,
+  // limit, taylor, grad, symbolic solve).
+  if (result.steps && result.steps.length >= 2) {
+    return {
+      label: label && prettyName(label),
+      steps: result.steps.map((s) => prettyMath(s.latex)),
+      notes: result.steps.map((s) => s.description || undefined),
+      ...(result.stepEquations ? { equations: true } : {}),
+    }
+  }
+
   const refined = result.precision !== undefined
   const steps: string[] = [prettyMath(expr)]
   const push = (s: string) => {

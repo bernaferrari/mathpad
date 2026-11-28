@@ -17,6 +17,7 @@ import {holdImageSession} from "@/lib/notebook/image-session"
 import { importImages } from "@/lib/notebook/images"
 import {backupBlob, streamBackup} from "@/lib/notebook/large-backup"
 import { addNotebooks, createNotebook, listNotebooks, titleFromText, uid, type Notebook } from "@/lib/notebook/storage"
+import { texDocumentToNotebook } from "@/lib/notebook/latex-import"
 
 const LAST_BACKUP_KEY = "mathpad.lastBackup"
 const DAY = 86_400_000
@@ -168,6 +169,9 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
             added = [...added, ...plan.add]
             skipped += plan.skipped
             copies += plan.copies
+          } else if (looksLikeText(text) && (/\.tex$/i.test(file.name) || text.includes("\\documentclass") || text.includes("\\begin{document}"))) {
+            const doc = texDocumentToNotebook(text, file.name.replace(/\.tex$/i, ""))
+            added.push(createNotebook({ title: doc.title, text: doc.text }))
           } else if (!/\.json$/i.test(file.name) && file.type !== "application/json" && looksLikeText(text)) {
             const { title, text: body } = notebookFromFile(file.name, text)
             added.push(createNotebook({ title: titleFromText(body) ?? title, text: body }))
@@ -182,7 +186,7 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
           if (images) parts.push(`${images} image${images === 1 ? "" : "s"}`)
           toast.success("Imported", { description: parts.join(" · ") })
         }
-        if (rejected.length) toast.error(`Couldn’t import ${rejected.join(", ")}`, { description: "Use a MathPad backup (.json) or a text file (.md, .txt), or a CSV table (.csv)." })
+        if (rejected.length) toast.error(`Couldn’t import ${rejected.join(", ")}`, { description: "Use a MathPad backup (.json), a LaTeX file (.tex), a text file (.md, .txt), or a CSV table (.csv)." })
         if (missingImages.size) toast.warning("Some photos are missing from the backup", {description: `${missingImages.size} image reference(s) could not be restored.`})
         if (unverifiedImages.size) toast.warning("Some photos could not be verified", {description: `${unverifiedImages.size} photo(s) may be damaged, too large, or in an unsupported format. Their original bytes were kept.`})
         onImported(added[0]?.id ?? null)

@@ -312,6 +312,26 @@ class Emitter {
         }
       }
     }
+    // limit(expr, x, a, dir?) — lim with x → a underneath
+    if (lower === "limit" && args.length >= 3 && args[1].type === "identifier") {
+      const e = a(0), v = a(1), p = a(2)
+      let dirMl = ""
+      if (args.length === 4 && args[3].type === "string") {
+        const d = args[3].value
+        if (d === "+" || d === "right") dirMl = "+"
+        else if (d === "-" || d === "left") dirMl = "−"
+      }
+      const pointMl = dirMl ? `<msup>${p.ml}<mo>${dirMl}</mo></msup>` : p.ml
+      return {
+        ml: `<munder><mo>lim</mo><mrow>${v.ml}<mo>→</mo>${pointMl}</mrow></munder><mo>&#x2009;</mo>${e.ml}`,
+        prec: P.mul,
+      }
+    }
+    // grad(expr, x, y) — ∇(expr)
+    if (lower === "grad" && args.length >= 2) {
+      const e = a(0)
+      return { ml: `<mo>∇</mo><mo>(</mo>${e.ml}<mo>)</mo>`, prec: P.mul }
+    }
     if ((lower === "deriv" || lower === "diff") && args.length === 2 && args[1].type === "identifier") {
       const e = a(0), v = a(1)
       return {

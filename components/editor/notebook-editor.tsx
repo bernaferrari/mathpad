@@ -12,6 +12,7 @@ import { DiagramExtension } from "./diagram-extension"
 import { GreekExtension } from "./greek-extension"
 import { ImageExtension, insertImageFiles, prepareImageInsertion, type ImageInsertion } from "./image-extension"
 import { TypesetExtension, setTypeset } from "./typeset-extension"
+import { LatexPasteExtension } from "./latex-paste-extension"
 import { MathExtension, evaluatedSnapshot, mathPluginKey, type EvaluatedSnapshot, refreshMath, setShowAllWork, type NotebookSnapshot } from "./math-extension"
 import { SuggestExtension, acceptSuggestion, answerLine, suggestPluginKey, type SuggestView } from "./suggest-extension"
 import { SuggestPopup } from "./suggest-popup"
@@ -124,6 +125,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         ImageExtension,
         TypesetExtension,
         DependencyExtension,
+        LatexPasteExtension,
       ],
       [],
     )

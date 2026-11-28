@@ -285,6 +285,29 @@ function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out
       return { tex: `\\int ${a(0).tex} \\, d${a(1).tex}`, prec: P.mul }
   }
 
+  // limit(expr, x, a, dir?)
+  if (lower === "limit" && args.length >= 3 && args[1].type === "identifier") {
+    let point = a(2).tex
+    const pointNode = args[2]
+    if (pointNode.type === "identifier" && /^(infinity|inf|∞)$/.test(pointNode.name)) point = "\\infty"
+    if (pointNode.type === "unary" && pointNode.op === "-" && pointNode.expr.type === "identifier" && /^(infinity|inf|∞)$/.test(pointNode.expr.name)) point = "-\\infty"
+    let dir = ""
+    if (args.length === 4 && args[3].type === "string") {
+      const d = args[3].value
+      if (d === "+" || d === "right") dir = "^{+}"
+      else if (d === "-" || d === "left") dir = "^{-}"
+    }
+    return { tex: `\\lim_{${a(1).tex} \\to ${point}${dir}} ${a(0).tex}`, prec: P.mul }
+  }
+
+  // grad(expr, x, y) — nabla
+  if (lower === "grad" && args.length >= 2)
+    return { tex: `\\nabla \\left(${a(0).tex}\\right)`, prec: P.mul }
+
+  // taylor(expr, x, center, order)
+  if (lower === "taylor" && args.length >= 2)
+    return { tex: `\\operatorname{taylor}\\left(${args.map((_, i) => a(i).tex).join(", ")}\\right)`, prec: P.mul }
+
   // derivatives
   if ((lower === "deriv" || lower === "diff") && args.length >= 2 && args[1].type === "identifier") {
     const body = `\\frac{d}{d${a(1).tex}}\\left(${a(0).tex}\\right)`

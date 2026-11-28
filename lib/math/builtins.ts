@@ -120,7 +120,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
   const ARITIES: Record<string, [number, number]> = {
     sin: [1,1], cos: [1,1], tan: [1,1], asin: [1,1], acos: [1,1], atan: [1,1], atan2: [2,2],
     sinh: [1,1], cosh: [1,1], tanh: [1,1], sqrt: [1,1], cbrt: [1,1], nthroot: [2,2],
-    abs: [1,1], log: [1,2], ln: [1,1], exp: [1,1], round: [1,2], floor: [1,1], ceil: [1,1],
+    abs: [1,1], log: [1,2], ln: [1,1], exp: [1,1], round: [1,2], floor: [1,1], ceil: [1,1], ncr: [2,2], npr: [2,2],
     transpose: [1,1], matmul: [2,2], det: [1,1], inv: [1,1], linsolve: [2,2], dot: [2,2], cross: [2,2], eye: [1,1],
     ones: [1,2], zeros: [1,2], take: [2,2], unique: [1,1], upper: [1,1], lower: [1,1], trim: [1,1],
     slice: [2,3], len: [1,1], lookup: [3,3], pmt: [3,3], pv: [3,3], fv: [3,3], plot: [1,4], scatter: [2,2],
@@ -226,6 +226,23 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       return Math.log10(x);
     },
     ln: (a: any[]) => Math.log(realDomain("ln", a[0], (n) => n > 0, "positive numbers")),
+    ncr: (a: any[]) => {
+      const n = toNum(a[0], "nCr"), k = toNum(a[1], "nCr");
+      if (!Number.isInteger(n) || !Number.isInteger(k) || n < 0 || k < 0) throw new Error("nCr needs non-negative integers");
+      if (k > n) return 0;
+      const kk = Math.min(k, n - k);
+      let acc = 1;
+      for (let i = 0; i < kk; i++) acc = (acc * (n - i)) / (i + 1);
+      return Math.round(acc);
+    },
+    npr: (a: any[]) => {
+      const n = toNum(a[0], "nPr"), k = toNum(a[1], "nPr");
+      if (!Number.isInteger(n) || !Number.isInteger(k) || n < 0 || k < 0) throw new Error("nPr needs non-negative integers");
+      if (k > n) return 0;
+      let acc = 1;
+      for (let i = 0; i < k; i++) acc *= n - i;
+      return acc;
+    },
     exp: (a) => {
       if (isComplex(a[0])) {
         const mag = Math.exp(a[0].re);

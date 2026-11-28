@@ -19,7 +19,7 @@ import type { EvaluationResult, CustomFunctionDefinition, Complex, ExecutionCont
 export type { EvaluationResult, CustomFunctionDefinition, Complex, Quantity, ExecutionContext } from "./types";
 import { createBuiltins } from "./builtins";
 import { derivative, integral } from "./calculus";
-import { simplifyAst, expandAst, factorAst, differentiateAst, integrateAst, formatSymbolicAst } from "./symbolic-algebra";
+import { simplifyAst, expandAst, factorAst, formatSymbolicAst, differentiateWithSteps, integrateWithSteps, symbolicSolve, taylorAst, limitSymbolic, type SymbolicStep } from "./symbolic-algebra";
 import { ExecutionBudget, ExecutionLimitError, PrecisionError } from "./limits";
 import { assertFiniteValue as checkFinite, compareValues } from "./values";
 import { parseExpression as parseMathExpression, relativePercentOperand, tokenize, type AstNode } from "./parser";
@@ -72,6 +72,42 @@ const {functions: FUNCTIONS, zeroArgFunctions: ZERO_ARG_FUNCTIONS} = createBuilt
     return roots.length === 1 ? roots[0] : roots;
   },
 });
+
+/** Record symbolic steps into diagnostics for explain.ts work cards. */
+function attachSymbolicSteps(ctx: ExecutionContext, steps: SymbolicStep[], equations = false) {
+  if (!ctx.diagnostics) return;
+  ctx.diagnostics.steps = steps.map((s) => ({ latex: s.expr, description: s.note }));
+  if (equations) ctx.diagnostics.stepEquations = true;
+}
+
+/** All identifier names occurring in an AST. */
+function identifiersIn(node: AstNode, out = new Set<string>()): Set<string> {
+  if (node.type === "identifier") out.add(node.name);
+  else if (node.type === "binary") { identifiersIn(node.left, out); identifiersIn(node.right, out); }
+  else if (node.type === "unary") identifiersIn(node.expr, out);
+  else if (node.type === "call") for (const a of node.args) identifiersIn(a, out);
+  else if (node.type === "comparison") for (const o of node.operands) identifiersIn(o, out);
+  else if (node.type === "array") for (const a of node.elements) identifiersIn(a, out);
+  return out;
+}
+
+function safeParse(src: string): AstNode | null {
+  try { return parseExpression(src); } catch { return null }
+}
+
+function varNameOfLimit(arg: AstNode): string | null {
+  if (arg.type === "identifier") return arg.name;
+  if (arg.type === "string" && /^[A-Za-z_]\w*$/.test(arg.value)) return arg.value;
+  return null;
+}
+
+/** Extract lhs/rhs from an equation AST (binary = or comparison node). */
+function equationSides(node: AstNode): { lhs: AstNode; rhs: AstNode } | null {
+  if (node.type === "binary" && (node.op === "=" || node.op === "==")) return { lhs: node.left, rhs: node.right };
+  if (node.type === "comparison" && node.operands.length === 2 && (node.operators[0] === "=" || node.operators[0] === "=="))
+    return { lhs: node.operands[0], rhs: node.operands[1] };
+  return null;
+}
 
 // --- Calculus helpers --------------------------------------------------------
 
@@ -428,10 +464,11 @@ export function evaluateAst(
             const varName = varNameOf(node.args[1]);
             if (!varName)
               throw new Error("integrate needs (function, from, to), e.g. integrate(sin, 0, pi), or (expression, variable) for a symbolic antiderivative");
-            const anti = integrateAst(symbolicAstOf(node.args[0]), varName);
-            if (anti === null)
+            const withSteps = integrateWithSteps(symbolicAstOf(node.args[0]), varName);
+            if (withSteps === null)
               throw new Error("integrate couldn't find a closed-form antiderivative — pass bounds for a definite integral, e.g. integrate(expr, 0, 1)");
-            return `${formatSymbolicAst(anti)} + C`;
+            attachSymbolicSteps(ctx, withSteps.steps);
+            return `${formatSymbolicAst(withSteps.result)} + C`;
           }
           if (node.args.length === 4) {
             const varName = varNameOf(node.args[1]);
@@ -447,8 +484,9 @@ export function evaluateAst(
         const isDeriv = name === "deriv" || name === "diff";
         if (isDeriv) {
           if (node.args.length === 1 && name === "diff") {
-            const anti = differentiateAst(symbolicAstOf(node.args[0]), "x");
-            return formatSymbolicAst(anti);
+            const withSteps = differentiateWithSteps(symbolicAstOf(node.args[0]), "x");
+            attachSymbolicSteps(ctx, withSteps.steps);
+            return formatSymbolicAst(withSteps.result);
           }
           if (node.args.length === 2) {
             const varNode = node.args[1];
@@ -469,13 +507,10 @@ export function evaluateAst(
               return derivative(f, toNum(evaluateAst(varNode, ctx, item), name));
             }
             if (varName) {
-              // symbolic derivative — but plain functions like deriv(sin, 0) stay numeric
-              if (varNode.type === "identifier") {
-                const ast = symbolicAstOf(node.args[0]);
-                return formatSymbolicAst(differentiateAst(ast, varName));
-              }
               const ast = symbolicAstOf(node.args[0]);
-              return formatSymbolicAst(differentiateAst(ast, varName));
+              const withSteps = differentiateWithSteps(ast, varName);
+              attachSymbolicSteps(ctx, withSteps.steps);
+              return formatSymbolicAst(withSteps.result);
             }
             throw new Error("deriv needs (function, x) or (expression, variable)");
           }
@@ -488,6 +523,107 @@ export function evaluateAst(
           }
           throw new Error("deriv needs (function, x), (expression, variable), or (expression, variable, point)");
         }
+      }
+
+      if (!custom && name === "solve" && node.args.length >= 1 && node.args.length <= 3) {
+        // Symbolic rearrangement: solve(v = u + a * t, t) or quoted equations
+        // with unbound symbolic parameters. Numeric solves fall through unchanged.
+        const first = node.args[0];
+        const equationNode = first.type === "string" ? safeParse(first.value) : first;
+        if (equationNode && first.type !== "array") {
+          const sides = equationSides(equationNode);
+          const second = node.args[1];
+          const targetVar = second === undefined ? undefined
+            : second.type === "identifier" ? second.name
+            : second.type === "string" && /^[A-Za-z_]\w*$/.test(second.value) ? second.value : undefined;
+          if (sides) {
+            const names = identifiersIn(equationNode);
+            if (targetVar) names.delete(targetVar);
+            const constants = new Set(["pi", "e", "π", "tau", "infinity", "inf", "∞"]);
+            const unbound = [...names].filter((n) =>
+              !constants.has(n.toLowerCase()) &&
+              readBinding(ctx.variables, n) === undefined &&
+              !customFunction(n, ctx));
+            if (targetVar && unbound.length > 0) {
+              const solved = symbolicSolve(sides.lhs, sides.rhs, targetVar);
+              if (solved) {
+                attachSymbolicSteps(ctx, solved.steps, true);
+                return solved.solutions.length === 1
+                  ? formatSymbolicAst(solved.solutions[0])
+                  : solved.solutions.map(formatSymbolicAst).join(", ");
+              }
+            }
+            if (first.type !== "string") {
+              // Unquoted numeric equation: solve(2x + 3 = 11, x) behaves like the quoted form.
+              const serialized = `${formatSymbolicAst(sides.lhs)} = ${formatSymbolicAst(sides.rhs)}`;
+              const guess = node.args[2] !== undefined ? toNum(evaluateAst(node.args[2], ctx, item), "solve") : undefined;
+              const { roots, numerical, periodic } = solveForRoots(serialized, ctx.variables || {}, ctx.customFunctions, targetVar, guess, ctx.budget);
+              if (numerical && ctx.diagnostics) ctx.diagnostics.numericalRoots = true;
+              if (periodic && ctx.diagnostics) ctx.diagnostics.periodic = periodic;
+              return roots.length === 1 ? roots[0] : roots;
+            }
+          }
+        }
+      }
+
+      if (!custom && name === "limit") {
+        if (node.args.length < 3 || node.args.length > 4) throw new Error("limit needs (expression, variable, point, direction?)");
+        const varName = varNameOfLimit(node.args[1]);
+        if (!varName) throw new Error("limit needs a variable, like limit(sin(x)/x, x, 0)");
+        const ast = node.args[0].type === "string" ? parseExpression(node.args[0].value) : node.args[0];
+        const pointNode = node.args[2];
+        let point: number | "infinity" | "-infinity";
+        if (pointNode.type === "identifier" && /^(infinity|inf|∞)$/.test(pointNode.name)) point = "infinity";
+        else if (pointNode.type === "unary" && pointNode.op === "-" && pointNode.expr.type === "identifier" && /^(infinity|inf|∞)$/.test(pointNode.expr.name)) point = "-infinity";
+        else {
+          const p = toNum(evaluateAst(pointNode, ctx, item), "limit");
+          if (!Number.isFinite(p)) point = p > 0 ? "infinity" : "-infinity";
+          else point = p;
+        }
+        let dir: "+" | "-" | null = null;
+        if (node.args.length === 4) {
+          const d = node.args[3];
+          const raw = d.type === "string" ? d.value : String(evaluateAst(d, ctx, item));
+          if (raw === "+" || raw === "right") dir = "+";
+          else if (raw === "-" || raw === "left") dir = "-";
+          else throw new Error('limit direction must be "+" or "-"');
+        }
+        const evalNumeric = (a2: AstNode, x: number): number =>
+          toNum(evaluateAst(a2, { ...ctx, variables: childBindings(ctx.variables, [varName], [x]) }), "limit");
+        const out = limitSymbolic(ast, varName, point, dir, evalNumeric);
+        attachSymbolicSteps(ctx, out.steps);
+        return out.value;
+      }
+
+      if (!custom && name === "taylor") {
+        if (node.args.length < 2 || node.args.length > 4) throw new Error("taylor needs (expression, variable, center?, order?)");
+        const varName = varNameOfLimit(node.args[1]);
+        if (!varName) throw new Error("taylor needs a variable, like taylor(sin(x), x, 0, 5)");
+        const ast = node.args[0].type === "string" ? parseExpression(node.args[0].value) : node.args[0];
+        const center = node.args.length >= 3 ? toNum(evaluateAst(node.args[2], ctx, item), "taylor") : 0;
+        const order = node.args.length >= 4 ? toNum(evaluateAst(node.args[3], ctx, item), "taylor") : 5;
+        const evalAtCenter = (a2: AstNode): number =>
+          toNum(evaluateAst(a2, { ...ctx, variables: childBindings(ctx.variables, [varName], [center]) }), "taylor");
+        const out = taylorAst(ast, varName, center, order, evalAtCenter);
+        attachSymbolicSteps(ctx, out.steps);
+        return formatSymbolicAst(out.result);
+      }
+
+      if (!custom && name === "grad") {
+        if (node.args.length < 2) throw new Error("grad needs (expression, x, y, ...) or (expression, [x, y, ...])");
+        const ast = node.args[0].type === "string" ? parseExpression(node.args[0].value) : node.args[0];
+        let varNodes: AstNode[] = node.args.slice(1);
+        if (varNodes.length === 1 && varNodes[0].type === "array") varNodes = (varNodes[0] as { elements: AstNode[] }).elements;
+        const names = varNodes.map(varNameOfLimit);
+        if (names.some((n) => !n)) throw new Error("grad variables must be identifiers");
+        const stepsAll: SymbolicStep[] = [];
+        const parts = (names as string[]).map((vn) => {
+          const ws = differentiateWithSteps(ast, vn);
+          stepsAll.push({ expr: `∂f/∂${vn} = ${formatSymbolicAst(ws.result)}`, note: `Partial derivative in ${vn}` });
+          return formatSymbolicAst(ws.result);
+        });
+        attachSymbolicSteps(ctx, stepsAll);
+        return parts;
       }
 
       if (!custom && (name === "simplify" || name === "expand" || name === "factor")) {
@@ -1018,13 +1154,14 @@ export function evaluateExpression(
 
     const notice = diagnostics.numericalRoots ? {notice: numericalRootNotice}
       : diagnostics.periodic ? {notice: diagnostics.periodic as string} : {};
+    const diagSteps = { steps: diagnostics.steps ?? [], ...(diagnostics.stepEquations ? { stepEquations: true } : {}) };
     // `X in unit` at the top level keeps the historical shape
     if (ast.type === "convert" && isQuantity(res))
-      return { value: res.val, type: "number", unit: res.unit, steps: [], ...notice };
+      return { value: res.val, type: "number", unit: res.unit, ...diagSteps, ...notice };
     const type = classify(res);
-    if (type === "quantity") return { value: res, type, unit: res.unit, steps: [], ...notice };
+    if (type === "quantity") return { value: res, type, unit: res.unit, ...diagSteps, ...notice };
     const exactIntegers = Array.isArray(res) ? exactIntegersIn(res, budget) : undefined;
-    const result: EvaluationResult = { value: res, steps: [], type, ...notice, ...(exactIntegers && { exactIntegers }) };
+    const result: EvaluationResult = { value: res, ...diagSteps, type, ...notice, ...(exactIntegers && { exactIntegers }) };
     if (capturePrecision && type === "number")
       retainedMetadata.set(result, recipe ? { kind: "recipe", recipe } : opaqueNumber);
     return result;

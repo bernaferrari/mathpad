@@ -104,7 +104,12 @@ export const CHEATSHEET: CheatSection[] = [
     advanced: true,
     examples: [
       { code: "deriv(x^2, 3) =>", note: "Slope at x = 3", keywords: ["derivative", "differentiate"] },
+      { code: "deriv(sin(3x), x) =>", note: "Symbolic derivative — click the answer for the chain rule steps", keywords: ["derivative", "symbolic", "chain rule"] },
+      { code: "limit(sin(x) / x, x, 0) =>", note: "Limit — click the answer for L'Hôpital steps", keywords: ["limit", "lhopital"] },
+      { code: "taylor(sin(x), x, 0, 5) =>", note: "Taylor series around 0", keywords: ["taylor", "series"] },
       { code: "integrate(x^2, 0, 1) =>", note: "Numerical area; split intervals around narrow peaks that sampling may miss", keywords: ["integral", "integration"] },
+      { code: "grad(x^2 * y, x, y) =>", note: "Gradient vector of partial derivatives", keywords: ["gradient", "nabla"] },
+      { code: "solve(v = u + a * t, t) =>", note: "Rearrange a formula symbolically", keywords: ["solve", "rearrange", "algebra"] },
     ],
   },
   {

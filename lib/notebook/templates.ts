@@ -34,6 +34,35 @@ total = price * qty =>
 export const TEMPLATES: Template[] = [
   WELCOME,
   {
+    id: "symbolic-cas",
+    title: "Symbolic Calculus & CAS",
+    subject: "Calculus",
+    description: "Derivatives, integrals, limits, Taylor series, and rearranging formulas — with steps",
+    emoji: "∫",
+    text: `# Symbolic Calculus & CAS
+// MathPad differentiates, integrates, and rearranges formulas symbolically.
+// Click any answer pill to see the rules it used, step by step.
+
+## Differentiate and integrate
+deriv(sin(3x), x) =>
+deriv(x^2 * cos(x), x) =>
+integrate(x^2 + cos(2x), x) =>
+
+## Limits and series
+limit(sin(x) / x, x, 0) =>
+taylor(sin(x), x, 0, 5) =>
+
+## Rearrange formulas
+solve(v = u + a * t, t) =>
+solve(A = pi * r^2, r) =>
+
+## Gradients
+grad(x^2 * y + sin(y), x, y) =>
+
+// Try it: paste LaTeX like \\frac{d}{dx}(x^3) straight into the notebook —
+// MathPad converts it automatically.`,
+  },
+  {
     id: "projectile",
     title: "Projectile motion",
     subject: "Physics",

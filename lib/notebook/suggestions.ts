@@ -24,6 +24,8 @@ export interface Suggestion {
   example?: string
   /** The example's answer, precomputed so the popup never needs the evaluator. */
   exampleResult?: string
+  /** Tab-navigable insertion template with ${1:placeholder} slots. */
+  snippet?: string
   /** Functions insert `name()` with the caret inside. */
   call?: boolean
 }
@@ -35,12 +37,14 @@ const fn = (
   aliases: string[] = [],
   glyph?: string,
   category?: string,
+  snippet?: string,
 ): Suggestion => ({
   kind: "function",
   label,
   detail,
   glyph,
   category,
+  ...(snippet ? { snippet } : {}),
   example,
   aliases,
   call: true,
@@ -113,8 +117,8 @@ export const CATALOG: Suggestion[] = [
   fn("sort", "Sort a list, smallest first", "sort([3, 1, 2])", ["order"], "↑", "Lists"),
   // Algebra & calculus
   fn("solve", "Solve an equation for x", 'solve("2x + 3 = 11", "x")', ["equation", "roots", "find x"], "x=?", "Algebra"),
-  fn("deriv", "Slope of a function at a point: deriv(f, x)", "deriv(sin, 0)", ["derivative", "slope", "rate"], "d/dx", "Calculus"),
-  fn("integrate", "Area under a function: integrate(f, a, b)", "integrate(sin, 0, pi)", ["integral", "area under"], "∫", "Calculus"),
+  fn("deriv", "Slope of a function at a point: deriv(f, x)", "deriv(sin, 0)", ["derivative", "slope", "rate", "differentiate", "d/dx"], "d/dx", "Calculus", "deriv(${1:expr}, ${2:x})"),
+  fn("integrate", "Area under a function: integrate(f, a, b)", "integrate(sin, 0, pi)", ["integral", "area under", "antiderivative", "area under curve"], "∫", "Calculus", "integrate(${1:expr}, ${2:x})"),
   fn("det", "Determinant of a square matrix", "det([[1, 2], [3, 4]])", ["determinant", "matrix"], "|A|", "Matrix"),
   fn("diff", "Symbolic derivative: diff(x^3, x)", "diff(x^3, x)", ["derivative", "differentiate", "slope"], "d/dx", "Calculus"),
   fn("expand", "Expand brackets: expand((x + 1)^3)", "expand((x + 1)^3)", ["multiply out", "brackets", "distribution"], "a(b+c)", "Algebra"),
@@ -122,6 +126,12 @@ export const CATALOG: Suggestion[] = [
   fn("simplify", "Combine like terms: simplify(2x + 3x)", "simplify(2x + 3x)", ["collect", "terms", "reduce"], "2x+3x", "Algebra"),
   fn("prod", "Product of a list or indexed: prod(k, k, 1, 5)", "prod(k, k, 1, 5)", ["product", "multiply all"], "∏", "Algebra"),
   fn("piecewise", "Cases: piecewise(1, 3 > 2, 0)", "piecewise(1, 3 > 2, 0)", ["cases", "condition", "piece"], "{", "Algebra"),
+  fn("limit", "Limit of an expression as x approaches a point", "limit(sin(x)/x, x, 0)", ["limit", "approaches", "tend", "lhopital", "infinity"], "lim", "Calculus", "limit(${1:expr}, ${2:x}, ${3:0})"),
+  fn("taylor", "Taylor series expansion around a point", "taylor(sin(x), x, 0, 5)", ["taylor", "maclaurin", "series", "expansion", "polynomial"], "T\u2099", "Calculus", "taylor(${1:expr}, ${2:x}, ${3:0}, ${4:5})"),
+  fn("grad", "Gradient vector of partial derivatives", "grad(x^2 * y, x, y)", ["gradient", "nabla", "partial", "vector derivative"], "\u2207", "Calculus", "grad(${1:expr}, ${2:x}, ${3:y})"),
+  fn("nCr", "Combinations — ways to choose k from n", "nCr(5, 2)", ["choose", "combination", "binomial", "ncr"], "C", "Combinatorics"),
+  fn("nPr", "Permutations — ways to arrange k from n", "nPr(5, 2)", ["permutation", "npr"], "P", "Combinatorics"),
+  constant("infinity", "Infinity — for limits and unbounded values", "limit(1/x, x, infinity)", ["inf", "infinity", "unbounded"], "\u221e"),
   fn("linsolve", "Solve a linear system: linsolve(A, b)", "linsolve([[2, 1], [1, -1]], [5, 1])", ["linear system", "equations", "matrix"], "Ax=b", "Matrix"),
   // Graphing
   fn("scatter", "Scatter plot of points: scatter(xs, ys)", "scatter([1, 2, 3], [2, 4, 6])", ["points", "scatterplot", "dots"], "∴", "Graphing"),
@@ -239,6 +249,12 @@ const EXAMPLE_RESULTS: Record<string, string> = {
   "len": "3",
   "sort": "[1, 2, 3]",
   "solve": "4",
+  "limit": "1",
+  "taylor": "x - x^3 / 6 + x^5 / 120",
+  "grad": "[2x * y, x^2]",
+  "nCr": "10",
+  "nPr": "20",
+  "infinity": "0",
   "deriv": "0.9999999999999998",
   "integrate": "2.0000000000002",
   "det": "\u22122",

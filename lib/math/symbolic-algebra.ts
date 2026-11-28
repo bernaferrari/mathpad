@@ -582,7 +582,7 @@ function deriveRaw(node: AstNode, v: string): AstNode {
       if (op === "+" || op === "-") return bin(op, deriveRaw(l, v), deriveRaw(r, v));
       if (op === "*") {
         if (!dependsOn(l, v)) return bin("*", l, deriveRaw(r, v));
-        if (!dependsOn(r, v)) return bin("*", r, deriveRaw(l, v));
+        if (!dependsOn(r, v)) return bin("*", deriveRaw(l, v), r);
         return bin("+", bin("*", deriveRaw(l, v), r), bin("*", l, deriveRaw(r, v)));
       }
       if (op === "/") {
@@ -922,4 +922,590 @@ function printQuotient(node: Extract<AstNode, { type: "binary" }>): string {
 function formatNumber(n: number): string {
   if (Number.isInteger(n)) return String(n);
   return String(Number(n.toPrecision(12)));
+}
+
+// ============================================================================
+// Step-by-step symbolic calculus, solving, Taylor series, and limits
+// ============================================================================
+
+export interface SymbolicStep { expr: string; note: string }
+
+const fmt = formatSymbolicAst;
+const dOf = (n: AstNode, v: string) => `d/d${v}(${fmt(n)})`;
+
+/** Differentiate with pedagogical steps. Result matches differentiateAst exactly. */
+export function differentiateWithSteps(node: AstNode, variable: string): { result: AstNode; steps: SymbolicStep[] } {
+  const steps: SymbolicStep[] = [{ expr: dOf(node, variable), note: "Differentiate" }];
+  const raw = deriveAnnotated(node, variable, steps, 0);
+  const result = simplifyAst(raw);
+  const rawStr = fmt(raw);
+  const resultStr = fmt(result);
+  if (steps.length === 1 || steps[steps.length - 1].expr !== rawStr)
+    steps.push({ expr: rawStr, note: ruleName(node, variable) });
+  if (resultStr !== steps[steps.length - 1].expr)
+    steps.push({ expr: resultStr, note: "Simplify" });
+  // Cap: keep first, the main rule steps, and simplify
+  return { result, steps: steps.slice(0, 8) };
+}
+
+function ruleName(node: AstNode, v: string): string {
+  if (node.type === "binary") {
+    if (node.op === "+" || node.op === "-") return "Sum/difference rule";
+    if (node.op === "*") {
+      if (!dependsOn(node.left, v) || !dependsOn(node.right, v)) return "Constant multiple rule";
+      return "Product rule";
+    }
+    if (node.op === "/") return "Quotient rule";
+    if (node.op === "^") return "Power rule";
+  }
+  if (node.type === "call") {
+    const inner = node.args[0];
+    if (inner && dependsOn(inner, v) && !(inner.type === "identifier" && inner.name === v)) return "Chain rule";
+    return `${node.name} rule`;
+  }
+  if (node.type === "identifier") return "Variable rule";
+  return "Constant rule";
+}
+
+function deriveAnnotated(node: AstNode, v: string, steps: SymbolicStep[], depth: number): AstNode {
+  const raw = deriveRaw(node, v);
+  if (depth < 2 && dependsOn(node, v)) {
+    const note = ruleName(node, v);
+    const exprStr = fmt(lightClean(raw));
+    if (steps[steps.length - 1].expr !== exprStr) steps.push({ expr: exprStr, note });
+  }
+  return raw;
+}
+
+/** Cosmetic cleanup for intermediate steps: drop * 1, ^ 1, + 0 without full simplification. */
+function lightClean(n: AstNode): AstNode {
+  if (n.type === "binary") {
+    const l = lightClean(n.left), r = lightClean(n.right);
+    if (n.op === "*") {
+      if (isNum(l, 1)) return r;
+      if (isNum(r, 1)) return l;
+      if (isNum(l, 0) || isNum(r, 0)) return num(0);
+    }
+    if (n.op === "+") {
+      if (isNum(l, 0)) return r;
+      if (isNum(r, 0)) return l;
+    }
+    if (n.op === "-") {
+      if (isNum(r, 0)) return l;
+    }
+    if (n.op === "^" && isNum(r, 1)) return l;
+    return { ...n, left: l, right: r };
+  }
+  if (n.type === "unary") return { ...n, expr: lightClean(n.expr) };
+  if (n.type === "call") return { ...n, args: n.args.map(lightClean) };
+  return n;
+}
+
+/** Integrate with pedagogical steps; null when no closed form exists. */
+export function integrateWithSteps(node: AstNode, variable: string): { result: AstNode; steps: SymbolicStep[] } | null {
+  const result = integrateAst(node, variable);
+  if (result === null) return null;
+  const x = variable;
+  const steps: SymbolicStep[] = [{ expr: `∫ ${fmt(node)} d${x}`, note: "Integrate" }];
+  const terms = sumTerms(node);
+  if (terms.length > 1)
+    steps.push({ expr: terms.map((t) => `∫ ${fmt(t.node)} d${x}`).join(" + ").replace(/\+ -/g, "- "), note: "Linearity: integrate term by term" });
+  else {
+    const note = integralRuleName(node, x);
+    if (note) steps.push({ expr: fmt(result), note });
+  }
+  const finalStr = `${fmt(result)} + C`;
+  if (steps[steps.length - 1].expr !== finalStr && steps[steps.length - 1].expr !== fmt(result))
+    steps.push({ expr: fmt(result), note: steps.length > 1 && steps[steps.length - 1].note === "Linearity: integrate term by term" ? integralRuleName(node, x) ?? "Apply integration rules" : "Integrate" });
+  steps.push({ expr: finalStr, note: "Add the constant of integration" });
+  // dedupe consecutive identical exprs
+  const out: SymbolicStep[] = [];
+  for (const s of steps) if (!out.length || out[out.length - 1].expr !== s.expr) out.push(s);
+  return { result, steps: out.slice(0, 8) };
+}
+
+function integralRuleName(node: AstNode, v: string): string | null {
+  const simplified = simplifyAst(node);
+  const t = factorize(simplified);
+  for (const f of t.factors.values()) {
+    if (!dependsOn(f.base, v)) continue;
+    if (f.base.type === "identifier" && Number.isInteger(f.exp)) return f.exp === -1 ? "1/x integrates to ln(abs(x))" : "Power rule";
+    if (f.base.type === "call") {
+      const name = f.base.name.toLowerCase();
+      if (["sin", "cos", "tan"].includes(name)) return "Trig rule";
+      if (name === "exp") return "Exponential rule";
+      if (name === "ln") return "Integration by parts";
+      return "u-substitution";
+    }
+    if (f.base.type === "binary" && f.base.op === "+") return "u-substitution";
+    if (dependsOn(f.base, v)) return "u-substitution";
+  }
+  return null;
+}
+
+// --- symbolicSolve ------------------------------------------------------------
+
+function peelOnce(L: AstNode, R: AstNode, v: string): { L: AstNode; R: AstNode; note: string; branch?: { L: AstNode; R: AstNode } } | null {
+  const f = fmt;
+  const inL = dependsOn(L, v);
+  if (!inL) return null;
+  if (L.type === "binary" && (L.op === "+" || L.op === "-")) {
+    const { left: a, right: b, op } = L;
+    const aHas = dependsOn(a, v), bHas = dependsOn(b, v);
+    if (aHas && !bHas) {
+      if (op === "+") return { L: a, R: bin("-", R, b), note: `Subtract ${f(b)} from both sides` };
+      return { L: a, R: bin("+", R, b), note: `Add ${f(b)} to both sides` };
+    }
+    if (bHas && !aHas) {
+      if (op === "+") return { L: b, R: bin("-", R, a), note: `Subtract ${f(a)} from both sides` };
+      // a - b = R with v in b: b = a - R
+      return { L: b, R: bin("-", a, R), note: `Isolate the subtracted term` };
+    }
+    return null;
+  }
+  if (L.type === "unary" && L.op === "-")
+    return { L: L.expr, R: un("-", R), note: "Multiply both sides by -1" };
+  if (L.type === "binary" && L.op === "*") {
+    const { left: a, right: b } = L;
+    const aHas = dependsOn(a, v), bHas = dependsOn(b, v);
+    if (aHas && !bHas) return { L: a, R: bin("/", R, b), note: `Divide both sides by ${f(b)}` };
+    if (bHas && !aHas) return { L: b, R: bin("/", R, a), note: `Divide both sides by ${f(a)}` };
+    return null;
+  }
+  if (L.type === "binary" && L.op === "/") {
+    const { left: a, right: b } = L;
+    const aHas = dependsOn(a, v), bHas = dependsOn(b, v);
+    if (aHas && !bHas) return { L: a, R: bin("*", R, b), note: `Multiply both sides by ${f(b)}` };
+    if (bHas && !aHas) return { L: b, R: bin("/", a, R), note: `Invert both sides` };
+    return null;
+  }
+  if (L.type === "binary" && L.op === "^") {
+    const { left: base, right: ex } = L;
+    if (dependsOn(base, v) && !dependsOn(ex, v)) {
+      const exNum = ex.type === "number" ? ex.value : null;
+      if (exNum === 2)
+        return { L: base, R: call("sqrt", [R]), note: "Take the square root of both sides", branch: { L: base, R: un("-", call("sqrt", [R])) } };
+      if (exNum === -1) return { L: base, R: bin("/", num(1), R), note: "Invert both sides" };
+      if (exNum !== null && Number.isInteger(exNum) && exNum > 2) {
+        const root = bin("^", R, bin("/", num(1), ex));
+        if (exNum % 2 === 1) return { L: base, R: root, note: `Take the ${exNum}th root` };
+        return { L: base, R: root, note: `Take the ${exNum}th root`, branch: { L: base, R: un("-", root) } };
+      }
+      return { L: base, R: bin("^", R, bin("/", num(1), ex)), note: `Raise both sides to 1/${f(ex)}` };
+    }
+    if (!dependsOn(base, v) && dependsOn(ex, v)) {
+      if (base.type === "identifier" && base.name === "e") return { L: ex, R: call("ln", [R]), note: "Take the natural log of both sides" };
+      return { L: ex, R: bin("/", call("ln", [R]), call("ln", [base])), note: "Take the log of both sides" };
+    }
+    return null;
+  }
+  if (L.type === "call" && L.args.length === 1 && dependsOn(L.args[0], v)) {
+    const inner = L.args[0];
+    switch (L.name.toLowerCase()) {
+      case "sqrt": return { L: inner, R: bin("^", R, num(2)), note: "Square both sides" };
+      case "cbrt": return { L: inner, R: bin("^", R, num(3)), note: "Cube both sides" };
+      case "exp": return { L: inner, R: call("ln", [R]), note: "Take the natural log of both sides" };
+      case "ln": return { L: inner, R: call("exp", [R]), note: "Exponentiate both sides" };
+      case "log": return { L: inner, R: bin("^", num(10), R), note: "Exponentiate both sides base 10" };
+      case "sin": return { L: inner, R: call("asin", [R]), note: "Apply arcsin to both sides" };
+      case "cos": return { L: inner, R: call("acos", [R]), note: "Apply arccos to both sides" };
+      case "tan": return { L: inner, R: call("atan", [R]), note: "Apply arctan to both sides" };
+      case "abs": return { L: inner, R, note: "Drop absolute value (positive branch)", branch: { L: inner, R: un("-", R) } };
+    }
+  }
+  return null;
+}
+
+const eqStr = (L: AstNode, R: AstNode) => `${fmt(L)} = ${fmt(R)}`;
+
+/** Collect coefficients of v^k in expanded polynomial-ish AST; null if degree > maxDeg or non-polynomial in v. */
+function collectIn(node: AstNode, v: string, maxDeg: number): Map<number, AstNode> | null {
+  const expanded = expandAst(node);
+  const out = new Map<number, AstNode[]>();
+  const terms = sumTerms(expanded);
+  for (const t of terms) {
+    const fz = factorize(t.node);
+    let deg = 0;
+    const rest: typeof fz.factors = new Map();
+    for (const [k, fac] of fz.factors) {
+      if (fac.base.type === "identifier" && fac.base.name === v) {
+        if (!Number.isInteger(fac.exp) || fac.exp < 0 || fac.exp > maxDeg) return null;
+        deg = fac.exp;
+      } else if (dependsOn(fac.base, v)) return null;
+      else rest.set(k, fac);
+    }
+    let coefNode = buildTerm({ coef: fz.coef * t.sign, factors: rest }) ?? num(fz.coef * t.sign);
+    if (fz.coef === 1 && rest.size === 0) coefNode = num(t.sign);
+    const arr = out.get(deg) ?? [];
+    arr.push(coefNode);
+    out.set(deg, arr);
+  }
+  const res = new Map<number, AstNode>();
+  for (const [deg, arr] of out) {
+    res.set(deg, arr.reduce((acc, n) => bin("+", acc, n)));
+  }
+  return res;
+}
+
+export function symbolicSolve(lhs: AstNode, rhs: AstNode, variable: string): { solutions: AstNode[]; steps: SymbolicStep[] } | null {
+  const steps: SymbolicStep[] = [];
+  let L = lhs, R = rhs;
+  if (!dependsOn(L, variable) && dependsOn(R, variable)) { const tmp = L; L = R; R = tmp; steps.push({ expr: eqStr(L, R), note: "Swap sides" }); }
+  if (!dependsOn(L, variable)) return null;
+  steps.push({ expr: eqStr(L, R), note: `Solve for ${variable}` });
+
+  // Case A: single-occurrence peeling
+  const count = countOccurrences(L, variable);
+  if (count === 1) {
+    type Branch = { L: AstNode; R: AstNode; steps: SymbolicStep[] };
+    let branches: Branch[] = [{ L, R, steps: [...steps] }];
+    const done: Branch[] = [];
+    let guard = 0;
+    while (branches.length && guard++ < 40) {
+      const next: Branch[] = [];
+      for (const b of branches) {
+        if (b.L.type === "identifier" && b.L.name === variable) { done.push(b); continue }
+        const step = peelOnce(b.L, b.R, variable);
+        if (!step) { done.push(b); continue } // stuck — filtered below
+        const st: SymbolicStep = { expr: eqStr(step.L, step.R), note: step.note };
+        next.push({ L: step.L, R: step.R, steps: [...b.steps, st] });
+        if (step.branch) next.push({ L: step.branch.L, R: step.branch.R, steps: [...b.steps, st] });
+      }
+      branches = next;
+    }
+    const solved = done.filter((b) => b.L.type === "identifier" && b.L.name === variable && !dependsOn(b.R, variable));
+    if (solved.length) {
+      const solutions = solved.map((b) => simplifyAst(b.R));
+      const finalSteps = solved[0].steps;
+      finalSteps.push({ expr: solutions.map(fmt).join(", "), note: "Simplify" });
+      return { solutions, steps: dedupeSteps(finalSteps).slice(0, 10) };
+    }
+  }
+
+  // Case B/C: polynomial in variable via expand + collect
+  const diff = simplifyAst(bin("-", lhs, rhs));
+  for (const maxDeg of [1, 2]) {
+    const coeffs = collectIn(diff, variable, maxDeg);
+    if (!coeffs) continue;
+    // verify no higher-degree dependence sneaked through: reconstruct and compare degrees
+    const highestDeg = Math.max(...coeffs.keys());
+    if (highestDeg > maxDeg) continue;
+    if (maxDeg === 1 && coeffs.get(1) && !coeffs.get(2)) {
+      const A = simplifyAst(coeffs.get(1)!), B = simplifyAst(coeffs.get(0) ?? num(0));
+      const stepsOut: SymbolicStep[] = [...steps,
+        { expr: `${fmt(simplifyAst(bin("+", bin("*", A, ident(variable)), B)))} = 0`, note: `Collect terms in ${variable}` }];
+      const sol = simplifyAst(bin("/", un("-", B), A));
+      if (dependsOn(sol, variable)) return null;
+      stepsOut.push({ expr: `${variable} = ${fmt(sol)}`, note: "Divide by the coefficient" });
+      return { solutions: [sol], steps: dedupeSteps(stepsOut).slice(0, 10) };
+    }
+    if (maxDeg === 2 && coeffs.get(2)) {
+      const A = simplifyAst(coeffs.get(2)!), B = simplifyAst(coeffs.get(1) ?? num(0)), C = simplifyAst(coeffs.get(0) ?? num(0));
+      const disc = bin("-", bin("^", B, num(2)), bin("*", bin("*", num(4), A), C));
+      const mk = (sign: 1 | -1) => simplifyAst(bin("/",
+        bin(sign === 1 ? "+" : "-", un("-", B), call("sqrt", [disc])),
+        bin("*", num(2), A)));
+      const s1 = mk(1), s2 = mk(-1);
+      if (dependsOn(s1, variable) || dependsOn(s2, variable)) return null;
+      const stepsOut: SymbolicStep[] = [...steps,
+        { expr: `${fmt(A)} * ${variable}^2 + ${fmt(B)} * ${variable} + ${fmt(C)} = 0`, note: `Collect terms in ${variable}` },
+        { expr: `${variable} = (-${fmt(B)} ± sqrt(${fmt(B)}^2 - 4 * ${fmt(A)} * ${fmt(C)})) / (2 * ${fmt(A)})`, note: "Apply quadratic formula" },
+        { expr: `${fmt(s1)}, ${fmt(s2)}`, note: "Simplify" }];
+      return { solutions: [s1, s2], steps: dedupeSteps(stepsOut).slice(0, 10) };
+    }
+  }
+  return null;
+}
+
+function countOccurrences(n: AstNode, v: string): number {
+  if (n.type === "identifier") return n.name === v ? 1 : 0;
+  if (n.type === "binary") return countOccurrences(n.left, v) + countOccurrences(n.right, v);
+  if (n.type === "unary") return countOccurrences(n.expr, v);
+  if (n.type === "call") return n.args.reduce((s, a) => s + countOccurrences(a, v), 0);
+  return 0;
+}
+
+function dedupeSteps(steps: SymbolicStep[]): SymbolicStep[] {
+  const out: SymbolicStep[] = [];
+  for (const s of steps) if (!out.length || out[out.length - 1].expr !== s.expr) out.push(s);
+  return out;
+}
+
+// --- taylorAst ----------------------------------------------------------------
+
+const FACTORIAL = [1, 1, 2, 6, 24, 120, 720, 5040, 40320, 362880, 3628800, 39916800, 479001600];
+
+/** Snap x to a simple rational p/q with small denominator, or null. */
+function snapRational(x: number): { p: number; q: number } | null {
+  if (!Number.isFinite(x)) return null;
+  const ri = Math.round(x);
+  if (Math.abs(x - ri) < 1e-12) return { p: ri, q: 1 };
+  for (let q = 2; q <= 720; q++) {
+    const p = Math.round(x * q);
+    if (Math.abs(x - p / q) < 1e-12 && Math.abs(p) < 1e9) return { p, q };
+  }
+  return null;
+}
+
+export function taylorAst(node: AstNode, variable: string, center: number, order: number, evalAtCenter: (ast: AstNode) => number): { result: AstNode; steps: SymbolicStep[] } {
+  if (!Number.isFinite(center)) throw new Error("taylor center must be a finite number");
+  if (!Number.isInteger(order) || order < 0 || order > 12) throw new Error("taylor order must be an integer between 0 and 12");
+  const x = ident(variable);
+  const shifted = center === 0 ? x : bin("-", x, num(center));
+  const steps: SymbolicStep[] = [];
+  let cur: AstNode = node;
+  // Signed terms assembled without constant folding, so coefficients stay exact
+  // fractions: x - x^3 / 6 + x^5 / 120.
+  const signed: { sign: 1 | -1; ast: AstNode }[] = [];
+  for (let k = 0; k <= order; k++) {
+    let val = evalAtCenter(cur);
+    if (!Number.isFinite(val)) throw new Error(`taylor: the ${k}th derivative isn't finite at the center`);
+    if (Math.abs(val) < 1e-12) val = 0;
+    const coefVal = val / FACTORIAL[k];
+    if (coefVal !== 0) {
+      const snapped = snapRational(coefVal);
+      const p = snapped ? snapped.p : 0;
+      const q = snapped ? snapped.q : 0;
+      const sign: 1 | -1 = coefVal < 0 ? -1 : 1;
+      const power = k === 0 ? null : k === 1 ? shifted : bin("^", shifted, num(k));
+      let absTerm: AstNode;
+      if (snapped) {
+        const absP = Math.abs(p);
+        if (power === null) absTerm = q === 1 ? num(absP) : bin("/", num(absP), num(q));
+        else if (q === 1) absTerm = absP === 1 ? power : bin("*", num(absP), power);
+        else absTerm = absP === 1 ? bin("/", power, num(q)) : bin("/", bin("*", num(absP), power), num(q));
+      } else {
+        const coefNode = num(Number(Math.abs(coefVal).toPrecision(12)));
+        absTerm = power === null ? coefNode : isNum(coefNode, 1) ? power : bin("*", coefNode, power);
+      }
+      signed.push({ sign, ast: absTerm });
+      const derivLabel = k === 0 ? `f(${fmtNum(center)})` : `f^(${k})(${fmtNum(center)}) / ${k}!`;
+      steps.push({ expr: (sign < 0 ? "-" : "") + fmt(absTerm), note: `${derivLabel} term` });
+    }
+    if (k < order) cur = differentiateAst(cur, variable);
+  }
+  let result: AstNode;
+  if (!signed.length) result = num(0);
+  else {
+    result = signed[0].sign < 0 ? un("-", signed[0].ast) : signed[0].ast;
+    for (let i = 1; i < signed.length; i++)
+      result = bin(signed[i].sign < 0 ? "-" : "+", result, signed[i].ast);
+  }
+  steps.push({ expr: fmt(result), note: "Taylor polynomial" });
+  return { result, steps: dedupeSteps(steps) };
+}
+
+const fmtNum = (n: number) => formatNumber(n);
+
+// --- limitSymbolic --------------------------------------------------------------
+
+export function limitSymbolic(
+  node: AstNode,
+  variable: string,
+  point: number | "infinity" | "-infinity",
+  dir: "+" | "-" | null,
+  evalNumeric: (ast: AstNode, x: number) => number,
+): { value: number | string; steps: SymbolicStep[] } {
+  const steps: SymbolicStep[] = [{ expr: `lim ${fmt(node)} as ${variable} → ${point}`, note: "Evaluate the limit" }];
+
+  if (point === "infinity" || point === "-infinity") {
+    const sign = point === "infinity" ? 1 : -1;
+    // rational function degree comparison
+    const simplified = simplifyAst(expandAst(node));
+    let numPart: AstNode = simplified, denPart: AstNode | null = null;
+    if (simplified.type === "binary" && simplified.op === "/") { numPart = simplified.left; denPart = simplified.right }
+    const P = polynomialDense(expandAst(numPart), variable);
+    const Q = denPart ? polynomialDense(expandAst(denPart), variable) : [1];
+    if (P && Q) {
+      const degP = P.length - 1, degQ = Q.length - 1;
+      if (degP < degQ) {
+        steps.push({ expr: "0", note: "Denominator grows faster than numerator" });
+        return { value: 0, steps };
+      }
+      if (degP === degQ) {
+        const ratio = P[degP] / Q[degQ];
+        steps.push({ expr: formatNumber(ratio), note: `Divide numerator and denominator by ${variable}^${degP}` });
+        return { value: ratio, steps };
+      }
+      // degP > degQ: diverges
+      const leadSign = Math.sign(P[degP] / Q[degQ]);
+      const powSign = sign < 0 && (degP - degQ) % 2 === 1 ? -1 : 1;
+      const v = leadSign * powSign > 0 ? "∞" : "-∞";
+      steps.push({ expr: v, note: "Numerator grows faster than denominator" });
+      return { value: v, steps };
+    }
+    // numerical convergence probe
+    const probes = [1e3, 1e4, 1e5, 1e6].map((m) => m * sign);
+    const vals = probes.map((p) => safeEval(evalNumeric, node, p));
+    const finite = vals.filter((v) => Number.isFinite(v)) as number[];
+    if (finite.length >= 2) {
+      const last = finite[finite.length - 1];
+      if (finite.slice(-2).every((v) => Math.abs(v - last) < 1e-6)) {
+        const snapped = snapRational(last);
+        const value = snapped && Math.abs(last - snapped.p / snapped.q) < 1e-9 ? snapped.p / snapped.q : Number(last.toPrecision(10));
+        steps.push({ expr: formatNumber(value), note: "Numerical convergence" });
+        return { value, steps };
+      }
+      if (finite.length >= 3) {
+        const tail = finite.slice(-3);
+        if (Math.abs(tail[2]) > Math.abs(tail[1]) && Math.abs(tail[1]) > Math.abs(tail[0]) && Math.abs(tail[2]) > 1e4) {
+          const v = tail[2] > 0 ? "∞" : "-∞";
+          steps.push({ expr: v, note: "Diverges" });
+          return { value: v, steps };
+        }
+      }
+    }
+    throw new Error(`Couldn't evaluate the limit at ${point}`);
+  }
+
+  // finite point
+  const direct = safeEval(evalNumeric, node, point);
+  if (Number.isFinite(direct)) {
+    const left = safeEval(evalNumeric, node, point - 1e-7);
+    const right = safeEval(evalNumeric, node, point + 1e-7);
+    const agreeL = Number.isFinite(left) && Math.abs(left - direct) < 1e-4;
+    const agreeR = Number.isFinite(right) && Math.abs(right - direct) < 1e-4;
+    if (dir === "+" ? agreeR : dir === "-" ? agreeL : agreeL && agreeR) {
+      steps.push({ expr: formatNumber(direct), note: "Direct substitution" });
+      return { value: direct, steps };
+    }
+  }
+
+  // indeterminate: try algebraic cancellation then L'Hôpital on quotients
+  if (node.type === "binary" && node.op === "/") {
+    let numN: AstNode = node.left, denN: AstNode = node.right;
+    const n0 = safeEval(evalNumeric, numN, point);
+    const d0 = safeEval(evalNumeric, denN, point);
+    const zeroZero = nearZero(n0) && nearZero(d0);
+    const infInf = !Number.isFinite(n0) && !Number.isFinite(d0);
+    if (zeroZero) {
+      // algebraic cancellation: factor out (x - point) from both if polynomial
+      const simplified = simplifyAst(node);
+      if (!sameAst(simplified, node)) {
+        const retry = safeEval(evalNumeric, simplified, point);
+        const l = safeEval(evalNumeric, simplified, point - 1e-7);
+        const r = safeEval(evalNumeric, simplified, point + 1e-7);
+        if (Number.isFinite(retry) && Number.isFinite(l) && Number.isFinite(r) && Math.abs(l - retry) < 1e-4 && Math.abs(r - retry) < 1e-4) {
+          steps.push({ expr: fmt(simplified), note: "Simplify / cancel common factor" });
+          steps.push({ expr: formatNumber(retry), note: "Direct substitution" });
+          return { value: retry, steps };
+        }
+      }
+      // factor cancellation on polynomials
+      const P = polynomialDense(expandAst(numN), variable);
+      const Q = polynomialDense(expandAst(denN), variable);
+      if (P && Q && P.length > 1 && Q.length > 1) {
+        const pn = evalDense(P, point), qn = evalDense(Q, point);
+        if (nearZero(pn) && nearZero(qn)) {
+          // divide both by (x - point) once and retry via L'Hôpital path (same effect)
+        }
+      }
+    }
+    if (zeroZero || infInf) {
+      try {
+        let curN = numN, curD = denN;
+        for (let round = 0; round < 4; round++) {
+          curN = differentiateAst(curN, variable);
+          curD = differentiateAst(curD, variable);
+          steps.push({ expr: `${fmt(curN)} / ${fmt(curD)}`, note: `L'Hôpital's rule (${zeroZero ? "0/0" : "∞/∞"})` });
+          const vn = safeEval(evalNumeric, curN, point);
+          const vd = safeEval(evalNumeric, curD, point);
+          if (Number.isFinite(vn) && Number.isFinite(vd) && !nearZero(vd)) {
+            const val = vn / vd;
+            steps.push({ expr: formatNumber(val), note: "Direct substitution" });
+            return { value: val, steps };
+          }
+          if (!(nearZero(vn) && nearZero(vd))) break;
+        }
+      } catch { /* not differentiable symbolically (e.g. abs) — fall back to numerical probing */ }
+    }
+  } else {
+    // non-quotient indeterminate: try simplify + resubstitute
+    const simplified = simplifyAst(node);
+    if (!sameAst(simplified, node)) {
+      const retry = safeEval(evalNumeric, simplified, point);
+      if (Number.isFinite(retry)) {
+        const l = safeEval(evalNumeric, simplified, point - 1e-7);
+        const r = safeEval(evalNumeric, simplified, point + 1e-7);
+        if (Number.isFinite(l) && Number.isFinite(r) && Math.abs(l - retry) < 1e-4 && Math.abs(r - retry) < 1e-4) {
+          steps.push({ expr: fmt(simplified), note: "Simplify / cancel common factor" });
+          steps.push({ expr: formatNumber(retry), note: "Direct substitution" });
+          return { value: retry, steps };
+        }
+      }
+    }
+  }
+
+  // numerical fallback
+  const hs = [1e-3, 1e-4, 1e-5, 1e-6, 1e-7];
+  const converge = (side: -1 | 1): number | string | null => {
+    const vals = hs.map((h) => safeEval(evalNumeric, node, point + side * h));
+    const finite = vals.filter((v) => Number.isFinite(v)) as number[];
+    if (finite.length < 2) {
+      // diverging?
+      const mags = vals.map((v) => Math.abs(v));
+      if (vals.every((v) => !Number.isFinite(v) || mags.indexOf(Math.abs(v)) >= 0) && finite.length === 0) {
+        const last = vals[vals.length - 1];
+        if (!Number.isFinite(last)) return last > 0 || Object.is(last, Infinity) ? "∞" : "-∞";
+      }
+      return null;
+    }
+    const last2 = finite.slice(-2);
+    if (Math.abs(last2[1] - last2[0]) < 1e-4) {
+      const snapped = snapRational(finite[finite.length - 1]);
+      return snapped ? snapped.p / snapped.q : finite[finite.length - 1];
+    }
+    // divergence check: magnitudes growing
+    if (finite.length >= 3) {
+      const tail = finite.slice(-3).map(Math.abs);
+      if (tail[2] > tail[1] * 5 && tail[1] > tail[0] * 5) {
+        const s = finite[finite.length - 1] >= 0 ? "∞" : "-∞";
+        return s;
+      }
+    }
+    return null;
+  };
+  const leftL = converge(-1);
+  const rightL = converge(1);
+  const pick = dir === "+" ? rightL : dir === "-" ? leftL : null;
+  if (dir && typeof pick === "number") {
+    steps.push({ expr: formatNumber(pick), note: `Approach from the ${dir === "+" ? "right" : "left"}` });
+    return { value: pick, steps };
+  }
+  if (dir && typeof pick === "string") {
+    steps.push({ expr: pick, note: `Approach from the ${dir === "+" ? "right" : "left"}` });
+    return { value: pick, steps };
+  }
+  if (!dir) {
+    if (typeof leftL === "number" && typeof rightL === "number" && Math.abs(leftL - rightL) < 1e-4) {
+      steps.push({ expr: formatNumber(rightL), note: "Approach from both sides" });
+      return { value: rightL, steps };
+    }
+    if (leftL === rightL && typeof leftL === "string") {
+      steps.push({ expr: leftL, note: "Diverges" });
+      return { value: leftL, steps };
+    }
+    throw new Error("Limit does not exist (left and right limits differ)");
+  }
+  throw new Error("Couldn't evaluate the limit");
+}
+
+function nearZero(x: number): boolean {
+  return Number.isFinite(x) && Math.abs(x) < 1e-9;
+}
+
+function safeEval(evalNumeric: (ast: AstNode, x: number) => number, ast: AstNode, x: number): number {
+  try {
+    const v = evalNumeric(ast, x);
+    return typeof v === "number" ? v : NaN;
+  } catch {
+    return NaN;
+  }
+}
+
+function evalDense(coeffs: number[], x: number): number {
+  // dense ascending? polynomialDense returns [a0, a1, ...] — verify ordering
+  let acc = 0;
+  for (let k = coeffs.length - 1; k >= 0; k--) acc = acc * x + coeffs[k];
+  return acc;
 }

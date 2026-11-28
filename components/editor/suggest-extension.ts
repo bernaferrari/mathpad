@@ -26,12 +26,35 @@ export interface SuggestView {
   bottom: number
 }
 
-type Meta = { index: number } | { dismiss: true }
+interface SnippetSlot { from: number; to: number }
+interface SnippetSession { slots: SnippetSlot[]; index: number; linePos: number }
+
+type Meta = { index: number } | { dismiss: true } | { snippet: SnippetSession } | { clearSnippet: true }
 
 interface PluginState {
   active: SuggestState | null
   /** Start of a word the student dismissed with Esc — stay quiet for it. */
   dismissedFrom: number | null
+  snippet: SnippetSession | null
+}
+
+/** Parse a `${1:placeholder}` template into plain text and placeholder offsets. */
+export function parseSnippet(template: string): { text: string; slots: { start: number; end: number }[] } {
+  const slots: { start: number; end: number; order: number }[] = []
+  let text = ""
+  const re = /\$\{(\d+):([^}]*)\}/g
+  let last = 0
+  let m: RegExpExecArray | null
+  while ((m = re.exec(template)) !== null) {
+    text += template.slice(last, m.index)
+    const start = text.length
+    text += m[2]
+    slots.push({ start, end: text.length, order: Number(m[1]) })
+    last = m.index + m[0].length
+  }
+  text += template.slice(last)
+  slots.sort((a, b) => a.order - b.order)
+  return { text, slots: slots.map(({ start, end }) => ({ start, end })) }
 }
 
 export const suggestPluginKey = new PluginKey<PluginState>("mathpad-suggest")
@@ -80,6 +103,26 @@ export function acceptSuggestion(view: EditorView, index?: number) {
   const item = active.items[index ?? active.index]
   if (!item) return false
   const nextChar = view.state.doc.textBetween(active.to, Math.min(active.to + 1, view.state.doc.content.size))
+  if (item.snippet && nextChar !== "(") {
+    const { text, slots } = parseSnippet(item.snippet)
+    const tr = view.state.tr.insertText(text, active.from, active.to)
+    if (slots.length) {
+      const first = slots[0]
+      tr.setSelection(TextSelection.create(tr.doc, active.from + first.start, active.from + first.end))
+      let linePos = -1
+      try { linePos = tr.doc.resolve(active.from).before(1) } catch { linePos = -1 }
+      tr.setMeta(suggestPluginKey, {
+        snippet: {
+          slots: slots.map((s) => ({ from: active.from + s.start, to: active.from + s.end })),
+          index: 0,
+          linePos,
+        },
+      } satisfies Meta)
+    }
+    view.dispatch(tr)
+    view.focus()
+    return true
+  }
   const addParens = item.call && item.label !== "today" && nextChar !== "("
   const text = addParens ? `${item.label}()` : item.label
   const tr = view.state.tr.insertText(text, active.from, active.to)
@@ -162,7 +205,7 @@ export const SuggestExtension = Extension.create<Options>({
       new Plugin<PluginState>({
         key: suggestPluginKey,
         state: {
-          init: () => ({ active: null, dismissedFrom: null }),
+          init: () => ({ active: null, dismissedFrom: null, snippet: null }),
           apply(tr, prev, _old, next) {
             const meta = tr.getMeta(suggestPluginKey) as Meta | undefined
             if (meta && "index" in meta && prev.active) {
@@ -171,7 +214,26 @@ export const SuggestExtension = Extension.create<Options>({
             let dismissedFrom =
               prev.dismissedFrom === null ? null : tr.mapping.map(prev.dismissedFrom)
             if (meta && "dismiss" in meta) {
-              return { active: null, dismissedFrom: prev.active?.from ?? null }
+              return { active: null, dismissedFrom: prev.active?.from ?? null, snippet: null }
+            }
+            // Snippet session lifecycle.
+            let snippet: SnippetSession | null = null
+            if (meta && "snippet" in meta) {
+              snippet = meta.snippet
+            } else if (meta && "clearSnippet" in meta) {
+              snippet = null
+            } else if (prev.snippet) {
+              const mapped: SnippetSession = {
+                slots: prev.snippet.slots.map((s) => ({
+                  from: tr.mapping.map(s.from, -1),
+                  to: tr.mapping.map(s.to, 1),
+                })),
+                index: prev.snippet.index,
+                linePos: tr.mapping.map(prev.snippet.linePos, -1),
+              }
+              let lineStart = -1
+              try { lineStart = next.selection.$from.before(1) } catch { lineStart = -1 }
+              snippet = lineStart === mapped.linePos ? mapped : null
             }
             const active = compute(next, dismissedFrom)
             // A new word clears the dismissal.
@@ -181,7 +243,7 @@ export const SuggestExtension = Extension.create<Options>({
                 .match(WORD_BEFORE)
               if (!word) dismissedFrom = null
             }
-            return { active, dismissedFrom }
+            return { active, dismissedFrom, snippet }
           },
         },
         props: {
@@ -207,7 +269,40 @@ export const SuggestExtension = Extension.create<Options>({
               return answerLine(view)
             }
             if (event.key === "Backspace" && !event.metaKey && !event.altKey && !event.ctrlKey && deletePair(view)) return true
-            const active = suggestPluginKey.getState(view.state)?.active
+            const ps = suggestPluginKey.getState(view.state)
+            const active = ps?.active
+            if (!active && ps?.snippet) {
+              const snippet = ps.snippet
+              if (event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+                const nextIdx = event.shiftKey ? snippet.index - 1 : snippet.index + 1
+                if (nextIdx >= 0 && nextIdx < snippet.slots.length) {
+                  event.preventDefault()
+                  const slot = snippet.slots[nextIdx]
+                  const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, slot.from, slot.to))
+                  tr.setMeta(suggestPluginKey, { snippet: { ...snippet, index: nextIdx } } satisfies Meta)
+                  view.dispatch(tr)
+                  return true
+                }
+                if (!event.shiftKey && nextIdx >= snippet.slots.length) {
+                  event.preventDefault()
+                  // Past the last slot: hop over the closing paren and end the session.
+                  const last = snippet.slots[snippet.slots.length - 1]
+                  const after = view.state.doc.textBetween(last.to, Math.min(last.to + 8, view.state.doc.content.size))
+                  const closeIdx = after.indexOf(")")
+                  const caretPos = closeIdx >= 0 ? last.to + closeIdx + 1 : last.to
+                  const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, Math.min(caretPos, view.state.doc.content.size)))
+                  tr.setMeta(suggestPluginKey, { clearSnippet: true } satisfies Meta)
+                  view.dispatch(tr)
+                  return true
+                }
+                return false
+              }
+              if (event.key === "Escape") {
+                event.preventDefault()
+                view.dispatch(view.state.tr.setMeta(suggestPluginKey, { clearSnippet: true } satisfies Meta))
+                return true
+              }
+            }
             if (!active) return false
             const n = active.items.length
             const move = (index: number) => {

@@ -1,0 +1,91 @@
+import { expect, test, type Page } from "@playwright/test"
+
+async function blankNotebook(page: Page) {
+  await page.goto("/app#new")
+  await page.locator(".np-paper").click()
+}
+
+async function pasteText(page: Page, text: string) {
+  await page.evaluate((t) => {
+    const dt = new DataTransfer()
+    dt.setData("text/plain", t)
+    const event = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })
+    document.querySelector(".np-paper .ProseMirror, .ProseMirror")!.dispatchEvent(event)
+  }, text)
+}
+
+test("pasting LaTeX converts it, evaluates, and Keep raw restores the original", async ({ page }) => {
+  await blankNotebook(page)
+  await pasteText(page, "\\int_0^1 x^2\\,dx")
+  const editor = page.locator(".np-paper")
+  await expect(editor).toContainText("integrate(x^2, x, 0, 1)")
+  await expect(page.locator("[data-sonner-toast]").last()).toContainText("Converted pasted LaTeX")
+  await page.keyboard.type(" =>")
+  await expect(page.locator(".np-answer-value").first()).toBeVisible()
+  await expect(page.locator(".np-answer-value").first()).toContainText(/0\.333|1\/3|0\.3/)
+})
+
+test("Keep raw restores the original pasted LaTeX", async ({ page }) => {
+  await blankNotebook(page)
+  await pasteText(page, "\\int_0^1 x^2\\,dx")
+  const editor = page.locator(".np-paper")
+  await expect(editor).toContainText("integrate(x^2, x, 0, 1)")
+  await page.getByRole("button", { name: "Keep raw" }).click()
+  await expect(editor).toContainText("\\int_0^1 x^2\\,dx")
+})
+
+test("single-line LaTeX paste stays inline", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("y = ")
+  await pasteText(page, "\\frac{a+b}{2}")
+  const lines = page.locator(".np-paper > p")
+  await expect(lines).toHaveCount(1)
+  await expect(lines.first()).toContainText("y = (a + b) / 2")
+})
+
+test("symbolic calculus answers and step-by-step work cards", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("deriv(sin(3x), x) =>")
+  await expect(page.locator(".np-answer-value").first()).toContainText("3cos(3x)", { timeout: 15000 })
+  // unfold the work
+  await page.locator("[data-np-answer]").first().click()
+  await expect(page.locator(".np-work").first()).toContainText("Chain rule")
+
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("limit(sin(x)/x, x, 0) =>")
+  await expect(page.locator(".np-answer-value").nth(1)).toContainText("1", { timeout: 15000 })
+  await page.locator("[data-np-answer]").nth(1).click()
+  await expect(page.locator(".np-work").nth(1)).toContainText("L'Hôpital")
+
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("taylor(sin(x), x, 0, 5) =>")
+  await expect(page.locator(".np-answer-value").nth(2)).toContainText("x - x^3 / 6 + x^5 / 120", { timeout: 15000 })
+
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("solve(v = u + a * t, t) =>")
+  await expect(page.locator(".np-answer-value").nth(3)).toContainText("(v - u) / a", { timeout: 15000 })
+})
+
+test("tab-navigable snippet autocomplete fills a taylor template", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("tayl")
+  const firstLine = page.locator(".np-paper > p").first()
+  await expect(firstLine).toContainText("tayl")
+  // Focus can be lost if the editor remounts under load: re-click and move the
+  // caret to the end of the word so suggestion computation re-triggers either way.
+  await firstLine.click()
+  await page.keyboard.press("End")
+  await expect(page.getByRole("listbox")).toBeVisible({ timeout: 5000 })
+  await page.keyboard.press("Tab")
+  const editor = page.locator(".np-paper")
+  await expect(editor).toContainText("taylor(expr, x, 0, 5)")
+  await page.keyboard.type("cos(x)")
+  await page.keyboard.press("Tab") // -> x slot
+  await page.keyboard.press("Tab") // -> 0 slot
+  await page.keyboard.press("Tab") // -> 5 slot
+  await page.keyboard.type("4")
+  await expect(editor).toContainText("taylor(cos(x), x, 0, 4)")
+  await page.keyboard.press("End")
+  await page.keyboard.type(" =>")
+  await expect(page.locator(".np-answer-value").first()).toContainText("1 - x^2 / 2 + x^4 / 24", { timeout: 15000 })
+})

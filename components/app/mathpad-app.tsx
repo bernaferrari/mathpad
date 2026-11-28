@@ -788,7 +788,7 @@ export function MathPadApp() {
       <input
         ref={importInput}
         type="file"
-        accept=".json,.md,.markdown,.txt,.csv,application/json,text/markdown,text/plain,text/csv"
+        accept=".json,.md,.markdown,.txt,.csv,.tex,application/json,application/x-tex,text/markdown,text/plain,text/csv"
         multiple
         hidden
         onChange={(e) => {
@@ -823,7 +823,7 @@ export function MathPadApp() {
       {dragging && (
         <div className="no-print pointer-events-none fixed inset-3 z-50 grid place-items-center rounded-2xl border-2 border-dashed border-primary/60 bg-background/70 backdrop-blur-sm">
           <p className="rounded-xl bg-card px-5 py-3 text-sm font-medium shadow">
-            Drop images to add them · drop a backup or .md/.txt to import
+            Drop images to add them · drop a backup, .tex, .md/.txt, or .csv to import
           </p>
         </div>
       )}
