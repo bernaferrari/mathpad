@@ -45,7 +45,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 const CONSTANTS: Record<string, string> = { pi: "π", tau: "τ", phi: "φ", inf: "∞", infinity: "∞" }
-const OPS: Record<string, string> = { "+": "+", "-": "−", "==": "=", "!=": "≠", ">=": "≥", "<=": "≤", ">": "&gt;", "<": "&lt;", mod: "mod", "%": "mod" }
+const OPS: Record<string, string> = { "+": "+", "-": "−", "=": "=", "==": "=", "!=": "≠", ">=": "≥", "<=": "≤", ">": "&gt;", "<": "&lt;", mod: "mod", "%": "mod" }
 
 // Precedence for deciding where brackets are needed.
 const P = { cmp: 1, add: 2, mul: 3, neg: 4, pow: 5, frac: 6, atom: 7 }
@@ -278,6 +278,8 @@ class Emitter {
     if (lower === "cbrt" && args.length === 1) return { ml: `<mroot${spanAttr(this.ctx, nameSpan)}>${mrow(a(0).ml)}<mn>3</mn></mroot>`, prec: P.atom }
     if (lower === "nthroot" && args.length === 2) return { ml: `<mroot${spanAttr(this.ctx, nameSpan)}>${mrow(a(0).ml)}${mrow(a(1).ml)}</mroot>`, prec: P.atom }
     if (lower === "abs" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>|</mo>${a(0).ml}<mo>|</mo>`, prec: P.atom }
+    if (lower === "norm" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>‖</mo>${a(0).ml}<mo>‖</mo>`, prec: P.atom }
+    if (lower === "norm" && args.length === 2) return { ml: `<msub><mrow><mo${spanAttr(this.ctx, nameSpan)}>‖</mo>${a(0).ml}<mo>‖</mo></mrow><mrow>${a(1).ml}</mrow></msub>`, prec: P.atom }
     if (lower === "floor" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>⌊</mo>${a(0).ml}<mo>⌋</mo>`, prec: P.atom }
     if (lower === "ceil" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>⌈</mo>${a(0).ml}<mo>⌉</mo>`, prec: P.atom }
     // sum(expr, i, a, b) / prod(expr, i, a, b): emit in source order so data-np-k stays aligned
@@ -474,7 +476,7 @@ export function typesetInlineMath(expr: string, ctx: TypesetContext): string | n
   const trimmed = expr.trim()
   if (!trimmed) return null
   try {
-    const equation = trimmed.match(/^(.+?)\s*=\s*(?!=)(.+)$/)
+    const equation = trimmed.match(/^(.+?)(?<![<>!=])\s*=\s*(?!=)(.+)$/)
     if (equation) {
       const left = new Emitter(ctx, [], false).emit(parseExpression(delocalize(equation[1].trim(), ctx.decimal))).ml
       const right = new Emitter(ctx, [], false).emit(parseExpression(delocalize(equation[2].trim(), ctx.decimal))).ml

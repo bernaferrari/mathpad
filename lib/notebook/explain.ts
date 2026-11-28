@@ -166,6 +166,19 @@ function findFunction(functions: Record<string, CustomFunctionDefinition>, name:
   return functions[name] ?? functions[name.toLowerCase()]
 }
 
+/** Exactly one top-level `=` in the expression — not ==, !=, <=, >=, or =>. */
+function hasSingleTopLevelEquals(eq: string): boolean {
+  let depth = 0
+  let count = 0
+  for (let i = 0; i < eq.length; i++) {
+    const ch = eq[i]
+    if ("([{".includes(ch)) depth++
+    else if (")]}".includes(ch)) depth--
+    else if (ch === "=" && depth === 0 && eq[i + 1] !== "=" && eq[i + 1] !== ">" && !["=", "!", "<", ">"].includes(eq[i - 1] ?? "")) count++
+  }
+  return count === 1
+}
+
 export function explainLine(
   line: string,
   scope: Record<string, unknown>,
@@ -191,6 +204,20 @@ export function explainLine(
   if (solveCall) {
     const solved = explainSolve(solveCall[1], scope, solveCall[2], result)
     if (solved) return { label: label && prettyName(label), steps: solved.steps, notes: solved.notes, equations: true }
+  }
+
+  // solve(2x + 3 = 11) unquoted: same work card, unless symbolic solve already
+  // produced its own richer steps.
+  const unquotedSolve = !solveCall && expr.match(/^\s*solve\(([^]*)\)\s*$/)
+  if (unquotedSolve && !(result.steps && result.steps.length)) {
+    const parts = splitArgs(unquotedSolve[1])
+    const eq = parts[0]?.trim() ?? ""
+    const targetRaw = parts[1]?.trim()
+    const target = targetRaw && /^[a-zA-Z_]\w*$/.test(targetRaw) ? targetRaw : undefined
+    if (eq && hasSingleTopLevelEquals(eq)) {
+      const solved = explainSolve(eq, scope, target, result)
+      if (solved) return { label: label && prettyName(label), steps: solved.steps, notes: solved.notes, equations: true }
+    }
   }
 
   // Symbolic CAS results carry their own pedagogical steps (deriv, integrate,

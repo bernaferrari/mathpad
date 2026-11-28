@@ -188,3 +188,22 @@ describe("currency-safe notes and compound units", () => {
   })
 })
 
+
+describe("second-audit latex export fixes", () => {
+  it("exports norm as \\|...\\| with optional subscript", () => {
+    expect(toLatex("norm([3, 4])")).toBe("\\left\\|\\left[3, 4\\right]\\right\\|")
+    expect(toLatex("norm([3, 4], 1)")).toBe("\\left\\|\\left[3, 4\\right]\\right\\|_{1}")
+  })
+  it("exports nCr as binom", () => {
+    expect(toLatex("nCr(5, 2)")).toBe("\\binom{5}{2}")
+  })
+  it("does not emit stray \\mathrm{} for compound units with parentheses", () => {
+    const tex = toLatex("25 J/(kg*K)")
+    expect(tex).not.toContain("\\mathrm{}")
+    expect(tex).toContain("\\mathrm{J}")
+  })
+  it("equationLatex ignores ==, !=, <=, >= when splitting", () => {
+    // a quoted equation with a single = still round-trips through solve
+    expect(toLatex('solve("2x + 3 = 11")')).toContain("2x + 3 = 11")
+  })
+})

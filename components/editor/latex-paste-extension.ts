@@ -25,7 +25,7 @@ export const LatexPasteExtension = Extension.create({
           handlePaste(view, event) {
             const files = Array.from(event.clipboardData?.files ?? [])
             if (files.length) return false // images keep their own paste path
-            const raw = event.clipboardData?.getData("text/plain")
+            const raw = event.clipboardData?.getData("text/plain")?.replace(/\r\n?/g, "\n")
             if (!raw) return false
             const lines = docLines(view.state.doc)
             const fenced = fencedLines(lines)

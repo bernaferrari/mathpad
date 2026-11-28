@@ -122,6 +122,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     sinh: [1,1], cosh: [1,1], tanh: [1,1], sqrt: [1,1], cbrt: [1,1], nthroot: [2,2],
     abs: [1,1], log: [1,2], ln: [1,1], exp: [1,1], round: [1,2], floor: [1,1], ceil: [1,1], ncr: [2,2], npr: [2,2],
     transpose: [1,1], matmul: [2,2], det: [1,1], inv: [1,1], linsolve: [2,2], dot: [2,2], cross: [2,2], eye: [1,1],
+    trace: [1,1], rref: [1,1], rank: [1,1], norm: [1,2], eigenvalues: [1,1], eig: [1,1],
     ones: [1,2], zeros: [1,2], take: [2,2], unique: [1,1], upper: [1,1], lower: [1,1], trim: [1,1],
     slice: [2,3], len: [1,1], lookup: [3,3], pmt: [3,3], pv: [3,3], fv: [3,3], plot: [1,4], scatter: [2,2],
     checkbox: [1,1], slider: [1,3], deriv: [2,2], integrate: [3,3], read_csv: [1,1], dataframe: [1,1],
@@ -269,6 +270,21 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       return LinearAlgebra.multiply(A, B);
     },
     det: (a: any[]) => LinearAlgebra.det(requireSquare(a[0], "det")),
+    trace: (a: any[]) => LinearAlgebra.trace(requireSquare(a[0], "trace")),
+    rref: (a: any[]) => LinearAlgebra.rref(requireMatrix(a[0], "rref")),
+    rank: (a: any[]) => LinearAlgebra.rank(requireMatrix(a[0], "rank")),
+    norm: (a: any[]) => {
+      let p: any = 2;
+      if (a.length === 2) {
+        p = a[1];
+        if (typeof p === "string" && p.trim().toLowerCase() === "inf") p = Infinity;
+        if (typeof p !== "number" && p !== "fro") throw new Error('norm needs p = 1, 2, or "inf"');
+      }
+      if (!Array.isArray(a[0])) throw new Error("norm needs a list or matrix of numbers");
+      return LinearAlgebra.norm(a[0], p);
+    },
+    eigenvalues: (a: any[]) => LinearAlgebra.eigenvalues(requireSquare(a[0], "eigenvalues")),
+    eig: (a: any[]) => LinearAlgebra.eigenvalues(requireSquare(a[0], "eig")),
     inv: (a: any[]) => LinearAlgebra.inv(requireSquare(a[0], "inv")),
     linsolve: (a: any[]) => {
       if (!LinearAlgebra.isVector(a[1])) throw new Error("linsolve needs a matrix and a vector: linsolve(A, b)");

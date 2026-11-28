@@ -101,7 +101,7 @@ function texIdentName(name: string): { base: string; sub: string | null } {
 }
 
 function texBase(name: string, asUnit: boolean): string {
-  if (asUnit) return name === "ohm" ? "\\Omega" : `\\mathrm{${name}}`
+  if (asUnit) return name === "ohm" ? "\\Omega" : `\\mathrm{${name.replace(/_/g, "\\_")}}`
   if (Object.hasOwn(GREEK, name)) return `\\${name}`
   if (["pi", "π"].includes(name)) return "\\pi"
   if (name === "tau") return "\\tau"
@@ -128,6 +128,7 @@ function texUnitString(unit: string): string {
       if (part === "*" || part === "·") return " \\cdot "
       if (part === "/") return "/"
       if (part === "(" || part === ")") return part
+      if (!part) return ""
       const pow = part.match(/^([^0-9^]+?)(?:\^(-?\d+))?$/)
       if (!pow) return `\\mathrm{${part}}`
       const base = texBase(pow[1], true)
@@ -261,6 +262,9 @@ function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out
   if (lower === "cbrt" && args.length === 1) return { tex: `\\sqrt[3]{${a(0).tex}}`, prec: P.atom }
   if (lower === "nthroot" && args.length === 2) return { tex: `\\sqrt[${a(1).tex}]{${a(0).tex}}`, prec: P.atom }
   if (lower === "abs" && args.length === 1) return { tex: `\\left|${a(0).tex}\\right|`, prec: P.atom }
+  if (lower === "norm" && args.length === 1) return { tex: `\\left\\|${a(0).tex}\\right\\|`, prec: P.atom }
+  if (lower === "norm" && args.length === 2) return { tex: `\\left\\|${a(0).tex}\\right\\|_{${a(1).tex}}`, prec: P.atom }
+  if (lower === "ncr" && args.length === 2) return { tex: `\\binom{${a(0).tex}}{${a(1).tex}}`, prec: P.atom }
   if (lower === "floor" && args.length === 1) return { tex: `\\left\\lfloor ${a(0).tex} \\right\\rfloor`, prec: P.atom }
   if (lower === "ceil" && args.length === 1) return { tex: `\\left\\lceil ${a(0).tex} \\right\\rceil`, prec: P.atom }
 
@@ -348,7 +352,18 @@ function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out
 
 /** `2x + 3 = 11` inside solve() — both sides via AST. */
 function equationLatex(eq: string, ctx: LatexCtx): string | null {
-  const pos = eq.indexOf("=")
+  // find a single top-level = — not ==, !=, <=, >=, =>
+  let pos = -1
+  let depth = 0
+  for (let i = 0; i < eq.length; i++) {
+    const ch = eq[i]
+    if ("([{".includes(ch)) depth++
+    else if (")]}".includes(ch)) depth--
+    else if (ch === "=" && depth === 0 && eq[i + 1] !== "=" && eq[i + 1] !== ">" && !["=", "!", "<", ">"].includes(eq[i - 1] ?? "")) {
+      pos = i
+      break
+    }
+  }
   if (pos < 0) return null
   try {
     const left = astToLatex(parseExpression(eq.slice(0, pos).trim()), ctx).tex

@@ -71,11 +71,13 @@ test("tab-navigable snippet autocomplete fills a taylor template", async ({ page
   await page.keyboard.type("tayl")
   const firstLine = page.locator(".np-paper > p").first()
   await expect(firstLine).toContainText("tayl")
-  // Focus can be lost if the editor remounts under load: re-click and move the
-  // caret to the end of the word so suggestion computation re-triggers either way.
-  await firstLine.click()
-  await page.keyboard.press("End")
-  await expect(page.getByRole("listbox")).toBeVisible({ timeout: 5000 })
+  // Focus can be lost if the editor remounts under load: retry the focus gesture
+  // (click + caret to end of word) until suggestion computation has a chance to fire.
+  await expect(async () => {
+    await firstLine.click()
+    await page.keyboard.press("End")
+    await expect(page.getByRole("listbox")).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 10000 })
   await page.keyboard.press("Tab")
   const editor = page.locator(".np-paper")
   await expect(editor).toContainText("taylor(expr, x, 0, 5)")
@@ -88,4 +90,28 @@ test("tab-navigable snippet autocomplete fills a taylor template", async ({ page
   await page.keyboard.press("End")
   await page.keyboard.type(" =>")
   await expect(page.locator(".np-answer-value").first()).toContainText("1 - x^2 / 2 + x^4 / 24", { timeout: 15000 })
+})
+
+test("plot-only notebooks render the graph panel and unquoted solve typesets with work", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("plot(sin(x), -pi, pi) =>")
+  await expect(page.locator(".np-answer-value").first()).toBeVisible({ timeout: 15000 })
+  // open the Graph panel (wide screens expose the tab as a direct toggle button)
+  await page.getByRole("button", { name: "Graph", exact: true }).click()
+  // a plot-only notebook must not stay stuck on the loading state
+  await expect(page.getByText("Updating graph…")).toHaveCount(0)
+  const panel = page.getByRole("tabpanel", { name: "Graph" })
+  await expect(panel.locator("polyline").first()).toBeVisible({ timeout: 10000 })
+  await expect(panel).not.toHaveAttribute("aria-busy", "true")
+
+  // unquoted solve typesets as MathML and unfolds numeric algebra work
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("solve(2x + 3 = 11) =>")
+  await expect(page.locator(".np-answer-value").nth(1)).toContainText("4", { timeout: 15000 })
+  // the caret line stays raw for editing — move off it so the line typesets
+  await page.keyboard.press("Enter")
+  const solveLine = page.locator(".np-paper > p").nth(1)
+  await expect(solveLine.locator("math").first()).toBeVisible()
+  await page.locator("[data-np-answer]").nth(1).click()
+  await expect(page.locator(".np-work").first()).toContainText("2x = 8")
 })

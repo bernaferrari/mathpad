@@ -491,18 +491,18 @@ function inlinePlotEl(plot: PlotPayload) {
     let prevY: number | null = null
     const ySpan = yMax - yMin
     for (const p of plot.data) {
-      // Vertical asymptotes break the line instead of smearing across the card.
-      const jump = p.y !== null && prevY !== null && Math.abs(p.y - prevY) > ySpan * 0.75
-      if (p.y !== null && Number.isFinite(p.x) && Number.isFinite(p.y) && !jump) {
-        run.push(`${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`)
-        prevY = p.y
-      } else {
+      // Vertical asymptotes break the line instead of smearing across the card,
+      // but the finite point right after the jump starts the new run.
+      const finite = p.y !== null && Number.isFinite(p.x) && Number.isFinite(p.y)
+      const jump = finite && prevY !== null && Math.abs((p.y as number) - prevY) > ySpan * 0.75
+      if (!finite || jump) {
         if (run.length) {
           segments.push(run.join(" "))
           run = []
         }
-        prevY = p.y
       }
+      if (finite) run.push(`${sx(p.x).toFixed(1)},${sy(p.y as number).toFixed(1)}`)
+      prevY = p.y
     }
     if (run.length) segments.push(run.join(" "))
     for (const pts of segments)

@@ -261,6 +261,253 @@ export class LinearAlgebra {
     });
   }
 
+  static trace(m: Matrix): number {
+    this.validateMatrix(m, true);
+    let sum = 0;
+    for (let i = 0; i < m.length; i++) sum += m[i][i];
+    return sum;
+  }
+
+  static rref(m: Matrix): Matrix {
+    this.validateMatrix(m, false);
+    let maxAbs = 0;
+    for (const row of m) for (const v of row) maxAbs = Math.max(maxAbs, Math.abs(v));
+    if (maxAbs === 0) return m.map((row) => row.map(() => 0));
+    // RREF is invariant under uniform non-zero scaling: normalize first so the
+    // elimination threshold is independent of the matrix's magnitude.
+    const a = m.map((row) => row.map((v) => v / maxAbs));
+    const rows = a.length, cols = a[0].length;
+    const eps = 1e-12;
+    let lead = 0;
+    for (let r = 0; r < rows && lead < cols; r++) {
+      let col = lead;
+      // find the first column with a nonzero pivot at or below row r
+      let pivotRow = -1;
+      while (col < cols) {
+        pivotRow = -1;
+        let best = eps;
+        for (let i = r; i < rows; i++) {
+          if (Math.abs(a[i][col]) > best) { best = Math.abs(a[i][col]); pivotRow = i; }
+        }
+        if (pivotRow >= 0) break;
+        col++;
+      }
+      if (col >= cols || pivotRow < 0) break;
+      [a[r], a[pivotRow]] = [a[pivotRow], a[r]];
+      const pivot = a[r][col];
+      for (let j = 0; j < cols; j++) a[r][j] /= pivot;
+      for (let i = 0; i < rows; i++) {
+        if (i === r) continue;
+        const factor = a[i][col];
+        if (factor === 0) continue;
+        for (let j = 0; j < cols; j++) a[i][j] -= factor * a[r][j];
+      }
+      lead = col + 1;
+    }
+    return a.map((row) => row.map((v) => {
+      if (v === 0 || Math.abs(v) <= eps) return 0;
+      return v;
+    }));
+  }
+
+  static rank(m: Matrix): number {
+    const reduced = this.rref(m);
+    let rank = 0;
+    for (const row of reduced) {
+      if (row.some((v) => v !== 0)) rank++;
+    }
+    return rank;
+  }
+
+  static norm(v: Vector | Matrix, p: number | "inf" | "fro" = 2): number {
+    if (this.isVector(v) && v.every(Number.isFinite)) {
+      if (p === Infinity || p === "inf") return Math.max(...v.map(Math.abs), 0);
+      if (p === 1) return v.reduce((acc, x) => acc + Math.abs(x), 0);
+      if (p === 2) return Math.hypot(...v);
+      if (typeof p === "number" && Number.isFinite(p) && p > 0)
+        return Math.pow(v.reduce((acc, x) => acc + Math.pow(Math.abs(x), p), 0), 1 / p);
+      throw new Error("Vector norm needs p = 1, 2, inf, or a positive number");
+    }
+    if (this.isMatrix(v)) {
+      if (!v.every((row) => row.every(Number.isFinite))) throw new Error("Matrix norm needs finite values");
+      if (p === 1) {
+        // max column absolute sum
+        let best = 0;
+        for (let j = 0; j < v[0].length; j++) {
+          let colSum = 0;
+          for (let i = 0; i < v.length; i++) colSum += Math.abs(v[i][j]);
+          best = Math.max(best, colSum);
+        }
+        return best;
+      }
+      if (p === Infinity || p === "inf") {
+        // max row absolute sum
+        let best = 0;
+        for (const row of v) best = Math.max(best, row.reduce((acc, x) => acc + Math.abs(x), 0));
+        return best;
+      }
+      if (p === 2 || p === "fro") {
+        let sum = 0;
+        for (const row of v) for (const x of row) sum += x * x;
+        return Math.sqrt(sum);
+      }
+      throw new Error("Matrix norm needs p = 1, 2 (Frobenius), or inf");
+    }
+    throw new Error("norm needs a vector or matrix");
+  }
+
+  /** Exact characteristic-polynomial solve for a 2x2 block; returns real or complex eigenvalues. */
+  private static eigen2(a: number, b: number, c: number, d: number): (number | {re: number; im: number; __custom_type: "complex"})[] {
+    const tr = a + d;
+    const det = a * d - b * c;
+    const scale = Math.max(Math.abs(tr), Math.abs(det), 1);
+    const disc = tr * tr - 4 * det;
+    if (disc >= -1e-12 * scale * scale) {
+      const root = Math.sqrt(Math.max(disc, 0));
+      return [(tr + root) / 2, (tr - root) / 2].sort((x, y) => y - x);
+    }
+    const re = tr / 2;
+    const im = Math.sqrt(-disc) / 2;
+    return [
+      { re, im, __custom_type: "complex" as const },
+      { re, im: -im, __custom_type: "complex" as const },
+    ];
+  }
+
+  static eigenvalues(m: Matrix): (number | {re: number; im: number; __custom_type: "complex"})[] {
+    this.validateMatrix(m, true);
+    const n = m.length;
+    if (n > 32) throw new Error("eigenvalues support matrices up to 32 x 32");
+    if (n === 1) return [m[0][0]];
+    if (n === 2) return this.eigen2(m[0][0], m[0][1], m[1][0], m[1][1]);
+
+    // Householder reduction to upper Hessenberg form
+    const H = m.map((row) => row.slice());
+    for (let k = 0; k < n - 2; k++) {
+      let normx = 0;
+      for (let i = k + 1; i < n; i++) normx = Math.max(normx, Math.abs(H[i][k]));
+      if (normx === 0) continue;
+      const x = H.slice(k + 1).map((row) => row[k] / normx);
+      const sigma = x.reduce((acc, v) => acc + v * v, 0);
+      if (sigma === 0) continue;
+      const sign = x[0] >= 0 ? 1 : -1;
+      x[0] += sign * Math.sqrt(sigma);
+      const normV = Math.sqrt(x.reduce((acc, v) => acc + v * v, 0));
+      const v = x.map((val) => val / normV);
+      // H = (I - 2vv^T) H (I - 2vv^T)
+      for (let j = 0; j < n; j++) {
+        let dot = 0;
+        for (let i = 0; i < v.length; i++) dot += v[i] * H[k + 1 + i][j];
+        for (let i = 0; i < v.length; i++) H[k + 1 + i][j] -= 2 * v[i] * dot;
+      }
+      for (let i = 0; i < n; i++) {
+        let dot = 0;
+        for (let j = 0; j < v.length; j++) dot += H[i][k + 1 + j] * v[j];
+        for (let j = 0; j < v.length; j++) H[i][k + 1 + j] -= 2 * dot * v[j];
+      }
+    }
+
+    // Shifted QR iteration with deflation on the Hessenberg matrix
+    const out: (number | {re: number; im: number; __custom_type: "complex"})[] = [];
+    let size = n;
+    let iterations = 0;
+    let stagnate = 0;
+    const maxIterations = 60 * n;
+    const small = (i: number) =>
+      Math.abs(H[i][i - 1]) <= 1e-12 * (Math.abs(H[i - 1][i - 1]) + Math.abs(H[i][i]) + 1e-300);
+    while (size > 2 && iterations < maxIterations) {
+      // locate the active unreduced block [lo, size)
+      let lo = 0;
+      for (let i = size - 1; i >= 1; i--) {
+        if (small(i)) { H[i][i - 1] = 0; lo = i; break; }
+      }
+      if (lo === size - 1) {
+        out.push(H[size - 1][size - 1]);
+        size--;
+        stagnate = 0;
+        continue;
+      }
+      if (lo === size - 2) {
+        const i = size - 2;
+        out.push(...this.eigen2(H[i][i], H[i][i + 1], H[i + 1][i], H[i + 1][i + 1]));
+        size -= 2;
+        stagnate = 0;
+        continue;
+      }
+      iterations++;
+      stagnate++;
+      // Francis double shift from the trailing 2x2 block
+      const a = H[size - 2][size - 2], b = H[size - 2][size - 1];
+      const c = H[size - 1][size - 2], d = H[size - 1][size - 1];
+      let tr = a + d, det = a * d - b * c;
+      if (stagnate >= 10) {
+        // exceptional shift: break symmetry on orthogonal/cyclic structures
+        const s2 = (Math.abs(H[size - 1][size - 2]) + Math.abs(H[size - 2][size - 3 < 0 ? 0 : size - 3])) || 1;
+        tr = 1.5 * s2;
+        det = s2 * s2;
+        stagnate = 0;
+      }
+      // first column of (H - \u03bb1 I)(H - \u03bb2 I) at lo
+      let x = H[lo][lo] * H[lo][lo] + H[lo][lo + 1] * H[lo + 1][lo] - tr * H[lo][lo] + det;
+      let y = H[lo + 1][lo] * (H[lo][lo] + H[lo + 1][lo + 1] - tr);
+      let z = H[lo + 1][lo] * H[lo + 2][lo + 1];
+      for (let k = lo; k <= size - 2; k++) {
+        // Householder reflector for [x, y] or [x, y, z]
+        const last = k === size - 2;
+        const width = last ? 2 : 3;
+        const xs = last ? [x, y] : [x, y, z];
+        const sigma = xs.reduce((acc, v) => acc + v * v, 0);
+        if (sigma === 0) {
+          if (k < size - 2) { x = H[k + 1][k]; y = H[k + 2][k]; z = k + 3 <= size - 1 ? H[k + 3][k] : 0 }
+          continue;
+        }
+        const sign = xs[0] >= 0 ? 1 : -1;
+        const v = xs.slice();
+        v[0] += sign * Math.sqrt(sigma);
+        const vnorm = Math.sqrt(v.reduce((acc, val) => acc + val * val, 0));
+        for (let i = 0; i < width; i++) v[i] /= vnorm;
+        // apply from the left: rows k..k+width-1, columns max(lo, k-1)..size-1
+        const colStart = Math.max(lo, k - 1);
+        for (let j = colStart; j < size; j++) {
+          let dot = 0;
+          for (let i = 0; i < width; i++) dot += v[i] * H[k + i][j];
+          for (let i = 0; i < width; i++) H[k + i][j] -= 2 * v[i] * dot;
+        }
+        // apply from the right: columns k..k+width-1, rows 0..min(k+width, size-1)
+        const rowEnd = Math.min(size - 1, k + width);
+        for (let i = 0; i <= rowEnd; i++) {
+          let dot = 0;
+          for (let j = 0; j < width; j++) dot += H[i][k + j] * v[j];
+          for (let j = 0; j < width; j++) H[i][k + j] -= 2 * dot * v[j];
+        }
+        if (k < size - 2) {
+          x = H[k + 1][k];
+          y = H[k + 2][k];
+          z = k + 3 <= size - 1 ? H[k + 3][k] : 0;
+        }
+      }
+      // clean drift below the first subdiagonal
+      for (let i = 0; i < size; i++)
+        for (let j = 0; j < i - 1; j++)
+          if (Math.abs(H[i][j]) < 1e-14) H[i][j] = 0;
+    }
+    if (size > 2) throw new Error("eigenvalues didn't converge");
+    if (size === 1) out.push(H[0][0]);
+    else if (size === 2) out.push(...this.eigen2(H[0][0], H[0][1], H[1][0], H[1][1]));
+
+    // clean tiny imaginary parts and negative zero
+    const cleaned = out.map((v) => {
+      if (typeof v === "number") return v === 0 ? 0 : v;
+      if (Math.abs(v.im) < 1e-10 * Math.max(Math.abs(v.re), 1)) return v.re === 0 ? 0 : v.re;
+      return v;
+    });
+    return cleaned.sort((a2, b2) => {
+      const ra = typeof a2 === "number" ? a2 : a2.re;
+      const rb = typeof b2 === "number" ? b2 : b2.re;
+      return rb - ra;
+    });
+  }
+
   static inv(m: Matrix): Matrix {
     this.validateMatrix(m, true);
     const direct = this.inverseElimination(m);

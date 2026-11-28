@@ -527,11 +527,11 @@ export function MathPadApp() {
       <aside className="no-print hidden w-56 shrink-0 border-r border-border/70 bg-card md:block lg:w-60">{sidebar}</aside>
 
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print flex h-14 shrink-0 items-center gap-1 border-b border-border/70 bg-background/90 px-2 backdrop-blur-sm sm:px-4">
-          <IconButton label="Notebooks" className="text-muted-foreground hover:text-foreground md:hidden" onClick={() => setNavOpen(true)}>
+        <header className="no-print flex h-14 shrink-0 items-center gap-0 border-b border-border/70 bg-background/90 px-1 backdrop-blur-sm sm:gap-1 sm:px-4">
+          <IconButton label="Notebooks" className="size-11 text-muted-foreground hover:text-foreground md:hidden" onClick={() => setNavOpen(true)}>
             <Menu className="size-5" />
           </IconButton>
-          <div className="flex min-w-0 flex-1 items-center gap-2 px-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2 px-1 sm:px-1.5">
             {renaming && active ? (
               <form
                 className="min-w-0 flex-1"
@@ -551,7 +551,7 @@ export function MathPadApp() {
                   onKeyDown={(e) => {
                     if (e.key === "Escape") { e.preventDefault(); setRenaming(false); editorRef.current?.focus() }
                   }}
-                  className="-ml-1.5 h-8 w-full max-w-md rounded-md bg-paper px-1.5 text-sm font-semibold tracking-[-0.01em] text-foreground shadow-(--elevation-subtle) outline-none placeholder:font-normal placeholder:text-muted-foreground sm:text-[15px]"
+                  className="-ml-1.5 h-8 w-full max-w-md rounded-md bg-paper px-1.5 text-base font-semibold tracking-[-0.01em] text-foreground shadow-(--elevation-subtle) outline-none placeholder:font-normal placeholder:text-muted-foreground sm:text-[15px]"
                 />
               </form>
             ) : (
@@ -562,7 +562,7 @@ export function MathPadApp() {
                     onClick={() => active && setRenaming(true)}
                     title="Rename notebook"
                     className={cn(
-                      "-ml-1.5 min-w-0 max-w-full truncate rounded-md px-1.5 py-1 text-left font-semibold tracking-[-0.01em] transition-colors hover:bg-accent/70",
+                      "-ml-1.5 inline-flex min-h-11 min-w-11 max-w-full items-center truncate rounded-md px-1.5 py-1 text-left font-semibold tracking-[-0.01em] transition-colors hover:bg-accent/70 sm:min-h-0 sm:min-w-0",
                       active?.title === "Untitled" ? "text-muted-foreground" : "text-foreground",
                     )}
                   >
@@ -570,7 +570,7 @@ export function MathPadApp() {
                   </button>
                 </h1>
                 {active && !renaming && (
-                  <p className={cn("truncate text-[11px] leading-tight", library.saveError ? "text-destructive" : "text-muted-foreground")}>
+                  <p className={cn("truncate text-[11px] leading-tight", !library.saveError && "hidden sm:block", library.saveError ? "text-destructive" : "text-muted-foreground")}>
                     {library.saveError ? "Changes not saved" : library.saving ? "Saving…" : "Saved in this browser"}
                   </p>
                 )}
@@ -631,7 +631,7 @@ export function MathPadApp() {
             </DropdownMenu>
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<IconButton label="More notebook actions" className="text-muted-foreground hover:text-foreground lg:hidden" />}
+                render={<IconButton label="More notebook actions" className="size-11 text-muted-foreground hover:text-foreground lg:hidden" />}
               >
                 <MoreHorizontal className="size-4" />
               </DropdownMenuTrigger>
@@ -669,12 +669,22 @@ export function MathPadApp() {
             </div>
             <IconButton
               label={panelOpen ? "Close side panel" : "Values, graph & examples"}
-              className={cn("hidden min-[360px]:inline-flex lg:hidden", !panelOpen && "text-muted-foreground hover:text-foreground")}
+              className={cn("size-11 hidden min-[360px]:inline-flex lg:hidden", !panelOpen && "text-muted-foreground hover:text-foreground")}
               aria-expanded={panelOpen}
               variant={panelOpen ? "secondary" : "ghost"}
               onClick={() => (panelOpen ? closePanel() : openPanel(panelTab))}
             >
               <PanelRight className="size-4" />
+            </IconButton>
+            <IconButton
+              label="Examples"
+              variant={panelOpen && panelTab === "cheatsheet" ? "secondary" : "ghost"}
+              aria-expanded={panelOpen && panelTab === "cheatsheet"}
+              className={cn("size-11 lg:hidden", !(panelOpen && panelTab === "cheatsheet") && "text-muted-foreground hover:text-foreground")}
+              onMouseDown={keepEditorFocus}
+              onClick={() => togglePanel("cheatsheet")}
+            >
+              <BookOpen className="size-4" />
             </IconButton>
           </div>
         </header>

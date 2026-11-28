@@ -118,6 +118,11 @@ export const CHEATSHEET: CheatSection[] = [
     examples: [
       { code: "det([[1, 2], [3, 4]]) =>", note: "Determinant", keywords: ["matrix", "linear algebra"] },
       { code: "inv([[4, 1], [2, 3]]) =>", note: "Inverse matrix" },
+      { code: "rref([[1, 2, 5], [3, 4, 11]]) =>", note: "Reduced row echelon form — row reduction", keywords: ["rref", "gauss", "elimination"] },
+      { code: "rank([[1, 2], [2, 4]]) =>", note: "Rank — number of independent rows", keywords: ["rank"] },
+      { code: "trace([[1, 2], [3, 4]]) =>", note: "Trace — sum of the diagonal", keywords: ["trace"] },
+      { code: "norm([3, 4]) =>", note: "Vector length; also matrix norms with norm(A, 1) or norm(A, \"inf\")", keywords: ["norm", "length", "magnitude"] },
+      { code: "eigenvalues([[2, 1], [1, 2]]) =>", note: "Eigenvalues of a square matrix", keywords: ["eigen", "eigenvalues", "spectrum"] },
     ],
   },
   {

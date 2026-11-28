@@ -165,3 +165,98 @@ describe("mathml and latex rendering", () => {
     expect(toLatex("taylor(sin(x), x, 0, 5)")).toContain(", x, 0, 5")
   })
 })
+
+describe("connected symbolic notebooks", () => {
+  const fns = { f: { name: "f", params: ["x"], body: "x^3 + sin(2x)" } }
+  const fxy = { g: { name: "g", params: ["x", "y"], body: "x^2 * y + sin(y)" } }
+  const evf = (src: string, vars = {}, customFunctions: any = fns): any => evaluateExpression(src, vars, false, customFunctions)
+
+  it("expands chained symbolic variables in further symbolic operations", () => {
+    // df = deriv(x^3 + 2x, x) stores "3x^2 + 2"; differentiating it must not be 0
+    expect(ev("deriv(df, x)", { df: "3x^2 + 2" }).value).toBe("6x")
+  })
+  it("expands user-defined functions inside deriv", () => {
+    expect(evf("deriv(f(x), x)").value).toBe("3x^2 + 2cos(2x)")
+  })
+  it("expands user-defined functions inside integrate", () => {
+    const r = evf("integrate(f(x), x)").value
+    expect(r).toContain("x^4 / 4")
+    expect(r).toContain("cos(2x)")
+    expect(r).toContain("+ C")
+  })
+  it("expands user-defined functions inside limit", () => {
+    expect(evf("limit(f(x)/x, x, 0)").value).toBeCloseTo(2, 9)
+  })
+  it("expands user-defined functions inside taylor", () => {
+    expect(evf("taylor(f(x), x, 0, 3)").value).toBe("2x - x^3 / 3")
+  })
+  it("expands user-defined functions inside simplify and expand", () => {
+    expect(evf("simplify(f(x) - sin(2x))").value).toBe("x^3")
+    expect(evf("expand(f(x + 1))").value).toBe("x^3 + 3x^2 + 3x + 1 + sin(2x + 2)")
+  })
+  it("expands multi-parameter functions inside grad", () => {
+    const r = evaluateExpression("grad(g(x, y), x, y)", {}, false, fxy)
+    expect(r.value).toEqual(["2x * y", "x^2 + cos(y)"])
+  })
+  it("never substitutes numeric bindings into symbolic operations", () => {
+    expect(ev("simplify(x^2 + 2x^2)", { x: 5 }).value).toBe("3x^2")
+  })
+  it("plots symbolic strings stored in variables", () => {
+    const r = ev("plot(p, -pi, pi)", { p: "x - x^3 / 6 + x^5 / 120" })
+    expect(r.type).toBe("plot")
+  })
+  it("plots inline taylor results", () => {
+    const r = ev("plot(taylor(sin(x), x, 0, 5), -pi, pi)")
+    expect(r.type).toBe("plot")
+  })
+  it("still rejects numeric variables in plot position", () => {
+    expect(ev("plot(p, -pi, pi)", { p: 5 }).type).toBe("error")
+  })
+})
+
+describe("second-audit symbolic fixes", () => {
+  it("simplify never produces NaN or Infinity coefficients from division by zero", () => {
+    expect(ev("simplify(0/0)").value).toBe("0 / 0")
+    expect(ev("simplify(x/0)").value).toBe("x / 0")
+    expect(ev("simplify(2x/0)").value).not.toContain("Infinity")
+  })
+  it("deriv annotates exponential, logarithmic, and power rules distinctly", () => {
+    expect(ev("deriv(2^x, x)").steps.some((s: any) => s.description === "Exponential rule")).toBe(true)
+    expect(ev("deriv(x^x, x)").steps.some((s: any) => s.description === "Logarithmic differentiation")).toBe(true)
+    expect(ev("deriv(x^3, x)").steps.some((s: any) => s.description === "Power rule")).toBe(true)
+    expect(ev("deriv(x^3, x)").steps.some((s: any) => s.description === "Exponential rule")).toBe(false)
+  })
+  it("integrate linearity steps preserve minus signs", () => {
+    const r = ev("integrate(x^2 - 3x + 1, x)")
+    const lin = r.steps.find((s: any) => (s.description ?? "").includes("Linearity"))
+    expect(lin).toBeTruthy()
+    expect(lin.latex ?? lin.expr).toContain(" - ")
+    expect(lin.latex ?? lin.expr).not.toContain("+ ∫ 3x")
+  })
+  it("degenerate equations never divide by zero", () => {
+    const r = ev("solve(a*x - a*x = 5, x)")
+    expect(String(r.value ?? r.error)).not.toContain("Infinity")
+  })
+  it("limit detects logarithmic divergence without mapping NaN to -∞", () => {
+    expect(ev('limit(ln(x), x, 0, "+")').value).toBe("-∞")
+    expect(ev("limit(ln(x), x, infinity)").value).toBe("∞")
+    // undefined on the left — must throw, never report "-∞"
+    expect(ev('limit(ln(x), x, 0, "-")').type).toBe("error")
+    expect(ev('limit(sqrt(x), x, 0, "-")').type).toBe("error")
+    expect(String(ev('limit(ln(x), x, 0, "-")').error ?? "")).not.toContain("-∞")
+  })
+  it("limit converges slowly-decaying and oscillating cases correctly", () => {
+    expect(ev("limit(sqrt(x^2 + x) - x, x, infinity)").value).toBeCloseTo(0.5, 6)
+    expect(ev("limit(sin(x), x, infinity)").type).toBe("error")
+  })
+  it("unquoted numeric solve produces a step-by-step work card", () => {
+    const result = evaluateExpression("solve(2x + 3 = 11)", {})
+    const work = explainLine("solve(2x + 3 = 11) =>", {}, {}, result as any)!
+    expect(work).toBeTruthy()
+    expect(work.equations).toBe(true)
+    expect(work.steps.length).toBeGreaterThanOrEqual(3)
+    expect(work.steps[0]).toContain("2x + 3 = 11")
+    const withTarget = evaluateExpression("solve(2x + 3 = 11, x)", {})
+    expect(explainLine("solve(2x + 3 = 11, x) =>", {}, {}, withTarget as any)).toBeTruthy()
+  })
+})

@@ -51,6 +51,15 @@ function factorize(n: AstNode): Term {
   let coef = 1;
   const addFactor = (base: AstNode, exp: number) => {
     if (isNum(base)) {
+      // 0 to a negative power is a pole, not Infinity times the coefficient:
+      // keep it as a factor so x / 0 and 0 / 0 never become "Infinityx" / "NaN".
+      if (base.value === 0 && exp < 0) {
+        const k = key(base);
+        const existing = factors.get(k);
+        if (existing) existing.exp += exp;
+        else factors.set(k, { base, exp });
+        return;
+      }
       coef *= base.value ** exp;
       return;
     }
@@ -204,10 +213,13 @@ function simplifyOnce(node: AstNode): AstNode {
         return bin("*", l, r);
       }
       if (op === "/") {
-        if (isNum(l, 0) && isNum(r) && r.value > 0) return num(0);
-        if (isNum(r, 1)) return l;
+        if (isNum(r)) {
+          if (r.value === 0) return bin("/", l, r);
+          if (isNum(l, 0) && r.value > 0) return num(0);
+          if (r.value === 1) return l;
+        }
         const t = factorize(bin("/", l, r));
-        if (t.factors.size === 0) return num(t.coef);
+        if (t.factors.size === 0 && Number.isFinite(t.coef)) return num(t.coef);
         const rebuilt = buildTerm(t);
         if (rebuilt && !sameAst(rebuilt, bin("/", l, r))) return simplifyOnce(rebuilt);
         return bin("/", l, r);
@@ -956,7 +968,11 @@ function ruleName(node: AstNode, v: string): string {
       return "Product rule";
     }
     if (node.op === "/") return "Quotient rule";
-    if (node.op === "^") return "Power rule";
+    if (node.op === "^") {
+      if (!dependsOn(node.left, v) && dependsOn(node.right, v)) return "Exponential rule";
+      if (dependsOn(node.left, v) && dependsOn(node.right, v)) return "Logarithmic differentiation";
+      return "Power rule";
+    }
   }
   if (node.type === "call") {
     const inner = node.args[0];
@@ -1009,7 +1025,10 @@ export function integrateWithSteps(node: AstNode, variable: string): { result: A
   const steps: SymbolicStep[] = [{ expr: `∫ ${fmt(node)} d${x}`, note: "Integrate" }];
   const terms = sumTerms(node);
   if (terms.length > 1)
-    steps.push({ expr: terms.map((t) => `∫ ${fmt(t.node)} d${x}`).join(" + ").replace(/\+ -/g, "- "), note: "Linearity: integrate term by term" });
+    steps.push({
+      expr: terms.map((t, idx) => `${idx === 0 ? (t.sign < 0 ? "-" : "") : (t.sign < 0 ? " - " : " + ")}∫ ${fmt(t.node)} d${x}`).join(""),
+      note: "Linearity: integrate term by term",
+    });
   else {
     const note = integralRuleName(node, x);
     if (note) steps.push({ expr: fmt(result), note });
@@ -1156,7 +1175,7 @@ export function symbolicSolve(lhs: AstNode, rhs: AstNode, variable: string): { s
 
   // Case A: single-occurrence peeling
   const count = countOccurrences(L, variable);
-  if (count === 1) {
+  if (!dependsOn(R, variable) && count === 1) {
     type Branch = { L: AstNode; R: AstNode; steps: SymbolicStep[] };
     let branches: Branch[] = [{ L, R, steps: [...steps] }];
     const done: Branch[] = [];
@@ -1192,6 +1211,7 @@ export function symbolicSolve(lhs: AstNode, rhs: AstNode, variable: string): { s
     if (highestDeg > maxDeg) continue;
     if (maxDeg === 1 && coeffs.get(1) && !coeffs.get(2)) {
       const A = simplifyAst(coeffs.get(1)!), B = simplifyAst(coeffs.get(0) ?? num(0));
+      if (isNum(A, 0)) continue;
       const stepsOut: SymbolicStep[] = [...steps,
         { expr: `${fmt(simplifyAst(bin("+", bin("*", A, ident(variable)), B)))} = 0`, note: `Collect terms in ${variable}` }];
       const sol = simplifyAst(bin("/", un("-", B), A));
@@ -1201,6 +1221,7 @@ export function symbolicSolve(lhs: AstNode, rhs: AstNode, variable: string): { s
     }
     if (maxDeg === 2 && coeffs.get(2)) {
       const A = simplifyAst(coeffs.get(2)!), B = simplifyAst(coeffs.get(1) ?? num(0)), C = simplifyAst(coeffs.get(0) ?? num(0));
+      if (isNum(A, 0)) continue;
       const disc = bin("-", bin("^", B, num(2)), bin("*", bin("*", num(4), A), C));
       const mk = (sign: 1 | -1) => simplifyAst(bin("/",
         bin(sign === 1 ? "+" : "-", un("-", B), call("sqrt", [disc])),
@@ -1335,12 +1356,12 @@ export function limitSymbolic(
       return { value: v, steps };
     }
     // numerical convergence probe
-    const probes = [1e3, 1e4, 1e5, 1e6].map((m) => m * sign);
+    const probes = [1e3, 1e5, 1e7, 1e9].map((m) => m * sign);
     const vals = probes.map((p) => safeEval(evalNumeric, node, p));
     const finite = vals.filter((v) => Number.isFinite(v)) as number[];
     if (finite.length >= 2) {
       const last = finite[finite.length - 1];
-      if (finite.slice(-2).every((v) => Math.abs(v - last) < 1e-6)) {
+      if (finite.slice(-2).every((v) => Math.abs(v - last) < 1e-5)) {
         const snapped = snapRational(last);
         const value = snapped && Math.abs(last - snapped.p / snapped.q) < 1e-9 ? snapped.p / snapped.q : Number(last.toPrecision(10));
         steps.push({ expr: formatNumber(value), note: "Numerical convergence" });
@@ -1350,6 +1371,17 @@ export function limitSymbolic(
         const tail = finite.slice(-3);
         if (Math.abs(tail[2]) > Math.abs(tail[1]) && Math.abs(tail[1]) > Math.abs(tail[0]) && Math.abs(tail[2]) > 1e4) {
           const v = tail[2] > 0 ? "∞" : "-∞";
+          steps.push({ expr: v, note: "Diverges" });
+          return { value: v, steps };
+        }
+      }
+      // slow divergence: steady same-sign monotonic growth (ln x etc.)
+      if (finite.length >= 4) {
+        const tail4 = finite.slice(-4);
+        const sameSign = tail4.every((v) => v > 0) || tail4.every((v) => v < 0);
+        const growing = tail4.every((v, i) => i === 0 || Math.abs(v) > Math.abs(tail4[i - 1]) + 1);
+        if (sameSign && growing && Math.abs(last) > 10) {
+          const v = last > 0 ? "∞" : "-∞";
           steps.push({ expr: v, note: "Diverges" });
           return { value: v, steps };
         }
@@ -1437,16 +1469,16 @@ export function limitSymbolic(
   }
 
   // numerical fallback
-  const hs = [1e-3, 1e-4, 1e-5, 1e-6, 1e-7];
+  const hs = [1e-3, 1e-5, 1e-7, 1e-9, 1e-11];
   const converge = (side: -1 | 1): number | string | null => {
     const vals = hs.map((h) => safeEval(evalNumeric, node, point + side * h));
     const finite = vals.filter((v) => Number.isFinite(v)) as number[];
     if (finite.length < 2) {
-      // diverging?
-      const mags = vals.map((v) => Math.abs(v));
-      if (vals.every((v) => !Number.isFinite(v) || mags.indexOf(Math.abs(v)) >= 0) && finite.length === 0) {
+      if (finite.length === 0) {
         const last = vals[vals.length - 1];
-        if (!Number.isFinite(last)) return last > 0 || Object.is(last, Infinity) ? "∞" : "-∞";
+        // only genuine infinities diverge — NaN means the function is undefined there
+        if (last === Infinity) return "∞";
+        if (last === -Infinity) return "-∞";
       }
       return null;
     }
@@ -1462,6 +1494,14 @@ export function limitSymbolic(
         const s = finite[finite.length - 1] >= 0 ? "∞" : "-∞";
         return s;
       }
+    }
+    // slow logarithmic-style divergence: steady same-sign monotonic growth
+    if (finite.length >= 4) {
+      const tail4 = finite.slice(-4);
+      const sameSign = tail4.every((v) => v > 0) || tail4.every((v) => v < 0);
+      const growing = tail4.every((v, i) => i === 0 || Math.abs(v) > Math.abs(tail4[i - 1]) + 1);
+      const last = tail4[tail4.length - 1];
+      if (sameSign && growing && Math.abs(last) > 10) return last > 0 ? "∞" : "-∞";
     }
     return null;
   };

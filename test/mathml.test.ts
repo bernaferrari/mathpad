@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { typesetLine } from "../lib/notebook/mathml"
+import { typesetLine, typesetInlineMath } from "../lib/notebook/mathml"
 
 const ctx = { decimal: "." as const, variables: new Set<string>(["price", "qty", "g", "vy", "a", "b", "m"]) }
 const ml = (line: string, c = ctx) => typesetLine(line, c)?.mathml ?? null
@@ -62,5 +62,29 @@ describe("typesetting lines", () => {
 
   it("escapes text so notebook content can't become markup", () => {
     expect(ml('solve("<b>x</b> = 1")')).not.toContain("<b>")
+  })
+})
+
+describe("second-audit mathml fixes", () => {
+  it("typesets unquoted equations inside solve and implicit", () => {
+    expect(ml("solve(2x + 3 = 11) =>")).not.toBeNull()
+    expect(ml("solve(v = u + a * t, t) =>")).not.toBeNull()
+    expect(ml("implicit(x^2 + y^2 = 25, -6, 6) =>") ?? ml("implicit(x^2 + y^2 = 25) =>")).not.toBeNull()
+  })
+  it("does not split inline math on <=, >=, or !=", () => {
+    const le = typesetInlineMath("x <= 5", ctx)
+    expect(le).toContain("≤")
+    expect(le).not.toContain("=<")
+    expect(typesetInlineMath("x >= 0", ctx)).toContain("≥")
+    expect(typesetInlineMath("a != b", ctx)).toContain("≠")
+    // plain equations still split into left = right
+    expect(typesetInlineMath("x = 5", ctx)).toContain("=")
+  })
+  it("renders norm with double vertical bars", () => {
+    const one = ml("norm([3, 4]) =>")
+    expect(one).toContain("‖")
+    const two = ml("norm([3, 4], 1) =>")
+    expect(two).toContain("<msub>")
+    expect(two).toContain("‖")
   })
 })

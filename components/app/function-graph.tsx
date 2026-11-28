@@ -168,13 +168,17 @@ export function FunctionGraph({
 
   const series = result?.series ?? EMPTY_SERIES
   const sampleRange = result?.request ?? request
-  const status = result?.request !== request ? "loading" : result.error ? "error" : "ready"
+  const status = !hasFunctions ? "ready" : result?.request !== request ? "loading" : result.error ? "error" : "ready"
   const current = status === "ready"
 
   const [autoYMin, autoYMax] = useMemo(() => {
     const ys = series.flatMap((s) => s.points.filter((p): p is number => p !== null))
     for (const plot of plots) {
       for (const p of plot.data) if (typeof p.y === "number" && Number.isFinite(p.y)) ys.push(p.y)
+      if (plot.segments) for (const [, y1, , y2] of plot.segments) {
+        if (Number.isFinite(y1)) ys.push(y1)
+        if (Number.isFinite(y2)) ys.push(y2)
+      }
     }
     ys.sort((a, b) => a - b)
     if (ys.length === 0) return [-halfSpan * 0.75, halfSpan * 0.75]
@@ -238,7 +242,7 @@ export function FunctionGraph({
   let graphMessage = ""
   if (status === "loading") graphMessage = "Updating graph…"
   else if (status === "error") graphMessage = "Couldn't calculate the graph. Try simplifying the notebook or changing the view."
-  else if (series.every((s) => s.points.every((y) => y === null))) graphMessage = "No values could be plotted in this range."
+  else if (hasFunctions && !hasPlots && series.every((s) => s.points.every((y) => y === null))) graphMessage = "No values could be plotted in this range."
   else if (series.some((s) => s.points.length < SAMPLES + 1))
     graphMessage = "Only part of this range could be calculated. Try simplifying the notebook or changing the view."
 
@@ -330,17 +334,16 @@ export function FunctionGraph({
             let run: string[] = []
             let prevY: number | null = null
             for (const p of plot.data) {
-              const jump = p.y !== null && prevY !== null && Math.abs(p.y - prevY) > (yMax - yMin) * 0.75
-              if (p.y !== null && Number.isFinite(p.y) && Number.isFinite(p.x) && !jump) {
-                run.push(`${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`)
-                prevY = p.y
-              } else {
+              const finite = p.y !== null && Number.isFinite(p.y) && Number.isFinite(p.x)
+              const jump = finite && prevY !== null && Math.abs((p.y as number) - prevY) > (yMax - yMin) * 0.75
+              if (!finite || jump) {
                 if (run.length) {
                   segments.push(run.join(" "))
                   run = []
                 }
-                prevY = p.y
               }
+              if (finite) run.push(`${sx(p.x).toFixed(1)},${sy(p.y as number).toFixed(1)}`)
+              prevY = p.y
             }
             if (run.length) segments.push(run.join(" "))
             return segments.length ? (
