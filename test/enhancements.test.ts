@@ -41,7 +41,7 @@ describe("LaTeX and Markdown notebook export", () => {
     expect(tex).toContain("\\subsection*{Initial state}")
     expect(tex).toContain("Launch speed at 100\\% power \\& 38 deg.")
     expect(tex).toContain("\\begin{align*}")
-    expect(tex).toContain("\\mathrm{peak} &= \\mathrm{v0}^{2} / 2 = 288")
+    expect(tex).toContain("\\mathrm{peak} &= \\frac{v_{0}^{2}}{2} = 288")
     expect(tex).toContain("\\end{document}")
   })
 

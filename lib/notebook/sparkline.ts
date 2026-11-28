@@ -7,18 +7,16 @@ import {captureDependencies} from "../math/dependencies"
 import { assertFiniteValue } from "../math/values"
 import { evaluateExpression, type CustomFunctionDefinition } from "@/lib/calculator"
 
-export const SPARK_W = 64
-export const SPARK_H = 20
+import { SPARK_W as _W, SPARK_H as _H, type Sparkline as _Sparkline } from "./sparkline-types"
+
+export const SPARK_W = _W
+export const SPARK_H = _H
+export type { Sparkline } from "./sparkline-types"
 const SAMPLES = 48
 const X_MIN = -5
 const X_MAX = 5
 
-export interface Sparkline {
-  /** SVG path in a SPARK_W × SPARK_H box. */
-  path: string
-  /** y of the x-axis, when y = 0 is in view. */
-  axisY: number | null
-}
+type Sparkline = _Sparkline
 
 /**
  * What a function's graph depends on: the values and functions its body

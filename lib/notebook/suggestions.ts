@@ -22,6 +22,8 @@ export interface Suggestion {
   aliases?: string[]
   /** A runnable example, shown with its live answer. */
   example?: string
+  /** The example's answer, precomputed so the popup never needs the evaluator. */
+  exampleResult?: string
   /** Functions insert `name()` with the caret inside. */
   call?: boolean
 }
@@ -114,6 +116,18 @@ export const CATALOG: Suggestion[] = [
   fn("deriv", "Slope of a function at a point: deriv(f, x)", "deriv(sin, 0)", ["derivative", "slope", "rate"], "d/dx", "Calculus"),
   fn("integrate", "Area under a function: integrate(f, a, b)", "integrate(sin, 0, pi)", ["integral", "area under"], "∫", "Calculus"),
   fn("det", "Determinant of a square matrix", "det([[1, 2], [3, 4]])", ["determinant", "matrix"], "|A|", "Matrix"),
+  fn("diff", "Symbolic derivative: diff(x^3, x)", "diff(x^3, x)", ["derivative", "differentiate", "slope"], "d/dx", "Calculus"),
+  fn("expand", "Expand brackets: expand((x + 1)^3)", "expand((x + 1)^3)", ["multiply out", "brackets", "distribution"], "a(b+c)", "Algebra"),
+  fn("factor", "Factor a polynomial: factor(x^2 - 5x + 6)", "factor(x^2 - 5x + 6)", ["factorise", "factorize", "roots"], "ab", "Algebra"),
+  fn("simplify", "Combine like terms: simplify(2x + 3x)", "simplify(2x + 3x)", ["collect", "terms", "reduce"], "2x+3x", "Algebra"),
+  fn("prod", "Product of a list or indexed: prod(k, k, 1, 5)", "prod(k, k, 1, 5)", ["product", "multiply all"], "∏", "Algebra"),
+  fn("piecewise", "Cases: piecewise(1, 3 > 2, 0)", "piecewise(1, 3 > 2, 0)", ["cases", "condition", "piece"], "{", "Algebra"),
+  fn("linsolve", "Solve a linear system: linsolve(A, b)", "linsolve([[2, 1], [1, -1]], [5, 1])", ["linear system", "equations", "matrix"], "Ax=b", "Matrix"),
+  // Graphing
+  fn("scatter", "Scatter plot of points: scatter(xs, ys)", "scatter([1, 2, 3], [2, 4, 6])", ["points", "scatterplot", "dots"], "∴", "Graphing"),
+  fn("parametric", "Parametric curve: parametric(xExpr, yExpr)", "parametric(cos(t), sin(t))", ["curve", "parameter", "lissajous"], "(x,y)", "Graphing"),
+  fn("polar", "Polar plot: polar(rExpr)", "polar(1 + cos(theta))", ["cardioid", "radius", "angle"], "r(θ)", "Graphing"),
+  fn("implicit", "Implicit curve: implicit(\"x^2 + y^2 = 25\")", "implicit(\"x^2 + y^2 = 25\")", ["contour", "level curve", "circle"], "F=0", "Graphing"),
   {
     kind: "function",
     label: "today",
@@ -167,6 +181,24 @@ export const CATALOG: Suggestion[] = [
   unit("C", "Degrees Celsius · temperature", "100 C in F", ["celsius", "temperature"], "°C", "Temp"),
   unit("F", "Degrees Fahrenheit · temperature", "98.6 F in C", ["fahrenheit", "temperature"], "°F", "Temp"),
   unit("K", "Kelvin · temperature", "300 K in C", ["kelvin", "temperature"], "K", "Temp"),
+  // Force, energy, power, pressure, frequency
+  unit("N", "Newtons · force", "5 kg * 9.8 m/s^2", ["newton", "newtons", "force"], "N", "Force"),
+  unit("J", "Joules · energy", "10 N * 5 m", ["joule", "joules", "energy"], "J", "Energy"),
+  unit("W", "Watts · power", "100 J / 5 s", ["watt", "watts", "power"], "W", "Power"),
+  unit("Pa", "Pascals · pressure", "200 N / 4 m^2", ["pascal", "pascals", "pressure"], "Pa", "Pressure"),
+  unit("Hz", "Hertz · frequency", "1 / 0.5 s", ["hertz", "frequency"], "Hz", "Frequency"),
+  unit("kWh", "Kilowatt-hours · energy", "1 kWh in MJ", ["kilowatt", "electricity", "energy"], "kWh", "Energy"),
+  unit("atm", "Atmospheres · pressure", "1 atm in kPa", ["atmosphere", "pressure"], "atm", "Pressure"),
+  // Electrical & chemistry
+  unit("V", "Volts · voltage", "12 V", ["volt", "volts", "voltage"], "V", "Electrical"),
+  unit("A", "Amps · current", "2 A", ["amp", "amps", "ampere", "current"], "A", "Electrical"),
+  unit("ohm", "Ohms · resistance", "12 V / 2 A", ["ohms", "resistance", "Ω"], "Ω", "Electrical"),
+  unit("mol", "Moles · amount of substance", "2 mol", ["mole", "moles", "chemistry"], "mol", "Chemistry"),
+  // Compound & digital units
+  unit("m^2", "Square metres · area", "100 cm^2 in m^2", ["square meter", "area", "sqm"], "m²", "Area"),
+  unit("m/s^2", "Metres per second² · acceleration", "9.8 m/s^2", ["acceleration", "gravity"], "m/s²", "Acceleration"),
+  unit("MB", "Megabytes · digital data", "100 MB in GB", ["megabyte", "megabytes", "data", "storage"], "MB", "Data"),
+  unit("GB", "Gigabytes · digital data", "2 GB in MB", ["gigabyte", "gigabytes", "data", "storage"], "GB", "Data"),
   // Money (approximate rates)
   unit("usd", "US dollars · money", "100 usd in eur", ["dollar", "dollars", "money"], "$", "Currency"),
   unit("eur", "Euros · money", "50 eur in usd", ["euro", "euros", "money"], "€", "Currency"),
@@ -174,6 +206,132 @@ export const CATALOG: Suggestion[] = [
   unit("jpy", "Japanese yen · money", "1000 jpy in usd", ["yen", "money"], "¥", "Currency"),
   unit("brl", "Brazilian reais · money", "100 brl in usd", ["real", "reais", "money"], "R$", "Currency"),
 ]
+
+
+// Answers to the catalog examples, precomputed with the engine (verified by
+// test/suggestions.test.ts) so the autocomplete popup stays evaluator-free.
+const EXAMPLE_RESULTS: Record<string, string> = {
+  "sqrt": "9",
+  "cbrt": "3",
+  "nthroot": "2",
+  "pow": "1,024",
+  "abs": "7",
+  "round": "3.14",
+  "floor": "2",
+  "ceil": "3",
+  "exp": "2.7183",
+  "ln": "2",
+  "log": "3",
+  "sin": "0.5",
+  "cos": "0.5",
+  "tan": "0.9999999999999999",
+  "asin": "1.5708",
+  "acos": "1.5708",
+  "atan": "0.7854",
+  "sum": "12",
+  "mean": "9",
+  "median": "3",
+  "mode": "2",
+  "stdev": "2",
+  "variance": "4",
+  "min": "2",
+  "max": "7",
+  "len": "3",
+  "sort": "[1, 2, 3]",
+  "solve": "4",
+  "deriv": "0.9999999999999998",
+  "integrate": "2.0000000000002",
+  "det": "\u22122",
+  "pi": "6.2832",
+  "tau": "3.1416",
+  "phi": "1.618",
+  "e": "7.3891",
+  "c": "299,792,458",
+  "G": "6.6743 \u00d7 10\u207b\u00b9\u00b9",
+  "h": "6.62607 \u00d7 10\u207b\u00b3\u2074",
+  "kB": "1.380649 \u00d7 10\u207b\u00b2\u00b3",
+  "NA": "6.022141 \u00d7 10\u00b2\u00b3",
+  "m": "250 cm",
+  "km": "3.1069 miles",
+  "cm": "11.811 inches",
+  "mm": "2.5 cm",
+  "miles": "42.1648 km",
+  "feet": "182.88 cm",
+  "inches": "30.48 cm",
+  "yd": "91.44 m",
+  "kg": "154.3236 pounds",
+  "g": "0.5 kg",
+  "mg": "0.25 g",
+  "pounds": "68.0389 kg",
+  "oz": "1 pounds",
+  "seconds": "1.5 minutes",
+  "minutes": "1.5 hours",
+  "hours": "180 minutes",
+  "days": "48 hours",
+  "weeks": "21 days",
+  "months": "182.6213 days",
+  "years": "730.485 days",
+  "L": "2,000 mL",
+  "mL": "0.5 L",
+  "gal": "3.7854 L",
+  "mph": "96.5606 km/h",
+  "knot": "18.52 km/h",
+  "deg": "0.5",
+  "rad": "180 deg",
+  "C": "212 \u00b0F",
+  "F": "37 \u00b0C",
+  "K": "26.85 \u00b0C",
+  "usd": "92.00 EUR",
+  "diff": "3x^2",
+  "expand": "x^3 + 3x^2 + 3x + 1",
+  "factor": "(x - 2)(x - 3)",
+  "simplify": "5x",
+  "prod": "120",
+  "piecewise": "1",
+  "linsolve": "[2, 1]",
+  "scatter": "graph",
+  "parametric": "graph",
+  "polar": "graph",
+  "implicit": "graph",
+  "N": "49 N",
+  "J": "50 J",
+  "W": "20 W",
+  "Pa": "50 Pa",
+  "Hz": "2 Hz",
+  "kWh": "3.6 MJ",
+  "atm": "101.325 kPa",
+  "V": "12 V",
+  "A": "2 A",
+  "ohm": "6 Ω",
+  "mol": "2 mol",
+  "m^2": "0.01 m²",
+  "m/s^2": "9.8 m/s²",
+  "MB": "0.1 GB",
+  "GB": "2,000 MB",
+  "eur": "54.35 USD",
+  "gbp": "25.32 USD",
+  "jpy": "6.58 USD",
+  "brl": "17.24 USD",
+}
+
+for (const item of CATALOG) {
+  if (item.example && EXAMPLE_RESULTS[item.label] !== undefined) item.exampleResult = EXAMPLE_RESULTS[item.label]
+}
+
+// "today + 3 days" depends on the day, so it is computed here the same way the
+// engine does — calendar days, formatted like any other date answer.
+{
+  const date = new Date()
+  date.setDate(date.getDate() + 3)
+  const exampleResult = date.toLocaleDateString("en-US", {
+    weekday: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  })
+  const item = CATALOG.find((suggestion) => suggestion.label === "today")
+  if (item) item.exampleResult = exampleResult
+}
 
 /** Suggestions for the notebook's own names, defined above the caret. */
 export function userSuggestions(

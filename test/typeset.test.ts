@@ -26,7 +26,7 @@ describe("typeset", () => {
 
 describe("latex", () => {
   it("translates operators, powers, roots and Greek", () => {
-    expect(toLatex("vy^2 ÷ (2 × g)")).toBe("\\mathrm{vy}^{2} \\div (2 \\times g)")
+    expect(toLatex("vy^2 ÷ (2 × g)")).toBe("\\frac{\\mathrm{vy}^{2}}{2 \\times g}")
     expect(toLatex("sqrt(a^2 + b^2)")).toBe("\\sqrt{a^{2} + b^{2}}")
     expect(toLatex("2 × θ")).toBe("2 \\times \\theta")
     expect(toLatex("π × r^2")).toBe("\\pi \\times r^{2}")

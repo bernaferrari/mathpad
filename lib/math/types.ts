@@ -47,7 +47,7 @@ export interface Quantity {
 
 export interface ExecutionContext {
   variables: any;
-  diagnostics?: {numericalRoots?: boolean; cancellation?: boolean};
+  diagnostics?: {numericalRoots?: boolean; cancellation?: boolean; periodic?: string};
   budget?: ExecutionBudget;
   customFunctions?: any;
   evaluateAst: (node: AstNode, ctx: ExecutionContext, item?: any) => any;

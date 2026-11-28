@@ -499,11 +499,15 @@ button.np-answer:focus-visible .np-answer-value {
   color: var(--ink-soft);
   opacity: 0.85;
 }
-.np-work-copy {
-  all: unset;
+.np-work-actions {
   position: absolute;
   top: 4px;
   right: 0;
+  display: flex;
+  gap: 2px;
+}
+.np-work-copy {
+  all: unset;
   font-family: var(--font-sans);
   font-size: 11.5px;
   font-weight: 500;
@@ -519,7 +523,8 @@ button.np-answer:focus-visible .np-answer-value {
   .np-work-copy {
     opacity: 0;
   }
-  .np-work:hover .np-work-copy {
+  .np-work:hover .np-work-copy,
+  .np-work:focus-within .np-work-copy {
     opacity: 0.7;
   }
 }
@@ -690,6 +695,96 @@ button.np-answer:focus-visible .np-answer-value {
 .np-bullet-marker {
   color: var(--ink-soft);
   font-weight: 600;
+}
+
+/* Inline `$...$` math in prose notes: rendered as compact MathML off the caret
+   line, softly highlighted source on the caret line. */
+.np-inline-math {
+  display: inline-block;
+  padding: 0 2px;
+  border-radius: 4px;
+  cursor: text;
+  vertical-align: baseline;
+}
+.np-inline-math math {
+  font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math;
+  font-size: 1.05em;
+  color: var(--ink);
+  math-style: compact;
+}
+.np-inline-math:hover {
+  background: color-mix(in oklab, var(--highlight) 45%, transparent);
+}
+.np-inline-math-src {
+  background: color-mix(in oklab, var(--highlight) 40%, transparent);
+  border-radius: 4px;
+  color: var(--highlight-ink);
+}
+
+/* Inline Markdown on inactive note lines: delimiters hidden, text styled. */
+.np-note-bold {
+  font-weight: 650;
+  color: var(--ink);
+}
+.np-note-italic {
+  font-style: italic;
+}
+.np-note-code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background: var(--secondary, color-mix(in oklab, var(--ink) 7%, transparent));
+  border-radius: 4px;
+  padding: 0.05em 0.3em;
+}
+
+/* Inline plot cards under plot/scatter/parametric/polar/implicit lines. */
+.np-inline-plot {
+  display: block;
+  margin: 6px 0 10px;
+  position: relative;
+}
+.np-inline-plot-frame {
+  display: block;
+  width: min(100%, 460px);
+  aspect-ratio: 460 / 200;
+  border-radius: 10px;
+  background: var(--paper);
+  border: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  box-shadow: var(--elevation-subtle);
+  overflow: hidden;
+}
+.np-inline-plot-frame svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.np-inline-plot-readout {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  background: color-mix(in oklab, var(--paper) 82%, transparent);
+  padding: 1px 7px;
+  border-radius: 5px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  pointer-events: none;
+}
+.np-inline-plot-readout-on {
+  opacity: 1;
+}
+@media print {
+  .np-inline-plot-readout {
+    display: none;
+  }
+  .np-inline-plot-frame {
+    box-shadow: none;
+    break-inside: avoid;
+  }
 }
 
 /* ───────────────────────── Diagrams (Pele) ───────────────────────── */
@@ -935,6 +1030,16 @@ button.np-answer:focus-visible .np-answer-value {
   margin: 0 0 4px;
   white-space: normal;
   line-height: 24px;
+}
+
+/* Landing notebooks: a mistake drops under its line rather than squeezing it */
+.np-static-paper .np-answer-error {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  white-space: normal;
+}
+.np-static-paper .np-answer-error .np-answer-value {
+  white-space: nowrap;
 }
 
 /* Placeholder (TipTap) */

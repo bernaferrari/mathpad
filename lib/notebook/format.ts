@@ -92,7 +92,16 @@ const UNIT_LABELS: Record<string, string> = {
 
 export function formatUnit(unit: string | undefined): string {
   if (!unit) return ""
-  return Object.hasOwn(UNIT_LABELS, unit) ? UNIT_LABELS[unit] : Object.hasOwn(UNIT_LABELS, unit.toLowerCase()) ? UNIT_LABELS[unit.toLowerCase()] : unit
+  if (Object.hasOwn(UNIT_LABELS, unit)) return UNIT_LABELS[unit]
+  if (Object.hasOwn(UNIT_LABELS, unit.toLowerCase())) return UNIT_LABELS[unit.toLowerCase()]
+  // Compound dimensional units display ohm as Ω and unicode power suffixes.
+  return unit.replace(/\bohm\b/g, "Ω").replace(/\^(\-?\d+)/g, (_m, digits) =>
+    String(digits).replace(/./g, (ch) => SUPERSCRIPTS[ch] ?? ch))
+}
+
+const SUPERSCRIPTS: Record<string, string> = {
+  "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵",
+  "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "-": "⁻",
 }
 
 export function formatAmount(value: number, unit?: string, useGrouping = true): string {

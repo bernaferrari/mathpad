@@ -34,6 +34,14 @@ export interface NotebookEvaluation {
 
 let cache: MathEngineCache | undefined
 
+/** Pan/zoom reuses the notebook scope — only a source change re-evaluates. */
+let graphCache: {
+  source: string
+  variables: Record<string, unknown>
+  functions: Record<string, CustomFunctionDefinition>
+  engineCache: MathEngineCache
+} | undefined
+
 self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest>) => {
   const request = event.data
   if (request.kind === "graph") {
@@ -41,19 +49,32 @@ self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest>) => {
     let variables = request.variables
     let functions = request.functions
     if (request.source) {
-      const paragraphs = request.source.split("\n")
-      const {doc} = new MathEngine().process({textContent: request.source, descendants(visit) {
-        let pos = 0
-        for (const text of paragraphs) { visit({type: {name: "paragraph"}, textContent: text}, pos); pos += text.length + 2 }
-      }})
-      variables = copyBindings(doc.variables)
-      for (const [name, value] of Object.entries(request.variables)) {
-        if (Object.is(value, variables[name])) continue
-        if (value === null || typeof value !== "object" || Array.isArray(value) || value instanceof Date ||
-            (value as Record<string, unknown>).__custom_type && (value as Record<string, unknown>).__custom_type !== "display")
-          applyVariableChange(variables, [name, value])
+      if (graphCache && graphCache.source === request.source) {
+        variables = graphCache.variables
+        functions = graphCache.functions
+      } else {
+        const paragraphs = request.source.split("\n")
+        const makeDoc = () => ({textContent: request.source!, descendants(visit: (n: any, pos: number) => void) {
+          let pos = 0
+          for (const text of paragraphs) { visit({type: {name: "paragraph"}, textContent: text}, pos); pos += text.length + 2 }
+        }})
+        const evaluated = new MathEngine().process(makeDoc(), graphCache?.engineCache)
+        const nextVariables = copyBindings(evaluated.doc.variables)
+        for (const [name, value] of Object.entries(request.variables)) {
+          if (Object.is(value, nextVariables[name])) continue
+          if (value === null || typeof value !== "object" || Array.isArray(value) || value instanceof Date ||
+              (value as Record<string, unknown>).__custom_type && (value as Record<string, unknown>).__custom_type !== "display")
+            applyVariableChange(nextVariables, [name, value])
+        }
+        graphCache = {
+          source: request.source,
+          variables: nextVariables,
+          functions: evaluated.doc.functions,
+          engineCache: evaluated.cache,
+        }
+        variables = nextVariables
+        functions = evaluated.doc.functions
       }
-      functions = doc.functions
     }
     const candidates = Object.values(functions).filter(f => f.params.length === 1)
     const selected = request.functionNames

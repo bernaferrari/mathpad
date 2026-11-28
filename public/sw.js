@@ -34,8 +34,46 @@ function store(key, response, isStatic) {
   return writes.catch(() => {})
 }
 
+// Discover the hashed JS/CSS the shell pages reference, so visiting only "/"
+// still leaves everything "/app" needs to boot offline.
+function discoverAssets(html) {
+  const urls = new Set()
+  const pattern = /["'](\/_next\/static\/[^"'\s<>]+\.(?:js|css))["']/g
+  let match
+  while ((match = pattern.exec(html))) urls.add(match[1])
+  return [...urls]
+}
+
+async function precacheShell(cache) {
+  await cache.addAll(SHELL)
+  const assets = new Set()
+  await Promise.allSettled(
+    ["/", "/app"].map(async (path) => {
+      const response = await fetch(path)
+      if (!response.ok) return
+      for (const url of discoverAssets(await response.text())) assets.add(url)
+    }),
+  )
+  await Promise.allSettled([...assets].map((url) => cache.add(url)))
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()))
+  // First-time visitors get offline support immediately. When an active worker
+  // already controls the tabs, activating mid-session could swap the cached
+  // assets out from under them, so wait for a message or a normal reload.
+  const firstInstall = !self.registration || !self.registration.active
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) => precacheShell(cache))
+      .then(() => {
+        if (firstInstall) return self.skipWaiting()
+      }),
+  )
+})
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting()
 })
 
 self.addEventListener("activate", (event) => {

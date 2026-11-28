@@ -61,7 +61,8 @@ export function QuickStart({
             ) : (
               <>
                 Write a calculation and end it with{" "}
-                <code className="rounded bg-paper px-1 py-0.5 font-mono text-[0.9em] text-foreground">=&gt;</code>. The answer appears beside it.
+                <code className="rounded bg-paper px-1 py-0.5 font-mono text-[0.9em] text-foreground">=&gt;</code>
+                <span className="max-sm:hidden"> (or press <kbd className="rounded bg-paper px-1 py-0.5 font-sans text-[0.85em] text-foreground">⌘/Ctrl ↵</kbd>)</span>. The answer appears beside it.
               </>
             )}
           </p>

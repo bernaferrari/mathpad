@@ -1,44 +1,30 @@
 import Link from "next/link"
-import { ArrowRight, Calculator, LineChart, Plus, Printer, Radical, Ruler, Sigma } from "lucide-react"
+import { ArrowRight, Calculator, Copy, FileCode2, LineChart, Plus, Printer, Sigma } from "lucide-react"
 import { Logo } from "@/components/app/logo"
 import { LiveDemo } from "@/components/landing/live-demo"
-import { Answer, Arrow, Line, Mistake, Num, Paper, Var, Work } from "@/components/landing/paper"
+import { renderPreviews } from "@/components/landing/demo-preview"
+import { StaticNotebook } from "@/components/landing/static-notebook"
 import { ThemeToggle } from "@/components/landing/theme-toggle"
 import { buttonVariants } from "@/components/ui/button"
 import { TEMPLATES } from "@/lib/notebook/templates"
 import { site } from "@/lib/site"
 import { cn } from "@/lib/utils"
 
-const FEATURES = [
-  {
-    icon: Radical,
-    title: "Familiar math notation",
-    body: "Type a / b for a fraction, x^2 for a power, or sqrt(x) for a square root. Select any line to edit what you typed.",
-  },
+const MORE_FEATURES = [
   {
     icon: Calculator,
     title: "Step-by-step algebra",
-    body: "Solve linear and quadratic equations and unfold the intermediate steps that lead to each solution.",
-  },
-  {
-    icon: Ruler,
-    title: "Unit conversions",
-    body: "Convert 5 km to miles or 68 °F to Celsius. Get a clear hint if you try to add incompatible units.",
+    body: "Solve linear and quadratic equations exactly, and unfold the steps that lead to each solution.",
   },
   {
     icon: LineChart,
-    title: "Live graphs and diagrams",
-    body: "Plot functions you define. Reference notebook values inside Mermaid charts and watch them update as you edit.",
+    title: "Graphs and diagrams",
+    body: "Plot the functions you define. Put notebook values in Mermaid charts and watch them follow your edits.",
   },
   {
     icon: Sigma,
     title: "Statistics for lists and CSVs",
-    body: "Compute mean, median, and standard deviation on lists, or drop in a CSV to work with real lab data.",
-  },
-  {
-    icon: Printer,
-    title: "Export to LaTeX, Markdown, or PDF",
-    body: "Download a full .tex or .md document, print with every step unfolded, or copy a link so someone else gets their own copy.",
+    body: "Mean, median and standard deviation on a list, or drop in a CSV of real lab data.",
   },
 ]
 
@@ -107,7 +93,7 @@ export default function LandingPage() {
               </p>
             </div>
 
-            <LiveDemo />
+            <LiveDemo previews={renderPreviews()} />
           </div>
         </section>
 
@@ -128,57 +114,75 @@ export default function LandingPage() {
               <WalkthroughRow
                 step="01"
                 title="Write a calculation"
-                body="Assign a value with =. End any calculation with => to reveal its answer right beside the line."
+                body="Name a value with =. End a line with => (or press ⌘/Ctrl Enter) and the answer appears beside it."
               >
-                <Paper>
-                  <Line><Var>speed</Var> = <Num>12</Num></Line>
-                  <Line><Var>time</Var> = <Num>3</Num></Line>
-                  <Line><Var>distance</Var> = <Var>speed</Var> * <Var>time</Var> <Arrow /><Answer>36</Answer></Line>
-                </Paper>
+                <StaticNotebook
+                  source={"speed = 12\ntime = 3\ndistance = speed * time =>"}
+                  answers={{ 2: "36" }}
+                />
               </WalkthroughRow>
 
               <WalkthroughRow
                 step="02"
                 title="Open the working"
-                body="Select any highlighted answer to unfold the formula with your actual values substituted in."
+                body="Click any answer to unfold the formula with your own values substituted in, ready to copy into homework."
               >
-                <Paper>
-                  <Line><Var>r</Var> = <Num>5</Num></Line>
-                  <Line><Var>area</Var> = pi * <Var>r</Var>^2 <Arrow /><Answer>78.5398</Answer></Line>
-                  <Work label="area" steps={["π × r^2", "π × 5^2", "78.5398"]} />
-                </Paper>
+                <StaticNotebook
+                  source={"r = 5\narea = pi * r^2 =>"}
+                  answers={{ 1: "78.5398" }}
+                  work={{ 1: { label: "area", steps: ["π × r^2", "π × 5^2", "78.5398"] } }}
+                />
               </WalkthroughRow>
 
               <WalkthroughRow
                 step="03"
-                title="Catch mistakes early"
-                body="MathPad checks units as you write, flags mismatches clearly, and offers one-click fixes for typos."
+                title="Change anything"
+                body="Drag a number or retype it. Every answer below that depends on it updates as you go."
               >
-                <Paper>
-                  <Line><Num>5</Num> km + <Num>3</Num> kg <Arrow /></Line>
-                  <Mistake title="Can't add km and kg" hint="They measure different things" />
-                </Paper>
+                <StaticNotebook
+                  source={"r = 7\narea = pi * r^2 =>\nfence = 2 * pi * r =>"}
+                  answers={{ 1: "153.938", 2: "43.9823" }}
+                />
               </WalkthroughRow>
             </ol>
           </div>
         </section>
 
-        {/* Features — quiet two-column typographic index */}
+        {/* Features: one claim, one real piece of the app */}
         <section id="features" className="scroll-mt-16 border-t border-border/70 bg-card/55 py-16 sm:py-24">
-          <div className="mx-auto grid max-w-6xl gap-10 px-5 lg:grid-cols-12 lg:gap-12">
-            <div className="lg:col-span-4">
-              <p className="font-mono text-xs uppercase tracking-[0.08em] text-muted-foreground">Features</p>
-              <h2 className="mt-2.5 text-balance font-display text-3xl font-semibold leading-[1.12] tracking-[-0.015em] sm:text-4xl">
-                Tools for math and lab work
-              </h2>
-              <p className="mt-3 max-w-[36ch] text-pretty text-sm leading-relaxed text-muted-foreground sm:text-base">
-                Plain text when you type, real notation when you read, and exact arithmetic underneath.
-              </p>
-            </div>
+          <div className="mx-auto max-w-6xl space-y-16 px-5 sm:space-y-24">
+            <FeatureRow
+              title={<>Type a word, <Muted>get the math.</Muted></>}
+              body={<>Autocomplete works like search. Type <b className="font-semibold text-foreground">root</b>, <b className="font-semibold text-foreground">integral</b> or <b className="font-semibold text-foreground">average</b> and pick what you meant. Names you define come first.</>}
+            >
+              <SuggestMock />
+            </FeatureRow>
 
-            <ul className="grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:col-span-8">
-              {FEATURES.map(({ icon: Icon, title, body }) => (
-                <li key={title} className="border-t border-border/70 pt-5">
+            <FeatureRow
+              title={<><Muted>Units that</Muted> check themselves.</>}
+              body="Convert kilometres to miles or °F to °C, divide minutes by kilometres for a pace, and get a plain explanation when two quantities don’t mix."
+            >
+              <StaticNotebook
+                source={"run = 5 km\nrun in miles =>\npace = 26 min / run =>\n68 F in C =>\n5 km + 3 kg =>"}
+                answers={{
+                  1: "3.1069 miles",
+                  2: "5.2 min/km",
+                  3: "20 °C",
+                  4: { error: "Can’t add km and kg", hint: "They measure different things" },
+                }}
+              />
+            </FeatureRow>
+
+            <FeatureRow
+              title={<>Copy it <Muted>anywhere.</Muted></>}
+              body="Copy a calculation with its answers, paste a line or the whole notebook as LaTeX, download Markdown, or print with every step shown."
+            >
+              <ExportMock />
+            </FeatureRow>
+
+            <ul className="grid gap-x-10 gap-y-8 border-t border-border/70 pt-10 sm:grid-cols-3">
+              {MORE_FEATURES.map(({ icon: Icon, title, body }) => (
+                <li key={title}>
                   <div className="flex items-center gap-2.5">
                     <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                     <h3 className="text-[15px] font-semibold text-foreground">{title}</h3>
@@ -312,5 +316,83 @@ function WalkthroughRow({
       </div>
       <div className="min-w-0">{children}</div>
     </li>
+  )
+}
+
+function Muted({ children }: { children: React.ReactNode }) {
+  return <span className="text-muted-foreground">{children}</span>
+}
+
+function FeatureRow({ title, body, children }: { title: React.ReactNode; body: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="grid items-center gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
+      <div className="min-w-0">
+        <h2 className="text-balance font-display text-[clamp(2rem,4vw,3rem)] font-semibold leading-[1.06] tracking-[-0.02em] text-foreground">
+          {title}
+        </h2>
+        <p className="mt-4 max-w-[46ch] text-pretty text-base leading-relaxed text-muted-foreground">{body}</p>
+      </div>
+      <div className="min-w-0">{children}</div>
+    </div>
+  )
+}
+
+const SUGGESTIONS = [
+  { glyph: "√x", label: "sqrt", detail: "Square root", category: "Roots", key: "1" },
+  { glyph: "∛x", label: "cbrt", detail: "Cube root", category: "Roots", key: "2" },
+  { glyph: "ⁿ√x", label: "nthroot", detail: "n-th root: nthroot(x, n)", category: "Roots", key: "3" },
+]
+
+/** The editor’s autocomplete, drawn as it looks after typing “root”. */
+function SuggestMock() {
+  return (
+    <div aria-hidden className="mx-auto w-full max-w-[430px] select-none">
+      <div className="np-sheet rounded-xl px-5 py-3 font-mono text-[16px] leading-8 text-[color:var(--ink)] shadow-(--elevation-paper)">
+        side = root<span className="ml-px inline-block h-5 w-px translate-y-1 animate-pulse bg-[color:var(--var-ink)]" />
+      </div>
+      <div className="ml-14 mt-2 overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-(--elevation-popover)">
+        <ul className="p-1">
+          {SUGGESTIONS.map((s, i) => (
+            <li key={s.label} className={i === 0 ? "flex items-center gap-2.5 rounded-lg bg-accent px-2 py-1.5" : "flex items-center gap-2.5 rounded-lg px-2 py-1.5"}>
+              <span className={i === 0 ? "flex h-6 min-w-8 items-center justify-center rounded-md bg-background/90 px-1 font-serif text-[12.5px] text-[color:var(--fn-ink)] shadow-xs" : "flex h-6 min-w-8 items-center justify-center rounded-md bg-muted/80 px-1 font-serif text-[12.5px] text-[color:var(--fn-ink)]"}>
+                {s.glyph}
+              </span>
+              <span className="font-mono text-[13.5px]">{s.label}<span className="opacity-50">()</span></span>
+              <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">{s.detail}</span>
+              <span className="hidden text-[10.5px] text-muted-foreground sm:inline">{s.category}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="flex items-center justify-between gap-3 border-t bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          <span className="font-mono">sqrt(81) <span className="opacity-60">→</span> <span className="font-semibold text-foreground">9</span></span>
+          <span>↵ insert · esc close</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** The Export menu, as it opens in the app. */
+function ExportMock() {
+  const items = [
+    { icon: Copy, label: "Copy with answers" },
+    { icon: Sigma, label: "Copy notebook as LaTeX", active: true },
+    { icon: FileCode2, label: "Download as LaTeX (.tex)" },
+    { icon: Printer, label: "Print with work shown" },
+  ]
+  return (
+    <div aria-hidden className="mx-auto w-full max-w-[430px] select-none">
+      <div className="w-64 overflow-hidden rounded-xl bg-popover p-1 text-sm text-popover-foreground shadow-(--elevation-popover) sm:ml-auto">
+        {items.map(({ icon: Icon, label, active }) => (
+          <div key={label} className={active ? "flex items-center gap-2 rounded-md bg-accent px-2 py-1.5" : "flex items-center gap-2 rounded-md px-2 py-1.5"}>
+            <Icon className="size-4 text-muted-foreground" />
+            {label}
+          </div>
+        ))}
+      </div>
+      <pre className="mt-3 overflow-x-auto rounded-xl bg-paper px-4 py-3 font-mono text-[12.5px] leading-6 text-muted-foreground shadow-(--elevation-subtle)">
+{String.raw`\mathrm{area} = \pi \times r^{2} = 78.5398`}
+      </pre>
+    </div>
   )
 }

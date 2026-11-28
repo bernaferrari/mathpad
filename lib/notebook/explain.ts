@@ -189,7 +189,7 @@ export function explainLine(
   // solve("2x + 3 = 11"): the algebra, step by step.
   const solveCall = expr.match(/^\s*solve\(\s*"([^"]+)"\s*(?:,\s*"([a-zA-Z_]\w*)"\s*)?\)\s*$/)
   if (solveCall) {
-    const solved = explainSolve(solveCall[1], scope, solveCall[2])
+    const solved = explainSolve(solveCall[1], scope, solveCall[2], result)
     if (solved) return { label: label && prettyName(label), steps: solved.steps, notes: solved.notes, equations: true }
   }
 

@@ -1,11 +1,9 @@
 "use client"
 
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react"
+import { useLayoutEffect, useRef, useState, type PointerEvent } from "react"
 import { createPortal } from "react-dom"
-import { evaluateExpression } from "@/lib/calculator"
-import { formatResult } from "@/lib/notebook/format"
 import { prettyName } from "@/lib/notebook/greek"
-import type { Suggestion, SuggestionKind } from "@/lib/notebook/suggestions"
+import type { SuggestionKind } from "@/lib/notebook/suggestions"
 import { cn } from "@/lib/utils"
 import { useTap } from "@/components/app/use-tap"
 import type { SuggestView } from "./suggest-extension"
@@ -18,11 +16,8 @@ const KIND_BADGE: Record<SuggestionKind, { fallback: string; className: string }
   unit: { fallback: "u", className: "bg-muted/80 text-[color:var(--num-ink)]" },
 }
 
-function exampleAnswer(s: Suggestion): string | null {
-  if (!s.example) return null
-  const r = evaluateExpression(s.example, {})
-  return r.type === "error" ? null : formatResult(r)
-}
+const APPLE = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
+const PICK_KEY = APPLE ? "⌥" : "Alt+"
 
 /** Highlight the typed prefix inside the name. */
 function Name({ label, query }: { label: string; query: string }) {
@@ -60,7 +55,7 @@ export function SuggestPopup({
     if (index !== view.index) onHover(index)
   }
   const selected = view.items[view.index]
-  const answer = useMemo(() => (selected ? exampleAnswer(selected) : null), [selected])
+  const answer = selected?.exampleResult ?? null
 
   // Flip above the word when there isn't room below.
   useLayoutEffect(() => {
@@ -129,7 +124,7 @@ export function SuggestPopup({
                 aria-hidden
                 className="hidden shrink-0 rounded bg-muted/60 px-1 py-0.5 font-mono text-[10px] text-muted-foreground/80 sm:inline"
               >
-                ⌥{i + 1}
+                {PICK_KEY}{i + 1}
               </kbd>
             </li>
           )
@@ -145,7 +140,7 @@ export function SuggestPopup({
           <span>{selected?.kind === "variable" || selected?.kind === "your-function" ? "Defined in this notebook" : ""}</span>
         )}
         <span className="hidden shrink-0 sm:inline">
-          <kbd className="font-sans">↵</kbd> insert · <kbd className="font-sans">esc</kbd> close
+          <kbd className="font-sans">{selected?.label === view.query ? "tab" : "↵"}</kbd> insert · <kbd className="font-sans">esc</kbd> close
         </span>
       </div>
     </div>,

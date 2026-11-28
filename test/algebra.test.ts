@@ -85,9 +85,9 @@ describe("Algebra (Web)", () => {
     // sin(x) = 0.5 -> x = asin(0.5)
     // log(x) = 2 -> x = 100
 
-    // Basic check
+    // Basic check — periodic trig equations now report principal solutions in one period
     const s1 = Algebra.solve("sin(x) = 0.5");
-    expect(s1.result).toMatch(/Too many solutions|limit/);
+    expect(s1.result).toMatch(/0\.5236/);
   });
 
   test("solve linear (regression check)", () => {

@@ -8,6 +8,8 @@ import type { GraphRequest } from "@/lib/math/notebook.worker"
 import { formatNumber } from "@/lib/notebook/format"
 import { formatDecimal } from "@/lib/notebook/locale"
 import { graphBounds, graphPosition } from "@/lib/notebook/graph-scale"
+import { detectGraphFeatures, type GraphFeature } from "@/lib/notebook/graph-features"
+import type { PlotPayload } from "@/lib/notebook/plot-types"
 import { IconButton } from "./icon-button"
 
 const W = 320
@@ -50,17 +52,21 @@ export function FunctionGraph({
   variables,
   source,
   focus,
+  plots = [],
 }: {
   functions: Record<string, CustomFunctionDefinition>
   variables: Record<string, unknown>
   source?: string
   focus?: { name: string }
+  plots?: PlotPayload[]
 }) {
   const [center, setCenter] = useState(0)
   const [halfSpan, setHalfSpan] = useState(10)
+  const [yManual, setYManual] = useState<{ center: number; halfSpan: number } | null>(null)
+  const [pinned, setPinned] = useState<GraphFeature | null>(null)
   const [hoverX, setHoverX] = useState<number | null>(null)
   const [chosen, setChosen] = useState<{ focus: typeof focus; names: string[] }>()
-  const drag = useRef<{ x: number; center: number } | null>(null)
+  const drag = useRef<{ x: number; y: number; center: number; yCenter: number; yHalf: number } | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
 
   const xMin = center - halfSpan
@@ -79,6 +85,9 @@ export function FunctionGraph({
   const plottable = names.flatMap((name) => available.find((f) => f.name === name) ?? [])
 
   const hasFunctions = plottable.length > 0
+  const hasPlots = plots.length > 0
+  // Latest auto Y bounds for initializing manual control mid-gesture.
+  const autoY = useRef<[number, number]>([-7.5, 7.5])
   // Native, non-passive wheel listener so zooming doesn't scroll the panel.
   useEffect(() => {
     const el = svgRef.current
@@ -86,11 +95,27 @@ export function FunctionGraph({
     const onWheel = (e: WheelEvent) => {
       if (e.deltaY === 0) return
       e.preventDefault()
-      setHalfSpan((s) => Math.min(1e4, Math.max(0.01, s * (e.deltaY > 0 ? 1.15 : 0.87))))
+      const factor = e.deltaY > 0 ? 1.15 : 0.87
+      if (e.shiftKey) {
+        // Shift+wheel zooms the Y axis independently of X.
+        setYManual((prev) => {
+          const base = prev ?? {
+            center: (autoY.current[0] + autoY.current[1]) / 2,
+            halfSpan: Math.max(0.01, (autoY.current[1] - autoY.current[0]) / 2),
+          }
+          return { center: base.center, halfSpan: Math.min(1e6, Math.max(0.001, base.halfSpan * factor)) }
+        })
+        return
+      }
+      setHalfSpan((s) => Math.min(1e4, Math.max(0.01, s * factor)))
+      // With Y locked, a plain X zoom scales Y proportionally so shapes keep their aspect.
+      setYManual((prev) =>
+        prev ? { center: prev.center, halfSpan: Math.min(1e6, Math.max(0.001, prev.halfSpan * factor)) } : prev,
+      )
     }
     el.addEventListener("wheel", onWheel, { passive: false })
     return () => el.removeEventListener("wheel", onWheel)
-  }, [hasFunctions])
+  }, [hasFunctions, hasPlots])
 
   const request = useMemo<GraphRequest>(
     () => ({
@@ -146,11 +171,18 @@ export function FunctionGraph({
   const status = result?.request !== request ? "loading" : result.error ? "error" : "ready"
   const current = status === "ready"
 
-  const [yMin, yMax] = useMemo(() => {
-    const ys = series.flatMap((s) => s.points.filter((p): p is number => p !== null)).sort((a, b) => a - b)
+  const [autoYMin, autoYMax] = useMemo(() => {
+    const ys = series.flatMap((s) => s.points.filter((p): p is number => p !== null))
+    for (const plot of plots) {
+      for (const p of plot.data) if (typeof p.y === "number" && Number.isFinite(p.y)) ys.push(p.y)
+    }
+    ys.sort((a, b) => a - b)
     if (ys.length === 0) return [-halfSpan * 0.75, halfSpan * 0.75]
     return graphBounds(ys[Math.floor(ys.length * 0.03)], ys[Math.ceil(ys.length * 0.97) - 1])
-  }, [series, halfSpan])
+  }, [series, plots, halfSpan])
+  autoY.current = [autoYMin, autoYMax]
+  const yMin = yManual ? yManual.center - yManual.halfSpan : autoYMin
+  const yMax = yManual ? yManual.center + yManual.halfSpan : autoYMax
 
   const sx = (x: number) => ((x - xMin) / (xMax - xMin)) * W
   const sy = (y: number) => H - graphPosition(y, yMin, yMax) * H
@@ -172,7 +204,12 @@ export function FunctionGraph({
     return { ...s, d }
   })
 
-  if (plottable.length === 0) {
+  const features = useMemo(() => {
+    if (!current || series.length === 0) return []
+    return detectGraphFeatures(series, sampleRange.min, sampleRange.max, SAMPLES)
+  }, [current, series, sampleRange.min, sampleRange.max])
+
+  if (plottable.length === 0 && plots.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-border bg-paper/50 p-5 text-sm text-muted-foreground">
         <p className="font-medium text-foreground">Nothing to graph yet</p>
@@ -213,9 +250,12 @@ export function FunctionGraph({
           viewBox={`0 0 ${W} ${H}`}
           className="block w-full touch-none select-none"
           role="img"
-          aria-label={`Graph of ${plottable.map((f) => f.name).join(", ")}`}
+          aria-label={plottable.length ? `Graph of ${plottable.map((f) => f.name).join(", ")}` : "Graph of notebook plots"}
           onPointerDown={(e) => {
-            drag.current = { x: e.clientX, center }
+            const yc = yManual?.center ?? (yMin + yMax) / 2
+            const yh = yManual?.halfSpan ?? Math.max(0.001, (yMax - yMin) / 2)
+            drag.current = { x: e.clientX, y: e.clientY, center, yCenter: yc, yHalf: yh }
+            setPinned(null)
             e.currentTarget.setPointerCapture(e.pointerId)
           }}
           onPointerMove={(e) => {
@@ -223,6 +263,11 @@ export function FunctionGraph({
               const rect = svgRef.current!.getBoundingClientRect()
               const dx = ((e.clientX - drag.current.x) / rect.width) * (xMax - xMin)
               setCenter(drag.current.center - dx)
+              const dyPx = e.clientY - drag.current.y
+              if (Math.abs(dyPx) > 6 || yManual) {
+                const dy = (dyPx / rect.height) * (yMax - yMin)
+                setYManual({ center: drag.current.yCenter + dy, halfSpan: drag.current.yHalf })
+              }
             } else {
               setHoverX(toX(e.clientX))
             }
@@ -257,6 +302,87 @@ export function FunctionGraph({
           {paths.map((p) => (
             <path key={p.name} d={p.d} fill="none" stroke={p.color} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
           ))}
+          {plots.map((plot, pi) => {
+            const color = COLORS[(pi + series.length) % COLORS.length]
+            if (plot.kind === "implicit" && plot.segments) {
+              return (
+                <g key={`plot${pi}`}>
+                  {plot.segments.map(([x1, y1, x2, y2], si) => (
+                    <line key={si} x1={sx(x1)} y1={sy(y1)} x2={sx(x2)} y2={sy(y2)} stroke={color} strokeWidth={1.75} />
+                  ))}
+                </g>
+              )
+            }
+            if (plot.kind === "scatter" || plot.chartType === "scatter") {
+              return (
+                <g key={`plot${pi}`}>
+                  {plot.data.map((p, di) =>
+                    p.y === null ? null : (
+                      <circle key={di} cx={sx(p.x)} cy={sy(p.y)} r={2.75} fill={color} fillOpacity={0.85} />
+                    ),
+                  )}
+                </g>
+              )
+            }
+            // line / parametric / polar: polylines breaking at null (singular)
+            // samples and at vertical-asymptote jumps
+            const segments: string[] = []
+            let run: string[] = []
+            let prevY: number | null = null
+            for (const p of plot.data) {
+              const jump = p.y !== null && prevY !== null && Math.abs(p.y - prevY) > (yMax - yMin) * 0.75
+              if (p.y !== null && Number.isFinite(p.y) && Number.isFinite(p.x) && !jump) {
+                run.push(`${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`)
+                prevY = p.y
+              } else {
+                if (run.length) {
+                  segments.push(run.join(" "))
+                  run = []
+                }
+                prevY = p.y
+              }
+            }
+            if (run.length) segments.push(run.join(" "))
+            return segments.length ? (
+              <g key={`plot${pi}`}>
+                {segments.map((pts, si) => (
+                  <polyline key={si} points={pts} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                ))}
+              </g>
+            ) : null
+          })}
+          {features.map((f, fi) =>
+            f.x < xMin || f.x > xMax || f.y < yMin || f.y > yMax ? null : (
+              <circle
+                key={`feat${fi}`}
+                cx={sx(f.x)}
+                cy={sy(f.y)}
+                r={5.5}
+                fill="var(--paper)"
+                stroke={f.color}
+                strokeWidth={2}
+                className="cursor-pointer"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setPinned((prev) => (prev && prev.kind === f.kind && prev.x === f.x && prev.y === f.y ? null : f))
+                }}
+              >
+                <title>{`${f.label} — click to pin`}</title>
+              </circle>
+            ),
+          )}
+          {pinned && (
+            <text
+              x={Math.min(W - 4, Math.max(4, sx(pinned.x) + 9))}
+              y={Math.max(12, sy(pinned.y) - 9)}
+              fontSize={10}
+              fill="var(--ink)"
+              className="select-none"
+            >
+              {pinned.label}
+            </text>
+          )}
           {hoverIdx !== null && sampledX !== null && (
             <g>
               <line x1={sx(sampledX)} x2={sx(sampledX)} y1={0} y2={H} stroke="var(--ink-soft)" strokeOpacity={0.35} strokeDasharray="3 3" />
@@ -288,12 +414,55 @@ export function FunctionGraph({
               <Plus className="size-4" />
             </IconButton>
             <IconButton
+              label="Zoom Y out"
+              variant="ghost"
+              className="size-11 text-muted-foreground hover:text-foreground"
+              onClick={() =>
+                setYManual((prev) => {
+                  const base = prev ?? { center: (yMin + yMax) / 2, halfSpan: Math.max(0.001, (yMax - yMin) / 2) }
+                  return { center: base.center, halfSpan: Math.min(1e6, base.halfSpan * 2) }
+                })
+              }
+            >
+              <span className="text-[10px] font-semibold leading-none">Y−</span>
+            </IconButton>
+            <IconButton
+              label="Zoom Y in"
+              variant="ghost"
+              className="size-11 text-muted-foreground hover:text-foreground"
+              onClick={() =>
+                setYManual((prev) => {
+                  const base = prev ?? { center: (yMin + yMax) / 2, halfSpan: Math.max(0.001, (yMax - yMin) / 2) }
+                  return { center: base.center, halfSpan: Math.max(0.001, base.halfSpan / 2) }
+                })
+              }
+            >
+              <span className="text-[10px] font-semibold leading-none">Y+</span>
+            </IconButton>
+            <IconButton
+              label={yManual ? "Auto Y" : "Lock Y"}
+              variant="ghost"
+              className="size-11 text-muted-foreground hover:text-foreground"
+              aria-pressed={yManual !== null}
+              onClick={() =>
+                setYManual((prev) =>
+                  prev ? null : { center: (yMin + yMax) / 2, halfSpan: Math.max(0.001, (yMax - yMin) / 2) },
+                )
+              }
+            >
+              <span className={`text-[10px] font-semibold leading-none ${yManual ? "text-foreground" : ""}`}>
+                {yManual ? "Auto" : "Lock"}
+              </span>
+            </IconButton>
+            <IconButton
               label="Reset view"
               variant="ghost"
               className="size-11 text-muted-foreground hover:text-foreground"
               onClick={() => {
                 setCenter(0)
                 setHalfSpan(10)
+                setYManual(null)
+                setPinned(null)
               }}
             >
               <RotateCcw className="size-3.5" />
@@ -345,6 +514,19 @@ export function FunctionGraph({
               </label>
             ))}
           </div>
+        </div>
+      )}
+
+      {pinned && (
+        <div className="flex items-center justify-between gap-2 rounded-xl bg-paper px-3.5 py-2 text-xs shadow-(--elevation-subtle)">
+          <span className="font-mono text-foreground tabular-nums">{pinned.label}</span>
+          <button
+            type="button"
+            className="min-h-8 rounded-md px-2 text-muted-foreground hover:text-foreground"
+            onClick={() => setPinned(null)}
+          >
+            Clear
+          </button>
         </div>
       )}
 

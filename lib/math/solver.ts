@@ -1,4 +1,5 @@
 import {childBindings, readBinding} from "./bindings"
+import { LinearAlgebra } from "../matrix"
 import {exactQuadraticDiscriminant} from "./polynomial"
 import { tokenize, type AstNode } from "./parser"
 import { polynomialCoefficients, linearCoefficients } from "./polynomial"
@@ -91,7 +92,7 @@ function solveForRoots(
   explicitTarget?: string,
   guess?: number,
   budget = new ExecutionBudget(),
-): { roots: (number | Complex)[]; name: string; numerical?: true } {
+): { roots: (number | Complex)[]; name: string; numerical?: true; periodic?: string } {
   const pos = findEquationSign(eq);
   if (pos < 0) throw new Error(`"${eq}" isn't an equation — it needs exactly one "="`);
   const lhsSrc = eq.slice(0, pos), rhsSrc = eq.slice(pos + 1);
@@ -242,6 +243,65 @@ function solveForRoots(
     return { roots, name };
   }
 
+  // 1.5) Periodic trig equations: sin/cos/tan(a*x + b) = c with linear argument.
+  {
+    let trigResult: { roots: number[]; periodic?: string } | null = null;
+    for (const [side, other] of [[lhs, rhs], [rhs, lhs]] as const) {
+      if (trigResult) break;
+      if (side.type !== "call" || side.args.length !== 1) continue;
+      const fn = side.name.toLowerCase();
+      if (!["sin", "cos", "tan"].includes(fn) || funcs?.[fn] || funcs?.[side.name]) continue;
+      const c = constant(other);
+      if (c === null) continue;
+      if ((fn === "sin" || fn === "cos") && Math.abs(c) > 1) throw new Error("No real solutions");
+      const linear = polynomialCoefficients(side.args[0], name, constant);
+      if (!linear || linear.length !== 2 || linear[1] === 0) continue;
+      const [bCoeff, aCoeff] = linear;
+      const norm = (t: number) => ((t % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      let angles: number[];
+      if (fn === "sin") {
+        const t1 = Math.asin(c);
+        angles = [norm(t1), norm(Math.PI - t1)];
+      } else if (fn === "cos") {
+        const t1 = Math.acos(c);
+        angles = [norm(t1), norm(2 * Math.PI - t1)];
+      } else {
+        const t1 = Math.atan(c);
+        angles = [norm(t1), norm(t1 + Math.PI)];
+      }
+      const unique: number[] = [];
+      for (const t of angles)
+        if (!unique.some((u) => Math.abs(u - t) < 1e-12 || Math.abs(u - t - 2 * Math.PI) < 1e-12 || Math.abs(u - t + 2 * Math.PI) < 1e-12))
+          unique.push(t);
+      if (guess !== undefined) {
+        let best: number | null = null;
+        for (const theta of unique) {
+          const k = Math.round((aCoeff * guess + bCoeff - theta) / (2 * Math.PI));
+          const x = (theta + 2 * Math.PI * k - bCoeff) / aCoeff;
+          if (best === null || Math.abs(x - guess) < Math.abs(best - guess)) best = x;
+        }
+        return { roots: [cleanRoot(best!)], name };
+      }
+      const angularPeriod = fn === "tan" ? Math.PI : 2 * Math.PI;
+      const period = angularPeriod / Math.abs(aCoeff);
+      const inPeriod = new Set<number>();
+      for (const theta of unique) {
+        // x = (theta + angularPeriod*k - b)/a normalized into [0, period)
+        const x0 = (theta - bCoeff) / aCoeff;
+        const wrapped = ((x0 % period) + period) % period;
+        const cleaned = cleanRoot(wrapped === period ? 0 : Math.abs(wrapped) < 1e-14 * Math.max(1, period) ? 0 : wrapped);
+        inPeriod.add(cleaned);
+      }
+      const roots = [...inPeriod].sort((p, q2) => p - q2);
+      const periodic = aCoeff === 1
+        ? fn === "tan" ? "periodic (+ πk)" : "periodic (+ 2πk)"
+        : "periodic";
+      trigResult = { roots, periodic };
+      break;
+    }
+    if (trigResult) return { roots: trigResult.roots, name, periodic: trigResult.periodic };
+  }
+
   // 2) Numeric root finding
   const isRoot = (x: number, y = safe(x)) => {
     if (!Number.isFinite(y)) return false;
@@ -370,9 +430,11 @@ function solveForRoots(
   return { roots, name, numerical: true };
 }
 
-/** 2×2 linear system, any two unknowns. Returns "x = 5, y = 0". */
+/** N×N linear system for 2 <= N <= 32. Returns "x = 5, y = 0". */
 function solveLinearSystem(eqs: string[], ctx: any): string {
-  if (eqs.length !== 2) throw new Error("solve can handle systems of exactly 2 equations");
+  if (eqs.length < 2 || eqs.length > 32)
+    throw new Error("solve can handle systems of 2 to 32 equations");
+  if (eqs.length !== 2) return solveLinearSystemNxN(eqs, ctx);
   const vars = ctx.variables || {};
   const funcs = ctx.customFunctions;
   const parts = eqs.map((eq) => {
@@ -403,6 +465,41 @@ function solveLinearSystem(eqs: string[], ctx: any): string {
   const y = cleanRoot((e1.a * e2.c - e2.a * e1.c) / D);
   checkFinite([x, y]);
   return `${u} = ${x}, ${v} = ${y}`;
+}
+
+
+/** General N×N linear system via Gaussian elimination with partial pivoting. */
+function solveLinearSystemNxN(eqs: string[], ctx: any): string {
+  const vars = ctx.variables || {};
+  const funcs = ctx.customFunctions;
+  const parts = eqs.map((eq) => {
+    const p = findEquationSign(eq);
+    if (p < 0) throw new Error(`"${eq}" isn't an equation`);
+    return [parseExpression(eq.slice(0, p)), parseExpression(eq.slice(p + 1))] as const;
+  });
+  const names = [
+    ...new Set(eqs.flatMap((eq) => unknownsIn(eq.replace("=", " + "), vars, funcs))),
+  ].sort();
+  const n = eqs.length;
+  if (names.length !== n)
+    throw new Error(`A system of ${n} equations needs exactly ${n} unknowns (found ${names.join(", ") || "none"})`);
+  const evalCtx = {variables: vars, customFunctions: funcs, budget: ctx.budget, evaluateAst, opsCount: 0, startTime: Date.now(), depth: 0};
+  const A: number[][] = [];
+  const b: number[] = [];
+  for (const [left, right] of parts) {
+    const coefficients = linearCoefficients({type: "binary", op: "-", left, right}, names, (node) => {
+      const value = evaluateAst(node, evalCtx);
+      return typeof value === "number" ? value : null;
+    });
+    if (!coefficients) throw new Error("solve can only handle linear systems of equations");
+    const scale = Math.max(...coefficients.map(Math.abs)) || 1;
+    b.push(-coefficients[0] / scale);
+    A.push(coefficients.slice(1).map((coefficient) => coefficient / scale));
+  }
+  const solution = LinearAlgebra.solve(A, b);
+  const cleaned = solution.map(cleanRoot);
+  checkFinite(cleaned);
+  return names.map((unknown, k) => `${unknown} = ${cleaned[k]}`).join(", ");
 }
 
 

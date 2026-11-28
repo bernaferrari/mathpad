@@ -7,7 +7,8 @@
  * 3,5) and remember where they are, so they stay draggable when typeset.
  * Anything it can't render faithfully returns null — the line stays as typed.
  */
-import { isUnitName, parseExpression, type AstNode } from "@/lib/calculator"
+import { parseExpression, type AstNode } from "../math/parse"
+import { isUnitName } from "../math/units"
 import { codeMask } from "../math/source"
 import { answerArrowIndex } from "./lines"
 import { GREEK } from "./greek"
@@ -279,6 +280,55 @@ class Emitter {
     if (lower === "abs" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>|</mo>${a(0).ml}<mo>|</mo>`, prec: P.atom }
     if (lower === "floor" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>⌊</mo>${a(0).ml}<mo>⌋</mo>`, prec: P.atom }
     if (lower === "ceil" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>⌈</mo>${a(0).ml}<mo>⌉</mo>`, prec: P.atom }
+    // sum(expr, i, a, b) / prod(expr, i, a, b): emit in source order so data-np-k stays aligned
+    if ((lower === "sum" || lower === "prod") && args.length === 4 && args[1].type === "identifier") {
+      const e = a(0), v = a(1), lo = a(2), hi = a(3)
+      const sym = lower === "sum" ? "∑" : "∏"
+      return {
+        ml: `<munderover><mo largeop="true">${sym}</mo><mrow>${v.ml}<mo>=</mo>${lo.ml}</mrow><mrow>${hi.ml}</mrow></munderover><mrow>${e.ml}</mrow>`,
+        prec: P.mul,
+      }
+    }
+    if (lower === "integrate") {
+      if (args.length === 4 && args[1].type === "identifier") {
+        const e = a(0), v = a(1), lo = a(2), hi = a(3)
+        return {
+          ml: `<msubsup><mo largeop="true">∫</mo><mrow>${lo.ml}</mrow><mrow>${hi.ml}</mrow></msubsup><mrow>${e.ml}</mrow><mspace width="0.18em"/><mi>d</mi>${v.ml}`,
+          prec: P.mul,
+        }
+      }
+      if (args.length === 3) {
+        const f = a(0), lo = a(1), hi = a(2)
+        return {
+          ml: `<msubsup><mo largeop="true">∫</mo><mrow>${lo.ml}</mrow><mrow>${hi.ml}</mrow></msubsup><mrow>${f.ml}</mrow><mspace width="0.18em"/><mi>d</mi><mi>x</mi>`,
+          prec: P.mul,
+        }
+      }
+      if (args.length === 2 && args[1].type === "identifier") {
+        const e = a(0), v = a(1)
+        return {
+          ml: `<mo largeop="true">∫</mo><mrow>${e.ml}</mrow><mspace width="0.18em"/><mi>d</mi>${v.ml}`,
+          prec: P.mul,
+        }
+      }
+    }
+    if ((lower === "deriv" || lower === "diff") && args.length === 2 && args[1].type === "identifier") {
+      const e = a(0), v = a(1)
+      return {
+        ml: `<mfrac><mi>d</mi><mrow><mi>d</mi>${v.ml}</mrow></mfrac><mo>(</mo>${e.ml}<mo>)</mo>`,
+        prec: P.mul,
+      }
+    }
+    if (lower === "piecewise" && args.length >= 2) {
+      const emitted = args.map((_, i) => a(i))
+      const rows: string[] = []
+      const pairs = Math.floor(args.length / 2)
+      for (let k = 0; k < pairs; k++)
+        rows.push(`<mtr><mtd>${emitted[2 * k].ml}</mtd><mtd><mtext>if&#x2004;</mtext>${emitted[2 * k + 1].ml}</mtd></mtr>`)
+      if (args.length % 2 === 1)
+        rows.push(`<mtr><mtd>${emitted[args.length - 1].ml}</mtd><mtd><mtext>otherwise</mtext></mtd></mtr>`)
+      return { ml: `<mrow><mo>{</mo><mtable>${rows.join("")}</mtable></mrow>`, prec: P.atom }
+    }
     // solve("2x + 3 = 11"): typeset the equation itself
     if (lower === "solve" && args[0]?.type === "string") {
       const strSpan = this.cursor?.nextString()
@@ -396,5 +446,22 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
   } catch (e) {
     if (e instanceof Unsupported) return null
     throw e
+  }
+}
+
+/** Typeset one inline math expression (from `$...` in prose) or null if it doesn't parse. */
+export function typesetInlineMath(expr: string, ctx: TypesetContext): string | null {
+  const trimmed = expr.trim()
+  if (!trimmed) return null
+  try {
+    const equation = trimmed.match(/^(.+?)\s*=\s*(?!=)(.+)$/)
+    if (equation) {
+      const left = new Emitter(ctx, [], false).emit(parseExpression(delocalize(equation[1].trim(), ctx.decimal))).ml
+      const right = new Emitter(ctx, [], false).emit(parseExpression(delocalize(equation[2].trim(), ctx.decimal))).ml
+      return `${left}${rel("=")}${right}`
+    }
+    return new Emitter(ctx, [], false).emit(parseExpression(delocalize(trimmed, ctx.decimal))).ml
+  } catch {
+    return null
   }
 }

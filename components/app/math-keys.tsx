@@ -18,6 +18,11 @@ const KEYS: { label: string; text: string; caret?: number; aria: string }[] = [
   { label: "√", text: "sqrt()", caret: -1, aria: "Square root" },
   { label: "%", text: "%", aria: "Percent" },
   { label: "π", text: "pi", aria: "Pi" },
+  { label: "θ", text: "theta", aria: "Theta" },
+  { label: "xⁿ", text: "^2", aria: "Squared" },
+  { label: "d/dx", text: "deriv(, )", caret: -3, aria: "Derivative" },
+  { label: "∫", text: "integrate(, 0, 1)", caret: -7, aria: "Integral" },
+  { label: "solve", text: 'solve(" = 0", "x")', caret: -11, aria: "Solve an equation" },
 ]
 
 export function MathKeys({ onKey }: { onKey: (text: string, caret?: number) => void }) {

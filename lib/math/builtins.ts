@@ -7,6 +7,7 @@ import { derivative, integral } from "./calculus";
 import { compensatedSum, scaledNumbers, median, standardDeviation, correlation, linearRegression } from "./statistics";
 import { LinearSimplifier } from "./simplify";
 import { LinearAlgebra } from "../matrix";
+import { resolveUnit, powerDims, canonicalUnitForDims, isDimensionless } from "./units";
 import { DataFrame } from "../dataframe";
 import * as Papa from "papaparse";
 
@@ -120,14 +121,42 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     sin: [1,1], cos: [1,1], tan: [1,1], asin: [1,1], acos: [1,1], atan: [1,1], atan2: [2,2],
     sinh: [1,1], cosh: [1,1], tanh: [1,1], sqrt: [1,1], cbrt: [1,1], nthroot: [2,2],
     abs: [1,1], log: [1,2], ln: [1,1], exp: [1,1], round: [1,2], floor: [1,1], ceil: [1,1],
-    transpose: [1,1], matmul: [2,2], det: [1,1], inv: [1,1], dot: [2,2], cross: [2,2], eye: [1,1],
+    transpose: [1,1], matmul: [2,2], det: [1,1], inv: [1,1], linsolve: [2,2], dot: [2,2], cross: [2,2], eye: [1,1],
     ones: [1,2], zeros: [1,2], take: [2,2], unique: [1,1], upper: [1,1], lower: [1,1], trim: [1,1],
-    slice: [2,3], len: [1,1], lookup: [3,3], pmt: [3,3], pv: [3,3], fv: [3,3], plot: [1,4],
+    slice: [2,3], len: [1,1], lookup: [3,3], pmt: [3,3], pv: [3,3], fv: [3,3], plot: [1,4], scatter: [2,2],
     checkbox: [1,1], slider: [1,3], deriv: [2,2], integrate: [3,3], read_csv: [1,1], dataframe: [1,1],
     linreg: [2,2], regress: [2,2], normal: [0,2], first: [1,1], last: [1,1], complex: [0,2], solve: [1,3],
     pow: [2,2], length: [1,1], sort: [1,2], pluck: [2,2], simplify: [1,1], _simplifyFull: [1,1],
     today: [0,0], now: [0,0], yesterday: [0,0], tomorrow: [0,0], corr: [2,2], correl: [2,2],
   };
+
+  /** Root of a quantity whose dimensions divide evenly: sqrt(25 cm^2) → 5 cm. */
+  function quantityRoot(qv: any, degree: number, fname: string): any {
+    const info = resolveUnit(qv.unit);
+    if (!info) throw new Error(`Unknown unit: ${qv.unit}`);
+    if (info.type.startsWith("temperature")) throw new Error(`${fname} of a temperature isn't meaningful`);
+    // A unit written as a plain power keeps its own name: sqrt(25 cm^2) → 5 cm.
+    const simple = qv.unit.match(/^([A-Za-zµμΩ][A-Za-z0-9µμΩ]*)(?:\^(\d+))?$/);
+    if (simple) {
+      const power = simple[2] ? parseInt(simple[2], 10) : 1;
+      if (power % degree === 0) {
+        const outPower = power / degree;
+        const baseUnit = simple[1];
+        const baseInfo = resolveUnit(baseUnit);
+        if (baseInfo && qv.val >= 0) {
+          const rooted = degree === 2 ? Math.sqrt(qv.val) : Math.cbrt(qv.val);
+          return quantity(rooted, outPower === 1 ? baseUnit : `${baseUnit}^${outPower}`);
+        }
+      }
+    }
+    const outDims = powerDims(info.dims, 1 / degree);
+    if (!outDims) throw new Error(`${fname}: the dimensions of ${qv.unit} don't divide by ${degree}`);
+    if (qv.val < 0 && degree === 2) throw new Error(`${fname} needs a non-negative value`);
+    const base = qv.val * info.factor;
+    const rooted = degree === 2 ? Math.sqrt(Math.abs(base)) * Math.sign(base || 1) : Math.cbrt(base);
+    if (isDimensionless(outDims)) return rooted;
+    return quantity(degree === 2 && base >= 0 ? Math.sqrt(base) : Math.cbrt(base), canonicalUnitForDims(outDims));
+  }
 
   const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
     fetch: () => {
@@ -167,11 +196,15 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     sqrt: (a: any[]) => {
       const v = a[0];
       if (isComplex(v)) return complexPow(v, complex(0.5, 0));
+      if (isQuantity(v)) return quantityRoot(v, 2, "sqrt");
       const n = toNum(v, "sqrt");
       if (n < 0) return complex(0, Math.sqrt(-n));
       return Math.sqrt(n);
     },
-    cbrt: (a: any[]) => Math.cbrt(toNum(a[0], "cbrt")),
+    cbrt: (a: any[]) => {
+      if (isQuantity(a[0])) return quantityRoot(a[0], 3, "cbrt");
+      return Math.cbrt(toNum(a[0], "cbrt"));
+    },
     nthroot: (a: any[]) => {
       const x = toNum(a[0], "nthroot");
       const n = toNum(a[1], "nthroot");
@@ -220,6 +253,10 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     },
     det: (a: any[]) => LinearAlgebra.det(requireSquare(a[0], "det")),
     inv: (a: any[]) => LinearAlgebra.inv(requireSquare(a[0], "inv")),
+    linsolve: (a: any[]) => {
+      if (!LinearAlgebra.isVector(a[1])) throw new Error("linsolve needs a matrix and a vector: linsolve(A, b)");
+      return LinearAlgebra.solve(requireSquare(a[0], "linsolve"), a[1]);
+    },
     dot: (a: any[]) => {
       if (!LinearAlgebra.isVector(a[0]) || !LinearAlgebra.isVector(a[1]))
         throw new Error("dot needs two lists of numbers");
@@ -330,10 +367,23 @@ export function createBuiltins(runtime: BuiltinRuntime) {
 
       return {
         __custom_type: "plot",
+        kind: a[3] === "scatter" ? "scatter" : "line",
         data,
         xKey,
         yKeys: Array.isArray(a[2]) ? a[2] : [a[2] || "y"],
         chartType: a[3] || "line",
+      };
+    },
+    scatter: (a) => {
+      if (!Array.isArray(a[0]) || !Array.isArray(a[1]))
+        throw new Error("scatter needs two lists: scatter(xs, ys)");
+      return {
+        __custom_type: "plot",
+        kind: "scatter",
+        data: a[0].map((v: any, i: number) => ({ x: Number(v), y: Number(a[1][i]) })),
+        xKey: "x",
+        yKeys: ["y"],
+        chartType: "scatter",
       };
     },
     checkbox: (a) => !!a[0],

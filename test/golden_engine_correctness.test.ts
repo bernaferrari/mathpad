@@ -73,9 +73,9 @@ describe("1. mixed-unit arithmetic", () => {
     expect(ev("1 mile / 1 km")).toBeCloseTo(1.609344)
   })
 
-  it("unsupported unit products error instead of mislabeling", () => {
-    expectError("2 km * 3 km")
-    expectError("2 km ^ 2")
+  it("unit products and powers build compound units", () => {
+    expect(vu("2 km * 3 km")).toEqual([6, "km^2"])
+    expect(vu("2 km ^ 2")).toEqual([2, "km^2"])
   })
 
   it("converts expressions and variables", () => {
@@ -374,9 +374,9 @@ describe("8. student coverage", () => {
     expect(c).toHaveLength(2)
     expect(c[0].__custom_type).toBe("complex")
   })
-  it("simplify refuses what it cannot do", () => {
-    expect(ev("simplify('2x + 3x')")).toBe("5.0x")
-    expectError("simplify('x^2 + x')", /simplify/i)
+  it("simplify combines like terms symbolically", () => {
+    expect(ev("simplify('2x + 3x')")).toBe("5x")
+    expect(ev("simplify('x^2 + x')")).toBe("x^2 + x")
   })
 })
 

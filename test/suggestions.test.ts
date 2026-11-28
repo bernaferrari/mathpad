@@ -13,6 +13,16 @@ describe("suggestion catalog", () => {
     },
   )
 
+  it.each(CATALOG.filter((s) => s.example).map((s) => [s.label, s.example!]))(
+    "%s exampleResult matches the live answer",
+    async (_label, example) => {
+      const { formatResult } = await import("../lib/notebook/format")
+      const r = evaluateExpression(example, {})
+      const item = CATALOG.find((s) => s.example === example)!
+      expect(item.exampleResult, `${example} → ${JSON.stringify(r.value)}`).toBe(formatResult(r))
+    },
+  )
+
   it("has unique labels", () => {
     const all = CATALOG.map((s) => s.label)
     expect(new Set(all).size).toBe(all.length)

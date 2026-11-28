@@ -13,7 +13,7 @@ import { GreekExtension } from "./greek-extension"
 import { ImageExtension, insertImageFiles, prepareImageInsertion, type ImageInsertion } from "./image-extension"
 import { TypesetExtension, setTypeset } from "./typeset-extension"
 import { MathExtension, evaluatedSnapshot, mathPluginKey, type EvaluatedSnapshot, refreshMath, setShowAllWork, type NotebookSnapshot } from "./math-extension"
-import { SuggestExtension, acceptSuggestion, suggestPluginKey, type SuggestView } from "./suggest-extension"
+import { SuggestExtension, acceptSuggestion, answerLine, suggestPluginKey, type SuggestView } from "./suggest-extension"
 import { SuggestPopup } from "./suggest-popup"
 
 export function textToDoc(text: string): JSONContent {
@@ -61,6 +61,12 @@ export interface NotebookEditorHandle {
   /** Current line index and raw text under the caret (for Copy line as LaTeX). */
   currentLine: () => { index: number; text: string } | null
   getText: () => string
+  /** The caret/selection, to come back to it after switching notebooks. */
+  getSelection: () => { from: number; to: number } | null
+  /** Put the caret back (clamped to the document); doesn't focus. */
+  setSelection: (selection: { from: number; to: number }) => void
+  /** ⌘/Ctrl+Enter: add ` =>` to the caret's line. */
+  answerLine: () => boolean
   evaluated: () => Promise<EvaluatedSnapshot>
 }
 
@@ -75,10 +81,12 @@ interface Props {
   compact?: boolean
   /** A function's mini graph was clicked. */
   onOpenGraph?: (name: string) => void
+  /** The caret moved to another line (0-based). */
+  onCaretLine?: (index: number) => void
 }
 
 export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
-  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, onReady, compact = false, onOpenGraph }, ref) {
+  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, onReady, compact = false, onOpenGraph, onCaretLine }, ref) {
     // Callbacks change every render; the editor reads them through refs.
     const onReadyRef = useRef(onReady)
     onReadyRef.current = onReady
@@ -90,6 +98,9 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
     onEvaluateRef.current = onEvaluate
     const onOpenGraphRef = useRef(onOpenGraph)
     onOpenGraphRef.current = onOpenGraph
+    const onCaretLineRef = useRef(onCaretLine)
+    onCaretLineRef.current = onCaretLine
+    const caretLine = useRef(-1)
     const [suggest, setSuggest] = useState<SuggestView | null>(null)
 
     // Built once: TipTap re-applies options when they change identity.
@@ -141,6 +152,12 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
       content: initialContent,
       editorProps,
       onUpdate: ({ editor }) => onChangeRef.current(docToText(editor)),
+      onSelectionUpdate: ({ editor }) => {
+        const line = editor.state.selection.$head.index(0)
+        if (line === caretLine.current) return
+        caretLine.current = line
+        onCaretLineRef.current?.(line)
+      },
     }, [docKey])
 
     useEffect(() => {
@@ -152,6 +169,13 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
       () => ({
         focus: () => editor?.commands.focus(),
         getText: () => (editor ? docToText(editor) : initialTextRef.current),
+        getSelection: () => (editor ? { from: editor.state.selection.from, to: editor.state.selection.to } : null),
+        setSelection: ({ from, to }) => {
+          if (!editor) return
+          const max = editor.state.doc.content.size
+          editor.commands.setTextSelection({ from: Math.min(from, max), to: Math.min(to, max) })
+        },
+        answerLine: () => (editor ? answerLine(editor.view) : false),
         evaluated: () => editor ? evaluatedSnapshot(editor.view) : Promise.reject(new Error("The notebook is still opening")),
         showAllWork: (show: boolean) => {
           return editor ? setShowAllWork(editor.view, show) : false

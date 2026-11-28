@@ -166,7 +166,38 @@ function build(state: EditorState): DecorationSet {
   return DecorationSet.create(state.doc, decorations)
 }
 
-export const diagramPluginKey = new PluginKey("mathpad-diagram")
+export const diagramPluginKey = new PluginKey<DiagramState>("mathpad-diagram")
+
+interface DiagramState {
+  decorations: DecorationSet
+  fences: Fence[]
+  /** Comma-joined fence start indices containing the caret — cheap change detector. */
+  activeFenceStarts: string
+  diagramsRef: unknown
+}
+
+function activeFenceStarts(state: EditorState, fences: Fence[], starts: number[]): string {
+  const caret = state.selection.from
+  const lineEnd = (i: number) => starts[i] + state.doc.child(i).nodeSize
+  return fences
+    .filter((f) => caret >= starts[f.start] && caret <= lineEnd(f.end) - 1)
+    .map((f) => f.start)
+    .join(",")
+}
+
+function buildState(state: EditorState): DiagramState {
+  const lines = docLines(state.doc)
+  const fences = findFences(lines)
+  const starts: number[] = []
+  state.doc.forEach((_node, offset) => starts.push(offset))
+  const math = mathPluginKey.getState(state)
+  return {
+    decorations: build(state),
+    fences,
+    activeFenceStarts: fences.length ? activeFenceStarts(state, fences, starts) : "",
+    diagramsRef: math?.evaluation?.diagrams,
+  }
+}
 
 export const DiagramExtension = Extension.create({
   name: "mathpad-diagram",
@@ -177,7 +208,39 @@ export const DiagramExtension = Extension.create({
     return [
       new Plugin({
         key: diagramPluginKey,
-        props: { decorations: build },
+        state: {
+          init: (_config, state) => buildState(state),
+          apply: (tr, prev, _oldState, newState): DiagramState => {
+            if (!tr.docChanged && !tr.selectionSet) {
+              const math = mathPluginKey.getState(newState)
+              if (math?.evaluation?.diagrams === prev.diagramsRef) return prev
+              return buildState(newState) // interpolated values arrived
+            }
+            // No fences anywhere: nothing can change except a fence being typed.
+            if (prev.fences.length === 0 && !tr.docChanged) return prev
+
+            if (!tr.docChanged) {
+              // Selection-only move: decorations change only when the caret enters
+              // or leaves a fence (switching between source and rendered view).
+              const lines = docLines(newState.doc)
+              const fences = findFences(lines)
+              const starts: number[] = []
+              newState.doc.forEach((_node, offset) => starts.push(offset))
+              const active = fences.length ? activeFenceStarts(newState, fences, starts) : ""
+              const math = mathPluginKey.getState(newState)
+              if (active === prev.activeFenceStarts && math?.evaluation?.diagrams === prev.diagramsRef)
+                return { ...prev, activeFenceStarts: active }
+              return buildState(newState)
+            }
+
+            return buildState(newState)
+          },
+        },
+        props: {
+          decorations(state) {
+            return diagramPluginKey.getState(state)?.decorations ?? DecorationSet.empty
+          },
+        },
       }),
     ]
   },

@@ -88,7 +88,7 @@ describe("golden native — control", () => {
 
 describe("golden native — algebra hooks", () => {
   it("simplify and solve strings", () => {
-    expect(ev("simplify('2x + 3x')")).toBe("5.0x")
+    expect(ev("simplify('2x + 3x')")).toBe("5x")
     expect(ev("solve('2x - 10 = 0')")).toBe(5)
   })
 })

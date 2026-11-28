@@ -1,5 +1,15 @@
 import {convertSource, getNumberStyle, type DecimalMark} from "./locale"
 import { MAX_NOTEBOOK_CHARACTERS } from "../math/limits"
+import {
+  broadcastNotebookChange,
+  idbClearUnusedBlobs,
+  idbDeleteRevision,
+  idbLoadAll,
+  idbPutRevision,
+  isIdbAvailable,
+  requestPersistentStorage,
+  type StoredRevisionRecord,
+} from "./idb-storage"
 
 /**
  * Browser-local notebook library. Notebooks are plain text: one line per
@@ -111,6 +121,70 @@ if (typeof window !== "undefined" && window.addEventListener) window.addEventLis
   else recordIndex.delete(event.key)
 })
 
+/**
+ * Above this many characters a notebook's text spills into IndexedDB, leaving
+ * only a ~200-byte stub in localStorage — the library can hold tens of MB of
+ * notebooks without hitting the ~5 MB localStorage quota.
+ */
+export const IDB_SPILL_THRESHOLD = 65_536
+
+const idbBlobs = new Map<string, string>()
+const idbRecords = new Map<string, HeadRevision>()
+let idbHydrated = false
+let hydratePromise: Promise<void> | null = null
+
+function idbReady() {
+  return idbHydrated && isIdbAvailable()
+}
+
+function resolveTextRef(record: HeadRevision) {
+  const notebook = record.notebook as (Notebook & {textRef?: string}) | null
+  if (notebook?.textRef) {
+    const text = idbBlobs.get(notebook.textRef)
+    // Pre-hydration the blob may simply not be loaded yet; resolveTextRef re-runs
+    // on every headRecords() read, so the stub self-heals once hydration lands.
+    if (text !== undefined) notebook.text = text
+  }
+}
+
+/**
+ * Load spilled notebook text and mirrored revisions from IndexedDB into memory
+ * once at boot, migrating any localStorage-only records across in the
+ * background. Reads stay synchronous afterwards.
+ */
+export function hydrateNotebookStorage(): Promise<void> {
+  // Memoized only while in flight: a cross-tab broadcast rehydrates so new
+  // blobs and revisions written by the other tab become visible here.
+  if (!hydratePromise) hydratePromise = (async () => {
+    if (!isIdbAvailable()) return
+    void requestPersistentStorage()
+    let records: HeadRevision[] = []
+    try {
+      const {revisions, blobs} = await idbLoadAll()
+      for (const [key, text] of blobs) idbBlobs.set(key, text)
+      for (const stored of revisions) {
+        if (!stored || typeof stored.revision !== "string") continue
+        const record: HeadRevision = {id: stored.id, parent: stored.parent, revision: stored.revision, notebook: stored.notebook as Notebook | null}
+        resolveTextRef(record)
+        idbRecords.set(record.revision, record)
+      }
+    } catch { /* IndexedDB is an overflow mirror; localStorage alone still works. */ }
+    idbHydrated = true
+    // Migrate localStorage-only records into IndexedDB so no save exists in
+    // just one of the two stores.
+    try { records = headRecords() } catch { /* Corrupt localStorage must not be touched. */ }
+    for (const record of records) {
+      if (idbRecords.has(record.revision)) continue
+      const notebook = record.notebook as (Notebook & {textRef?: string}) | null
+      if (notebook?.textRef && !idbBlobs.has(notebook.textRef)) continue
+      const stored: StoredRevisionRecord = {version: 2, id: record.id, parent: record.parent, revision: record.revision, notebook}
+      idbRecords.set(record.revision, record)
+      idbPutRevision(stored).catch(() => {})
+    }
+  })().catch(() => { idbHydrated = isIdbAvailable() }).finally(() => { hydratePromise = null })
+  return hydratePromise
+}
+
 function headRecords(): HeadRevision[] {
   const records: HeadRevision[] = []
   if (indexedStorage !== localStorage) { recordIndex.clear(); indexedStorage = localStorage }
@@ -132,6 +206,17 @@ function headRecords(): HeadRevision[] {
       records.push(indexed)
     }
   } catch (error) { throw new NotebookStorageError("Your saved notebook revisions couldn't be read. Download the saved data for recovery; it hasn't been changed.", {cause: error}) }
+  for (const record of records) resolveTextRef(record)
+  if (idbHydrated) {
+    const present = new Set(records.map((record) => record.revision))
+    for (const [revision, record] of idbRecords) {
+      if (present.has(revision)) continue
+      // A revision only lives in IndexedDB when another tab wrote it there and
+      // this tab's localStorage write is still pending or was compacted away.
+      resolveTextRef(record)
+      records.push(record)
+    }
+  }
   validateRevisions(records)
   return records
 }
@@ -165,7 +250,10 @@ function readState(): {notebooks: Notebook[]; heads: Map<string, HeadRevision>} 
     for (const record of group) {
       const displayId = record === main ? id : `${id}-conflict-${record.revision}`
       heads.set(displayId, record)
-      if (record.notebook) notebooks.push({...record.notebook, id: displayId, revision: record.revision})
+      if (record.notebook) {
+        const {textRef: _ref, ...cleanNotebook} = record.notebook as Notebook & {textRef?: string}
+        notebooks.push({...cleanNotebook, id: displayId, revision: record.revision})
+      }
     }
   }
   return {notebooks, heads}
@@ -178,6 +266,20 @@ function compactStorage() {
   const records = headRecords()
   const parents = new Set(records.map(r => r.parent))
   for (const record of records) if (parents.has(record.revision) && record.storageKey) localStorage.removeItem(record.storageKey)
+  if (idbReady()) {
+    for (const record of records) {
+      if (!parents.has(record.revision)) continue
+      idbRecords.delete(record.revision)
+      idbDeleteRevision(record.revision, record.revision).catch(() => {})
+    }
+    const live = new Set<string>()
+    for (const record of records) {
+      if (parents.has(record.revision)) continue
+      const notebook = record.notebook as (Notebook & {textRef?: string}) | null
+      if (notebook?.textRef) live.add(notebook.textRef)
+    }
+    idbClearUnusedBlobs(live).catch(() => {})
+  }
 }
 
 function appendHead(id: string, parent: string | null, notebook: Notebook | null): HeadRevision {
@@ -186,16 +288,72 @@ function appendHead(id: string, parent: string | null, notebook: Notebook | null
   const revision = `${Date.now().toString(36).padStart(10, "0")}-${uid()}`
   const record: HeadRevision = {id, parent, notebook, revision}
   const key = V2_PREFIX + revision
+  // Large notebook texts spill into IndexedDB; localStorage keeps only a stub.
+  // The same spill is the fallback when a full write breaks the quota but
+  // IndexedDB has room.
+  let blobKey: string | undefined
+  let storedRecord = record
+  const canSpill = !!notebook && idbReady()
+  if (notebook && notebook.text.length > IDB_SPILL_THRESHOLD && canSpill) {
+    blobKey = revision
+    storedRecord = {...record, notebook: {...notebook, text: "", textRef: blobKey} as Notebook}
+  }
+  let json = JSON.stringify({version: 2, ...storedRecord})
   try {
-    try { localStorage.setItem(key, JSON.stringify({version: 2, ...record})) }
-    catch { compactStorage(); localStorage.setItem(key, JSON.stringify({version: 2, ...record})) }
+    try { localStorage.setItem(key, json) }
+    catch {
+      compactStorage()
+      try { localStorage.setItem(key, json) }
+      catch (secondError) {
+        if (!blobKey && canSpill && notebook) {
+          blobKey = revision
+          storedRecord = {...record, notebook: {...notebook, text: "", textRef: blobKey} as Notebook}
+          json = JSON.stringify({version: 2, ...storedRecord})
+          localStorage.setItem(key, json)
+        } else throw secondError
+      }
+    }
   } catch (error) { throw storageFailure(error) }
+  if (idbReady()) {
+    if (blobKey && notebook) idbBlobs.set(blobKey, notebook.text)
+    const mirror: StoredRevisionRecord = {
+      version: 2, id, parent, revision,
+      notebook: storedRecord.notebook ? {...storedRecord.notebook} as StoredRevisionRecord["notebook"] & object : null,
+    }
+    idbRecords.set(revision, {...storedRecord, notebook: storedRecord.notebook})
+    if (blobKey && notebook) resolveTextRef(idbRecords.get(revision)!)
+    // Broadcast only after the blob is durable in IndexedDB: another tab that
+    // reads the spilled stub must already find the text there.
+    idbPutRevision(mirror, blobKey ? notebook?.text : undefined).then(
+      () => broadcastNotebookChange(),
+      () => {
+        // The IndexedDB write failed: never strand the text as an empty stub —
+        // fall back to a full localStorage record when it fits.
+        if (blobKey && notebook && notebook.text.length <= MAX_NOTEBOOK_CHARACTERS) {
+          try {
+            const full = JSON.stringify({version: 2, ...record})
+            localStorage.setItem(key, full)
+            recordIndex.delete(key)
+          } catch { /* Quota really is full; the in-memory copy still serves this tab. */ }
+        }
+        broadcastNotebookChange()
+      },
+    )
+  }
   // The immutable head is durable even if this optional selection hint fails.
   try { localStorage.setItem(HEAD_PREFIX + id, revision) } catch { /* Siblings still resolve deterministically. */ }
   try {
     // The durable successor makes only its direct parent reclaimable. Sibling
     // heads have distinct keys and are never touched by this fast path.
-    if (parent) { localStorage.removeItem(V2_PREFIX + parent); recordIndex.delete(V2_PREFIX + parent) }
+    if (parent) {
+      localStorage.removeItem(V2_PREFIX + parent)
+      recordIndex.delete(V2_PREFIX + parent)
+      if (idbReady()) {
+        idbRecords.delete(parent)
+        idbBlobs.delete(parent)
+        idbDeleteRevision(parent, parent).catch(() => {})
+      }
+    }
   } catch { /* A future save can retry cleanup; never hide a durable save. */ }
   return record
 }
@@ -209,6 +367,25 @@ export function titleFromText(text: string): string | null {
   if (!first) return null
   const name = first.replace(/^#{1,2}\s+/, "").replace(/^\/\/\s*/, "").trim()
   return name ? (name.length > 48 ? `${name.slice(0, 47)}…` : name) : null
+}
+
+/**
+ * Rename a notebook by rewriting what names it: its first `# ` heading, or a
+ * new heading on top when it has none (names always come from the text).
+ */
+export function retitleText(text: string, title: string): string {
+  const name = title.trim().replace(/\s+/g, " ")
+  if (!name) return text
+  const lines = text.split("\n")
+  const first = lines.findIndex((l) => l.trim() !== "")
+  if (first !== -1) {
+    const heading = lines[first].match(/^(\s*#{1,2}\s+)/)
+    if (heading) {
+      lines[first] = `${heading[1]}${name}`
+      return lines.join("\n")
+    }
+  }
+  return text.trim() === "" ? `# ${name}\n` : `# ${name}\n${text}`
 }
 
 export function listNotebooks(): Notebook[] {

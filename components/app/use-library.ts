@@ -6,13 +6,16 @@ import {
   createNotebook,
   deleteNotebook,
   getActiveNotebookId,
+  hydrateNotebookStorage,
   listNotebooks,
+  retitleText,
   setActiveNotebookId,
   titleFromText,
   updateNotebook,
   LIBRARY_KEY,
   type Notebook,
 } from "@/lib/notebook/storage"
+import { subscribeNotebookBroadcast } from "@/lib/notebook/idb-storage"
 import {startImageSession} from "@/lib/notebook/image-session"
 import { NotebookAutosave } from "@/lib/notebook/autosave"
 import { readSharedFromHash } from "@/lib/notebook/share"
@@ -97,6 +100,7 @@ export function useLibrary() {
     void (async () => {
       try {
         releaseImages = await startImageSession()
+        await hydrateNotebookStorage()
         if (cancelled) { releaseImages(); return }
         // Everything the app reads from the URL lives in the #fragment:
         // #nb=… (share link), #template=projectile, #new. Changing the query
@@ -176,8 +180,7 @@ export function useLibrary() {
   // Another tab changed the library: pick it up (the list, and the open
   // notebook's text when this tab isn't the one being typed in).
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== null && !e.key.startsWith(LIBRARY_KEY)) return
+    const onExternalChange = () => {
       if (autosave.pending) return // our own unsaved edits win
       try {
         const all = listNotebooks()
@@ -198,8 +201,25 @@ export function useLibrary() {
         else setBootRevision((n) => n + 1)
       } catch (error) { reportError(error) }
     }
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && !e.key.startsWith(LIBRARY_KEY)) return
+      if (e.newValue?.includes('"textRef"')) {
+        // Another tab wrote a spilled stub whose text lives in IndexedDB:
+        // hydrate the blob before reading, or the notebook looks empty.
+        void hydrateNotebookStorage().then(onExternalChange, onExternalChange)
+        return
+      }
+      onExternalChange()
+    }
     window.addEventListener("storage", onStorage)
-    return () => window.removeEventListener("storage", onStorage)
+    // IndexedDB writes raise no storage event; large notebooks sync this way.
+    const unsubscribe = subscribeNotebookBroadcast(() => {
+      void hydrateNotebookStorage().then(onExternalChange, onExternalChange)
+    })
+    return () => {
+      window.removeEventListener("storage", onStorage)
+      unsubscribe()
+    }
   }, [open, autosave, reportError])
 
   // Save before the tab goes away — or this view unmounts.
@@ -234,11 +254,51 @@ export function useLibrary() {
     [activeId, flush, autosave],
   )
 
+  /**
+   * Rename by rewriting the notebook's heading (titles come from the text).
+   * Returns the new text so the open editor can show it.
+   */
   const rename = useCallback(
-    (id: string, title: string) => {
+    (id: string, title: string): string | undefined => {
       if (!flush()) return
-      try { updateNotebook(id, { title }); refresh() }
-      catch (error) { reportError(error) }
+      try {
+        const notebook = listNotebooks().find((n) => n.id === id)
+        if (!notebook) return
+        const text = retitleText(notebook.text, title)
+        if (text === notebook.text) return
+        updateNotebook(id, { text, title })
+        refresh()
+        return text
+      } catch (error) { reportError(error) }
+    },
+    [flush, refresh, reportError],
+  )
+
+  const duplicate = useCallback(
+    (id: string) => {
+      if (!flush()) return
+      try {
+        const source = listNotebooks().find((n) => n.id === id)
+        if (!source) return
+        const title = `${source.title} copy`
+        const nb = createNotebook({ title, text: retitleText(source.text, title), folder: source.folder })
+        refresh()
+        open(nb.id)
+        toast(`Duplicated “${source.title}”`)
+      } catch (error) { reportError(error) }
+    },
+    [flush, refresh, open, reportError],
+  )
+
+  /** Rename a folder: every notebook in it moves together. */
+  const renameFolder = useCallback(
+    (from: string, to: string) => {
+      const next = to.trim()
+      if (!next || next === from || !flush()) return
+      try {
+        for (const n of listNotebooks()) if (n.folder === from) updateNotebook(n.id, { folder: next })
+        refresh()
+      } catch (error) { reportError(error) }
     },
     [flush, refresh, reportError],
   )
@@ -314,5 +374,5 @@ export function useLibrary() {
     else setBootRevision((n) => n + 1)
   }, [flush])
 
-  return { ready, getSnapshot, editorRevision, notebooks, saving, saveError, retrySave, active, open, create, rename, moveToFolder, remove, saveText, flush, external, reload }
+  return { ready, getSnapshot, editorRevision, notebooks, saving, saveError, retrySave, active, open, create, rename, duplicate, renameFolder, moveToFolder, remove, saveText, flush, external, reload }
 }

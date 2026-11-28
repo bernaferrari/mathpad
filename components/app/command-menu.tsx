@@ -3,6 +3,7 @@
 import {
   BookOpen,
   Copy,
+  CopyPlus,
   Download,
   FileCode2,
   FileText,
@@ -13,6 +14,8 @@ import {
   LayoutGrid,
   LineChart,
   Link2,
+  ListTree,
+  Pencil,
   Moon,
   Plus,
   Printer,
@@ -37,6 +40,10 @@ export type CommandAction =
   | "share"
   | "copy"
   | "copy-latex"
+  | "copy-line-latex"
+  | "all-work"
+  | "rename"
+  | "duplicate"
   | "download"
   | "download-latex"
   | "download-markdown"
@@ -60,6 +67,8 @@ const ACTIONS: {
     group: "Notebook",
     items: [
       { id: "new", label: "New notebook", icon: Plus },
+      { id: "rename", label: "Rename this notebook", icon: Pencil, keywords: ["title", "name"] },
+      { id: "duplicate", label: "Duplicate this notebook", icon: CopyPlus, keywords: ["copy", "clone"] },
       { id: "templates", label: "Start from a template", icon: LayoutGrid },
       { id: "diagram", label: "Insert a diagram (flowchart, pie, sequence…)", icon: Workflow },
       { id: "image", label: "Add an image or photo", icon: ImagePlus },
@@ -70,7 +79,8 @@ const ACTIONS: {
     items: [
       { id: "share", label: "Copy share link", icon: Link2 },
       { id: "copy", label: "Copy with answers", icon: Copy },
-      { id: "copy-latex", label: "Copy as LaTeX", icon: Sigma, keywords: ["tex", "overleaf", "equation"] },
+      { id: "copy-line-latex", label: "Copy current line as LaTeX", icon: Sigma, keywords: ["tex", "overleaf", "equation"] },
+      { id: "copy-latex", label: "Copy notebook as LaTeX", icon: Sigma, keywords: ["tex", "overleaf", "document"] },
       { id: "download", label: "Download as text", icon: Download },
       { id: "download-latex", label: "Download as LaTeX (.tex)", icon: FileCode2, keywords: ["tex", "overleaf", "latex"] },
       { id: "download-markdown", label: "Download as Markdown (.md)", icon: FileText, keywords: ["md", "obsidian", "notion"] },
@@ -86,6 +96,7 @@ const ACTIONS: {
       { id: "graph", label: "Show graph", icon: LineChart },
       { id: "cheatsheet", label: "Find examples, cheatsheet and syntax help", icon: BookOpen },
       { id: "theme", label: "Switch theme: system / light / dark", icon: Moon },
+      { id: "all-work", label: "Show or hide all steps", icon: ListTree, keywords: ["work", "expand", "collapse", "unfold"] },
       { id: "notation", label: "Switch math between notation and plain text (x² ↔ x^2)", icon: Sigma },
       { id: "decimal", label: "Switch decimal point / comma (3.5 ↔ 3,5)", icon: Hash },
     ],

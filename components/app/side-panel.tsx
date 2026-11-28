@@ -1,8 +1,10 @@
 "use client"
 
-import { useEffect } from "react"
-import { BookOpen, LineChart, Variable, X } from "lucide-react"
+import { useEffect, useState } from "react"
+import { BookOpen, Check, Copy, LineChart, Variable, X } from "lucide-react"
+import { toast } from "sonner"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
+import type { PlotPayload } from "@/lib/notebook/plot-types"
 import { formatValue } from "@/lib/notebook/format"
 import { prettyName } from "@/lib/notebook/greek"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -32,6 +34,7 @@ interface Props {
   onBackup: () => void
   notebookSource?: string
   graphFocus?: { name: string }
+  plots?: PlotPayload[]
 }
 
 export function SidePanel({
@@ -47,6 +50,7 @@ export function SidePanel({
   onBackup,
   notebookSource,
   graphFocus,
+  plots,
 }: Props) {
   useEffect(() => {
     if (tab !== "values") onHighlightSymbol?.(null)
@@ -85,7 +89,7 @@ export function SidePanel({
           />
         </TabsContent>
         <TabsContent value="graph">
-          <FunctionGraph functions={functions} variables={variables} source={notebookSource} focus={graphFocus} />
+          <FunctionGraph functions={functions} variables={variables} source={notebookSource} focus={graphFocus} plots={plots} />
         </TabsContent>
         <TabsContent value="cheatsheet">
           {onInsertText && <SymbolPalette onInsertText={onInsertText} />}
@@ -138,7 +142,7 @@ function Values({
             onMouseLeave={() => onHighlight?.(null)}
           >
             {vars.map(([name, value]) => (
-              <li key={name}>
+              <li key={name} className="group/value relative">
                 <button
                   type="button"
                   onMouseEnter={() => onHighlight?.(name)}
@@ -146,11 +150,12 @@ function Values({
                   onBlur={() => onHighlight?.(null)}
                   onClick={() => onFocus?.(name)}
                   title={`Jump to ${name}`}
-                  className="flex w-full items-baseline justify-between gap-4 px-3.5 py-2.5 text-left font-mono text-[13.5px] transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
+                  className="flex w-full items-baseline justify-between gap-4 py-2.5 pl-3.5 pr-10 text-left font-mono text-[13.5px] transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
                 >
                   <span className="truncate font-semibold text-[color:var(--var-ink)]">{prettyName(name)}</span>
                   <span className="min-w-0 text-right text-foreground tabular-nums [overflow-wrap:anywhere]">{formatValue(value)}</span>
                 </button>
+                <CopyValue name={name} text={formatValue(value)} />
               </li>
             ))}
           </ul>
@@ -184,8 +189,31 @@ function Values({
         </section>
       )}
       <p className="px-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
-        Hover to highlight references · click to jump to definition.
+        Hover to highlight references · click to jump to the definition · copy a value to paste it anywhere.
       </p>
     </div>
+  )
+}
+
+function CopyValue({ name, text }: { name: string; text: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      type="button"
+      aria-label={`Copy ${name}`}
+      title={`Copy ${text}`}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text)
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1200)
+        } catch {
+          toast.error("Couldn’t copy", { description: "Check your browser’s clipboard permission and try again." })
+        }
+      }}
+      className="absolute right-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-[opacity,background-color] hover:bg-accent hover:text-foreground focus-visible:opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover/value:opacity-100"
+    >
+      {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+    </button>
   )
 }

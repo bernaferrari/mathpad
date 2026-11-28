@@ -6,6 +6,7 @@ import { formatDistanceToNowStrict } from "date-fns"
 import {
   ChevronDown,
   ChevronRight,
+  Copy,
   Folder,
   FolderInput,
   FolderMinus,
@@ -13,6 +14,7 @@ import {
   HardDriveDownload,
   LayoutGrid,
   MoreHorizontal,
+  Pencil,
   Plus,
   Search,
   ShieldCheck,
@@ -46,7 +48,10 @@ interface Props {
   onNew: () => void
   onClose?: () => void
   onDelete: (id: string) => void
+  onRename: (id: string, title: string) => void
+  onDuplicate: (id: string) => void
   onMoveToFolder: (id: string, folder: string | undefined) => void
+  onRenameFolder: (from: string, to: string) => void
   onTemplates: () => void
   decimalPref: DecimalPreference
   onDecimalChange: (pref: DecimalPreference) => void
@@ -68,7 +73,10 @@ export function Sidebar({
   onNew,
   onClose,
   onDelete,
+  onRename,
+  onDuplicate,
   onMoveToFolder,
+  onRenameFolder,
   onTemplates,
   decimalPref,
   onDecimalChange,
@@ -76,7 +84,13 @@ export function Sidebar({
 }: Props) {
   const [query, setQuery] = useState("")
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
-  const [folderDraft, setFolderDraft] = useState<{ notebookId: string; value: string } | null>(null)
+  // One inline text field at a time, shown right where it was asked for.
+  const [draft, setDraft] = useState<
+    | { kind: "move"; notebookId: string; value: string }
+    | { kind: "rename"; notebookId: string; value: string }
+    | { kind: "folder"; folder: string; value: string }
+    | null
+  >(null)
 
   const allFolders = useMemo(() => {
     const set = new Set<string>()
@@ -114,18 +128,59 @@ export function Sidebar({
     return { groups, unfiled }
   }, [shown, hasFolders])
 
-  const commitFolderDraft = () => {
-    if (!folderDraft) return
-    const trimmed = folderDraft.value.trim()
-    if (trimmed) onMoveToFolder(folderDraft.notebookId, trimmed)
-    setFolderDraft(null)
+  const commitDraft = () => {
+    if (!draft) return
+    const value = draft.value.trim()
+    if (value) {
+      if (draft.kind === "move") onMoveToFolder(draft.notebookId, value)
+      else if (draft.kind === "rename") onRename(draft.notebookId, value)
+      else onRenameFolder(draft.folder, value)
+    }
+    setDraft(null)
   }
+
+  const draftField = (label: string, placeholder: string) =>
+    draft && (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          commitDraft()
+        }}
+        className="my-1 rounded-lg bg-paper p-2 shadow-(--elevation-subtle)"
+      >
+        <label className="block text-[11px] font-medium text-muted-foreground" htmlFor="np-sidebar-draft">
+          {label}
+        </label>
+        <div className="mt-1.5 flex gap-1">
+          <Input
+            id="np-sidebar-draft"
+            autoFocus
+            value={draft.value}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setDraft({ ...draft, value: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setDraft(null)
+            }}
+            placeholder={placeholder}
+            className="h-8 text-xs"
+          />
+          <Button type="submit" size="sm" className="h-8 px-2.5 text-xs">
+            Save
+          </Button>
+        </div>
+      </form>
+    )
 
   const renderItem = (n: Notebook) => {
     const isActive = n.id === activeId
     const otherFolders = allFolders.filter((f) => f !== n.folder)
+    const editing = draft && draft.kind !== "folder" && draft.notebookId === n.id
     return (
       <li key={n.id} className="group relative">
+        {editing && draft.kind === "rename" ? (
+          draftField("Notebook name", "e.g. Lab 3 — pendulum")
+        ) : (
+        <>
         <button
           onClick={() => onOpen(n.id)}
           aria-current={isActive ? "page" : undefined}
@@ -158,18 +213,25 @@ export function Sidebar({
           >
             <MoreHorizontal className="size-4" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuItem onClick={() => setDraft({ kind: "rename", notebookId: n.id, value: n.title === "Untitled" ? "" : n.title })}>
+              <Pencil className="size-4" />
+              Rename…
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onDuplicate(n.id)}>
+              <Copy className="size-4" />
+              Duplicate
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             {otherFolders.map((folder) => (
               <DropdownMenuItem key={folder} onClick={() => onMoveToFolder(n.id, folder)}>
                 <Folder className="size-4" />
                 Move to {folder}
               </DropdownMenuItem>
             ))}
-            <DropdownMenuItem
-              onClick={() => setFolderDraft({ notebookId: n.id, value: n.folder ?? "" })}
-            >
+            <DropdownMenuItem onClick={() => setDraft({ kind: "move", notebookId: n.id, value: "" })}>
               <FolderPlus className="size-4" />
-              {n.folder ? "Rename folder…" : "Move to folder…"}
+              Move to new folder…
             </DropdownMenuItem>
             {n.folder && (
               <DropdownMenuItem onClick={() => onMoveToFolder(n.id, undefined)}>
@@ -184,6 +246,9 @@ export function Sidebar({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        </>
+        )}
+        {editing && draft.kind === "move" && draftField("New folder or subject", "e.g. Physics 101")}
       </li>
     )
   }
@@ -227,35 +292,6 @@ export function Sidebar({
           />
         </label>
 
-        {folderDraft && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              commitFolderDraft()
-            }}
-            className="rounded-lg bg-paper p-2 shadow-(--elevation-subtle)"
-          >
-            <label className="block text-[11px] font-medium text-muted-foreground" htmlFor="np-folder-input">
-              Folder or subject name
-            </label>
-            <div className="mt-1.5 flex gap-1">
-              <Input
-                id="np-folder-input"
-                autoFocus
-                value={folderDraft.value}
-                onChange={(e) => setFolderDraft({ ...folderDraft, value: e.target.value })}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setFolderDraft(null)
-                }}
-                placeholder="e.g. Physics 101"
-                className="h-8 text-xs"
-              />
-              <Button type="submit" size="sm" className="h-8 px-2.5 text-xs">
-                Save
-              </Button>
-            </div>
-          </form>
-        )}
       </div>
 
       {!grouped ? (
@@ -271,8 +307,12 @@ export function Sidebar({
         <div className="mt-2.5 min-h-0 flex-1 space-y-3 overflow-y-auto px-2.5 pb-2">
           {grouped.groups.map(([folder, items]) => {
             const isClosed = Boolean(collapsed[folder])
+            if (draft?.kind === "folder" && draft.folder === folder) {
+              return <div key={folder}>{draftField(`Rename “${folder}”`, folder)}</div>
+            }
             return (
               <div key={folder}>
+                <div className="group/folder relative">
                 <button
                   type="button"
                   aria-expanded={!isClosed}
@@ -282,8 +322,33 @@ export function Sidebar({
                   {isClosed ? <ChevronRight className="size-3.5 shrink-0" /> : <ChevronDown className="size-3.5 shrink-0" />}
                   <Folder className="size-3.5 shrink-0 opacity-75" />
                   <span className="min-w-0 flex-1 truncate">{folder}</span>
-                  <span className="font-mono text-[10.5px] opacity-70 tabular-nums">{items.length}</span>
+                  <span className="font-mono text-[10.5px] opacity-70 tabular-nums group-hover/folder:opacity-0 group-focus-within/folder:opacity-0">{items.length}</span>
                 </button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Folder actions for ${folder}`}
+                        className="absolute right-0.5 top-1/2 size-7 -translate-y-1/2 text-muted-foreground pointer-fine:opacity-0 group-focus-within/folder:opacity-100 group-hover/folder:opacity-100 data-popup-open:opacity-100"
+                      />
+                    }
+                  >
+                    <MoreHorizontal className="size-3.5" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-48">
+                    <DropdownMenuItem onClick={() => setDraft({ kind: "folder", folder, value: folder })}>
+                      <Pencil className="size-4" />
+                      Rename folder…
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => items.forEach((n) => onMoveToFolder(n.id, undefined))}>
+                      <FolderMinus className="size-4" />
+                      Ungroup notebooks
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                </div>
                 {!isClosed && (
                   <ul aria-label={folder} className="space-y-0.5 pl-2">
                     {items.map(renderItem)}

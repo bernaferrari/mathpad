@@ -1,7 +1,7 @@
 import type { Complex, Quantity } from "./types";
 import { ExecutionLimitError } from "./limits";
 import { assertFiniteValue as checkFinite } from "./values";
-import { resolveUnit, unitKey, convertTemperature, convertValue, TIME_CALENDAR_UNITS, type UnitInfo } from "./units";
+import { resolveUnit, unitKey, convertTemperature, convertValue, TIME_CALENDAR_UNITS, multiplyDims, divideDims, powerDims, dimSignature, isDimensionless, canonicalUnitForDims, formatUnitPower, type UnitInfo } from "./units";
 import { LinearAlgebra } from "../matrix";
 
 // Helpers
@@ -99,6 +99,12 @@ function compoundParts(unit: string): [string, string] | null {
   return null;
 }
 
+/** Single-symbol named SI derived units — those win over written compound forms. */
+const DERIVED_SYMBOLS = new Set(["N", "J", "W", "Pa", "Hz", "ohm", "V", "coulomb", "farad", "tesla"]);
+function isDerivedSymbol(unit: string): boolean {
+  return DERIVED_SYMBOLS.has(unit);
+}
+
 /** Aggregates select the actual extremum even within expression equality's tolerance. */
 export function strictNumericCompare(op: "<" | ">", left: any, right: any): boolean {
   if (isQuantity(left) || isQuantity(right)) return Boolean(quantityBinary(op, left, right, false));
@@ -119,14 +125,36 @@ function quantityBinary(op: string, left: any, right: any, approximate = true): 
         return quantity(evalNumber(op, qLeft ? qv.val : n, qLeft ? n : qv.val), qv.unit);
       case "*":
         return quantity(qv.val * n, qv.unit);
-      case "/":
-        if (!qLeft)
-          throw new Error(`Can't divide a number by a unit (1/${qv.unit} isn't supported)`);
-        if (n === 0) throw new Error("Division by zero");
-        return quantity(qv.val / n, qv.unit);
-      case "^":
-        if (qLeft && n === 1) return qv;
-        throw new Error(`Powers of units (${qv.unit}^${n}) aren't supported yet`);
+      case "/": {
+        if (qLeft) {
+          if (n === 0) throw new Error("Division by zero");
+          return quantity(qv.val / n, qv.unit);
+        }
+        // number / quantity: the reciprocal dimension (1 / 0.5 s → 2 Hz)
+        const qi = resolveUnit(qv.unit);
+        if (!qi) throw new Error(`Unknown unit: ${qv.unit}`);
+        if (qi.type.startsWith("temperature")) throw new Error(`Can't divide a number by a temperature`);
+        if (qv.val === 0) throw new Error("Division by zero");
+        const dims = powerDims(qi.dims, -1);
+        if (!dims) throw new Error(`Can't divide a number by ${qv.unit}`);
+        return quantity(n / (qv.val * qi.factor), canonicalUnitForDims(dims) || qv.unit);
+      }
+      case "^": {
+        if (!qLeft) throw new Error(`Can't use "${op}" with ${describe(qv)}`);
+        if (n === 0) return 1;
+        if (n === 1) return qv;
+        if (!Number.isFinite(n)) throw new Error(`The power must be a finite number`);
+        const qi = resolveUnit(qv.unit);
+        if (!qi) throw new Error(`Unknown unit: ${qv.unit}`);
+        if (qi.type.startsWith("temperature")) throw new Error(`Powers of temperatures aren't meaningful`);
+        const outDims = powerDims(qi.dims, n);
+        if (!outDims)
+          throw new Error(`${qv.unit}^${n} isn't a whole-unit power — only powers giving whole-number dimensions are supported`);
+        if (isDimensionless(outDims)) return (qv.val * qi.factor) ** n;
+        // A simple unit keeps its own name: (5 m)^2 → 25 m^2, (10 cm)^2 → 100 cm^2
+        if (!/[/^*·]/.test(qv.unit) && Number.isInteger(n)) return quantity(qv.val ** n, formatUnitPower(qv.unit, n));
+        return quantity((qv.val * qi.factor) ** n, canonicalUnitForDims(outDims));
+      }
       case "%":
       case "mod":
         if (!qLeft) break;
@@ -171,45 +199,53 @@ function quantityBinary(op: string, left: any, right: any, approximate = true): 
     return compareNumbers(op, l.val, rVal, approximate);
   }
 
+  const dimsEqual = dimSignature(li.dims) === dimSignature(ri.dims);
+  const affine = li.type === "temperature" || ri.type === "temperature";
+
   if (op === "/") {
-    if (li.type === ri.type) {
-      if (li.type === "temperature")
-        throw new Error("Dividing temperatures isn't meaningful");
-      if (r.val === 0) throw new Error("Division by zero");
+    if (li.type === "temperature" || ri.type === "temperature")
+      throw new Error("Dividing temperatures isn't meaningful");
+    if (r.val === 0) throw new Error("Division by zero");
+    if (dimsEqual) {
       const ratio = l.val / r.val, factor = li.factor / ri.factor;
       // Subnormal quotients lose significant bits before a later unit scale
       // could restore their magnitude; apply the scale first in that case.
       return Number.isFinite(ratio) && Math.abs(ratio) >= 2 ** -1022 ? ratio * factor : (l.val * factor) / r.val;
     }
-    if (
-      !li.type.includes("/") &&
-      !ri.type.includes("/") &&
-      !li.type.startsWith("temperature") &&
-      !ri.type.startsWith("temperature")
-    ) {
-      if (r.val === 0) throw new Error("Division by zero");
-      return quantity(l.val / r.val, `${l.unit}/${r.unit}`);
+    const outDims = divideDims(li.dims, ri.dims);
+    if (isDimensionless(outDims)) return (l.val * li.factor) / (r.val * ri.factor);
+    const canonical = canonicalUnitForDims(outDims);
+    // A single derived symbol (N, J, W, Pa, Hz, ohm…) beats the written form;
+    // everyday compounds keep how they were written (100 km / 2 hr → km/hr).
+    const simpleWritten = !/[/^*·]/.test(l.unit) && !/[/^*·]/.test(r.unit);
+    if (!simpleWritten || isDerivedSymbol(canonical)) {
+      return quantity((l.val * li.factor) / (r.val * ri.factor), canonical);
     }
-    throw new Error(`Can't divide ${l.unit} by ${r.unit} — that unit isn't supported`);
+    return quantity(l.val / r.val, `${l.unit}/${r.unit}`);
   }
 
   if (op === "*") {
-    // speed × time → distance (and other a/b × b)
+    if (affine) throw new Error(`Multiplying temperatures isn't meaningful`);
+    // speed × time → distance (and other written a/b × b cancellations)
     const tryCancel = (a: Quantity, ai: UnitInfo, b: Quantity, bi: UnitInfo) => {
       const parts = compoundParts(a.unit);
-      if (!parts || !ai.type.includes("/")) return null;
-      const [, denType] = ai.type.split("/");
-      if (bi.type !== denType) return null;
+      if (!parts) return null;
+      const denInfo = resolveUnit(parts[1]);
+      if (!denInfo || dimSignature(denInfo.dims) !== dimSignature(bi.dims)) return null;
       const numInfo = resolveUnit(parts[0]);
       const baseVal = a.val * ai.factor * b.val * bi.factor;
       if (numInfo) return quantity(baseVal / numInfo.factor, parts[0]);
-      return quantity(baseVal, ai.base.split("/")[0]);
+      return quantity(baseVal, canonicalUnitForDims(divideDims(ai.dims, denInfo.dims)));
     };
     const res = tryCancel(l, li, r, ri) ?? tryCancel(r, ri, l, li);
-    if (res) return res;
-    throw new Error(
-      `Multiplying ${l.unit} by ${r.unit} isn't supported yet (compound units like area aren't available)`,
-    );
+    if (res !== null && res !== undefined) return res;
+    const outDims = multiplyDims(li.dims, ri.dims);
+    if (isDimensionless(outDims)) return l.val * li.factor * r.val * ri.factor;
+    // Same written unit stays written: 10 cm * 5 cm → 50 cm^2
+    if (l.unit === r.unit && !/[/^*·]/.test(l.unit))
+      return quantity(l.val * r.val, formatUnitPower(l.unit, 2));
+    const canonical = canonicalUnitForDims(outDims);
+    return quantity(l.val * li.factor * r.val * ri.factor, canonical);
   }
 
   throw new Error(`Can't use "${op}" between ${l.unit} and ${r.unit}`);

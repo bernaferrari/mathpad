@@ -5,7 +5,8 @@
  * Final roots come from the common solver, so displayed work cannot choose
  * a different numeric algorithm from the answer.
  */
-import { evaluateExpression, parseExpression } from "@/lib/calculator"
+import { parseExpression } from "../math/parse"
+import { MATH_CONSTANTS } from "../math/units"
 import { tokenize } from "../math/parser"
 import { exactQuadraticDiscriminant, polynomialCoefficients } from "../math/polynomial"
 import { formatDecimal } from "./locale"
@@ -47,7 +48,12 @@ function findVariable(eq: string, scope: Record<string, unknown>): string | null
 
 const clean = (n: number) => Number.isSafeInteger(n) ? n : Number(n.toPrecision(12))
 
-export function explainSolve(equation: string, scope: Record<string, unknown> = {}, target?: string): SolveWork | null {
+export function explainSolve(
+  equation: string,
+  scope: Record<string, unknown> = {},
+  target?: string,
+  solvedResult?: { type?: string; value?: unknown },
+): SolveWork | null {
   const parts = equation.split("=")
   if (parts.length !== 2) return null
   const [lhs, rhs] = parts.map((p) => p.trim())
@@ -57,8 +63,10 @@ export function explainSolve(equation: string, scope: Record<string, unknown> = 
   const coefficients = (expr: string) => polynomialCoefficients(parseExpression(expr), v, (node) => {
     if (node.type === "number") return node.value
     if (node.type !== "identifier") return null
-    const result = evaluateExpression(node.name, scope)
-    return typeof result.value === "number" ? result.value : null
+    const value = Object.hasOwn(scope, node.name)
+      ? scope[node.name]
+      : MATH_CONSTANTS[node.name] ?? MATH_CONSTANTS[node.name.toLowerCase()]
+    return typeof value === "number" ? value : null
   })
   let l: number[] | null, r: number[] | null
   try { l = coefficients(lhs); r = coefficients(rhs) } catch { return null }
@@ -85,6 +93,28 @@ export function explainSolve(equation: string, scope: Record<string, unknown> = 
     }
   }
 
+  // The notebook passes solve()'s own answer so displayed work can never
+  // disagree with it; standalone, the same roots come straight from the
+  // coefficients (Citardauq's stable form of the quadratic formula).
+  const finalRoots = (): number[] | null => {
+    if (solvedResult) {
+      if (solvedResult.type === "error") return null
+      const roots = Array.isArray(solvedResult.value) ? solvedResult.value : [solvedResult.value]
+      if (!roots.every((x) => typeof x === "number")) return null
+      return (roots as number[]).sort((p, q) => p - q)
+    }
+    if (a === 0) {
+      if (b === 0) return null
+      return [clean(-c / b)]
+    }
+    const disc = b * b - 4 * a * c
+    if (disc < 0) return null
+    const root = Math.sqrt(disc)
+    const q = -(b + (b < 0 ? -1 : 1) * root) / 2
+    if (q === 0) return [clean(-b / (2 * a))]
+    return [clean(q / a), clean(c / q)].sort((p, q) => p - q)
+  }
+
   if (a === 0) {
     if (b === 0) return null
     // Linear: collect x on the left, numbers on the right.
@@ -97,9 +127,9 @@ export function explainSolve(equation: string, scope: Record<string, unknown> = 
     }
     push(`${term(k, v)} = ${num(rhsValue)}`)
     if (k !== 1) push(`${v} = ${num(rhsValue)} ÷ ${num(k)}`, `divide by ${num(k)}`)
-    const solved = evaluateExpression(`solve(${JSON.stringify(equation)}, ${JSON.stringify(v)})`, scope)
-    if (solved.type === "error" || typeof solved.value !== "number") return null
-    push(`${v} = ${num(solved.value)}`)
+    const roots = finalRoots()
+    if (!roots || roots.length !== 1 || typeof roots[0] !== "number") return null
+    push(`${v} = ${num(roots[0])}`)
     return { steps, notes }
   }
 
@@ -129,11 +159,9 @@ export function explainSolve(equation: string, scope: Record<string, unknown> = 
   const root = Math.sqrt(disc)
   push(`${v} = (−b ± √Δ) ÷ 2a = (${num(-b)} ± ${num(clean(root))}) ÷ ${num(2 * a)}`, "quadratic formula")
   // Smallest first, matching the order solve() returns its answer in.
-  const solved = evaluateExpression(`solve(${JSON.stringify(equation)}, ${JSON.stringify(v)})`, scope)
-  if (solved.type === "error") return null
-  const roots = Array.isArray(solved.value) ? solved.value : [solved.value]
-  if (!roots.every((x) => typeof x === "number")) return null
-  const [x1, x2 = x1] = roots.sort((p: number, q: number) => p - q)
+  const roots = finalRoots()
+  if (!roots) return null
+  const [x1, x2 = x1] = roots
   push(x1 === x2 ? `${v} = ${num(x1)}` : `${v} = ${num(x1)} or ${v} = ${num(x2)}`)
   return { steps, notes }
 }

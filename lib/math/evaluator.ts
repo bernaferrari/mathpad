@@ -19,6 +19,7 @@ import type { EvaluationResult, CustomFunctionDefinition, Complex, ExecutionCont
 export type { EvaluationResult, CustomFunctionDefinition, Complex, Quantity, ExecutionContext } from "./types";
 import { createBuiltins } from "./builtins";
 import { derivative, integral } from "./calculus";
+import { simplifyAst, expandAst, factorAst, differentiateAst, integrateAst, formatSymbolicAst } from "./symbolic-algebra";
 import { ExecutionBudget, ExecutionLimitError, PrecisionError } from "./limits";
 import { assertFiniteValue as checkFinite, compareValues } from "./values";
 import { parseExpression as parseMathExpression, relativePercentOperand, tokenize, type AstNode } from "./parser";
@@ -65,8 +66,9 @@ const {functions: FUNCTIONS, zeroArgFunctions: ZERO_ARG_FUNCTIONS} = createBuilt
     const eq = String(a[0]);
     const targetVar = a[1] !== undefined ? String(a[1]) : undefined;
     const guess = a[2] !== undefined ? toNum(a[2], "solve") : undefined;
-    const { roots, numerical } = solveForRoots(eq, ctx.variables || {}, ctx.customFunctions, targetVar, guess, ctx.budget);
+    const { roots, numerical, periodic } = solveForRoots(eq, ctx.variables || {}, ctx.customFunctions, targetVar, guess, ctx.budget);
     if (numerical && ctx.diagnostics) ctx.diagnostics.numericalRoots = true;
+    if (periodic && ctx.diagnostics) ctx.diagnostics.periodic = periodic;
     return roots.length === 1 ? roots[0] : roots;
   },
 });
@@ -115,6 +117,14 @@ function lookupCallable(name: string, ctx: any): RealFn | null {
 }
 
 /** Callable from an unevaluated argument: f, sin, "x^2", x^2, sin(x). */
+function mentionsIdentifier(node: AstNode, name: string): boolean {
+  if (node.type === "identifier") return node.name === name;
+  return Object.values(node).some((value) =>
+    Array.isArray(value)
+      ? value.some((child) => child && typeof child === "object" && mentionsIdentifier(child as AstNode, name))
+      : !!value && typeof value === "object" && mentionsIdentifier(value as AstNode, name));
+}
+
 function callableFromAst(node: AstNode, ctx: ExecutionContext, where: string): RealFn {
   if (node.type === "identifier") {
     const userVal = numericProjection(readBinding(ctx.variables, node.name));
@@ -396,17 +406,318 @@ export function evaluateAst(
 
       const custom = customFunction(node.name, ctx);
 
-      if (!custom && (name === "deriv" || name === "integrate")) {
-        const want = name === "deriv" ? 2 : 3;
-        if (node.args.length !== want)
-          throw new Error(
-            name === "deriv"
-              ? "deriv needs (function, x), e.g. deriv(sin, 0)"
-              : "integrate needs (function, from, to), e.g. integrate(sin, 0, pi)",
-          );
-        const f = callableFromAst(node.args[0], ctx, name);
-        const nums = node.args.slice(1).map((a) => toNum(evaluateAst(a, ctx, item), name));
-        return name === "deriv" ? derivative(f, nums[0]) : integral(f, nums[0], nums[1]);
+      if (!custom && (name === "deriv" || name === "diff" || name === "integrate")) {
+        const symbolicAstOf = (arg: AstNode): AstNode =>
+          arg.type === "string" ? parseExpression(arg.value) : arg;
+        const varNameOf = (arg: AstNode): string | null => {
+          if (arg.type === "string" && /^[A-Za-z_]\w*$/.test(arg.value)) return arg.value;
+          if (arg.type === "identifier") return arg.name;
+          return null;
+        };
+        const numericIn = (expr: AstNode, varName: string): RealFn => {
+          const ast = symbolicAstOf(expr);
+          return (x) => toNum(evaluateAst(ast, { ...ctx, variables: childBindings(ctx.variables, [varName], [x]) }), name);
+        };
+        if (name === "integrate") {
+          if (node.args.length === 3) {
+            const f = callableFromAst(node.args[0], ctx, name);
+            const nums = node.args.slice(1).map((a) => toNum(evaluateAst(a, ctx, item), name));
+            return integral(f, nums[0], nums[1]);
+          }
+          if (node.args.length === 2) {
+            const varName = varNameOf(node.args[1]);
+            if (!varName)
+              throw new Error("integrate needs (function, from, to), e.g. integrate(sin, 0, pi), or (expression, variable) for a symbolic antiderivative");
+            const anti = integrateAst(symbolicAstOf(node.args[0]), varName);
+            if (anti === null)
+              throw new Error("integrate couldn't find a closed-form antiderivative — pass bounds for a definite integral, e.g. integrate(expr, 0, 1)");
+            return `${formatSymbolicAst(anti)} + C`;
+          }
+          if (node.args.length === 4) {
+            const varName = varNameOf(node.args[1]);
+            if (!varName) throw new Error("integrate needs (expression, variable, from, to)");
+            const f = numericIn(node.args[0], varName);
+            const lo = toNum(evaluateAst(node.args[2], ctx, item), name);
+            const hi = toNum(evaluateAst(node.args[3], ctx, item), name);
+            return integral(f, lo, hi);
+          }
+          throw new Error("integrate needs (function, from, to), (expression, variable), or (expression, variable, from, to)");
+        }
+        // deriv / diff
+        const isDeriv = name === "deriv" || name === "diff";
+        if (isDeriv) {
+          if (node.args.length === 1 && name === "diff") {
+            const anti = differentiateAst(symbolicAstOf(node.args[0]), "x");
+            return formatSymbolicAst(anti);
+          }
+          if (node.args.length === 2) {
+            const varNode = node.args[1];
+            // numeric when the second argument is or evaluates to a number
+            const bound = varNode.type === "identifier" ? numericProjection(readBinding(ctx.variables, varNode.name)) : undefined;
+            const varName = varNameOf(varNode);
+            if (typeof bound === "number") {
+              const f = callableFromAst(node.args[0], ctx, name);
+              return derivative(f, bound);
+            }
+            if (varNode.type !== "string" && varNode.type !== "identifier") {
+              const point = toNum(evaluateAst(varNode, ctx, item), name);
+              const f = callableFromAst(node.args[0], ctx, name);
+              return derivative(f, point);
+            }
+            if (varName && varNode.type === "identifier" && readBinding(ctx.variables, varName) !== undefined) {
+              const f = callableFromAst(node.args[0], ctx, name);
+              return derivative(f, toNum(evaluateAst(varNode, ctx, item), name));
+            }
+            if (varName) {
+              // symbolic derivative — but plain functions like deriv(sin, 0) stay numeric
+              if (varNode.type === "identifier") {
+                const ast = symbolicAstOf(node.args[0]);
+                return formatSymbolicAst(differentiateAst(ast, varName));
+              }
+              const ast = symbolicAstOf(node.args[0]);
+              return formatSymbolicAst(differentiateAst(ast, varName));
+            }
+            throw new Error("deriv needs (function, x) or (expression, variable)");
+          }
+          if (node.args.length === 3) {
+            const varName = varNameOf(node.args[1]);
+            if (!varName) throw new Error("deriv needs (expression, variable, point)");
+            const f = numericIn(node.args[0], varName);
+            const point = toNum(evaluateAst(node.args[2], ctx, item), name);
+            return derivative(f, point);
+          }
+          throw new Error("deriv needs (function, x), (expression, variable), or (expression, variable, point)");
+        }
+      }
+
+      if (!custom && (name === "simplify" || name === "expand" || name === "factor")) {
+        if (node.args.length !== 1) throw new Error(`${name} needs one expression, like ${name}(x^2 + 2x^2)`);
+        const arg = node.args[0];
+        const ast = arg.type === "string" ? parseExpression(arg.value) : arg;
+        const out = name === "simplify" ? simplifyAst(ast) : name === "expand" ? expandAst(ast) : factorAst(ast);
+        return formatSymbolicAst(out);
+      }
+
+      if (!custom && (name === "sum" || name === "prod") && node.args.length === 4 &&
+          node.args[1].type === "identifier" &&
+          (readBinding(ctx.variables, node.args[1].name) === undefined || mentionsIdentifier(node.args[0], node.args[1].name))) {
+        const indexName = node.args[1].name;
+        const from = toNum(evaluateAst(node.args[2], ctx, item), name);
+        const to = toNum(evaluateAst(node.args[3], ctx, item), name);
+        if (!Number.isInteger(from) || !Number.isInteger(to))
+          throw new Error(`${name} bounds must be integers`);
+        if (Math.abs(to - from) > 100_000) throw new Error(`${name} range too large`);
+        if (to < from) return name === "sum" ? 0 : 1;
+        let acc: any = undefined;
+        for (let k = from; k <= to; k++) {
+          ctx.budget?.check();
+          const value = evaluateAst(node.args[0], { ...ctx, variables: childBindings(ctx.variables, [indexName], [k]) }, item);
+          if (acc === undefined) acc = name === "prod" ? value : value;
+          else acc = evalBinary(name === "sum" ? "+" : "*", acc, value);
+        }
+        return acc ?? (name === "sum" ? 0 : 1);
+      }
+
+      if (!custom && (name === "plot" || name === "scatter") &&
+          !(node.args.length >= 2 && node.args[0].type === "array") &&
+          !(name === "scatter")) {
+        // plot(f, min?, max?) samples an expression or function as a line plot.
+        const first = node.args[0]
+        const listFirst = first.type === "array" || (first.type === "identifier" && Array.isArray(numericProjection(readBinding(ctx.variables, first.name))))
+        if (!listFirst && node.args.length !== 2 && node.args.length !== 4) {
+          const budget2 = ctx.budget ?? new ExecutionBudget()
+          const samples = 200
+          const lo = node.args.length >= 2 ? toNum(evaluateAst(node.args[1], ctx, item), "plot") : -10
+          const hi = node.args.length >= 3 ? toNum(evaluateAst(node.args[2], ctx, item), "plot") : 10
+          if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo >= hi)
+            throw new Error("plot range min must be less than max")
+          const f = callableFromAst(first, ctx, "plot")
+          const data: {x: number; y: number | null}[] = []
+          for (let k = 0; k <= samples; k++) {
+            budget2.check()
+            const x = lo + ((hi - lo) * k) / samples
+            let y: number | null = null
+            try {
+              const v = f(x)
+              if (typeof v === "number" && Number.isFinite(v)) y = v
+            } catch { /* gaps in the curve stay gaps */ }
+            data.push({ x, y })
+          }
+          const out: Record<string, unknown> = {
+            __custom_type: "plot",
+            kind: "line",
+            data,
+            xKey: "x",
+            yKeys: ["y"],
+            chartType: "line",
+          }
+          if (first.type === "identifier") out.label = first.name
+          return out
+        }
+      }
+
+      if (!custom && (name === "parametric" || name === "polar")) {
+        const budget2 = ctx.budget ?? new ExecutionBudget()
+        const varName = "t"
+        const astOf = (arg: AstNode) => (arg.type === "string" ? parseExpression(arg.value) : arg)
+        const sampleCount = 240
+        if (name === "parametric") {
+          if (node.args.length < 2 || node.args.length > 4)
+            throw new Error("parametric needs (xExpr, yExpr, tMin?, tMax?)")
+          const xAst = astOf(node.args[0])
+          const yAst = astOf(node.args[1])
+          const lo = node.args.length >= 3 ? toNum(evaluateAst(node.args[2], ctx, item), "parametric") : 0
+          const hi = node.args.length >= 4 ? toNum(evaluateAst(node.args[3], ctx, item), "parametric") : 2 * Math.PI
+          if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo >= hi)
+            throw new Error("parametric range min must be less than max")
+          const data: {x: number; y: number | null}[] = []
+          for (let k = 0; k <= sampleCount; k++) {
+            budget2.check()
+            const t = lo + ((hi - lo) * k) / sampleCount
+            const scoped = { ...ctx, variables: childBindings(ctx.variables, [varName, "theta"], [t, t]) }
+            let point: {x: number; y: number | null} = { x: 0, y: null }
+            try {
+              const x = toNum(evaluateAst(xAst, scoped), "parametric")
+              const y = toNum(evaluateAst(yAst, scoped), "parametric")
+              if (Number.isFinite(x) && Number.isFinite(y)) point = { x, y }
+            } catch { /* singular parameter values break the curve */ }
+            data.push(point)
+          }
+          return {
+            __custom_type: "plot",
+            kind: "parametric",
+            data,
+            chartType: "parametric",
+            label: node.args[0].type === "string" || node.args[1].type === "string"
+              ? `(${(node.args[0] as any).value ?? "x"}, ${(node.args[1] as any).value ?? "y"})` : "parametric",
+          }
+        }
+        // polar(rExpr, thetaMin?, thetaMax?)
+        if (node.args.length < 1 || node.args.length > 3)
+          throw new Error("polar needs (rExpr, thetaMin?, thetaMax?)")
+        const rAst = astOf(node.args[0])
+        const lo = node.args.length >= 2 ? toNum(evaluateAst(node.args[1], ctx, item), "polar") : 0
+        const hi = node.args.length >= 3 ? toNum(evaluateAst(node.args[2], ctx, item), "polar") : 2 * Math.PI
+        if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo >= hi)
+          throw new Error("polar range min must be less than max")
+        const data: {x: number; y: number | null}[] = []
+        for (let k = 0; k <= sampleCount; k++) {
+          budget2.check()
+          const theta = lo + ((hi - lo) * k) / sampleCount
+          const scoped = { ...ctx, variables: childBindings(ctx.variables, ["theta", "t"], [theta, theta]) }
+          let point: {x: number; y: number | null} = { x: 0, y: null }
+          try {
+            const r = toNum(evaluateAst(rAst, scoped), "polar")
+            if (Number.isFinite(r)) point = { x: r * Math.cos(theta), y: r * Math.sin(theta) }
+          } catch { /* singular angles break the curve */ }
+          data.push(point)
+        }
+        return {
+          __custom_type: "plot",
+          kind: "polar",
+          data,
+          chartType: "polar",
+          label: node.args[0].type === "string" ? (node.args[0] as any).value : "polar",
+        }
+      }
+
+      if (!custom && name === "implicit") {
+        if (node.args.length < 1 || node.args.length > 5)
+          throw new Error("implicit needs (equation, xMin?, xMax?, yMin?, yMax?)")
+        const budget2 = ctx.budget ?? new ExecutionBudget()
+        const src = node.args[0].type === "string" ? node.args[0].value : null
+        let lhsAst: AstNode, rhsAst: AstNode
+        if (src !== null) {
+          const eqMatch = src.match(/==|=/)
+          if (!eqMatch || eqMatch.index === undefined) throw new Error("implicit needs an equation like implicit(\"x^2 + y^2 = 25\")")
+          lhsAst = parseExpression(src.slice(0, eqMatch.index).trim())
+          rhsAst = parseExpression(src.slice(eqMatch.index + eqMatch[0].length).trim())
+        } else {
+          const eq = node.args[0] as any
+          if (eq.type === "comparison" && eq.operands?.length === 2 && ["=", "=="].includes(eq.operators?.[0])) {
+            lhsAst = eq.operands[0]
+            rhsAst = eq.operands[1]
+          } else if (eq.type === "binary" && ["=", "=="].includes(eq.op)) {
+            lhsAst = eq.left
+            rhsAst = eq.right
+          } else {
+            throw new Error("implicit needs an equation like implicit(\"x^2 + y^2 = 25\")")
+          }
+        }
+        const num = (i: number, fallback: number) =>
+          node.args.length > i ? toNum(evaluateAst(node.args[i], ctx, item), "implicit") : fallback
+        const xMin = num(1, -10), xMax = num(2, 10), yMin = num(3, -10), yMax = num(4, 10)
+        if (!Number.isFinite(xMin) || !Number.isFinite(xMax) || xMin >= xMax ||
+            !Number.isFinite(yMin) || !Number.isFinite(yMax) || yMin >= yMax)
+          throw new Error("implicit range min must be less than max")
+        const gridN = 48
+        const values: number[][] = []
+        for (let row = 0; row <= gridN; row++) {
+          const y = yMin + ((yMax - yMin) * row) / gridN
+          const line: number[] = []
+          for (let col = 0; col <= gridN; col++) {
+            budget2.check()
+            const x = xMin + ((xMax - xMin) * col) / gridN
+            const scoped = { ...ctx, variables: childBindings(ctx.variables, ["x", "y"], [x, y]) }
+            try {
+              const l = evaluateAst(lhsAst, scoped)
+              const r = evaluateAst(rhsAst, scoped)
+              const d = evalBinary("-", l, r)
+              line.push(typeof d === "number" && Number.isFinite(d) ? d : NaN)
+            } catch { line.push(NaN) }
+          }
+          values.push(line)
+        }
+        // marching squares: linearly interpolated zero-contour segments
+        const segments: [number, number, number, number][] = []
+        const xAt = (col: number) => xMin + ((xMax - xMin) * col) / gridN
+        const yAt = (row: number) => yMin + ((yMax - yMin) * row) / gridN
+        for (let row = 0; row < gridN; row++) {
+          for (let col = 0; col < gridN; col++) {
+            const tl = values[row][col], tr = values[row][col + 1]
+            const bl = values[row + 1][col], br = values[row + 1][col + 1]
+            if (![tl, tr, bl, br].every(Number.isFinite)) continue
+            const corners = [tl, tr, br, bl] // clockwise: tl tr br bl
+            const pts = [
+              [xAt(col), yAt(row)], [xAt(col + 1), yAt(row)],
+              [xAt(col + 1), yAt(row + 1)], [xAt(col), yAt(row + 1)],
+            ]
+            const crossings: number[][] = []
+            for (let e = 0; e < 4; e++) {
+              const v1 = corners[e], v2 = corners[(e + 1) % 4]
+              if ((v1 < 0 && v2 < 0) || (v1 > 0 && v2 > 0) || (v1 === 0 && v2 === 0)) continue
+              const t = v1 === v2 ? 0.5 : v1 / (v1 - v2)
+              const [x1, y1] = pts[e], [x2, y2] = pts[(e + 1) % 4]
+              crossings.push([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t])
+            }
+            if (crossings.length === 2)
+              segments.push([crossings[0][0], crossings[0][1], crossings[1][0], crossings[1][1]])
+            else if (crossings.length === 4)
+              for (let e = 0; e < 4; e += 2)
+                segments.push([crossings[e][0], crossings[e][1], crossings[e + 1][0], crossings[e + 1][1]])
+          }
+        }
+        return {
+          __custom_type: "plot",
+          kind: "implicit",
+          segments,
+          bounds: [xMin, xMax, yMin, yMax],
+          data: [],
+          chartType: "implicit",
+          label: src ?? "implicit",
+        }
+      }
+
+      if (!custom && name === "piecewise") {
+        if (node.args.length < 3) throw new Error("piecewise needs (value, condition, value, condition, …)");
+        const pairs = Math.floor(node.args.length / 2);
+        for (let k = 0; k < pairs; k++) {
+          const value = node.args[2 * k];
+          const condition = node.args[2 * k + 1];
+          if (evaluateAst(condition, ctx, item)) return evaluateAst(value, ctx, item);
+        }
+        if (node.args.length % 2 === 1) return evaluateAst(node.args[node.args.length - 1], ctx, item);
+        throw new Error("piecewise: no condition matched");
       }
 
       // `x(3)` where x is a number variable → implicit multiplication
@@ -630,14 +941,14 @@ export function evaluateExpression(
     // Equation: exactly one top-level "=" → solve for the unknown
     const eqPos = findEquationSign(p);
     if (eqPos >= 0) {
-      const { roots, name, numerical } = solveForRoots(p, vars, funcs, undefined, undefined, budget);
+      const { roots, name, numerical, periodic } = solveForRoots(p, vars, funcs, undefined, undefined, budget);
       const value = roots.length === 1 ? roots[0] : roots;
       checkFinite(value);
       const shown = roots.map((r) => (isComplex(r) ? formatComplex(r) : String(r))).join(", ");
       return {
         value,
         type: classify(value),
-        ...(numerical ? {notice: numericalRootNotice} : {}),
+        ...(numerical ? {notice: numericalRootNotice} : periodic ? {notice: periodic} : {}),
         steps: [{ latex: `${name} = ${shown}`, description: `Solved for ${name}` }],
       };
     }
@@ -705,7 +1016,8 @@ export function evaluateExpression(
     if (uncertain) throw uncertain;
     if (fastError) throw fastError.error;
 
-    const notice = diagnostics.numericalRoots ? {notice: numericalRootNotice} : {};
+    const notice = diagnostics.numericalRoots ? {notice: numericalRootNotice}
+      : diagnostics.periodic ? {notice: diagnostics.periodic as string} : {};
     // `X in unit` at the top level keeps the historical shape
     if (ast.type === "convert" && isQuantity(res))
       return { value: res.val, type: "number", unit: res.unit, steps: [], ...notice };

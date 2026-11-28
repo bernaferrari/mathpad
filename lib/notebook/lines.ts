@@ -27,6 +27,14 @@ export function lineKind(text: string): LineKind {
   // more words (including before a single `=`) is an unmarked note. Keep
   // conversion and natural-language math forms on the calculation path.
   if (answerArrowIndex(t) !== -1) return "math"
+  // Prose sentences carrying `$...$` inline math stay notes; a line that is
+  // only math (even `$`-wrapped) stays on the calculation path.
+  const inlineMath = findInlineMath(t)
+  if (inlineMath.length) {
+    let stripped = t
+    for (const span of [...inlineMath].reverse()) stripped = stripped.slice(0, span.from) + " " + stripped.slice(span.to)
+    if (/\p{L}/u.test(stripped.replace(/[\s.,;:!?()'"]/g, ""))) return "note"
+  }
   const unbulleted = t.replace(/^[-*]\s+(?=\p{L})/u, "")
   const equal = unbulleted.indexOf("=")
   const phrase = (equal < 0 ? unbulleted.replace(/[.!?]$/u, "") : unbulleted.slice(0, equal)).trim()
@@ -40,6 +48,21 @@ export function lineKind(text: string): LineKind {
         !/^what\s+is\b/i.test(phrase) && !isUnitName(plainWords[plainWords.length - 1])) return "note"
   }
   return "math"
+}
+
+/** Split prose into alternating prose / inline-math segments (currency-safe). */
+export function splitInlineMath(text: string): { kind: "prose" | "math"; text: string }[] {
+  const spans = findInlineMath(text)
+  if (!spans.length) return text ? [{ kind: "prose", text }] : []
+  const out: { kind: "prose" | "math"; text: string }[] = []
+  let cursor = 0
+  for (const span of spans) {
+    if (span.from > cursor) out.push({ kind: "prose", text: text.slice(cursor, span.from) })
+    out.push({ kind: "math", text: span.expr })
+    cursor = span.to
+  }
+  if (cursor < text.length) out.push({ kind: "prose", text: text.slice(cursor) })
+  return out
 }
 
 export interface ImageLine {
@@ -68,6 +91,53 @@ export function parseImageLine(text: string): ImageLine | null {
     } catch { /* Malformed shared text stays editable instead of crashing. */ }
   }
   return null
+}
+
+export interface InlineMathSpan {
+  from: number
+  to: number
+  expr: string
+}
+
+/**
+ * `$...$` inline math spans in prose. Never matches currency (`$5`, `$12.50`)
+ * or `${var}` interpolation: the opening `$` can't be followed by `{`, space,
+ * digit, or `$`; the closing `$` can't be preceded by space or followed by a
+ * digit; content can't cross a newline or another `$`.
+ */
+export function findInlineMath(text: string): InlineMathSpan[] {
+  const spans: InlineMathSpan[] = []
+  let i = 0
+  while (i < text.length) {
+    const open = text.indexOf("$", i)
+    if (open === -1) break
+    const next = text[open + 1]
+    if (next === undefined || next === "{" || next === " " || next === "$" || /\d/.test(next)) {
+      i = open + 1
+      continue
+    }
+    let close = open + 1
+    let found = -1
+    while (close < text.length) {
+      const ch = text[close]
+      if (ch === "\n" || ch === "\r") break
+      if (ch === "$") {
+        if (text[close - 1] !== " " && !/\d/.test(text[close + 1] ?? "")) { found = close; break }
+        break
+      }
+      close++
+    }
+    if (found === -1) {
+      i = open + 1
+      continue
+    }
+    const expr = text.slice(open + 1, found)
+    if (expr.trim() && !/^\d[\d.,]*$/.test(expr.trim())) {
+      spans.push({ from: open, to: found + 1, expr })
+      i = found + 1
+    } else i = open + 1
+  }
+  return spans
 }
 
 /** Lines that are pictures or diagrams — drawn, never evaluated as math. */

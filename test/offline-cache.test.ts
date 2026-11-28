@@ -46,3 +46,65 @@ it("keeps a successful network response when caching fails and extends the worke
   await expect(Promise.all(pending)).resolves.toBeDefined()
   expect(put).toHaveBeenCalledOnce()
 })
+
+function installHarness(options: { activeWorker?: boolean } = {}) {
+  const events: Record<string, (event: any) => void> = {}
+  const added: string[] = []
+  const addedAll: string[][] = []
+  const skipWaiting = vi.fn(async () => undefined)
+  const html = `<html><head><link href="/_next/static/css/app-a1b2.css" rel="stylesheet"></head>
+    <body><script src="/_next/static/chunks/main-c3d4.js"></script><script src='/_next/static/chunks/react-e5f6.js'></script></body></html>`
+  const fetch = vi.fn(async (input: any) => {
+    const url = typeof input === "string" ? input : input.url
+    if (url === "/" || url === "/app" || url.endsWith("/") || url.endsWith("/app")) return new Response(html, {status: 200})
+    return new Response("asset", {status: 200})
+  })
+  const cache = {
+    addAll: async (urls: string[]) => { addedAll.push(urls) },
+    add: async (url: string) => { added.push(url) },
+    put: async () => undefined,
+    match: async () => undefined,
+    keys: async () => [],
+    delete: async () => true,
+  }
+  const self: Record<string, unknown> = {
+    location: {origin: "https://mathpad.test"},
+    addEventListener: (name: string, handler: any) => { events[name] = handler },
+    skipWaiting,
+    clients: {claim: () => Promise.resolve()},
+  }
+  if (options.activeWorker) self.registration = {active: {}}
+  runInNewContext(readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"), {
+    self, URL, Response, fetch, Promise,
+    caches: {open: async () => cache, keys: async () => [], delete: async () => true},
+  })
+  const install = async () => {
+    let done: Promise<unknown> = Promise.resolve()
+    events.install({waitUntil: (pending: Promise<unknown>) => { done = pending }})
+    await done
+  }
+  return { events, added, addedAll, skipWaiting, install }
+}
+
+it("precaches the static JS/CSS chunks the shell pages reference during install", async () => {
+  const { added, addedAll, install } = installHarness()
+  await install()
+  expect(addedAll[0]).toEqual(["/", "/app", "/manifest.webmanifest", "/icons/icon.svg"])
+  expect(added.sort()).toEqual([
+    "/_next/static/chunks/main-c3d4.js",
+    "/_next/static/chunks/react-e5f6.js",
+    "/_next/static/css/app-a1b2.css",
+  ].sort())
+})
+
+it("activates immediately on first install but waits for SKIP_WAITING when a worker is already active", async () => {
+  const first = installHarness()
+  await first.install()
+  expect(first.skipWaiting).toHaveBeenCalledOnce()
+
+  const update = installHarness({ activeWorker: true })
+  await update.install()
+  expect(update.skipWaiting).not.toHaveBeenCalled()
+  update.events.message({data: {type: "SKIP_WAITING"}})
+  expect(update.skipWaiting).toHaveBeenCalledOnce()
+})

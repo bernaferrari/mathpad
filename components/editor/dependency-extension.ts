@@ -18,6 +18,9 @@ import { docLines, mathPluginKey } from "./math-extension"
 interface DepState {
   /** Symbol pinned by hovering an entry in the Values side panel. */
   external: string | null
+  decorations: DecorationSet
+  activeSymbol: string | null
+  mathRef: unknown
 }
 
 type DepMeta = { symbol: string | null }
@@ -102,18 +105,22 @@ function trace(state: EditorState): Trace | null {
   return result
 }
 
-function computeTrace(state: EditorState): Trace | null {
-  const dep = dependencyPluginKey.getState(state)
-  const math = mathPluginKey.getState(state)
-  if (!math) return null
-
-  const known = new Set<string>([
+function knownSymbols(math: { variables: Record<string, unknown>; functions: Record<string, { name: string }> }): Set<string> {
+  return new Set<string>([
     ...Object.keys(math.variables),
     ...Object.keys(math.functions),
     ...Object.values(math.functions).map((f) => f.name),
   ])
+}
 
-  const external = dep?.external ?? null
+function computeTrace(state: EditorState, externalOverride?: string | null): Trace | null {
+  const dep = dependencyPluginKey.getState(state)
+  const math = mathPluginKey.getState(state)
+  if (!math) return null
+
+  const known = knownSymbols(math)
+
+  const external = externalOverride !== undefined ? externalOverride : dep?.external ?? null
   const active = external ?? symbolAtCaret(state, known)
   if (!active) return null
 
@@ -162,8 +169,7 @@ function computeTrace(state: EditorState): Trace | null {
   return { symbol: active, matches }
 }
 
-function buildDecorations(state: EditorState): DecorationSet {
-  const t = trace(state)
+function decorationsFromTrace(state: EditorState, t: Trace | null): DecorationSet {
   if (!t) return DecorationSet.empty
   return DecorationSet.create(
     state.doc,
@@ -171,6 +177,23 @@ function buildDecorations(state: EditorState): DecorationSet {
       m.tokens.map((tok) => Decoration.inline(tok.from, tok.to, { class: tok.def ? "np-dep-def" : "np-dep-ref" })),
     ),
   )
+}
+
+function buildDepState(state: EditorState, external: string | null): DepState {
+  const t = computeTrace(state, external)
+  return {
+    external,
+    decorations: decorationsFromTrace(state, t),
+    activeSymbol: t?.symbol ?? null,
+    mathRef: mathPluginKey.getState(state),
+  }
+}
+
+function activeSymbolFor(state: EditorState, external: string | null): string | null {
+  if (external) return external
+  const math = mathPluginKey.getState(state)
+  if (!math) return null
+  return symbolAtCaret(state, knownSymbols(math))
 }
 
 /** Typeset lines are widgets, so their symbol tokens are marked directly in the DOM. */
@@ -202,15 +225,27 @@ export const DependencyExtension = Extension.create({
       new Plugin<DepState>({
         key: dependencyPluginKey,
         state: {
-          init: () => ({ external: null }),
-          apply(tr, prev) {
+          init: (_config, state) => buildDepState(state, null),
+          apply(tr, prev, oldState, newState) {
             const meta = tr.getMeta(dependencyPluginKey) as DepMeta | undefined
-            if (meta) return { external: meta.symbol }
-            return prev
+            const external = meta ? meta.symbol : prev.external
+            const math = mathPluginKey.getState(newState)
+            const mathSame = mathPluginKey.getState(oldState) === math
+            if (!tr.docChanged && !meta && mathSame) {
+              const next = activeSymbolFor(newState, external)
+              if (next === prev.activeSymbol) {
+                // Caret moves that don't change the highlighted symbol do zero work.
+                return { ...prev, external }
+              }
+            }
+            if (!tr.docChanged && !tr.selectionSet && !meta && mathSame) return { ...prev, external }
+            return buildDepState(newState, external)
           },
         },
         props: {
-          decorations: buildDecorations,
+          decorations(state) {
+            return dependencyPluginKey.getState(state)?.decorations ?? DecorationSet.empty
+          },
         },
         view(view) {
           const marked: Element[] = []

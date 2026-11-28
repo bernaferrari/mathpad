@@ -185,6 +185,13 @@ export function tokenize(input: string): Token[] {
       i++;
       continue;
     }
+    if (ch === "²" || ch === "³") {
+      // x² / m³ write like paper: a power of two or three.
+      push({ type: "operator", value: "^" });
+      push({ type: "number", num: ch === "²" ? 2 : 3, value: ch === "²" ? "2" : "3" });
+      i++;
+      continue;
+    }
     if (OPERATOR_ALIASES[ch]) {
       push({ type: "operator", value: OPERATOR_ALIASES[ch] });
       i++;
@@ -260,14 +267,80 @@ function describeToken(t: Token): string {
   return `"${t.value}"`;
 }
 
+const endsConversion = (token: Token | undefined) => !token || TERMINATORS.has(token.type) ||
+  token.type === "operator" && token.value === "=>";
+
+/**
+ * Scan a compound unit expression (`m`, `km/hr`, `m^2`, `kg*m/s^2`, `1/s`,
+ * `J/(kg*K)`) starting at `start`. Returns the token count, or 0 when the
+ * tokens don't form a complete unit expression.
+ */
+function scanCompoundUnit(tokens: readonly Token[], start: number): number {
+  let i = start;
+  const scanFactor = (): boolean => {
+    const t = tokens[i];
+    if (!t) return false;
+    if (t.type === "lparen") {
+      i++;
+      if (!scanExpr()) return false;
+      if (tokens[i]?.type !== "rparen") return false;
+      i++;
+    } else if (t.type === "identifier") {
+      if (CONVERSION_WORDS.has(t.value!.toLowerCase())) return false;
+      i++;
+    } else if (t.type === "number" && t.num === 1) {
+      i++;
+    } else return false;
+    // Optional exponent: ^ 2, ^ -1, or a bare integer power token.
+    if (tokens[i]?.type === "operator" && tokens[i]?.value === "^") {
+      const caret = i;
+      i++;
+      let sign = 1;
+      if (tokens[i]?.type === "operator" && tokens[i]?.value === "-") { sign = -1; i++; }
+      const exponent = tokens[i];
+      if (exponent?.type !== "number" || !Number.isInteger(exponent.num! * sign)) { i = caret; return true; }
+      i++;
+    }
+    return true;
+  };
+  const scanExpr = (): boolean => {
+    if (!scanFactor()) return false;
+    while (true) {
+      const op = tokens[i];
+      if (op?.type === "operator" && (op.value === "*" || op.value === "/")) {
+        const save = i;
+        i++;
+        if (!scanFactor()) { i = save; return true; }
+        continue;
+      }
+      return true;
+    }
+  };
+  if (!scanExpr()) return 0;
+  return i - start;
+}
+
 /** Length of a conversion suffix starting at the given token. */
 export function conversionTokenCount(tokens: readonly Token[], index: number): number {
-  const keyword = tokens[index], unit = tokens[index + 1], slash = tokens[index + 2];
-  const endsExpression = (token: Token | undefined) => !token || TERMINATORS.has(token.type) ||
-    token.type === "operator" && token.value === "=>";
-  if (keyword?.type !== "identifier" || !CONVERSION_WORDS.has(keyword.value!.toLowerCase()) || unit?.type !== "identifier") return 0;
-  if (endsExpression(slash)) return 2;
-  return slash?.type === "operator" && slash.value === "/" && tokens[index + 3]?.type === "identifier" && endsExpression(tokens[index + 4]) ? 4 : 0;
+  const keyword = tokens[index];
+  if (keyword?.type !== "identifier" || !CONVERSION_WORDS.has(keyword.value!.toLowerCase())) return 0;
+  const count = scanCompoundUnit(tokens, index + 1);
+  if (!count) return 0;
+  if (!endsConversion(tokens[index + 1 + count])) return 0;
+  return 1 + count;
+}
+
+/** Rebuild the unit string (`kg*m/s^2`) from scanned conversion tokens. */
+export function conversionUnitString(tokens: readonly Token[], start: number, count: number): string {
+  let out = "";
+  for (let k = start; k < start + count; k++) {
+    const t = tokens[k];
+    if (t.type === "identifier" || t.type === "operator") out += t.value;
+    else if (t.type === "number") out += t.value ?? String(t.num);
+    else if (t.type === "lparen") out += "(";
+    else if (t.type === "rparen") out += ")";
+  }
+  return out;
 }
 
 export function parseExpression(input: string, expressionUnit: (name: string, afterNumber: boolean) => string | null): AstNode {
@@ -449,7 +522,7 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
           curr().type === "identifier" && PAPER_FUNCTIONS.has(curr().value!.toLowerCase())))) break;
       if (!o.implicit) next();
       let right = unary();
-      if (right.type === "identifier" && ((o.implicit && (expressionUnit(right.name, true) || left.type === "number" || left.type === "identifier" || left.type === "call" || endsWithUnit(left))) || (o.op === "/" && endsWithUnit(left)))) {
+      if (right.type === "identifier" && ((o.implicit && (expressionUnit(right.name, true) || left.type === "number" || left.type === "identifier" || left.type === "call" || endsWithUnit(left))) || ((o.op === "/" || o.op === "*") && endsWithUnit(left) && expressionUnit(right.name, true)))) {
         right = { ...right, unit: true };
         // A rate suffix belongs to the quantity even on the right of * or /.
         if (o.implicit && expressionUnit(right.name, true) && curr().value === "/" && peek(1).type === "identifier" &&
@@ -483,11 +556,8 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
     let len: number;
     while ((len = conversionLength())) {
       const keyword = next().value!.toLowerCase();
-      let unit = next().value!;
-      if (len === 4) {
-        next();
-        unit += "/" + next().value!;
-      }
+      const unit = conversionUnitString(tokens, idx, len - 1);
+      for (let k = 0; k < len - 1; k++) next();
       node = { type: "convert", expr: node, unit, keyword };
     }
     return node;

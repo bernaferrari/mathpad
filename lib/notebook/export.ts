@@ -1,7 +1,7 @@
 import { fencedLines } from "./diagrams"
 import { formatAnswer, friendlyError } from "./format"
-import { lineToLatex } from "./latex"
-import { answerArrowIndex, isPictureLine, lineKind, type LineOutcome } from "./lines"
+import { lineToLatex, toLatex } from "./latex"
+import { answerArrowIndex, findInlineMath, isPictureLine, lineKind, type LineOutcome } from "./lines"
 
 /** Keep comments authored after the answer marker, but not markers inside quoted text. */
 function trailingComment(line: string, start: number): string {
@@ -59,7 +59,19 @@ export function notebookToMarkdown(text: string, outcomes: LineOutcome[]): strin
       return
     }
     if (kind === "note") {
-      out.push(line.replace(/^(\s*)\/\/\s?/, "$1"))
+      const prose = line.replace(/^(\s*)\/\/\s?/, "$1")
+      const spans = findInlineMath(prose)
+      if (!spans.length) {
+        out.push(prose)
+        return
+      }
+      let converted = ""
+      let pos = 0
+      for (const span of spans) {
+        converted += prose.slice(pos, span.from) + `$${toLatex(span.expr)}$`
+        pos = span.to
+      }
+      out.push(converted + prose.slice(pos))
       return
     }
     out.push(`$$${lineToLatex(line, outcomes[i])}$$`)

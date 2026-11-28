@@ -16,7 +16,8 @@ import { fencedLines } from "@/lib/notebook/diagrams"
 import { closestName } from "@/lib/notebook/did-you-mean"
 import { formatAnswer, friendlyError } from "@/lib/notebook/format"
 import { prettyName } from "@/lib/notebook/greek"
-import { SPARK_H, SPARK_W, type Sparkline } from "@/lib/notebook/sparkline"
+import { SPARK_H, SPARK_W, type Sparkline } from "@/lib/notebook/sparkline-types"
+import type { PlotPayload } from "@/lib/notebook/plot-types"
 import { CATALOG } from "@/lib/notebook/suggestions"
 import { workToLatex } from "@/lib/notebook/latex"
 import { typesetInto } from "@/lib/notebook/typeset"
@@ -261,6 +262,18 @@ function build(
       }),
     )
 
+    if (result.type === "plot" && result.value && typeof result.value === "object" &&
+        (result.value as Record<string, unknown>).__custom_type === "plot") {
+      const payload = result.value as PlotPayload
+      decorations.push(
+        Decoration.widget(end, () => inlinePlotEl(payload), {
+          side: 2,
+          key: `p:${payload.kind ?? "line"}:${payload.data.length}:${payload.data[0]?.x ?? ""}:${payload.data.at(-1)?.x ?? ""}:${payload.segments?.length ?? 0}`,
+          ignoreSelection: true,
+        }),
+      )
+    }
+
     if (isOpen) {
       const preview: DataFramePreview | undefined = result.type === "dataframe" ? result.value?.preview : undefined
       if (preview) {
@@ -276,12 +289,12 @@ function build(
       if (work) {
         decorations.push(
           Decoration.widget(end, () => {
-            const element = workEl(work)
+            const element = workEl(work, shown)
             if (prev.pendingCalculation) element.classList.add("np-work-static")
             return element
           }, {
             side: 2,
-            key: `w:${JSON.stringify(work)}`,
+            key: `w:${shown}:${JSON.stringify(work)}`,
             ignoreSelection: true,
           }),
         )
@@ -326,6 +339,9 @@ function answerEl(text: string, linePos: number, isOpen: boolean, isDataFrame = 
   value.className = "np-answer-value"
   value.textContent = text
   el.appendChild(value)
+  // Without this, mousedown moves the caret onto the line first — collapsing a
+  // typeset fraction into wider raw text and shifting the button before mouseup.
+  el.addEventListener("mousedown", (e) => e.preventDefault())
   el.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault()
@@ -378,6 +394,139 @@ function dataFramePreviewEl(preview: DataFramePreview) {
   if (preview.truncatedText) details.push("Long text shortened")
   note.textContent = details.join(". ") + "."
   el.appendChild(note)
+  return el
+}
+
+const PLOT_W = 460
+const PLOT_H = 200
+
+/** Interactive inline graph card for plot/scatter/parametric/polar/implicit results. */
+function inlinePlotEl(plot: PlotPayload) {
+  const el = document.createElement("span")
+  el.className = "np-inline-plot"
+  el.contentEditable = "false"
+
+  const xs: number[] = []
+  const ys: number[] = []
+  for (const p of plot.data) {
+    // Gap sentinels ({x: 0, y: null}) and non-finite samples never pull bounds.
+    if (p.y !== null && Number.isFinite(p.x) && typeof p.y === "number" && Number.isFinite(p.y)) {
+      xs.push(p.x)
+      ys.push(p.y)
+    }
+  }
+  if (plot.segments) {
+    for (const [x1, y1, x2, y2] of plot.segments) { xs.push(x1, x2); ys.push(y1, y2) }
+  }
+  if (!xs.length || !ys.length) {
+    el.textContent = "Empty plot"
+    return el
+  }
+  let xMin = Math.min(...xs), xMax = Math.max(...xs)
+  let yMin = Math.min(...ys), yMax = Math.max(...ys)
+  if (plot.bounds) [xMin, xMax, yMin, yMax] = plot.bounds
+  const padX = Math.max((xMax - xMin) * 0.06, 1e-9)
+  const padY = Math.max((yMax - yMin) * 0.1, 1e-9)
+  xMin -= padX; xMax += padX; yMin -= padY; yMax += padY
+
+  const sx = (x: number) => ((x - xMin) / (xMax - xMin)) * PLOT_W
+  const sy = (y: number) => PLOT_H - ((y - yMin) / (yMax - yMin)) * PLOT_H
+
+  const svg = document.createElementNS(SVG_NS, "svg")
+  svg.setAttribute("viewBox", `0 0 ${PLOT_W} ${PLOT_H}`)
+  svg.setAttribute("width", "100%")
+  svg.setAttribute("height", "100%")
+  svg.setAttribute("preserveAspectRatio", "xMidYMid meet")
+
+  const mk = (tag: string, attrs: Record<string, string>) => {
+    const node = document.createElementNS(SVG_NS, tag)
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v)
+    return node
+  }
+
+  const fmt = (v: number) => {
+    const r = Math.abs(v) < 1e-12 ? 0 : v
+    return String(Math.round(r * 100) / 100)
+  }
+
+  // Gridlines + tick labels
+  const xStep = (xMax - xMin) / 4
+  const yStep = (yMax - yMin) / 3
+  for (let i = 1; i < 4; i++) {
+    const tx = xMin + xStep * i
+    svg.appendChild(mk("line", { x1: String(sx(tx)), x2: String(sx(tx)), y1: "0", y2: String(PLOT_H), stroke: "var(--grid)" }))
+    const label = mk("text", { x: String(sx(tx)), y: String(PLOT_H - 4), "font-size": "9", "text-anchor": "middle", fill: "var(--ink-soft)" })
+    label.textContent = fmt(tx)
+    svg.appendChild(label)
+  }
+  for (let i = 1; i < 3; i++) {
+    const ty = yMin + yStep * i
+    svg.appendChild(mk("line", { x1: "0", x2: String(PLOT_W), y1: String(sy(ty)), y2: String(sy(ty)), stroke: "var(--grid)" }))
+    const label = mk("text", { x: "4", y: String(sy(ty) - 3), "font-size": "9", fill: "var(--ink-soft)" })
+    label.textContent = fmt(ty)
+    svg.appendChild(label)
+  }
+  // Axes
+  if (yMin < 0 && yMax > 0)
+    svg.appendChild(mk("line", { x1: "0", x2: String(PLOT_W), y1: String(sy(0)), y2: String(sy(0)), stroke: "var(--ink-soft)", "stroke-opacity": "0.5" }))
+  if (xMin < 0 && xMax > 0)
+    svg.appendChild(mk("line", { x1: String(sx(0)), x2: String(sx(0)), y1: "0", y2: String(PLOT_H), stroke: "var(--ink-soft)", "stroke-opacity": "0.5" }))
+
+  const ink = "var(--var-ink)"
+  if (plot.kind === "implicit" && plot.segments) {
+    for (const [x1, y1, x2, y2] of plot.segments) {
+      svg.appendChild(mk("line", {
+        x1: String(sx(x1)), y1: String(sy(y1)), x2: String(sx(x2)), y2: String(sy(y2)),
+        stroke: ink, "stroke-width": "1.75",
+      }))
+    }
+  } else if (plot.kind === "scatter" || plot.chartType === "scatter") {
+    for (const p of plot.data) {
+      if (p.y === null) continue
+      svg.appendChild(mk("circle", { cx: String(sx(p.x)), cy: String(sy(p.y)), r: "3", fill: ink, "fill-opacity": "0.85" }))
+    }
+  } else {
+    const segments: string[] = []
+    let run: string[] = []
+    let prevY: number | null = null
+    const ySpan = yMax - yMin
+    for (const p of plot.data) {
+      // Vertical asymptotes break the line instead of smearing across the card.
+      const jump = p.y !== null && prevY !== null && Math.abs(p.y - prevY) > ySpan * 0.75
+      if (p.y !== null && Number.isFinite(p.x) && Number.isFinite(p.y) && !jump) {
+        run.push(`${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`)
+        prevY = p.y
+      } else {
+        if (run.length) {
+          segments.push(run.join(" "))
+          run = []
+        }
+        prevY = p.y
+      }
+    }
+    if (run.length) segments.push(run.join(" "))
+    for (const pts of segments)
+      svg.appendChild(mk("polyline", { points: pts, fill: "none", stroke: ink, "stroke-width": "2", "stroke-linejoin": "round", "stroke-linecap": "round" }))
+  }
+
+  // Hover coordinate readout
+  const readout = document.createElement("span")
+  readout.className = "np-inline-plot-readout"
+  svg.addEventListener("pointermove", (e) => {
+    const rect = svg.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    const x = xMin + ((e.clientX - rect.left) / rect.width) * (xMax - xMin)
+    const y = yMin + (1 - (e.clientY - rect.top) / rect.height) * (yMax - yMin)
+    readout.textContent = `(${fmt(x)}, ${fmt(y)})`
+    readout.classList.add("np-inline-plot-readout-on")
+  })
+  svg.addEventListener("pointerleave", () => readout.classList.remove("np-inline-plot-readout-on"))
+
+  const frame = document.createElement("span")
+  frame.className = "np-inline-plot-frame"
+  frame.appendChild(svg)
+  el.appendChild(frame)
+  el.appendChild(readout)
   return el
 }
 
@@ -466,7 +615,7 @@ function replaceWord(view: EditorView, pos: number | undefined, from: string, to
   view.focus()
 }
 
-function workEl(work: Work) {
+function workEl(work: Work, answer: string) {
   const el = document.createElement("span")
   el.className = "np-work"
   el.contentEditable = "false"
@@ -488,22 +637,28 @@ function workEl(work: Work) {
     el.appendChild(row)
   })
 
-  const copy = document.createElement("button")
-  copy.type = "button"
-  copy.className = "np-work-copy"
-  copy.textContent = "Copy LaTeX"
-  copy.addEventListener("mousedown", (e) => e.preventDefault())
-  copy.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(workToLatex(work))
-      copy.textContent = "Copied"
-      setTimeout(() => (copy.textContent = "Copy LaTeX"), 1200)
-    } catch {
-      copy.textContent = "Copy LaTeX"
-      toast.error("Couldn’t copy the LaTeX", { description: "Check your browser’s clipboard permission and try again." })
-    }
-  })
-  el.appendChild(copy)
+  const actions = document.createElement("span")
+  actions.className = "np-work-actions"
+  const copyButton = (label: string, text: () => string, errorTitle: string) => {
+    const copy = document.createElement("button")
+    copy.type = "button"
+    copy.className = "np-work-copy"
+    copy.textContent = label
+    copy.addEventListener("mousedown", (e) => e.preventDefault())
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(text())
+        copy.textContent = "Copied"
+        setTimeout(() => (copy.textContent = label), 1200)
+      } catch {
+        copy.textContent = label
+        toast.error(errorTitle, { description: "Check your browser’s clipboard permission and try again." })
+      }
+    })
+    return copy
+  }
+  actions.append(copyButton("Copy answer", () => answer, "Couldn’t copy the answer"), copyButton("Copy LaTeX", () => workToLatex(work), "Couldn’t copy the LaTeX"))
+  el.appendChild(actions)
   return el
 }
 
@@ -580,6 +735,137 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
   return true
 }
 
+/**
+ * Non-widget source decorations for one line: heading/note classes and markers,
+ * number/variable/function ink, and the answer arrow. Widgets (answers, work,
+ * sparks, errors) come from the evaluation and are handled separately.
+ */
+function lineSourceDecorations(
+  node: PMNode,
+  pos: number,
+  variables: Record<string, unknown>,
+  functions: Record<string, CustomFunctionDefinition>,
+  numberRe: RegExp,
+): Decoration[] {
+  const decorations: Decoration[] = []
+  const text = node.textContent
+  const kind = lineKind(text)
+  const from = pos + 1
+  const lead = text.length - text.trimStart().length
+
+  if (kind === "heading" || kind === "subheading" || kind === "note") {
+    const trimmed = text.trimStart()
+    const isBullet = kind === "note" && /^[-*]\s+\S/.test(trimmed)
+    decorations.push(
+      Decoration.node(pos, pos + node.nodeSize, {
+        class: isBullet ? "np-note np-note-bullet" : `np-${kind}`,
+      }),
+    )
+    const marker = kind === "note" ? (trimmed.startsWith("//") ? 2 : 0) : kind === "heading" ? 2 : 3
+    if (marker) {
+      decorations.push(Decoration.inline(from + lead, from + lead + marker, { class: "np-marker" }))
+    } else if (isBullet) {
+      decorations.push(Decoration.inline(from + lead, from + lead + 1, { class: "np-bullet-marker" }))
+    }
+    return decorations
+  }
+  if (kind !== "math") return decorations
+
+  const arrow = answerArrowIndex(text)
+  const input = arrow === -1 ? text : text.slice(0, arrow)
+  const code = codeMask(input)
+  for (const m of code.matchAll(numberRe)) {
+    const start = from + m.index!
+    decorations.push(
+      Decoration.inline(start, start + m[0].length, { class: "np-num", "data-np-num": "" }),
+    )
+  }
+  for (const m of code.matchAll(IDENT_RE)) {
+    const name = m[0]
+    const isFn = functions[name] !== undefined || functions[name.toLowerCase()] !== undefined
+    const isVar = !isFn && variables[name] !== undefined
+    if (!isVar && !isFn) continue
+    const start = from + m.index!
+    decorations.push(
+      Decoration.inline(start, start + name.length, { class: isFn ? "np-fn" : "np-var" }),
+    )
+  }
+  if (arrow !== -1) {
+    decorations.push(Decoration.inline(from + arrow, from + arrow + 2, { class: "np-arrow" }))
+  }
+  return decorations
+}
+
+/**
+ * Keystroke fast path: instead of rebuilding every line's decorations, map the
+ * set forward and re-emit source decorations only for the paragraph(s) the edit
+ * touched. Inert result/work/spark widgets survive untouched elsewhere; on the
+ * edited line they survive only while the line still asks for them (the `=>`
+ * arrow or math kind was not deleted). Returns null when the edit crosses a
+ * fence or image boundary and the whole document must be rebuilt.
+ */
+function patchSourceDecorations(
+  tr: Transaction,
+  prev: PluginState,
+): DecorationSet | null {
+  const mapped = prev.decorations.map(tr.mapping, tr.doc)
+
+  // Touched ranges in new-document coordinates.
+  const touched: [number, number][] = []
+  for (const step of tr.steps) {
+    step.getMap().forEach((_os, _oe, ns, ne) => touched.push([ns, Math.max(ne, ns + 1)]))
+  }
+  if (!touched.length) return mapped
+
+  // Paragraphs overlapping the edit.
+  const targets: { node: PMNode; pos: number; index: number }[] = []
+  tr.doc.forEach((node, pos, index) => {
+    const end = pos + node.nodeSize
+    for (const [ts, te] of touched) {
+      if (ts <= end && te >= pos) { targets.push({ node, pos, index }); break }
+    }
+  })
+  if (!targets.length) return mapped
+
+  // Fence or image involvement re-shapes lines beyond the edit: rebuild fully.
+  for (const { node } of targets) {
+    const text = node.textContent
+    if (text.includes("```") || isPictureLine(text)) return null
+  }
+  // Editing inside a fence, or shifting line indices across one, is structural.
+  const allLines = docLines(tr.doc)
+  const fenced = fencedLines(allLines)
+  allLines.forEach((line, i) => isPictureLine(line) && fenced.add(i))
+  if (fenced.size > 0) {
+    if (tr.before.childCount !== tr.doc.childCount) return null
+    for (const { index } of targets) if (fenced.has(index)) return null
+  }
+
+  const numberRe = NUMBER_RE[getNumberStyle().decimal]
+  numberRe.lastIndex = 0
+  let decorations = mapped
+
+  for (const { node, pos } of targets) {
+    const end = pos + node.nodeSize
+    const text = node.textContent
+    const stillMath = lineKind(text) === "math"
+    const hasArrow = answerArrowIndex(text) !== -1
+    const existing = decorations.find(pos, end)
+    const keep: Decoration[] = []
+    for (const decoration of existing) {
+      const key = decoration.spec.key as string | undefined
+      if (!key || !/^(?:r:|w:|table:|e:|s:)/.test(key)) continue // source decorations are re-emitted
+      // Inert widgets survive only while the line still produces them.
+      if (/^(?:r:|w:|table:)/.test(key) ? hasArrow : stillMath) keep.push(decoration)
+    }
+    const removal = existing.filter((d) => !keep.includes(d))
+    if (removal.length) decorations = decorations.remove(removal)
+    const fresh = lineSourceDecorations(node, pos, prev.variables, prev.functions, numberRe)
+    if (fresh.length) decorations = decorations.add(tr.doc, fresh)
+  }
+  return decorations
+}
+
 function mapOpen(open: number[], tr: Transaction) {
   return open
     .map((p) => tr.mapping.mapResult(p))
@@ -638,14 +924,20 @@ export const MathExtension = Extension.create<MathOptions>({
               // widgets survive as an inert, display-only placeholder.
               let decorations = mapped
               if (!scrub) {
-                const source = build(tr.doc, {cache: null, open, showAll}, options)
-                const widgets = mapped.find().filter(decoration => {
-                  const key = decoration.spec.key as string | undefined
-                  if (!key || !/^(?:r:|w:|table:|e:|s:)/.test(key)) return false
-                  const text = tr.doc.resolve(decoration.from).parent.textContent
-                  return /^(?:r:|w:|table:)/.test(key) ? answerArrowIndex(text) !== -1 : lineKind(text) === "math"
-                })
-                decorations = source.decorations.add(tr.doc, widgets)
+                const patched = patchSourceDecorations(tr, prev)
+                if (patched) {
+                  decorations = patched
+                } else {
+                  // Fence/image structure changed: rebuild source decorations fully.
+                  const source = build(tr.doc, {cache: null, open, showAll}, options)
+                  const widgets = mapped.find().filter(decoration => {
+                    const key = decoration.spec.key as string | undefined
+                    if (!key || !/^(?:r:|w:|table:|e:|s:)/.test(key)) return false
+                    const text = tr.doc.resolve(decoration.from).parent.textContent
+                    return /^(?:r:|w:|table:)/.test(key) ? answerArrowIndex(text) !== -1 : lineKind(text) === "math"
+                  })
+                  decorations = source.decorations.add(tr.doc, widgets)
+                }
               }
               return {...prev, open, decorations, evaluation: undefined, snapshot: undefined,
                 pendingCalculation: true, pendingScrub: scrub}
@@ -762,6 +1054,15 @@ export const MathExtension = Extension.create<MathOptions>({
               if (answer) return false
               const num = el.closest<HTMLElement>("[data-np-num]")
               if (!num || !view.editable) return false
+              // On the line being edited a number is just text: a click places
+              // the caret between digits and a drag selects. Scrubbing (and
+              // click-to-select-the-number) works on every other line.
+              if (sourcePosition(num) === undefined && view.hasFocus()) {
+                const at = view.posAtDOM(num, 0)
+                const end = at + (num.textContent ?? "").length
+                const { from, to } = view.state.selection
+                if (from >= at && to <= end) return false
+              }
               if (startScrub(view, num, event)) {
                 if (event.pointerType !== "touch") event.preventDefault()
                 return true

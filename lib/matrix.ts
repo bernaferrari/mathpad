@@ -222,6 +222,45 @@ export class LinearAlgebra {
     return a.map((row) => row.slice(n).map((v) => v === 0 ? 0 : v));
   }
 
+  private static solveElimination(A: Matrix, b: Vector): Vector | null {
+    const n = A.length;
+    const scale = A.map((row) => Math.max(...row.map(Math.abs)));
+    const a = A.map((row, i) => [...row, b[i]]);
+    for (let col = 0; col < n; col++) {
+      const pivot = this.pivotRow(a, col);
+      const diagonal = a[pivot][col];
+      if (Math.abs(diagonal) <= Number.EPSILON * n * (scale[pivot] || 1)) return null;
+      [a[pivot], a[col]] = [a[col], a[pivot]];
+      [scale[pivot], scale[col]] = [scale[col], scale[pivot]];
+      for (let k = col; k <= n; k++) a[col][k] /= diagonal;
+      for (let row = 0; row < n; row++) {
+        if (row === col) continue;
+        const factor = a[row][col];
+        for (let k = col; k <= n; k++) a[row][k] -= factor * a[col][k];
+      }
+    }
+    return a.map((row) => row[n] === 0 ? 0 : row[n]);
+  }
+
+  /** Solves the square system A·x = b with partial pivoting and equilibration. */
+  static solve(A: Matrix, b: Vector): Vector {
+    this.validateMatrix(A, true);
+    if (!this.isVector(b) || b.length !== A.length)
+      throw new Error("The right-hand side must be a vector matching the matrix size");
+    if (!b.every(Number.isFinite)) throw new Error("The right-hand side must have finite values");
+    const direct = this.solveElimination(A, b);
+    if (direct && direct.every(Number.isFinite)) return direct;
+    const balanced = this.equilibrate(A);
+    if (!balanced) throw new Error("The system has no unique solution");
+    const scaledB = b.map((value, i) => value / balanced.rows[i]);
+    const x = this.solveElimination(balanced.matrix, scaledB);
+    if (!x || !x.every(Number.isFinite)) throw new Error("The system has no unique solution");
+    return x.map((value, j) => {
+      const divisor = balanced.columns[j];
+      return divisor !== 0 ? value / divisor : value;
+    });
+  }
+
   static inv(m: Matrix): Matrix {
     this.validateMatrix(m, true);
     const direct = this.inverseElimination(m);
