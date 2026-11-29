@@ -6,9 +6,30 @@ function finite(n: number, where: string): number {
   return n;
 }
 
+/**
+ * Keep only the digits a numeric method verified. Both methods accept a
+ * result once independent estimates agree to ~1e-10, so the trailing digits
+ * of 2.9999999999982765 are noise, not information: it reads as 3.
+ */
+function settle(value: number, digits: number): number {
+  if (value === 0 || !Number.isFinite(value)) return value
+  const rounded = Number(value.toPrecision(digits))
+  return Number.isFinite(rounded) ? rounded : value
+}
+
 export function derivative(f: RealFn, x: number): number {
   const center = finite(f(x), "deriv");
   let h = 1e-3 * Math.max(1, Math.abs(x));
+  let monotoneChange = false;
+  // A nonzero vertical offset can quantize every probe: agreement among
+  // quantized samples masquerades as convergence, but is evidence of nothing.
+  // When the noise floor swamps the estimate and a monotone signal was seen,
+  // the measurement is roundoff-limited — refuse rather than invent a slope.
+  const finish = (value: number, noise: number): number => {
+    if (center !== 0 && monotoneChange && noise > 1e-7 * Math.abs(value))
+      throw new Error('deriv could not resolve the slope at this precision');
+    return Math.abs(value) <= 4*noise ? 0 : settle(finite(value, 'deriv'), 11);
+  };
   let previous: number | undefined;
   let previousJump: number | undefined;
   let previousNoise = 0;
@@ -26,6 +47,7 @@ export function derivative(f: RealFn, x: number): number {
     // can have a small derivative even though 8 * f(x) would overflow.
     const d = ((plus - minus) * (2/3) - (farPlus - farMinus) / 12) / h;
     const left = (center - minus) / h, right = (plus - center) / h;
+    if ((left > 0 && right > 0) || (left < 0 && right < 0)) monotoneChange = true;
     const jump = Math.abs(left - right);
     const noise = 32 * Number.EPSILON * Math.max(Math.abs(center), Math.abs(plus), Math.abs(minus)) / h;
     const sideNoise = noise / 8;
@@ -41,7 +63,9 @@ export function derivative(f: RealFn, x: number): number {
       previousJump !== undefined && jump < previousJump * 0.8);
     if (previous !== undefined && Math.abs(d - previous) <= tolerance && sidesAgree) stable++;
     else stable = 0;
-    if (stable >= 2) return finite(d, "deriv");
+    // Within rounding noise of zero is zero (a stationary point such as the
+    // vertex of a parabola), not 3.46e-12.
+    if (stable >= 2) return finish(d, noise);
     if (previous !== undefined) {
       // The five-point stencil has fourth-order truncation error. Compare
       // independently extrapolated values so a smooth zero derivative need
@@ -53,7 +77,7 @@ export function derivative(f: RealFn, x: number): number {
         1e-7 * Math.max(Math.abs(extrapolated), Math.abs(previousExtrapolated ?? 0)), Number.MIN_VALUE);
       if (previousExtrapolated !== undefined && sidesAgree && Math.abs(extrapolated - previousExtrapolated) <= extrapolatedTolerance) stableExtrapolated++;
       else stableExtrapolated = 0;
-      if (stableExtrapolated >= 2) return Math.abs(extrapolated) <= extrapolatedNoise ? 0 : finite(extrapolated, "deriv");
+      if (stableExtrapolated >= 2) return finish(extrapolated, extrapolatedNoise);
       previousExtrapolated = extrapolated;
       previousExtrapolatedNoise = extrapolatedNoise;
     }
@@ -115,7 +139,7 @@ export function integral(f: RealFn, a: number, b: number): number {
       const left = simpson(a, split, panels), right = simpson(split, b, panels);
       const independent = left.value + right.value;
       const verifyScale = Math.max(scale, left.magnitude + right.magnitude, Math.abs(independent));
-      if (Math.abs(result.value - independent) <= 1e-10 * verifyScale) return result.value;
+      if (Math.abs(result.value - independent) <= 1e-10 * verifyScale) return settleIntegral(result.value, verifyScale);
       stable = 0;
     }
     previous = result;
@@ -127,9 +151,15 @@ export function integral(f: RealFn, a: number, b: number): number {
   const second = adaptiveIntegral(f, a, b, 0.6180339887498949);
   if (first && second) {
     const scale = Math.max(first.magnitude, second.magnitude, Math.abs(first.value), Math.abs(second.value), Number.MIN_VALUE);
-    if (Math.abs(first.value - second.value) <= 1e-10 * scale) return first.value;
+    if (Math.abs(first.value - second.value) <= 1e-10 * scale) return settleIntegral(first.value, scale);
   }
   throw new Error("integrate could not verify its accuracy — the function may oscillate too quickly or have a discontinuity");
+}
+
+/** An integral within floating roundoff of zero is zero (sin over a full period);
+ *  anything larger than roundoff — even below the quadrature tolerance — is real area. */
+function settleIntegral(value: number, scale: number): number {
+  return Math.abs(value) <= (Number.EPSILON / 2) * scale ? 0 : settle(value, 12)
 }
 
 interface Panel {

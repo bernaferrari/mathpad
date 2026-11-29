@@ -93,8 +93,9 @@ function compoundParts(unit: string): [string, string] | null {
   if (key === "mph") return ["mi", "hr"];
   if (key === "knot") return ["nmi", "hr"];
   if (key.includes("/")) {
-    const [a, b] = key.split("/");
-    return [a.trim(), b.trim()];
+    const pieces = key.split("/");
+    if (pieces.length !== 2) return null;
+    return [pieces[0].trim(), pieces[1].trim()];
   }
   return null;
 }
@@ -234,8 +235,10 @@ function quantityBinary(op: string, left: any, right: any, approximate = true): 
       if (!denInfo || dimSignature(denInfo.dims) !== dimSignature(bi.dims)) return null;
       const numInfo = resolveUnit(parts[0]);
       const baseVal = a.val * ai.factor * b.val * bi.factor;
+      const outDims = multiplyDims(ai.dims, bi.dims);
+      if (isDimensionless(outDims)) return baseVal;
       if (numInfo) return quantity(baseVal / numInfo.factor, parts[0]);
-      return quantity(baseVal, canonicalUnitForDims(divideDims(ai.dims, denInfo.dims)));
+      return quantity(baseVal, canonicalUnitForDims(outDims));
     };
     const res = tryCancel(l, li, r, ri) ?? tryCancel(r, ri, l, li);
     if (res !== null && res !== undefined) return res;

@@ -4,7 +4,7 @@ import { matrixDimensions } from "./limits";
 import { assertFiniteValue, flattenValues } from "./values";
 import { exactCos, exactSin, exactTan, complexPow, isComplex, complex, isQuantity, quantity, describe, toNum, evalBinary, strictNumericCompare, requireMatrix, requireSquare } from "./operations";
 import { derivative, integral } from "./calculus";
-import { compensatedSum, scaledNumbers, median, standardDeviation, correlation, linearRegression } from "./statistics";
+import { compensatedSum, scaledNumbers, median, standardDeviation, correlation, linearRegression, mean as statisticsMean } from "./statistics";
 import { LinearSimplifier } from "./simplify";
 import { LinearAlgebra } from "../matrix";
 import { resolveUnit, powerDims, canonicalUnitForDims, isDimensionless } from "./units";
@@ -137,14 +137,14 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     if (!info) throw new Error(`Unknown unit: ${qv.unit}`);
     if (info.type.startsWith("temperature")) throw new Error(`${fname} of a temperature isn't meaningful`);
     // A unit written as a plain power keeps its own name: sqrt(25 cm^2) → 5 cm.
-    const simple = qv.unit.match(/^([A-Za-zµμΩ][A-Za-z0-9µμΩ]*)(?:\^(\d+))?$/);
+    const simple = qv.unit.match(/^([A-Za-zµμΩ][A-Za-z0-9_µμΩ]*)(?:\^(\d+))?$/);
     if (simple) {
       const power = simple[2] ? parseInt(simple[2], 10) : 1;
       if (power % degree === 0) {
         const outPower = power / degree;
         const baseUnit = simple[1];
         const baseInfo = resolveUnit(baseUnit);
-        if (baseInfo && qv.val >= 0) {
+        if (baseInfo && (degree === 3 || qv.val >= 0)) {
           const rooted = degree === 2 ? Math.sqrt(qv.val) : Math.cbrt(qv.val);
           return quantity(rooted, outPower === 1 ? baseUnit : `${baseUnit}^${outPower}`);
         }
@@ -227,22 +227,35 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       return Math.log10(x);
     },
     ln: (a: any[]) => Math.log(realDomain("ln", a[0], (n) => n > 0, "positive numbers")),
-    ncr: (a: any[]) => {
+    ncr: (a: any[], ctx?: any) => {
       const n = toNum(a[0], "nCr"), k = toNum(a[1], "nCr");
       if (!Number.isInteger(n) || !Number.isInteger(k) || n < 0 || k < 0) throw new Error("nCr needs non-negative integers");
       if (k > n) return 0;
       const kk = Math.min(k, n - k);
-      let acc = 1;
-      for (let i = 0; i < kk; i++) acc = (acc * (n - i)) / (i + 1);
-      return Math.round(acc);
+      // Exact integer recurrence: every quotient is a binomial coefficient, so
+      // dividing at each step keeps the arithmetic exact — the intermediate
+      // integers stay far smaller than the naive product of all the factors.
+      let acc = BigInt(1);
+      const count = BigInt(n);
+      for (let i = 0; i < kk; i++) {
+        ctx?.budget?.check();
+        acc = acc * (count - BigInt(i)) / BigInt(i + 1);
+        if (!Number.isFinite(Number(acc))) throw new Error("nCr: result is too large (overflow)");
+      }
+      return Number(acc);
     },
-    npr: (a: any[]) => {
+    npr: (a: any[], ctx?: any) => {
       const n = toNum(a[0], "nPr"), k = toNum(a[1], "nPr");
       if (!Number.isInteger(n) || !Number.isInteger(k) || n < 0 || k < 0) throw new Error("nPr needs non-negative integers");
       if (k > n) return 0;
-      let acc = 1;
-      for (let i = 0; i < k; i++) acc *= n - i;
-      return acc;
+      let acc = BigInt(1);
+      const count = BigInt(n);
+      for (let i = 0; i < k; i++) {
+        ctx?.budget?.check();
+        acc = acc * (count - BigInt(i));
+        if (!Number.isFinite(Number(acc))) throw new Error("nPr: result is too large (overflow)");
+      }
+      return Number(acc);
     },
     exp: (a) => {
       if (isComplex(a[0])) {
@@ -310,6 +323,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     ones: (a: any[]) => makeMatrix(a, 1),
     zeros: (a: any[]) => makeMatrix(a, 0),
     zip: (a: any[]) => {
+      if (!a.every(Array.isArray)) throw new Error("zip needs lists");
       const len = Math.min(...a.filter(Array.isArray).map((arr) => arr.length));
       if (len === Infinity) return [];
       return Array.from({ length: len }, (_, i) => a.map((arr) => arr[i]));
@@ -324,7 +338,9 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     lower: (a: any[]) => String(a[0]).toLowerCase(),
     trim: (a: any[]) => String(a[0]).trim(),
     slice: (a: any[]) =>
-      String(a[0]).slice(toNum(a[1], "slice"), a[2] !== undefined ? toNum(a[2], "slice") : undefined),
+      Array.isArray(a[0])
+        ? a[0].slice(toNum(a[1], "slice"), a[2] !== undefined ? toNum(a[2], "slice") : undefined)
+        : String(a[0]).slice(toNum(a[1], "slice"), a[2] !== undefined ? toNum(a[2], "slice") : undefined),
     len: (a: any[]) => {
       if (Array.isArray(a[0]) || typeof a[0] === "string") return a[0].length;
       throw new Error(`len needs a list or text, not ${describe(a[0])}`);
@@ -357,6 +373,8 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     },
     avg: (a: any[]) => {
       const list = valueList(a, "avg");
+      // Plain numbers: one exact division, so typed decimals average exactly.
+      if (list.length && list.every(v => typeof v === "number" && Number.isFinite(v))) return statisticsMean(list as number[]);
       const total = FUNCTIONS.sum([list]);
       if (typeof total === "number" && !Number.isFinite(total) && list.every(v => typeof v === "number" && Number.isFinite(v))) {
         const scale = list.reduce((max, n) => Math.max(max, Math.abs(n)), 0);
@@ -410,10 +428,12 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     scatter: (a) => {
       if (!Array.isArray(a[0]) || !Array.isArray(a[1]))
         throw new Error("scatter needs two lists: scatter(xs, ys)");
+      if (a[0].length !== a[1].length)
+        throw new Error("scatter needs two lists of the same length");
       return {
         __custom_type: "plot",
         kind: "scatter",
-        data: a[0].map((v: any, i: number) => ({ x: Number(v), y: Number(a[1][i]) })),
+        data: a[0].map((v: any, i: number) => ({ x: toNum(v, "scatter"), y: toNum(a[1][i], "scatter") })),
         xKey: "x",
         yKeys: ["y"],
         chartType: "scatter",

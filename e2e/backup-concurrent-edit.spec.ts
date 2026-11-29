@@ -24,9 +24,20 @@ test("a backup warns if edits were made while photos were being read", async ({p
     const editor = (el as any).editor
     editor.commands.insertContentAt(1, "Updated during backup ")
   })
+  // A second operation is queued, not refused: the files are captured now and
+  // import when the backup finishes, without selecting them again.
+  await page.locator('input[type="file"][accept*=".md"]').first().setInputFiles({
+    name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("# Imported notes\nx = 1"),
+  })
+  await expect(page.getByText("Import queued")).toBeVisible()
+  await expect(page.locator(".np-paper")).not.toContainText("Imported notes")
   await page.evaluate(() => (window as any).finishBackupRead())
   const backup = JSON.parse(readFileSync((await (await download).path())!, "utf8"))
   expect(backup.notebooks[0].text).not.toContain("Updated during backup")
   await expect(page.getByText("Changes made during the backup were not included")).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem("mathpad.lastBackup"))).toBeNull()
+  // FIFO: the queued import runs after the backup completes — exactly once.
+  await expect(page.locator(".np-paper")).toContainText("Imported notes")
+  await expect(page.getByText("Imported", {exact: true})).toBeVisible()
+  expect((await page.locator(".np-paper").textContent())?.match(/Imported notes/g)).toHaveLength(1)
 })

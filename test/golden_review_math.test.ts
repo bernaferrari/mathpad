@@ -4,6 +4,12 @@ import {formatValue} from "../lib/notebook/format"
 import {getNumberStyle, setNumberStyle} from "../lib/notebook/locale"
 
 describe("math review regressions", () => {
+  it("keeps small changes visible next to a large baseline in notebook calculations", () => {
+    expect(evaluateExpression("deriv(1e10 + x, 0)")).toMatchObject({type: "number", value: 1})
+    const area = evaluateExpression("integrate(1e8 * x + 0.0001, -1, 1)")
+    expect(area.type).toBe("number")
+    expect(area.value / 0.0002).toBeCloseTo(1, 3)
+  })
   it.each(["deriv(1e-9*abs(x),0)", "deriv(1+1e-9*abs(x),0)", "deriv(1+1e-12*abs(x),0)"])("rejects a small but genuine corner: %s", source => {
     expect(evaluateExpression(source).type).toBe("error")
   })

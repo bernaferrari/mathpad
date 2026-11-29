@@ -1,4 +1,5 @@
 import type { AstNode } from "./parser"
+import { projectRational } from "./rational"
 
 interface CoefficientArithmetic<T> {
   zero: T
@@ -124,6 +125,29 @@ export function exactQuadraticDiscriminant(left: AstNode, right: AstNode, variab
     if (!factor) return null
     const value = rationalNumber(divide(disc, multiply(factor,factor)))
     return value === 0 ? Math.sign(Number(disc[0])) * Number.MIN_VALUE : value
+  } catch (error) {
+    if (error instanceof RangeError) return null
+    throw error
+  }
+}
+
+/**
+ * Exact slope of a literally affine expression — `1e12 + 1.03*x` — read from
+ * the decimal literals as written, so a large vertical offset never quantizes
+ * the answer the way sampled probes would. Literal numeric leaves only: an
+ * identifier other than the variable is a runtime binding, not a constant.
+ * Null when the expression is not literally affine or too large to check.
+ */
+export function literalAffineSlope(node: AstNode, variable: string): number | null {
+  try {
+    let literals = 0
+    const coefficients = quadratic(node, variable, n => {
+      if (++literals > 128) throw new RangeError("Too many exact coefficients")
+      return n.type === "number" && n.literal ? literalRational(n.literal) : null
+    }, rationalMath)
+    if (!coefficients || coefficients.length > 2) return null
+    const [n, d] = coefficients[1] ?? zero
+    return projectRational({numerator: n, denominator: d}).value
   } catch (error) {
     if (error instanceof RangeError) return null
     throw error

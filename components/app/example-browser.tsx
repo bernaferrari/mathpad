@@ -83,7 +83,7 @@ export function ExampleBrowser({
             placeholder="Try discount, average, convert…"
             autoComplete="off"
             spellCheck={false}
-            className="min-h-10 border-border/70 bg-paper pl-8 text-sm shadow-none"
+            className="min-h-10 border-border/70 bg-paper pl-8 text-base shadow-none sm:text-sm"
           />
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-4">

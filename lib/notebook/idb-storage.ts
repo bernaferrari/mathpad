@@ -47,10 +47,20 @@ function db(): Promise<IDBDatabase> {
 function tx<T>(stores: string[], mode: IDBTransactionMode, run: (tx: IDBTransaction) => IDBRequest<T>): Promise<T> {
   return db().then((database) => new Promise<T>((resolve, reject) => {
     const transaction = database.transaction(stores, mode)
-    const request = run(transaction)
+    let request: IDBRequest<T>
+    try {
+      request = run(transaction)
+    } catch (error) {
+      // A failure to even queue the requests must not leave an open transaction.
+      try { transaction.abort() } catch { /* Already finished. */ }
+      reject(error)
+      return
+    }
     transaction.oncomplete = () => resolve(request.result)
-    transaction.onabort = () => reject(request.error ?? transaction.error ?? new Error("Notebook storage write failed"))
-    transaction.onerror = () => reject(request.error ?? transaction.error ?? new Error("Notebook storage failed"))
+    // On abort the request may still be pending, when reading its error throws
+    // InvalidStateError — the transaction carries the real one. A request error
+    // that is not prevented always aborts the transaction, so onabort covers it.
+    transaction.onabort = () => reject(transaction.error ?? new Error("Notebook storage write failed"))
   }))
 }
 
@@ -92,21 +102,23 @@ export function idbDeleteRevision(revision: string, blobKey?: string): Promise<v
   }).then(() => undefined)
 }
 
-export async function idbClearUnusedBlobs(activeBlobKeys: Set<string>): Promise<void> {
-  const database = await db()
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(BLOBS, "readwrite")
+/** Stage blob bytes ahead of their revision records (batch imports), atomically. */
+export function idbPutBlobs(pairs: [string, string][]): Promise<void> {
+  return tx([BLOBS], "readwrite", (transaction) => {
     const store = transaction.objectStore(BLOBS)
-    const keysReq = store.getAllKeys()
-    keysReq.onsuccess = () => {
-      for (const key of keysReq.result) {
-        if (typeof key === "string" && !activeBlobKeys.has(key)) store.delete(key)
-      }
-    }
-    transaction.oncomplete = () => resolve()
-    transaction.onabort = () => reject(transaction.error ?? new Error("Blob cleanup failed"))
-    transaction.onerror = () => reject(transaction.error ?? new Error("Blob cleanup failed"))
-  })
+    for (const [key, text] of pairs) store.put(text, key)
+    return store.count()
+  }).then(() => undefined)
+}
+
+/** Remove specific blob keys only — never a global sweep, which could delete another tab's unseen blob. */
+export function idbDeleteBlobs(keys: string[]): Promise<void> {
+  if (!keys.length) return Promise.resolve()
+  return tx([BLOBS], "readwrite", (transaction) => {
+    const store = transaction.objectStore(BLOBS)
+    for (const key of keys) store.delete(key)
+    return store.count()
+  }).then(() => undefined)
 }
 
 let broadcastChannel: BroadcastChannel | null = null

@@ -14,6 +14,7 @@ const KIND_BADGE: Record<SuggestionKind, { fallback: string; className: string }
   function: { fallback: "f(x)", className: "bg-muted/80 text-[color:var(--fn-ink)]" },
   constant: { fallback: "π", className: "bg-muted/80 text-[color:var(--var-ink)]" },
   unit: { fallback: "u", className: "bg-muted/80 text-[color:var(--num-ink)]" },
+  structure: { fallback: "a/b", className: "bg-muted/80 text-[color:var(--ink)]" },
 }
 
 const APPLE = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)

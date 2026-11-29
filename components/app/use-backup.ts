@@ -18,6 +18,7 @@ import { importImages } from "@/lib/notebook/images"
 import {backupBlob, streamBackup} from "@/lib/notebook/large-backup"
 import { addNotebooks, createNotebook, listNotebooks, titleFromText, uid, type Notebook } from "@/lib/notebook/storage"
 import { texDocumentToNotebook } from "@/lib/notebook/latex-import"
+import { localizeSource } from "@/lib/notebook/locale"
 
 const LAST_BACKUP_KEY = "mathpad.lastBackup"
 const DAY = 86_400_000
@@ -64,7 +65,17 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
   getSnapshot: () => Notebook[]
 }) {
   const [lastBackup, setLastBackup] = useState<string | null>(null)
-  const busy = useRef(false)
+  // Backups and imports serialize through one FIFO tail: a tap during a slow
+  // photo read is queued, never silently dropped, and a failed job still
+  // releases the line for whatever came behind it.
+  const tail = useRef(Promise.resolve())
+  const count = useRef(0)
+  const enqueue = useCallback((job: () => Promise<void>) => {
+    count.current++
+    const done = tail.current.then(job).finally(() => { count.current-- })
+    tail.current = done.catch(() => {})
+    return done
+  }, [])
   const requestPersistence = () => { void navigator.storage?.persist?.().catch(() => {}) }
 
   useEffect(() => {
@@ -78,9 +89,7 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
     if (!firefox) requestPersistence()
   }, [])
 
-  const backup = useCallback(async () => {
-    if (busy.current) return
-    busy.current = true
+  const runBackup = useCallback(async () => {
     const releaseImages = await holdImageSession()
     try {
       // Backups remain available when a quota failure prevents the draft saving.
@@ -110,13 +119,30 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
       if (unverified.length) toast.warning("Some photos could not be verified", {description: `${unverified.length} photo(s) may be damaged, too large, or in an unsupported format. Their original bytes are in the backup.`})
     } catch (error) {
       toast.error("Couldn't back up notebooks", { description: error instanceof Error ? error.message : "Try downloading the current notebook as text." })
-    } finally { releaseImages(); busy.current = false }
+    } finally { releaseImages() }
   }, [flush, getSnapshot])
 
-  const importFiles = useCallback(
+  const backup = useCallback(async () => {
+    // A second backup while one runs would only download the same file twice;
+    // unlike imports there is nothing to queue.
+    if (count.current) {
+      toast.warning("Backup or import in progress", { description: "Wait for it to finish, then try backing up again." })
+      return
+    }
+    await enqueue(runBackup)
+  }, [enqueue, runBackup])
+
+  const runImport = useCallback(
     async (files: File[]) => {
-      if (busy.current || !flush()) return
-      busy.current = true
+      // Flushing happens at execution time: the queue may have waited behind
+      // a long backup, and the editor moved on since the files were chosen.
+      if (!flush()) {
+        toast.error("Couldn't start the import", {
+          description: "Your latest changes aren't saved yet. Nothing was imported — save them, then retry.",
+          action: { label: "Retry import", onClick: () => void enqueue(() => runImport(files)) },
+        })
+        return
+      }
       const releaseImages = await holdImageSession()
       let added: Notebook[] = []
       let images = 0
@@ -146,7 +172,7 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
             for (const id of referencedMissingImageIds(backup.notebooks)) missingImages.add(id)
             for (const id of unavailable) missingImages.add(id)
             const plan = planImport(listNotebooks(), remapNotebookImages(backup.notebooks, ids, unavailable), uid)
-            addNotebooks(plan.add)
+            await addNotebooks(plan.add)
             added = [...added, ...plan.add]
             skipped += plan.skipped
             copies += plan.copies
@@ -165,13 +191,13 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
             for (const id of referencedMissingImageIds(backup.notebooks)) missingImages.add(id)
             for (const id of unavailable) missingImages.add(id)
             const plan = planImport(listNotebooks(), remapNotebookImages(backup.notebooks, restored.ids, unavailable), uid)
-            addNotebooks(plan.add)
+            await addNotebooks(plan.add)
             added = [...added, ...plan.add]
             skipped += plan.skipped
             copies += plan.copies
           } else if (looksLikeText(text) && (/\.tex$/i.test(file.name) || text.includes("\\documentclass") || text.includes("\\begin{document}"))) {
             const doc = texDocumentToNotebook(text, file.name.replace(/\.tex$/i, ""))
-            added.push(createNotebook({ title: doc.title, text: doc.text }))
+            added.push(createNotebook({ title: doc.title, text: localizeSource(doc.text) }))
           } else if (!/\.json$/i.test(file.name) && file.type !== "application/json" && looksLikeText(text)) {
             const { title, text: body } = notebookFromFile(file.name, text)
             added.push(createNotebook({ title: titleFromText(body) ?? title, text: body }))
@@ -194,9 +220,21 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
         const reason = error instanceof Error ? error.message : "Your existing notebooks are unchanged."
         toast.error("Couldn't finish importing", { description: imagesMayHaveBeenStored ? `${reason} Some photos may have been saved before the import stopped; keep the backup file and retry.` : reason })
         if (added.length) onImported(added[0].id)
-      } finally { releaseImages(); busy.current = false }
+      } finally { releaseImages() }
     },
-    [flush, onImported],
+    [flush, onImported, enqueue],
+  )
+
+  const importFiles = useCallback(
+    async (files: File[]) => {
+      // Queue behind whatever is running instead of refusing: the File objects
+      // are captured now and read when the turn comes, so nothing is lost.
+      if (count.current) {
+        toast.info("Import queued", { description: "Your selected files will import when the current operation finishes." })
+      }
+      await enqueue(() => runImport(files))
+    },
+    [enqueue, runImport],
   )
 
   const written = notebooks.reduce((n, nb) => n + nb.text.length, 0)

@@ -108,17 +108,17 @@ test("runaway calculations cannot block typing and recover on the next edit", as
 
 test("theme returns to system and the landing editor loads on demand", async ({page}) => {
   await page.goto("/")
-  await expect(page.locator(".np-paper[contenteditable]")).toHaveCount(0)
-  await expect(page.getByRole("button", {name: "Try the live notebook"})).toBeVisible()
+  const demo = page.getByRole("region", {name: "Interactive example"})
+  await expect(demo).toBeVisible()
+  await expect(demo.locator(".np-answer").first()).toBeVisible()
   await page.screenshot({path: "test-results/audit-landing.png", fullPage: false})
   await page.goto("/app#template=welcome")
   await expect(page.locator("button.np-answer")).toBeVisible()
-  const toggle = page.getByRole("button", {name: /^Theme:/})
-  await expect(toggle).toHaveAccessibleName("Theme: system. Switch to light")
-  await toggle.click()
-  await expect(toggle).toHaveAccessibleName("Theme: light. Switch to dark")
+  const toggle = page.getByRole("button", {name: /^Switch to (dark|light) mode$/})
+  await expect(toggle).toHaveAccessibleName("Switch to dark mode")
   await toggle.click()
   await expect(page.locator("html")).toHaveClass(/dark/)
+  await expect(toggle).toHaveAccessibleName("Switch to light mode")
   await page.locator("button.np-answer").click()
   await expect(page.locator(".np-work")).toBeVisible()
   await page.waitForTimeout(220) // Inspect the settled panel, after its entrance transition.
@@ -129,7 +129,8 @@ test("theme returns to system and the landing editor loads on demand", async ({p
   })
   expect(gap).toBeLessThan(20)
   await toggle.click()
-  await expect(toggle).toHaveAccessibleName("Theme: system. Switch to light")
+  await expect(page.locator("html")).not.toHaveClass(/dark/)
+  await expect(toggle).toHaveAccessibleName("Switch to dark mode")
 })
 
 test("exports wait for the current calculation and decimal changes preserve values", async ({page}) => {

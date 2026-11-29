@@ -71,43 +71,52 @@
 }
 
 .dark {
-  --background: oklch(0.175 0.01 255);
-  --foreground: oklch(0.935 0.008 82);
-  --card: oklch(0.205 0.011 255);
+  /*
+   * The same studio at night: warm graphite, not blue-black. Values step up
+   * from desk → panels → paper → popovers so each surface reads on its own.
+   */
+  --background: oklch(0.165 0.006 70);
+  --foreground: oklch(0.94 0.008 85);
+  --card: oklch(0.192 0.007 70);
   --card-foreground: var(--foreground);
-  --popover: oklch(0.245 0.012 255);
+  --popover: oklch(0.245 0.008 70);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.93 0.01 82);
-  --primary-foreground: oklch(0.19 0.015 255);
-  --secondary: oklch(0.265 0.012 255);
+  --primary: oklch(0.93 0.012 85);
+  --primary-foreground: oklch(0.18 0.008 70);
+  --secondary: oklch(0.255 0.008 70);
   --secondary-foreground: var(--foreground);
-  --muted: oklch(0.255 0.012 255);
-  --muted-foreground: oklch(0.74 0.012 255);
-  --accent: oklch(0.285 0.014 255);
+  --muted: oklch(0.245 0.008 70);
+  --muted-foreground: oklch(0.72 0.01 80);
+  --accent: oklch(0.275 0.009 70);
   --accent-foreground: var(--foreground);
-  --destructive: oklch(0.67 0.165 26);
-  --border: oklch(0.305 0.012 255);
-  --input: oklch(0.32 0.012 255);
-  --ring: oklch(0.82 0.01 82 / 40%);
+  --destructive: oklch(0.68 0.16 28);
+  --border: oklch(0.285 0.008 70);
+  --input: oklch(0.31 0.008 70);
+  --ring: oklch(0.85 0.02 85 / 40%);
 
-  --paper: oklch(0.228 0.012 255);
-  --grid: oklch(0.84 0.015 250 / 4%);
-  --ink: oklch(0.91 0.014 250);
-  --ink-soft: oklch(0.73 0.014 255);
-  --highlight: oklch(0.35 0.055 90);
-  --highlight-ink: oklch(0.92 0.085 92);
-  --var-ink: oklch(0.77 0.105 250);
-  --fn-ink: oklch(0.78 0.105 318);
-  --num-ink: oklch(0.79 0.095 225);
-  --error-bg: oklch(0.31 0.068 26);
+  --paper: oklch(0.212 0.007 72);
+  --grid: oklch(0.92 0.02 85 / 3.5%);
+  --ink: oklch(0.92 0.01 85);
+  --ink-soft: oklch(0.7 0.012 80);
+  /* A gold you can read through, not olive. */
+  --highlight: oklch(0.4 0.085 78);
+  --highlight-ink: oklch(0.96 0.07 95);
+  --var-ink: oklch(0.79 0.1 248);
+  --fn-ink: oklch(0.79 0.105 318);
+  --num-ink: oklch(0.81 0.09 220);
+  --error-bg: oklch(0.3 0.07 28);
   --error-ink: oklch(0.86 0.09 32);
 
-  --elevation-paper: 0 0 0 1px oklch(1 0 0 / 0.08);
-  --elevation-subtle: 0 0 0 1px oklch(1 0 0 / 0.08);
-  --elevation-subtle-hover: 0 0 0 1px oklch(1 0 0 / 0.16);
-  --elevation-item: 0 0 0 1px oklch(1 0 0 / 0.09);
-  --elevation-popover: 0 0 0 1px oklch(1 0 0 / 0.12), 0 18px 40px -12px oklch(0 0 0 / 0.55);
-  --demo-shadow: 0 0 0 1px oklch(1 0 0 / 0.09), 0 24px 60px -24px oklch(0 0 0 / 0.55);
+  /* Light rings separate; dark shadows give the paper something to sit on. */
+  --elevation-paper:
+    0 0 0 1px oklch(0.98 0.01 85 / 0.07),
+    inset 0 1px 0 oklch(1 0 0 / 0.035),
+    0 18px 44px -18px oklch(0 0 0 / 0.6);
+  --elevation-subtle: 0 0 0 1px oklch(0.98 0.01 85 / 0.075), 0 1px 2px oklch(0 0 0 / 0.3);
+  --elevation-subtle-hover: 0 0 0 1px oklch(0.98 0.01 85 / 0.14), 0 6px 18px -8px oklch(0 0 0 / 0.55);
+  --elevation-item: 0 0 0 1px oklch(0.98 0.01 85 / 0.08), 0 1px 2px oklch(0 0 0 / 0.35);
+  --elevation-popover: 0 0 0 1px oklch(0.98 0.01 85 / 0.1), 0 18px 40px -12px oklch(0 0 0 / 0.6);
+  --demo-shadow: 0 0 0 1px oklch(0.98 0.01 85 / 0.08), 0 32px 72px -28px oklch(0 0 0 / 0.75);
 }
 
 @theme inline {
@@ -269,7 +278,7 @@
 /* Tokens */
 .np-var { color: var(--var-ink); font-weight: 600; }
 .np-fn { color: var(--fn-ink); font-weight: 600; }
-.np-arrow { color: var(--ink-soft); opacity: 0.7; }
+.np-arrow { color: var(--ink-soft); }
 
 .np-num {
   color: var(--num-ink);
@@ -486,6 +495,34 @@ button.np-answer:focus-visible .np-answer-value {
   color: var(--ink);
   font-weight: 650;
 }
+/* Steps typeset as MathML, in the face of the line they explain. */
+.np-work-math math {
+  font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math, serif;
+  font-size: 1.08em;
+  color: inherit;
+  math-style: normal;
+}
+.np-work-math mfrac {
+  math-style: compact;
+  padding: 0 0.12em;
+}
+.np-work-math mfrac > * {
+  font-size: 0.84em;
+}
+.np-work-math .np-var {
+  color: color-mix(in oklch, var(--var-ink) 82%, var(--ink-soft));
+}
+.np-work-math .np-fn {
+  color: color-mix(in oklch, var(--fn-ink) 82%, var(--ink-soft));
+}
+.np-work-math .np-tunit,
+.np-work-math .np-tkw {
+  color: var(--ink-soft);
+}
+.np-work-final.np-work-math math {
+  color: var(--ink);
+  font-weight: 600;
+}
 .np-work sup {
   font-size: 0.72em;
   line-height: 0;
@@ -553,8 +590,7 @@ button.np-answer:focus-visible .np-answer-value {
   box-decoration-break: clone;
 }
 .dark .highlight-stroke {
-  color: var(--highlight-ink);
-  background-size: 100% 15%;
+  background-size: 100% 30%;
 }
 
 /* Graph paper behind the hero, fading out downward (content unaffected) */
@@ -596,10 +632,27 @@ button.np-answer:focus-visible .np-answer-value {
   math-style: compact;
   padding: 0 0.14em;
 }
+/* Compact fractions keep the line steady, but MathML's default ~71% size is
+ * too small to read; numerator and denominator stay at 84% instead. */
+.np-typeset mfrac > * {
+  font-size: 0.84em;
+}
+.np-typeset mfrac mfrac > * {
+  font-size: 0.9em;
+}
+/* Inside a fraction the dotted underline would touch the fraction bar. */
+.np-typeset mfrac mn.np-num {
+  text-underline-offset: 2px;
+}
 /* Keep fraction lines steady (0px vertical shift) between typeset notation and plain-text editing */
 .np-editor .np-paper p.np-line-frac {
   min-height: 40px;
   line-height: 40px;
+}
+/* Integrals, sums, powers inside fractions: taller, and just as steady. */
+.np-editor .np-paper p.np-line-tall {
+  min-height: 52px;
+  line-height: 52px;
 }
 .np-typeset mn.np-num {
   color: var(--num-ink);
@@ -616,6 +669,68 @@ button.np-answer:focus-visible .np-answer-value {
 }
 .np-typeset .np-fn {
   color: var(--fn-ink);
+}
+
+/*
+ * In-place typeset editing: the real source text of the edited line stays in
+ * the document — focusable, typeable, selectable, visible to assistive tech —
+ * but visually collapsed behind its projection. Never display:none: the
+ * browser's own input, caret navigation, and IME all target this text.
+ */
+.np-notation-source,
+.np-notation-source * {
+  font-size: 0;
+  line-height: 0;
+  letter-spacing: 0;
+  opacity: 0;
+  caret-color: transparent;
+}
+/* The projection's ink overlay: the caret and partial-selection highlight are
+ * absolutely positioned over the real token glyphs — pure paint, never layout,
+ * so they cannot move the line, its answer, or any neighbouring row. */
+.np-active-notation {
+  position: relative;
+}
+.np-notation-ink {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.np-notation-caret,
+.np-notation-selink {
+  position: absolute;
+  display: none;
+}
+/* The projection's drawn caret — a steady rule, no flashing. Only shown while
+ * the editor actually has focus. */
+.np-notation-caret {
+  width: 0;
+  border-inline-start: 1.5px solid transparent;
+}
+.ProseMirror-focused .np-notation-caret {
+  border-inline-start-color: var(--ink);
+}
+.np-notation-selink {
+  background: color-mix(in oklch, var(--ink) 18%, transparent);
+  border-radius: 2px;
+}
+/* An empty slot the caret is filling in (a denominator not yet typed). */
+.np-notation-hole {
+  display: inline-block;
+  width: 0.55em;
+  height: 0.95em;
+  border: 1px dashed color-mix(in oklch, var(--ink-soft) 65%, transparent);
+  border-radius: 2px;
+  background: color-mix(in oklch, var(--ink-soft) 8%, transparent);
+}
+.np-active-notation .np-notation-selected {
+  background: color-mix(in oklch, var(--ink) 18%, transparent);
+  border-radius: 2px;
+}
+/* Numbers in the projection keep their ink but are plain text to the pointer:
+ * scrubbing belongs to inactive lines, editing happens by typing. */
+.np-active-notation mn {
+  color: var(--num-ink);
 }
 
 /*
@@ -651,6 +766,10 @@ button.np-answer:focus-visible .np-answer-value {
   background: var(--np-dep-tint);
   box-shadow: -1px 0 0 var(--np-dep-tint), 1px 0 0 var(--np-dep-tint);
 }
+.np-editor .np-paper:not(.ProseMirror-focused):not(.np-dep-from-panel) :is(.np-dep-ref, .np-dep-def) {
+  background: none;
+  box-shadow: none;
+}
 .np-editor .np-paper .np-dep-ref {
   --np-dep-tint: color-mix(in oklch, var(--foreground) 9%, transparent);
 }
@@ -673,6 +792,47 @@ button.np-answer:focus-visible .np-answer-value {
 }
 .np-glyph[data-glyph="⇒"]::after {
   margin-inline: 0.18em 0.05em;
+}
+
+/*
+ * The result arrow is always the same box: the two literal source characters
+ * in a fixed monospace run, exactly 2ch wide, editing or not. When the caret
+ * is not strictly between them the text is transparent and the ⇒ glyph is
+ * painted over the identical box — so moving the caret into the arrow never
+ * shifts the answer that follows it.
+ */
+.np-result-arrow {
+  display: inline-block;
+  position: relative;
+  white-space: pre;
+  inline-size: 2ch;
+  font-family: var(--font-mono);
+  font-size: var(--np-font-size, 16px);
+  line-height: inherit;
+  letter-spacing: 0;
+  color: transparent;
+}
+.np-editor .np-paper p.np-line-math .np-result-arrow {
+  font-size: calc(var(--np-font-size) * 1.12);
+}
+.np-result-arrow::after {
+  content: "⇒";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--ink-soft);
+  text-align: center;
+  margin: 0;
+  pointer-events: none;
+}
+.np-result-arrow[data-edit-arrow] {
+  color: var(--ink-soft);
+}
+.np-result-arrow[data-edit-arrow]::after {
+  content: none;
 }
 
 /* Inline ${variable} chip and clean bullets in plain notes */
@@ -1033,20 +1193,36 @@ button.np-answer:focus-visible .np-answer-value {
 }
 
 /* Landing notebooks: a mistake drops under its line rather than squeezing it */
-.np-static-paper .np-answer-error {
+.np-compact .np-answer-error {
   flex-wrap: wrap;
   row-gap: 2px;
   white-space: normal;
 }
-.np-static-paper .np-answer-error .np-answer-value {
+.np-compact .np-answer-error .np-answer-value {
   white-space: nowrap;
+}
+
+/* Template cards: a few formula lines at a smaller size */
+.np-editor .np-paper.np-card-excerpt {
+  --np-font-size: 13.5px;
+  line-height: 27px;
+}
+.np-editor .np-paper.np-card-excerpt p.np-line-frac {
+  min-height: 34px;
+  line-height: 34px;
+}
+
+/* Names in lists (Values panel): notebook notation at list size */
+.np-math-name math {
+  font-size: 1.18em;
+  font-weight: 400;
+  color: inherit;
 }
 
 /* Placeholder (TipTap) */
 .np-editor .np-paper p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   color: var(--ink-soft);
-  opacity: 0.6;
   float: left;
   height: 0;
   pointer-events: none;
@@ -1136,6 +1312,10 @@ button.np-answer:focus-visible .np-answer-value {
   .np-work {
     animation: none;
   }
+  [data-slot="dialog-content"], [data-slot="dialog-overlay"] {
+    animation: none;
+    transition: none;
+  }
 }
 
 /* Touch controls keep their visual hierarchy while exposing usable hit areas. */
@@ -1144,10 +1324,41 @@ button.np-answer:focus-visible .np-answer-value {
     min-height: 44px;
     min-width: 44px;
   }
-  button.np-answer { min-height: 44px; }
+  .np-editor .np-answer { min-height: 44px; }
   .np-suggest [role="option"] { min-height: 44px; }
 }
 
 @media (pointer: coarse) {
-  input[data-slot="input"] { font-size: 16px; }
+  input:not([type]), input[type="text"], input[type="search"], input[data-slot="input"], textarea, select { font-size: 16px; }
+}
+
+/*
+ * The hero demo sheet reserves enough room for the tallest authored notebook
+ * at every width, so switching demos never moves the window, the tabs, or the
+ * section below. A minimum, never a fixed height: longer drafts, wrapping,
+ * zoom and expanded work still grow it naturally.
+ */
+.np-demo-sheet {
+  min-block-size: 24rem;
+}
+/* Measured against the tallest authored notebook at every width: below the
+ * sidebar layout the editor runs narrow enough that the longest demo reaches
+ * 24rem exactly, so the sheet reserves more; at phone widths wrapping pushes
+ * it further. Coarse pointers keep the spec'd extra room. */
+@media (pointer: coarse) {
+  .np-demo-sheet {
+    /* Coarse-pointer rendering measures 426px for the tallest authored demo
+     * (Pizza) even at desktop widths — 27rem leaves slack for font variance. */
+    min-block-size: 27rem;
+  }
+}
+@media (max-width: 767.98px) {
+  .np-demo-sheet {
+    min-block-size: 26.5rem;
+  }
+}
+@media (max-width: 420px) {
+  .np-demo-sheet {
+    min-block-size: 32rem;
+  }
 }

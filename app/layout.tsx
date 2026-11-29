@@ -1,7 +1,10 @@
 import type React from "react"
 import type { Metadata, Viewport } from "next"
+import { headers } from "next/headers"
 import { Fraunces, Geist, JetBrains_Mono } from "next/font/google"
 import "./globals.css"
+import { OfflineRegistration } from "@/components/offline-registration"
+import { configuredSiteUrl, requestOrigin } from "@/lib/site-origin"
 import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -17,15 +20,7 @@ const fraunces = Fraunces({
 const description =
   "A math notebook for students. Write math like on paper, end a line with => and see the answer. Units, graphs, statistics — private, no account."
 
-// Absolute URLs for social previews: Vercel's production URL, or SITE_URL anywhere else.
-const siteUrl =
-  process.env.SITE_URL ??
-  (process.env.VERCEL_PROJECT_PRODUCTION_URL
-    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-    : "http://localhost:3000")
-
-export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
+const shared: Metadata = {
   title: "MathPad — math that shows its work",
   description,
   keywords: ["math notebook", "calculator", "students", "homework", "units", "graphing"],
@@ -37,6 +32,32 @@ export const metadata: Metadata = {
     type: "website",
   },
   twitter: { card: "summary_large_image", title: "MathPad", description },
+}
+
+const socialImage = { url: "/opengraph-image", width: 1200, height: 630, alt: "MathPad — a math notebook that shows its work" }
+
+/**
+ * Absolute social-preview URLs need a real origin. A configured deployment
+ * (SITE_URL / Vercel) is static, so the pages stay prerendered. Self-hosted
+ * builds derive the origin per request from the Host header — no invented
+ * domain, and one build works behind any hostname. When the authority is
+ * missing or malformed the absolute images are simply omitted.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  // headers() is only awaited when nothing is configured, so configured
+  // deployments keep their prerendered static metadata.
+  let origin = configuredSiteUrl()
+  if (!origin) {
+    const h = await headers()
+    origin = requestOrigin(h.get("host"), h.get("x-forwarded-proto"))
+  }
+  if (!origin) return shared
+  return {
+    ...shared,
+    metadataBase: new URL(origin),
+    openGraph: { ...(shared.openGraph as object), images: [socialImage] },
+    twitter: { card: "summary_large_image", title: "MathPad", description, images: [socialImage.url] },
+  }
 }
 
 export const viewport: Viewport = {
@@ -61,6 +82,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <TooltipProvider delay={400}>
             {children}
+            <OfflineRegistration />
             <Toaster position="bottom-center" />
           </TooltipProvider>
         </ThemeProvider>

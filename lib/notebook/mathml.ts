@@ -64,6 +64,20 @@ const mrow = (ml: string) => `<mrow>${ml}</mrow>`
 /** Binary operators and relations get the breathing room typeset math has. */
 const bin = (sym: string, extra = "") => `<mo lspace="0.22em" rspace="0.22em"${extra}>${sym}</mo>`
 const rel = (sym: string, extra = "") => `<mo lspace="0.3em" rspace="0.3em"${extra}>${sym}</mo>`
+
+/*
+ * In the editor, an operator is spaced exactly as it was typed: each space
+ * around it becomes a real space in the same font, and the operator itself
+ * gets none of MathML's own spacing. Moving the caret onto a line (which
+ * shows its text) then shifts nothing on it, whatever math font is installed.
+ */
+const SPACE = "<mtext>&#xA0;</mtext>"
+function sourceSpacedOp(fallback: string, sym: string, extra: string, line: string | undefined, span: Span | null | undefined): string {
+  if (line === undefined || !span) return fallback
+  const before = line.slice(0, span[0]).match(/ *$/)![0].length
+  const after = line.slice(span[1]).match(/^ */)![0].length
+  return `${SPACE.repeat(before)}<mo lspace="0" rspace="0"${extra}>${sym}</mo>${SPACE.repeat(after)}`
+}
 /** Function-call brackets stay text-sized; grouping brackets may stretch. */
 const open = `<mo stretchy="false">(</mo>`
 const close = `<mo stretchy="false">)</mo>`
@@ -91,11 +105,21 @@ function nameML(
   const attr = (cls ? ` class="${cls}"${nested ? "" : ` data-np-name="${esc(name)}"`}` : "") + src
   const greek = Object.hasOwn(GREEK, name) ? GREEK[name] : Object.hasOwn(CONSTANTS, name) ? CONSTANTS[name] : undefined
   if (greek) return `<mi${attr}>${greek}</mi>`
-  // v0, x_1, theta_2 → subscripts
+  // v0, x_1, theta_2 → subscripts. Base and subscript carry their own precise
+  // spans when the token's span is known, so structured editing can place the
+  // caret inside either part; the msub keeps the whole-symbol span/class.
   const sub = name.match(/^([a-zA-Z]+?)_?(\d+|[a-zA-Z])$/)
-  if (sub && name.includes("_")) return `<msub${attr}>${nameML(sub[1], ctx, false, role, null, true)}<mi>${esc(sub[2])}</mi></msub>`
+  if (sub && name.includes("_")) {
+    const baseSpan = span ? ([span[0], span[0] + sub[1].length] as Span) : null
+    const subSpan = span ? ([span[1] - sub[2].length, span[1]] as Span) : null
+    return `<msub${attr}>${nameML(sub[1], ctx, false, role, baseSpan, true)}<mi${spanAttr(ctx, subSpan)}>${esc(sub[2])}</mi></msub>`
+  }
   const digits = name.match(/^([a-zA-Z]+)(\d+)$/)
-  if (digits) return `<msub${attr}>${nameML(digits[1], ctx, false, role, null, true)}<mn>${digits[2]}</mn></msub>`
+  if (digits) {
+    const baseSpan = span ? ([span[0], span[0] + digits[1].length] as Span) : null
+    const subSpan = span ? ([span[1] - digits[2].length, span[1]] as Span) : null
+    return `<msub${attr}>${nameML(digits[1], ctx, false, role, baseSpan, true)}<mn${spanAttr(ctx, subSpan)}>${digits[2]}</mn></msub>`
+  }
   return `<mi${attr}>${esc(name)}</mi>`
 }
 
@@ -149,7 +173,14 @@ class Emitter {
     private numbers: TypesetNumber[],
     private numbersOk: boolean,
     private cursor?: SourceCursor,
+    /** The whole source line, when spans refer to it (editor typesetting). */
+    private line?: string,
   ) {}
+
+  private op(kind: "bin" | "rel", sym: string, span: Span | null | undefined): string {
+    const extra = spanAttr(this.ctx, span)
+    return sourceSpacedOp(kind === "bin" ? bin(sym, extra) : rel(sym, extra), sym, extra, this.line, span)
+  }
 
   number(value: number): Out {
     const i = this.k++
@@ -197,7 +228,7 @@ class Emitter {
           if (i) {
             const rawOp = node.operators[i - 1]
             const opSpan = this.cursor?.nextOp(rawOp)
-            parts.push(`<mo lspace="0.3em" rspace="0.3em"${spanAttr(this.ctx, opSpan)}>${operators[rawOp]}</mo>`)
+            parts.push(this.op("rel", operators[rawOp], opSpan))
           }
           parts.push(this.emit(operand).ml)
         })
@@ -258,7 +289,7 @@ class Emitter {
       if (isUnit) return { ml: `${paren(left, P.mul)}<mspace width="0.2em"/>${right.ml}`, prec: P.mul }
       // 2x, 3(a + b): implicit multiplication, as written
       if (implicit) return { ml: `${left.ml}<mo>&#x2062;</mo>${paren(right, P.pow)}`, prec: P.mul }
-      return { ml: `${paren(left, P.mul)}${bin("×", spanAttr(this.ctx, opSpan))}${paren(right, P.neg)}`, prec: P.mul }
+      return { ml: `${paren(left, P.mul)}${this.op("bin", "×", opSpan)}${paren(right, P.neg)}`, prec: P.mul }
     }
     const symbol = OPS[op]
     if (!symbol) throw new Unsupported()
@@ -266,7 +297,10 @@ class Emitter {
     const left = this.emit(node.left)
     const opSpan = op === "mod" ? this.cursor?.nextIdent("mod") : this.cursor?.nextOp(op)
     const right = this.emit(node.right)
-    const mo = prec === P.cmp ? rel(symbol, spanAttr(this.ctx, opSpan)) : bin(symbol, spanAttr(this.ctx, opSpan))
+    // `mod` is a word: keep MathML's spacing for it.
+    const mo = op === "mod"
+      ? (prec === P.cmp ? rel(symbol, spanAttr(this.ctx, opSpan)) : bin(symbol, spanAttr(this.ctx, opSpan)))
+      : this.op(prec === P.cmp ? "rel" : "bin", symbol, opSpan)
     return { ml: `${paren(left, prec)}${mo}${paren(right, prec + 1)}`, prec }
   }
 
@@ -277,11 +311,15 @@ class Emitter {
     if (lower === "sqrt" && args.length === 1) return { ml: `<msqrt${spanAttr(this.ctx, nameSpan)}>${a(0).ml}</msqrt>`, prec: P.atom }
     if (lower === "cbrt" && args.length === 1) return { ml: `<mroot${spanAttr(this.ctx, nameSpan)}>${mrow(a(0).ml)}<mn>3</mn></mroot>`, prec: P.atom }
     if (lower === "nthroot" && args.length === 2) return { ml: `<mroot${spanAttr(this.ctx, nameSpan)}>${mrow(a(0).ml)}${mrow(a(1).ml)}</mroot>`, prec: P.atom }
-    if (lower === "abs" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>|</mo>${a(0).ml}<mo>|</mo>`, prec: P.atom }
-    if (lower === "norm" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>‖</mo>${a(0).ml}<mo>‖</mo>`, prec: P.atom }
-    if (lower === "norm" && args.length === 2) return { ml: `<msub><mrow><mo${spanAttr(this.ctx, nameSpan)}>‖</mo>${a(0).ml}<mo>‖</mo></mrow><mrow>${a(1).ml}</mrow></msub>`, prec: P.atom }
-    if (lower === "floor" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>⌊</mo>${a(0).ml}<mo>⌋</mo>`, prec: P.atom }
-    if (lower === "ceil" && args.length === 1) return { ml: `<mo${spanAttr(this.ctx, nameSpan)}>⌈</mo>${a(0).ml}<mo>⌉</mo>`, prec: P.atom }
+    // Paired delimiters as real fences: grouped, a little air inside, and no
+    // stretching to the height of a neighbouring fraction.
+    const fence = (open: string, close: string, inner: string) =>
+      `<mrow><mo${spanAttr(this.ctx, nameSpan)} fence="true" form="prefix" stretchy="false" lspace="0.12em" rspace="0.14em">${open}</mo>${inner}<mo fence="true" form="postfix" stretchy="false" lspace="0.14em" rspace="0.12em">${close}</mo></mrow>`
+    if (lower === "abs" && args.length === 1) return { ml: fence("|", "|", a(0).ml), prec: P.atom }
+    if (lower === "norm" && args.length === 1) return { ml: fence("‖", "‖", a(0).ml), prec: P.atom }
+    if (lower === "norm" && args.length === 2) return { ml: `<msub>${fence("‖", "‖", a(0).ml)}<mrow>${a(1).ml}</mrow></msub>`, prec: P.atom }
+    if (lower === "floor" && args.length === 1) return { ml: fence("⌊", "⌋", a(0).ml), prec: P.atom }
+    if (lower === "ceil" && args.length === 1) return { ml: fence("⌈", "⌉", a(0).ml), prec: P.atom }
     // sum(expr, i, a, b) / prod(expr, i, a, b): emit in source order so data-np-k stays aligned
     if ((lower === "sum" || lower === "prod") && args.length === 4 && args[1].type === "identifier") {
       const e = a(0), v = a(1), lo = a(2), hi = a(3)
@@ -441,14 +479,16 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
       return nameML(p, ctx, false, undefined, pSpan)
     })
     const eqPos = paramsStart + params.length + closeP.length
-    lhs = `${nameML(name, ctx, false, "fn", [nameStart, nameStart + name.length])}<mo>&#x2061;</mo>${open}${paramML.join("<mo>,</mo>")}${close}${rel("=", spanAttr(ctx, [eqPos, eqPos + 1]))}`
+    const eqSpan: Span = [eqPos, eqPos + 1]
+    lhs = `${nameML(name, ctx, false, "fn", [nameStart, nameStart + name.length])}<mo>&#x2061;</mo>${open}${paramML.join("<mo>,</mo>")}${close}${sourceSpacedOp(rel("=", spanAttr(ctx, eqSpan)), "=", spanAttr(ctx, eqSpan), ctx.styleSymbols ? input : undefined, eqSpan)}`
     exprOffset = input.length - body.length
     exprText = body
   } else if (assign) {
     const [, lead, name, sp1, , , rhs] = assign
     const nameStart = lead.length
     const eqPos = nameStart + name.length + sp1.length
-    lhs = `${nameML(name, ctx, false, "var", [nameStart, nameStart + name.length])}${rel("=", spanAttr(ctx, [eqPos, eqPos + 1]))}`
+    const eqSpan: Span = [eqPos, eqPos + 1]
+    lhs = `${nameML(name, ctx, false, "var", [nameStart, nameStart + name.length])}${sourceSpacedOp(rel("=", spanAttr(ctx, eqSpan)), "=", spanAttr(ctx, eqSpan), ctx.styleSymbols ? input : undefined, eqSpan)}`
     exprOffset = input.length - rhs.length
     exprText = rhs
   }
@@ -463,7 +503,7 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
   const numbersOk = numbers.length === countNumbers(ast)
   const cursor = ctx.styleSymbols ? new SourceCursor(exprText, exprOffset) : undefined
   try {
-    const out = new Emitter(ctx, numbers, numbersOk, cursor).emit(ast)
+    const out = new Emitter(ctx, numbers, numbersOk, cursor, cursor ? input : undefined).emit(ast)
     return { mathml: lhs + out.ml, replaces: input.length, numbers: numbersOk ? numbers : [] }
   } catch (e) {
     if (e instanceof Unsupported) return null
@@ -486,4 +526,53 @@ export function typesetInlineMath(expr: string, ctx: TypesetContext): string | n
   } catch {
     return null
   }
+}
+
+const GLYPH_NAMES = Object.fromEntries(Object.entries(GREEK).map(([name, glyph]) => [glyph, name]))
+
+/**
+ * A show-your-work step (`π × r^2`, `25 × π`, `x = 2`) as MathML, so the
+ * working reads in the same notation as the line it explains. Null when the
+ * step isn't plain math (prose, lists, dates): it then stays as text.
+ */
+export function typesetStep(step: string, ctx: Omit<TypesetContext, "styleSymbols">): string | null {
+  const source = step
+    .replace(/×|·/g, "*")
+    .replace(/÷/g, "/")
+    .replace(/−/g, "-")
+    .replace(/√\(/g, "sqrt(")
+    .replace(/∛\(/g, "cbrt(")
+    .replace(/[\u0370-\u03FF]/g, (glyph) => GLYPH_NAMES[glyph] ?? glyph)
+  if (/[^\x20-\x7E]/.test(source) || /\[|"|;/.test(source)) return null
+  try {
+    const t = typesetLine(source, { ...ctx, styleSymbols: true })
+    if (!t || t.replaces < source.trimEnd().length) return null
+    // Work is read, not edited: no draggable numbers or click targets.
+    return t.mathml.replace(/ data-np-k="\d+"/g, "").replace(/ data-np-src="[^"]*"/g, "")
+  } catch {
+    return null
+  }
+}
+
+/** Is one fraction inside another (`a / (b / c)` stacked twice)? */
+function nestedFraction(mathml: string): boolean {
+  let depth = 0
+  for (const m of mathml.matchAll(/<(\/?)mfrac\b/g)) {
+    if (m[1]) depth--
+    else if (++depth > 1) return true
+  }
+  return false
+}
+
+/**
+ * The line-height class for a typeset line. The editor applies it whether or
+ * not the caret is on the line, so a line never changes height while edited.
+ */
+export function lineClass(mathml: string): string {
+  const fraction = mathml.includes("<mfrac")
+  const tall =
+    /<(?:msubsup|munderover|munder|mover)\b/.test(mathml) ||
+    (fraction && /<(?:msup|msqrt|mroot)\b/.test(mathml)) ||
+    nestedFraction(mathml)
+  return tall ? "np-line-math np-line-frac np-line-tall" : fraction ? "np-line-math np-line-frac" : "np-line-math"
 }

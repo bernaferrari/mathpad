@@ -249,9 +249,14 @@ export const DependencyExtension = Extension.create({
         },
         view(view) {
           const marked: Element[] = []
+          // Highlights follow the caret only while you're editing; a symbol
+          // hovered in the Values panel shows even when the editor isn't focused.
+          const fromPanel = (v: EditorView) =>
+            v.dom.classList.toggle("np-dep-from-panel", Boolean(dependencyPluginKey.getState(v.state)?.external))
           markTypeset(view, marked)
+          fromPanel(view)
           return {
-            update: (v) => markTypeset(v, marked),
+            update: (v) => { markTypeset(v, marked); fromPanel(v) },
             destroy: () => {
               for (const el of marked) el.classList.remove("np-dep-def", "np-dep-ref")
             },

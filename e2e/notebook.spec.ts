@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { expect, test, type Page } from "@playwright/test"
 
 /**
@@ -26,7 +27,7 @@ test.describe("landing page", () => {
   test("explains itself and opens the app", async ({ page }) => {
     await page.goto("/")
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Math that shows its work")
-    await page.getByRole("link", { name: "Start writing", exact: true }).click()
+    await page.getByRole("link", { name: "Start writing", exact: true }).first().click()
     await expect(page).toHaveURL(/\/app$/)
     await expect(page.locator(".np-paper")).toContainText("Welcome to MathPad")
   })
@@ -39,11 +40,9 @@ test.describe("landing page", () => {
     })
     await page.setViewportSize({width: 320, height: 720})
     await page.goto("/")
-    const preview = page.getByLabel("Notebook preview")
-    await expect(preview.locator(".np-answer-value")).toHaveText(["24", "4.8", "43.5", "8.7"])
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
-    await page.getByRole("link", {name: "See how it works"}).click()
-    await expect(page).toHaveURL(/#how$/)
+    const demo = page.getByRole("region", {name: "Interactive example"})
+    await expect(demo.locator(".np-answer-value")).toHaveText(["24", "4.8", "43.5", "8.7"])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
     await page.getByRole("link", {name: "Open MathPad", exact: true}).first().click()
     const editor = page.getByRole("textbox", {name: "Notebook", exact: true})
     await expect(editor.locator(".np-answer-value")).toHaveText("50.00 USD")
@@ -54,18 +53,126 @@ test.describe("landing page", () => {
   test("the live demo keeps the visitor's edit, opens the work, and resets on request", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" })
     await page.goto("/")
-    await page.getByRole("button", { name: "Try the live notebook" }).click()
     const demo = page.getByRole("region", { name: "Interactive example" })
     const notebook = demo.getByRole("textbox", { name: "Notebook" })
+    await expect(notebook).toBeVisible()
     const pizzas = notebook.locator("p").nth(1).locator("[data-np-num]:visible")
     await expect(pizzas).toHaveText("3")
     await pizzas.click()
     await page.keyboard.type("6")
     await expect(notebook.locator(".np-answer-value")).toHaveText(["48", "9.6", "87", "17.4"])
     await notebook.getByRole("button", { name: /Answer 9\.6/ }).click()
-    await expect(notebook.locator(".np-work")).toContainText("48 ÷ 5")
-    await demo.getByRole("button", { name: "Reset example" }).click()
+    const work = notebook.locator(".np-work")
+    await expect(work).toBeVisible()
+    const frac = work.locator("mfrac", { hasText: "48" }).first()
+    await expect(frac).toContainText("48")
+    await expect(frac).toContainText("5")
+
+    // Switching demos keeps the visitor's draft: Algebra, then back to Pizza.
+    await demo.getByRole("tab", { name: "Algebra" }).first().click()
+    await expect(demo.getByRole("tab", { name: "Algebra" }).first()).toHaveAttribute("aria-selected", "true")
+    await demo.getByRole("tab", { name: "Quick math" }).first().click()
+    await expect(notebook.locator(".np-answer-value")).toHaveText(["48", "9.6", "87", "17.4"])
+    await expect(notebook.locator("p").nth(1)).toContainText("pizzas = 6")
+
+    await demo.getByRole("button", { name: "Reset", exact: true }).click()
     await expect(notebook.locator(".np-answer-value")).toHaveText(["24", "4.8", "43.5", "8.7"])
+  })
+
+  test("the first drag changes a number while the static preview is still on screen", async ({ page }) => {
+    // Defer idle callbacks before the page loads, so the walkthrough notebook
+    // is guaranteed still static when the pointer goes down.
+    await page.addInitScript(() => {
+      ;(window as any).requestIdleCallback = () => 0
+      ;(window as any).cancelIdleCallback = () => {}
+    })
+    await page.goto("/")
+    const card = page.getByRole("group", { name: "Change anything" })
+    const token = card.locator(".np-num").first()
+    await token.scrollIntoViewIfNeeded()
+    await expect(token).toHaveText("7")
+    const box = await token.boundingBox()
+    const x = box!.x + box!.width / 2
+    const y = box!.y + box!.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 18, y, { steps: 5 })
+    // The token itself scrubs before any editor exists.
+    await expect(card.locator(".np-num").first()).toHaveText("10")
+    await page.mouse.up()
+    // One gesture only: the editor hydrates with r = 10 and the answers follow.
+    const editor = card.locator(".np-paper[contenteditable]")
+    await expect(editor).toBeVisible({ timeout: 15000 })
+    await expect(editor).toContainText("r = 10")
+    await expect(card.locator(".np-answer-value")).toHaveText(["314.1593", "62.8319"])
+  })
+
+  test("the algebra spark opens the live graph by keyboard and follows edits", async ({ page }) => {
+    await page.goto("/")
+    const demo = page.getByRole("region", { name: "Interactive example" })
+    await demo.getByRole("tab", { name: "Algebra" }).first().click()
+    const spark = demo.getByRole("button", { name: "Open the graph of f" })
+    await expect(spark).toBeVisible()
+    // Keyboard activation: the spark is a real button.
+    await spark.focus()
+    await page.keyboard.press("Enter")
+    const dialog = page.getByRole("dialog", { name: "Graph of f" })
+    await expect(dialog).toBeVisible()
+    // The plotted curve itself, not a spark or control icon.
+    const path = dialog.getByRole("img", { name: /Graph of f/ }).locator("path").first()
+    await expect(path).toBeVisible()
+    const before = await path.getAttribute("d")
+    expect(before).toBeTruthy()
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    await expect(spark).toBeFocused()
+
+    // Edit the function, reopen: the graph reflects the current definition.
+    const editor = demo.locator(".np-paper[contenteditable]")
+    await editor.evaluate((el) => {
+      ;(el as any).editor.commands.setContent({ type: "doc", content: [
+        "# Solving & calculus",
+        "f(x) = x + 1",
+        "f(4) =>",
+      ].map((text) => ({ type: "paragraph", content: [{ type: "text", text }] })) })
+    })
+    // The edit is only real once the new evaluation has landed.
+    await expect(demo.getByRole("button", { name: /Answer 5/ })).toBeVisible()
+    await expect(spark).toBeVisible()
+    await spark.click()
+    const reopened = page.getByRole("dialog", { name: "Graph of f" })
+    await expect(reopened).toBeVisible()
+    const replotted = reopened.getByRole("img", { name: /Graph of f/ }).locator("path").first()
+    await expect(replotted).toBeVisible()
+    const after = await replotted.getAttribute("d")
+    expect(after).toBeTruthy()
+    expect(after).not.toBe(before)
+    await page.keyboard.press("Escape")
+    await expect(spark).toBeFocused()
+  })
+
+  test("a photo pasted into the live demo opens in MathPad and survives a reload", async ({ page }) => {
+    await page.goto("/")
+    const demo = page.getByRole("region", { name: "Interactive example" })
+    const notebook = demo.getByRole("textbox", { name: "Notebook" })
+    await expect(notebook).toBeVisible()
+    const png = readFileSync("e2e/fixtures/triangle.png").toString("base64")
+    await notebook.evaluate((el, b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+      const file = new File([bytes], "photo.png", { type: "image/png" })
+      const dt = new DataTransfer()
+      dt.items.add(file)
+      const event = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })
+      ;(el.querySelector(".ProseMirror") ?? el).dispatchEvent(event)
+    }, png)
+    await expect(notebook.locator(".np-image img")).toBeVisible()
+
+    await demo.getByRole("button", { name: /Open in MathPad/ }).click()
+    await page.waitForURL(/\/app/)
+    await expect(page.locator(".np-image img")).toBeVisible()
+    await page.reload()
+    await expect(page.locator(".np-paper")).toContainText("Pizza night")
+    await expect(page.locator(".np-image img")).toBeVisible()
   })
 })
 
@@ -162,8 +269,13 @@ test.describe("show your work", () => {
     const total = page.locator(".np-paper > p", { hasText: "total = price" })
     await total.getByRole("button", { name: /Answer 50/ }).click()
     const work = total.locator(".np-work")
-    await expect(work).toContainText("price × qty")
-    await expect(work).toContainText("12.50 USD) × 4")
+    const firstStep = work.locator("math").first()
+    await expect(firstStep).toBeVisible()
+    await expect(firstStep).toContainText("price")
+    await expect(firstStep).toContainText("qty")
+    const substituted = work.locator("math").nth(1)
+    await expect(substituted).toContainText("12.50")
+    await expect(substituted).toContainText("4")
     await work.getByRole("button", { name: "Copy LaTeX" }).click()
     const copied = await page.evaluate(() => navigator.clipboard.readText())
     expect(copied).toContain("\\mathrm{price} \\times \\mathrm{qty}")

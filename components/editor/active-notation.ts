@@ -1,0 +1,565 @@
+"use client"
+
+/**
+ * In-place typeset editing: the line being edited projects its typeset form
+ * (fractions, radicals, powers) while the real ProseMirror source — the one
+ * and only authority — stays underneath, visually collapsed but focusable and
+ * typeable. Typing therefore needs no interception at all: the document
+ * changes, the projection is rebuilt, and the drawn caret inside it follows
+ * the real caret. Nothing here ever writes back to the document, and no
+ * placeholder text enters the source, undo history, clipboard, export, or
+ * the accessibility tree (the projection is aria-hidden).
+ *
+ * The first rule of the projection is that it never lies: a caret or
+ * selection it cannot draw faithfully means no projection at all — the line
+ * falls back to plain source editing, where the native caret is honest.
+ */
+import type { TypesetLine } from "@/lib/notebook/mathml"
+
+export type RenderLine = (source: string) => TypesetLine | null
+
+/** Elements that make a line worth projecting — editable structured math. */
+const STRUCTURED = /<(mfrac|msup|msub|msqrt|mroot|mtable|msubsup|munderover|munder|mover)\b/
+
+/** Parses as a plain identifier, collides with nothing a student types. */
+const SENTINEL = "qqnpqq"
+
+const MAX_LINE = 4096
+const MATH_NS = "http://www.w3.org/1998/Math/MathML"
+
+export interface ActiveProjection {
+  element: HTMLSpanElement
+  replaces: number
+  /** The projection's markup — for the line-height class, never for the document. */
+  mathml: string
+}
+
+/**
+ * Where the drawn caret/selection belongs, in JS only — never in document
+ * bytes. `from`/`to` are offsets inside the anchor element's own text; an
+ * `edge` means the element's boundary instead (boundary carets, the empty
+ * slot, the root after a closing bracket).
+ */
+export interface InkAnchor {
+  el: Element
+  from: number
+  to: number
+  edge?: "start" | "end"
+}
+
+export interface ActiveInk {
+  caret?: InkAnchor
+  selection?: InkAnchor
+}
+
+const inkByWidget = new WeakMap<Element, ActiveInk>()
+
+/**
+ * Translate the anchor into real geometry: a DOM Range over the original
+ * token text (never an equal-width estimate), positioned once the widget is
+ * connected — in the plugin's view update, after the editor DOM has settled.
+ * Everything is absolute inside the widget: nothing participates in layout,
+ * so drawing or moving the caret cannot shift the line, its answer, or the
+ * rows around it.
+ */
+export function positionActiveInk(widget: HTMLElement) {
+  const ink = inkByWidget.get(widget)
+  if (!ink) return
+  const wrect = widget.getBoundingClientRect()
+  if (wrect.width === 0 && wrect.height === 0) return
+
+  const tokenRect = (el: Element): DOMRect | null => {
+    const text = el.firstChild
+    if (text && text.nodeType === Node.TEXT_NODE && el.childNodes.length === 1) {
+      const range = document.createRange()
+      range.setStart(text, 0)
+      range.setEnd(text, (text.textContent ?? "").length)
+      const rect = range.getBoundingClientRect()
+      if (rect.width > 0 || rect.height > 0) return rect
+    }
+    const rect = el.getBoundingClientRect()
+    return rect.width > 0 || rect.height > 0 ? rect : null
+  }
+
+  const caretX = (anchor: InkAnchor, full: DOMRect): number => {
+    if (anchor.edge === "start") return full.left
+    if (anchor.edge === "end") return full.right
+    const text = anchor.el.firstChild
+    if (text && text.nodeType === Node.TEXT_NODE) {
+      const len = (text.textContent ?? "").length
+      const offset = Math.max(0, Math.min(len, anchor.from))
+      const range = document.createRange()
+      range.setStart(text, 0)
+      range.setEnd(text, offset)
+      const rect = range.getBoundingClientRect()
+      if (rect.width > 0 || offset === 0) return offset === 0 ? full.left : rect.right
+    }
+    // No measurable text: the honest positions are the boundaries.
+    return anchor.from <= 0 ? full.left : full.right
+  }
+
+  const caretEl = widget.querySelector<HTMLElement>(".np-notation-caret")
+  if (caretEl) {
+    if (ink.caret) {
+      const full = tokenRect(ink.caret.el)
+      if (full) {
+        caretEl.style.left = `${caretX(ink.caret, full) - wrect.left}px`
+        caretEl.style.top = `${full.top - wrect.top}px`
+        caretEl.style.height = `${full.height}px`
+        caretEl.style.display = "block"
+      } else {
+        caretEl.style.display = "none"
+      }
+    } else {
+      caretEl.style.display = "none"
+    }
+  }
+
+  const selEl = widget.querySelector<HTMLElement>(".np-notation-selink")
+  if (selEl) {
+    if (ink.selection) {
+      const full = tokenRect(ink.selection.el)
+      const text = ink.selection.el.firstChild
+      if (full && text && text.nodeType === Node.TEXT_NODE) {
+        const len = (text.textContent ?? "").length
+        const range = document.createRange()
+        range.setStart(text, Math.max(0, Math.min(len, ink.selection.from)))
+        range.setEnd(text, Math.max(0, Math.min(len, ink.selection.to)))
+        const rect = range.getBoundingClientRect()
+        selEl.style.left = `${rect.left - wrect.left}px`
+        selEl.style.top = `${full.top - wrect.top}px`
+        selEl.style.width = `${Math.max(1, rect.width)}px`
+        selEl.style.height = `${full.height}px`
+        selEl.style.display = "block"
+      } else {
+        selEl.style.display = "none"
+      }
+    } else {
+      selEl.style.display = "none"
+    }
+  }
+}
+
+interface SlotLeaf {
+  el: Element
+  from: number
+  to: number
+}
+
+/** Is the caret somewhere an operand is missing? (`1/|`, `x^|`, `sqrt(|)`, `(a)/(|)`). */
+function missingOperandAt(text: string, caret: number): boolean {
+  const before = text.slice(0, caret).replace(/\s+$/, "")
+  const after = text.slice(caret).trimStart()
+  // After `/` or `^` — unless the real operand already starts right there:
+  // joining the sentinel onto it would only rename it.
+  if (/[/^]$/.test(before)) return !after || after.startsWith("=>") || /^[)\],;]/.test(after)
+  // Inside an empty pair: caret after `(` with `)` immediately ahead.
+  if (/\($/.test(before) && after.startsWith(")")) return true
+  return false
+}
+
+/** Shift a source span back over the sentinel, or null when it is the sentinel itself. */
+function unshiftSpan(a: number, b: number, sentinelAt: number): [number, number] | null {
+  const len = SENTINEL.length
+  if (a === sentinelAt && b === sentinelAt + len) return null
+  if (a >= sentinelAt + len) return [a - len, b - len]
+  if (b <= sentinelAt) return [a, b]
+  // Overlapping spans only occur for containers, which are not leaves.
+  return [a, Math.max(a, b - len)]
+}
+
+function leafTextIsSimple(el: Element): boolean {
+  for (const child of el.childNodes) {
+    if (child.nodeType !== Node.TEXT_NODE) return false
+  }
+  return true
+}
+
+/**
+ * The caret positions around an elided operator — the slash of a fraction or
+ * the caret of a power — own no leaf, because the operator itself is invisible
+ * in the typeset form. Falling back to raw source there would flash a much
+ * wider string for one keystroke of travel, so instead the caret anchors to
+ * the operand the position logically belongs to: before the operator, the
+ * trailing edge of the left operand's last source-mapped leaf; after it, the
+ * leading edge of the right operand's first. Only whitespace may sit between
+ * the caret and the operator span — never a parenthesis or string — and only
+ * genuinely elided syntax (mfrac/msup) qualifies.
+ */
+function elidedOperatorCaret(
+  math: Element,
+  text: string,
+  caret: number,
+  isLeaf: (el: Element) => boolean,
+): InkAnchor | null {
+  let best: { anchor: InkAnchor; distance: number } | null = null
+  for (const structure of math.querySelectorAll("mfrac[data-slot-from], msup[data-slot-from]")) {
+    const opFrom = Number(structure.getAttribute("data-slot-from"))
+    const opTo = Number(structure.getAttribute("data-slot-to"))
+    if (!Number.isFinite(opFrom) || !Number.isFinite(opTo)) continue
+    // The caret must touch the operator span directly or across whitespace only.
+    let side: "before" | "after" | null = null
+    let distance = 0
+    if (caret <= opFrom && /^\s*$/.test(text.slice(caret, opFrom))) {
+      side = "before"
+      distance = opFrom - caret
+    } else if (caret >= opTo && /^\s*$/.test(text.slice(opTo, caret))) {
+      side = "after"
+      distance = caret - opTo
+    } else if (caret >= opFrom && caret <= opTo) {
+      // Strictly inside a multi-character operator span: the nearer edge.
+      side = caret - opFrom <= opTo - caret ? "before" : "after"
+      distance = 0
+    }
+    if (!side) continue
+
+    // Operand leaves by source offset, never DOM order: everything before the
+    // operator belongs to its left operand, everything after to its right.
+    const operandLeaves = [...structure.querySelectorAll("[data-slot-from]")]
+      .filter((el) => el !== structure && isLeaf(el))
+      .map((el) => ({
+        el,
+        from: Number(el.getAttribute("data-slot-from")),
+        to: Number(el.getAttribute("data-slot-to")),
+      }))
+    let anchor: InkAnchor | null = null
+    if (side === "before") {
+      const left = operandLeaves.filter((l) => l.to <= opFrom).sort((a, b) => b.to - a.to)[0]
+      if (left) anchor = { el: left.el, from: 0, to: 0, edge: "end" }
+    } else {
+      const right = operandLeaves.filter((l) => l.from >= opTo).sort((a, b) => a.from - b.from)[0]
+      if (right) anchor = { el: right.el, from: 0, to: 0, edge: "start" }
+    }
+    if (anchor && (!best || distance < best.distance)) best = { anchor, distance }
+  }
+  return best?.anchor ?? null
+}
+
+/**
+ * Build the editable projection of one line, or null when the line should be
+ * edited as plain source: no structured math, or nowhere honest to draw the
+ * caret/selection. `from`/`to` are the selection, relative to the line start.
+ */
+export function activeNotation(text: string, from: number, to: number, render: RenderLine): ActiveProjection | null {
+  if (text.length > MAX_LINE) return null
+  if (from < 0 || to > text.length || to < from) return null
+  // Inside a string there is no editable structure — nothing to project, and
+  // the sentinel parse would be wasted work on every keystroke. Quote parity
+  // is the test the engine itself uses.
+  if ((text.slice(0, from).match(/"/g)?.length ?? 0) % 2 === 1) return null
+  if ((text.slice(0, to).match(/"/g)?.length ?? 0) % 2 === 1) return null
+  const collapsed = from === to
+  const caret = from
+
+  // A missing operand renders nothing on its own — but only a verified
+  // missing-operand position may borrow the sentinel identifier: the sentinel
+  // forces the structure to parse, then becomes the empty slot. Anything else
+  // would be a counterfeit identifier in the student's formula.
+  const wantSentinel = collapsed && missingOperandAt(text, caret)
+  let t = render(text)
+  let sentinelAt = -1
+  if (wantSentinel) {
+    const withSentinel = text.slice(0, caret) + SENTINEL + text.slice(caret)
+    const s = render(withSentinel)
+    if (s && STRUCTURED.test(s.mathml)) {
+      t = s
+      sentinelAt = caret
+    }
+  }
+  // Flat valid formulas project too: the glyphs are exactly the ones the
+  // inactive line already shows, so clicking `price` or `14.50` changes
+  // nothing but the caret. Only synthetic-hole attempts require structure.
+  if (!t) return null
+  const realReplaces = t.replaces - (sentinelAt >= 0 ? SENTINEL.length : 0)
+
+  const element = document.createElement("span")
+  element.className = "np-typeset np-active-notation"
+  element.setAttribute("aria-hidden", "true")
+  element.contentEditable = "false"
+  element.innerHTML = `<math>${t.mathml}</math>`
+  const math = element.querySelector("math")!
+
+  // Normalize every source-backed leaf to real data-slot offsets. Numbers keep
+  // their ink but get no scrub marker — scrubbing is for inactive lines.
+  const leaves: SlotLeaf[] = []
+  let slot: { el: Element; pos: number } | null = null
+  for (const el of math.querySelectorAll("[data-np-src], [data-np-k]")) {
+    let a = -1
+    let b = -1
+    const k = el.getAttribute("data-np-k")
+    if (k !== null) {
+      const n = t.numbers[Number(k)]
+      if (n) {
+        a = n.start
+        b = n.start + n.text.length
+      }
+    } else {
+      const raw = el.getAttribute("data-np-src")
+      if (raw) {
+        const parts = raw.split(":").map(Number)
+        if (parts.length === 2 && parts.every(Number.isFinite)) [a, b] = parts
+      }
+    }
+    el.removeAttribute("data-np-src")
+    el.removeAttribute("data-np-k")
+    if (a < 0) continue
+    if (sentinelAt >= 0) {
+      const shifted = unshiftSpan(a, b, sentinelAt)
+      if (shifted === null) {
+        // The sentinel itself becomes the empty slot box — exact span or nothing.
+        const box = document.createElementNS(MATH_NS, "mrow")
+        box.setAttribute("class", "np-notation-slot")
+        box.setAttribute("data-slot-from", String(caret))
+        box.setAttribute("data-slot-to", String(caret))
+        const hole = document.createElementNS(MATH_NS, "mspace")
+        hole.setAttribute("class", "np-notation-hole")
+        hole.setAttribute("width", "0.55em")
+        hole.setAttribute("height", "0.8em")
+        hole.setAttribute("depth", "0.15em")
+        box.appendChild(hole)
+        el.replaceWith(box)
+        slot = { el: box, pos: caret }
+        continue
+      }
+      ;[a, b] = shifted
+    }
+    ;(el as HTMLElement).dataset.slotFrom = String(a)
+    ;(el as HTMLElement).dataset.slotTo = String(b)
+    leaves.push({ el, from: a, to: b })
+  }
+
+  // The sentinel was borrowed for exactly one purpose — if no exact slot
+  // materialized, the virtual render cannot be trusted. Discard the attempt.
+  if (sentinelAt >= 0 && !slot) return null
+
+  // Only true leaves (no mapped descendants) are click/edit targets: an mfrac
+  // or msup carries its operator's span and is a container, never a leaf.
+  const isLeaf = (el: Element) => !el.querySelector("[data-slot-from]")
+
+  // The caret and partial selections never enter the math: they are drawn by
+  // an absolutely positioned overlay (positionActiveInk) anchored to the real
+  // token element, so nothing in the line's layout moves when they appear or
+  // travel. Only the empty slot's hole stays in flow — it represents missing
+  // content, not the caret.
+  const ink: ActiveInk = {}
+  element.appendChild((() => {
+    const overlay = document.createElement("span")
+    overlay.className = "np-notation-ink"
+    overlay.setAttribute("aria-hidden", "true")
+    const sel = document.createElement("span")
+    sel.className = "np-notation-selink"
+    const caretEl = document.createElement("span")
+    caretEl.className = "np-notation-caret"
+    overlay.append(sel, caretEl)
+    return overlay
+  })())
+
+  if (collapsed) {
+    if (slot && caret === slot.pos) {
+      // Inside the empty slot: the caret anchors to the hole's leading edge.
+      const hole = slot.el.querySelector(".np-notation-hole")
+      if (hole) ink.caret = { el: hole, from: 0, to: 0, edge: "start" }
+    } else if (caret > realReplaces) {
+      // The caret sits in the raw suffix (the answer arrow, a note after the
+      // formula): the prefix may project, but no caret is drawn inside it —
+      // the visible native caret in the suffix is the honest one.
+    } else {
+      const containing = leaves.filter((l) => isLeaf(l.el) && caret >= l.from && caret <= l.to)
+      // At a shared boundary prefer the leaf ending there, then the one
+      // starting there — never an arbitrary side.
+      const leaf =
+        containing.find((l) => caret > l.from && caret < l.to) ??
+        containing.find((l) => caret === l.to) ??
+        containing.find((l) => caret === l.from)
+      if (leaf) {
+        const simple = leafTextIsSimple(leaf.el) && leaf.to - leaf.from === (leaf.el.textContent ?? "").length
+        const interior = caret > leaf.from && caret < leaf.to
+        if (!interior || simple) {
+          ink.caret = interior
+            ? { el: leaf.el, from: caret - leaf.from, to: caret - leaf.from }
+            : { el: leaf.el, from: 0, to: 0, edge: caret === leaf.from ? "start" : "end" }
+        }
+      }
+      if (!ink.caret) {
+        // Positions around an elided `/` or `^` belong to the operand beside
+        // them — the fraction or power stays projected while travelling through.
+        ink.caret = elidedOperatorCaret(math, text, caret, isLeaf) ?? undefined
+      }
+      if (!ink.caret && caret === realReplaces && /[)\]]/.test(text[caret - 1] ?? "")) {
+        // Exactly at the formula end after an outer closer no leaf owns:
+        // anchor to the closer's own bounding box, not an in-flow node.
+        const closer = math.lastElementChild ?? math
+        ink.caret = { el: closer, from: 0, to: 0, edge: "end" }
+      }
+      if (!ink.caret) return null
+    }
+  } else {
+    // A selection is only honest when it is exactly one token, or an exact
+    // character subrange of a token whose visible text is its source. A caret
+    // range crossing tokens or the suffix boundary selects plain source.
+    if (to > realReplaces && from < realReplaces) return null
+    const leaf = leaves.find((l) => isLeaf(l.el) && from >= l.from && to <= l.to)
+    if (!leaf) {
+      if (from >= realReplaces) {
+        // Entirely inside the raw suffix: the native selection shows there.
+      } else {
+        return null
+      }
+    } else {
+      const wholeToken = from === leaf.from && to === leaf.to
+      const simple = leafTextIsSimple(leaf.el) && leaf.to - leaf.from === (leaf.el.textContent ?? "").length
+      if (wholeToken) {
+        leaf.el.setAttribute("class", `${leaf.el.getAttribute("class") ?? ""} np-notation-selected`.trim())
+      } else if (simple) {
+        // The overlay highlights exactly the selected characters; the token
+        // itself stays one intact node, so its kerning never changes.
+        ink.selection = { el: leaf.el, from: from - leaf.from, to: to - leaf.from }
+      } else {
+        return null
+      }
+    }
+  }
+
+  inkByWidget.set(element, ink)
+    return { element, replaces: realReplaces, mathml: t.mathml }
+}
+
+interface Hit {
+  from: number
+  to: number
+}
+
+function leavesOf(span: HTMLElement): { el: Element; from: number; to: number; leaf: boolean }[] {
+  const out: { el: Element; from: number; to: number; leaf: boolean }[] = []
+  for (const el of span.querySelectorAll<HTMLElement>("[data-slot-from]")) {
+    const from = Number(el.dataset.slotFrom)
+    const to = Number(el.dataset.slotTo)
+    if (!Number.isFinite(from) || !Number.isFinite(to)) continue
+    out.push({ el, from, to, leaf: !el.querySelector("[data-slot-from]") })
+  }
+  return out
+}
+
+/** Map pointer coordinates inside the projection to a source character range. */
+export function clickOffsetInProjection(span: HTMLElement, e: MouseEvent): Hit {
+  const leaves = leavesOf(span).filter((l) => l.leaf)
+  const hit = (e.target as Element | null)?.closest<HTMLElement>("[data-slot-from]")
+  const hitEntry = hit ? leaves.find((l) => l.el === hit) ?? null : null
+  if (hitEntry) {
+    if (e.detail >= 2) return { from: hitEntry.from, to: hitEntry.to }
+    const rect = hit!.getBoundingClientRect()
+    const ratio = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0.5
+    const pos = Math.round(hitEntry.from + ratio * (hitEntry.to - hitEntry.from))
+    return { from: pos, to: pos }
+  }
+  let best: { entry: (typeof leaves)[number]; rect: DOMRect; dist: number } | null = null
+  for (const entry of leaves) {
+    const rect = entry.el.getBoundingClientRect()
+    if (rect.width === 0 && rect.height === 0) continue
+    const dx = e.clientX < rect.left ? rect.left - e.clientX : e.clientX > rect.right ? e.clientX - rect.right : 0
+    const dy = e.clientY < rect.top ? rect.top - e.clientY : e.clientY > rect.bottom ? e.clientY - rect.bottom : 0
+    const dist = dx * dx + dy * dy * 2.5
+    if (!best || dist < best.dist) best = { entry, rect, dist }
+  }
+  if (best) {
+    const { entry, rect } = best
+    if (e.detail >= 2) return { from: entry.from, to: entry.to }
+    if (e.clientX <= rect.left) return { from: entry.from, to: entry.from }
+    if (e.clientX >= rect.right) return { from: entry.to, to: entry.to }
+    const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5
+    const pos = Math.round(entry.from + ratio * (entry.to - entry.from))
+    return { from: pos, to: pos }
+  }
+  return { from: 0, to: 0 }
+}
+
+/**
+ * Vertical keyboard navigation inside the projection. Starting from the true
+ * leaf the caret sits in, walk up through the projection nearest-first: the
+ * innermost fraction, power, subscript or matrix cell with a neighbour in the
+ * requested direction wins. Returns null when no structured neighbour exists —
+ * native editor navigation takes over.
+ */
+export function verticalSlotTarget(span: HTMLElement, caret: number, direction: "up" | "down"): number | null {
+  const entries = leavesOf(span)
+  const candidates = entries.filter((l) => l.leaf && caret >= l.from && caret <= l.to)
+  const source =
+    candidates.find((l) => caret > l.from && caret < l.to) ??
+    candidates.find((l) => caret === l.to) ??
+    candidates.find((l) => caret === l.from)
+  if (!source) return null
+
+  // The first leaf inside the destination root — column position within the
+  // source leaf is preserved, clamped by the destination length. Column zero
+  // is a real position: the first character stays the first character.
+  const placeIn = (root: Element): number | null => {
+    const target = entries.find((l) => l.leaf && (l.el === root || root.contains(l.el)))
+    if (!target) return null
+    return target.from + Math.min(Math.max(0, caret - source.from), Math.max(0, target.to - target.from))
+  }
+
+  for (let p: Element | null = source.el; p && p !== span; p = p.parentElement) {
+    const par: Element | null = p.parentElement
+    if (!par) break
+    // Fraction: numerator then denominator.
+    if (par.tagName === "mfrac" || par.localName === "mfrac") {
+      const [num, den]: (Element | undefined)[] = [...par.children]
+      if (num && den) {
+        if (direction === "down" && p === num) {
+          const at = placeIn(den)
+          if (at !== null) return at
+        }
+        if (direction === "up" && p === den) {
+          const at = placeIn(num)
+          if (at !== null) return at
+        }
+      }
+    }
+    // Power: base then exponent — the exponent sits above.
+    if (par.localName === "msup" || par.localName === "msubsup") {
+      const children: Element[] = [...par.children]
+      const base = children[0]
+      const exponent = children[children.length - 1]
+      if (base && exponent && base !== exponent) {
+        if (direction === "up" && p === base) {
+          const at = placeIn(exponent)
+          if (at !== null) return at
+        }
+        if (direction === "down" && p === exponent) {
+          const at = placeIn(base)
+          if (at !== null) return at
+        }
+      }
+    }
+    // Subscript: base then subscript — the subscript sits below.
+    if (par.localName === "msub") {
+      const [base, sub]: (Element | undefined)[] = [...par.children]
+      if (base && sub) {
+        if (direction === "down" && p === base) {
+          const at = placeIn(sub)
+          if (at !== null) return at
+        }
+        if (direction === "up" && p === sub) {
+          const at = placeIn(base)
+          if (at !== null) return at
+        }
+      }
+    }
+    // Matrix: same column, previous/next row — rows of this table only.
+    if (p.localName === "mtd" && par.localName === "mtr") {
+      const table = par.parentElement
+      if (table?.localName === "mtable") {
+        const rows = [...table.children].filter((r) => (r as Element).localName === "mtr")
+        const rowIndex = rows.indexOf(par)
+        const colIndex = [...par.children].indexOf(p)
+        const targetRow = rows[rowIndex + (direction === "down" ? 1 : -1)]
+        const targetCell = targetRow?.children[colIndex]
+        if (targetCell) {
+          const at = placeIn(targetCell)
+          if (at !== null) return at
+        }
+      }
+    }
+  }
+  return null
+}

@@ -1,4 +1,4 @@
-import {afterEach, expect, it, vi} from "vitest"
+import {afterEach, describe, expect, it, vi} from "vitest"
 import {evaluateExpression} from "../lib/calculator"
 import {detectGraphFeatures} from "../lib/notebook/graph-features"
 
@@ -126,4 +126,69 @@ it("graph worker reuses the cached scope for repeated same-source requests", asy
   expect(second).toEqual([{name: "f", points: [20, 22, 24, 26, 28]}])
   // a second same-source request must not corrupt results; accuracy proves the
   // cached scope (with a = 2 and f) was reused rather than re-derived empty.
+})
+
+describe("asymptote false-positive filtering", () => {
+  const mk = (f: (x: number) => number, lo: number, hi: number, n: number) =>
+    Array.from({ length: n + 1 }, (_, i) => f(lo + ((hi - lo) * i) / n)).map((v) => (Number.isFinite(v) ? v : null)) as (number | null)[]
+
+  it("1/x over [-5, 5] yields no false roots or extrema", () => {
+    const pts = mk((x) => 1 / x, -5, 5, 200)
+    const f = detectGraphFeatures([{ name: "f", points: pts }], -5, 5, 201)
+    expect(f.filter((x) => x.kind === "root")).toHaveLength(0)
+    expect(f.filter((x) => x.kind === "min" || x.kind === "max")).toHaveLength(0)
+  })
+
+  it("tan(x) over [-3, 3] yields only the real root near 0 and no false extrema", () => {
+    const pts = mk((x) => Math.tan(x), -3, 3, 200)
+    const f = detectGraphFeatures([{ name: "f", points: pts }], -3, 3, 201)
+    const roots = f.filter((x) => x.kind === "root")
+    expect(roots).toHaveLength(1)
+    expect(Math.abs(roots[0].x)).toBeLessThan(0.1)
+    expect(f.filter((x) => x.kind === "min" || x.kind === "max")).toHaveLength(0)
+  })
+
+  it("1/x vs 0 yields no false intersections across the pole", () => {
+    const pa = mk((x) => 1 / x, -5, 5, 200)
+    const pb = mk(() => 0, -5, 5, 200)
+    const f = detectGraphFeatures(
+      [{ name: "f", points: pa }, { name: "g", points: pb }],
+      -5, 5, 201,
+    )
+    expect(f.filter((x) => x.kind === "intersection")).toHaveLength(0)
+  })
+
+  it("smooth functions keep their genuine features", () => {
+    const pts = mk((x) => x * x - 4, -10, 10, 200)
+    const f = detectGraphFeatures([{ name: "f", points: pts }], -10, 10, 201)
+    const roots = f.filter((x) => x.kind === "root").map((x) => x.x).sort((a, b) => a - b)
+    expect(roots).toHaveLength(2)
+    expect(roots[0]).toBeCloseTo(-2, 2)
+    expect(roots[1]).toBeCloseTo(2, 2)
+    expect(f.filter((x) => x.kind === "min")).toHaveLength(1)
+
+    const cross = detectGraphFeatures(
+      [{ name: "f", points: mk((x) => x, -10, 10, 200) }, { name: "g", points: mk((x) => 2 - x, -10, 10, 200) }],
+      -10, 10, 201,
+    )
+    expect(cross.filter((x) => x.kind === "intersection")).toHaveLength(1)
+  })
+})
+
+describe("implicit marching squares", () => {
+  it("circle contour covers all four cardinal points", () => {
+    const r: any = evaluateExpression('implicit("x^2 + y^2 = 25", -10, 10, -10, 10)', {})
+    expect(r.type).toBe("plot")
+    const segments = r.value.segments as [number, number, number, number][]
+    expect(segments.length).toBeGreaterThan(0)
+    for (const [cx, cy] of [[0, 5], [0, -5], [5, 0], [-5, 0]] as const) {
+      const hit = segments.some(([x1, y1, x2, y2]) => {
+        // cardinal point must lie on (or extremely near) some segment endpoint chain
+        const d1 = Math.hypot(x1 - cx, y1 - cy)
+        const d2 = Math.hypot(x2 - cx, y2 - cy)
+        return Math.min(d1, d2) < 0.35
+      })
+      expect(hit, `cardinal point (${cx}, ${cy}) covered`).toBe(true)
+    }
+  })
 })

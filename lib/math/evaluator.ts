@@ -19,6 +19,7 @@ import type { EvaluationResult, CustomFunctionDefinition, Complex, ExecutionCont
 export type { EvaluationResult, CustomFunctionDefinition, Complex, Quantity, ExecutionContext } from "./types";
 import { createBuiltins } from "./builtins";
 import { derivative, integral } from "./calculus";
+import { literalAffineSlope } from "./polynomial";
 import { simplifyAst, expandAst, factorAst, formatSymbolicAst, differentiateAst, differentiateWithSteps, integrateWithSteps, symbolicSolve, taylorAst, limitSymbolic, type SymbolicStep } from "./symbolic-algebra";
 import { ExecutionBudget, ExecutionLimitError, PrecisionError } from "./limits";
 import { assertFiniteValue as checkFinite, compareValues } from "./values";
@@ -549,6 +550,40 @@ export function evaluateAst(
           const ast = resolveSymbolicAst(symbolicAstOf(expr), ctx, new Set([varName]));
           return (x) => toNum(evaluateAst(ast, { ...ctx, variables: childBindings(ctx.variables, [varName], [x]) }), name);
         };
+        // A literally affine expression — `1e12 + 1.03*x` — has its slope written
+        // down exactly; sampling it against a large vertical offset quantizes
+        // the probes instead. Inspecting syntax is not symbolic differentiation:
+        // anything beyond literal affine coefficients falls back to the numeric
+        // method untouched.
+        const literalSlopeOf = (arg: AstNode, variable: string): number | null => {
+          if (arg.type === "string") {
+            try { return literalAffineSlope(parseExpression(arg.value), variable) } catch { return null }
+          }
+          if (arg.type === "identifier") {
+            // A custom one-parameter function passed by its identifier: inspect
+            // the body in its own parameter, resolving variables and aliases the
+            // same way the callable itself does. A value binding never becomes a
+            // new callable here, and a named builtin is never read as syntax.
+            const binding = numericProjection(readBinding(ctx.variables, arg.name));
+            if (binding !== undefined && !isFunctionAlias(binding)) return null;
+            const fn = customFunction(arg.name, ctx);
+            if (!fn || !Array.isArray(fn.params) || fn.params.length !== 1) return null;
+            try { return literalAffineSlope(parsedBody(fn.body), fn.params[0]) } catch { return null }
+          }
+          return literalAffineSlope(arg, variable);
+        };
+        const numericDeriv = (point: number, variable?: string): number => {
+          const expr = node.args[0];
+          const f = variable ? numericIn(expr, variable) : callableFromAst(expr, ctx, name);
+          const slope = literalSlopeOf(expr, variable ?? "x");
+          // Even a written-down slope only counts where the function itself is
+          // defined — validate the point before trusting the literals.
+          if (slope !== null) {
+            if (!Number.isFinite(f(point))) throw new Error(`${name}: the function isn't defined (or blows up) at that point`);
+            return slope;
+          }
+          return derivative(f, point);
+        };
         if (name === "integrate") {
           if (node.args.length === 3) {
             const f = callableFromAst(node.args[0], ctx, name);
@@ -589,17 +624,14 @@ export function evaluateAst(
             const bound = varNode.type === "identifier" ? numericProjection(readBinding(ctx.variables, varNode.name)) : undefined;
             const varName = varNameOf(varNode);
             if (typeof bound === "number") {
-              const f = callableFromAst(node.args[0], ctx, name);
-              return derivative(f, bound);
+              return numericDeriv(bound);
             }
             if (varNode.type !== "string" && varNode.type !== "identifier") {
               const point = toNum(evaluateAst(varNode, ctx, item), name);
-              const f = callableFromAst(node.args[0], ctx, name);
-              return derivative(f, point);
+              return numericDeriv(point);
             }
             if (varName && varNode.type === "identifier" && readBinding(ctx.variables, varName) !== undefined) {
-              const f = callableFromAst(node.args[0], ctx, name);
-              return derivative(f, toNum(evaluateAst(varNode, ctx, item), name));
+              return numericDeriv(toNum(evaluateAst(varNode, ctx, item), name));
             }
             if (varName) {
               const ast = resolveSymbolicAst(symbolicAstOf(node.args[0]), ctx, new Set([varName]));
@@ -612,9 +644,8 @@ export function evaluateAst(
           if (node.args.length === 3) {
             const varName = varNameOf(node.args[1]);
             if (!varName) throw new Error("deriv needs (expression, variable, point)");
-            const f = numericIn(node.args[0], varName);
             const point = toNum(evaluateAst(node.args[2], ctx, item), name);
-            return derivative(f, point);
+            return numericDeriv(point, varName);
           }
           throw new Error("deriv needs (function, x), (expression, variable), or (expression, variable, point)");
         }
@@ -917,7 +948,9 @@ export function evaluateAst(
             const crossings: number[][] = []
             for (let e = 0; e < 4; e++) {
               const v1 = corners[e], v2 = corners[(e + 1) % 4]
-              if ((v1 < 0 && v2 < 0) || (v1 > 0 && v2 > 0) || (v1 === 0 && v2 === 0)) continue
+              // strict sign partition, zero counts as the non-negative side: a contour
+              // through a single grid vertex still produces exactly 0, 2, or 4 crossings.
+              if ((v1 < 0) === (v2 < 0)) continue
               const t = v1 === v2 ? 0.5 : v1 / (v1 - v2)
               const [x1, y1] = pts[e], [x2, y2] = pts[(e + 1) % 4]
               crossings.push([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t])

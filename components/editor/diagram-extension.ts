@@ -5,6 +5,7 @@ import { findFences, interpolate, type Fence } from "@/lib/notebook/diagrams"
 import { friendlyError } from "@/lib/notebook/format"
 import { docLines, mathPluginKey } from "./math-extension"
 import { DiagramRenderer, type RenderedDiagram } from "@/lib/notebook/diagram-renderer"
+import { notebookView } from "./notebook-view-mode"
 
 /*
  * Diagrams, rendered by Pele (https://pele.run): ```mermaid fences become
@@ -174,6 +175,7 @@ interface DiagramState {
   /** Comma-joined fence start indices containing the caret — cheap change detector. */
   activeFenceStarts: string
   diagramsRef: unknown
+  mode: "rendered" | "source"
 }
 
 function activeFenceStarts(state: EditorState, fences: Fence[], starts: number[]): string {
@@ -186,6 +188,11 @@ function activeFenceStarts(state: EditorState, fences: Fence[], starts: number[]
 }
 
 function buildState(state: EditorState): DiagramState {
+  const mode = notebookView(state)
+  if (mode === "source") {
+    // Source mode shows the fence and its contents as literal typed text.
+    return { decorations: DecorationSet.empty, fences: [], activeFenceStarts: "", diagramsRef: null, mode }
+  }
   const lines = docLines(state.doc)
   const fences = findFences(lines)
   const starts: number[] = []
@@ -196,6 +203,7 @@ function buildState(state: EditorState): DiagramState {
     fences,
     activeFenceStarts: fences.length ? activeFenceStarts(state, fences, starts) : "",
     diagramsRef: math?.evaluation?.diagrams,
+    mode,
   }
 }
 
@@ -211,6 +219,12 @@ export const DiagramExtension = Extension.create({
         state: {
           init: (_config, state) => buildState(state),
           apply: (tr, prev, _oldState, newState): DiagramState => {
+            const mode = notebookView(newState)
+            if (mode === "source") {
+              if (prev.mode === "source") return prev
+              return { ...prev, decorations: DecorationSet.empty, mode }
+            }
+            if (prev.mode === "source") return buildState(newState)
             if (!tr.docChanged && !tr.selectionSet) {
               const math = mathPluginKey.getState(newState)
               if (math?.evaluation?.diagrams === prev.diagramsRef) return prev
@@ -238,6 +252,7 @@ export const DiagramExtension = Extension.create({
         },
         props: {
           decorations(state) {
+            if (notebookView(state) === "source") return DecorationSet.empty
             return diagramPluginKey.getState(state)?.decorations ?? DecorationSet.empty
           },
         },

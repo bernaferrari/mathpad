@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { convertPastedLatex } from "@/lib/notebook/latex-import"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { docLines } from "./math-extension"
+import { notebookView } from "./notebook-view-mode"
 
 export const latexPastePluginKey = new PluginKey("mathpad-latex-paste")
 
@@ -23,6 +24,8 @@ export const LatexPasteExtension = Extension.create({
         key: latexPastePluginKey,
         props: {
           handlePaste(view, event) {
+            // Source mode is literal: pasted LaTeX lands exactly as copied.
+            if (notebookView(view.state) === "source") return false
             const files = Array.from(event.clipboardData?.files ?? [])
             if (files.length) return false // images keep their own paste path
             const raw = event.clipboardData?.getData("text/plain")?.replace(/\r\n?/g, "\n")

@@ -152,7 +152,8 @@ export function canonicalUnitForDims(dims: DimVector): string {
   };
   const numerator = positive.map(part).join("*") || "1";
   if (!negative.length) return numerator;
-  return `${numerator}/${negative.map(part).join("*")}`;
+  const den = negative.map(part).join("*");
+  return `${numerator}/${negative.length > 1 ? `(${den})` : den}`;
 }
 
 // --- Unit catalog ------------------------------------------------------------
@@ -488,7 +489,7 @@ export function parseCompoundUnit(source: string): { factor: number; dims: DimVe
       i++;
       return { factor: 1, dims: {}, affine: false };
     }
-    const m = text.slice(i).match(/^[A-Za-zµμΩ][A-Za-z0-9µμΩ]*/);
+    const m = text.slice(i).match(/^[A-Za-zµμΩ][A-Za-z0-9_µμΩ]*/);
     if (!m) return null;
     const name = m[0];
     i += name.length;
@@ -496,7 +497,7 @@ export function parseCompoundUnit(source: string): { factor: number; dims: DimVe
     if (!info) return null;
     const power = parseExponent();
     if (power === null) return null;
-    const affine = info.type === "temperature";
+    const affine = info.type === "temperature" && info.base !== "K";
     if (affine && power !== 1) return null;
     const scaled = scale({ factor: info.factor, dims: info.dims, affine }, power);
     return scaled;

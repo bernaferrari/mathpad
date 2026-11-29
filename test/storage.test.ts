@@ -38,9 +38,9 @@ describe("durable notebook storage", () => {
     Object.defineProperty(localStorage, "length", {get() { throw new DOMException("Blocked", "SecurityError") }})
     expect(() => listNotebooks()).toThrow(/storage.*unavailable/i)
   })
-  it("rejects conflicting imports in one atomic write", () => {
+  it("rejects conflicting imports in one atomic write", async () => {
     seed()
-    expect(() => addNotebooks([{ ...valid, id: "two" }, { ...valid, text: "changed" }])).toThrow(/already exists/i)
+    await expect(addNotebooks([{ ...valid, id: "two" }, { ...valid, text: "changed" }])).rejects.toThrow(/already exists/i)
     expect(listNotebooks()).toHaveLength(1)
     expect(getNotebook(valid.id)?.text).toBe("x = 1")
   })
@@ -107,7 +107,7 @@ it("restores a deleted notebook without changing its imported id", async () => {
   const {deleteNotebook} = await import("../lib/notebook/storage")
   const original = createNotebook({title: "Notes", text: "work"})
   deleteNotebook(original.id)
-  addNotebooks([original])
+  await addNotebooks([original])
   expect(getNotebook(original.id)?.text).toBe("work")
 })
 

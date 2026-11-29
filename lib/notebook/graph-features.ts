@@ -28,6 +28,59 @@ function formatCoord(v: number): string {
   return s
 }
 
+/** Robust 5th–95th percentile span of the finite samples — resistant to poles. */
+function trimmedSpan(pts: (number | null)[]): number {
+  const finite = pts.filter((v): v is number => v !== null && Number.isFinite(v)).sort((a, b) => a - b)
+  if (finite.length < 4) return 0
+  const lo = finite[Math.floor(finite.length * 0.05)]
+  const hi = finite[Math.min(finite.length - 1, Math.ceil(finite.length * 0.95) - 1)]
+  return hi - lo
+}
+
+/**
+ * Is the segment (pts[i], pts[i + 1]) a vertical asymptote or jump discontinuity
+ * rather than a genuine steep slope? Two signatures: the exact odd-pole geometry
+ * (adjacent slopes opposite to the jump and much smaller), or a single segment
+ * spanning nearly the whole trimmed range with no comparable adjacent slope.
+ */
+function makeJumpCheck(pts: (number | null)[]): (i: number) => boolean {
+  const span = trimmedSpan(pts)
+  // Median segment magnitude: the slope scale of the bulk of the series, immune
+  // to the few huge segments near a pole. Near an odd pole even the segments
+  // adjacent to the jump are abnormally steep, so comparing the jump against
+  // its immediate neighbors under-measures — comparing against the median does not.
+  const deltas: number[] = []
+  for (let k = 0; k + 1 < pts.length; k++) {
+    const a = pts[k], b = pts[k + 1]
+    if (a !== null && b !== null && Number.isFinite(a) && Number.isFinite(b)) deltas.push(Math.abs((b as number) - (a as number)))
+  }
+  deltas.sort((a, b) => a - b)
+  const medianDelta = deltas.length ? deltas[Math.floor(deltas.length / 2)] : 0
+  return (i: number): boolean => {
+    const y1 = pts[i], y2 = pts[i + 1]
+    if (y1 === null || y2 === null || y1 === undefined || y2 === undefined) return false
+    if (!Number.isFinite(y1) || !Number.isFinite(y2)) return false
+    const jump = y2 - y1
+    const absJump = Math.abs(jump)
+    if (absJump === 0) return false
+    const pv = i > 0 ? pts[i - 1] : null
+    const nv = i + 2 < pts.length ? pts[i + 2] : null
+    const dPrev = pv !== null && pv !== undefined && Number.isFinite(pv) ? y1 - (pv as number) : null
+    const dNext = nv !== null && nv !== undefined && Number.isFinite(nv) ? (nv as number) - y2 : null
+    if (dPrev !== null && dNext !== null && dPrev * jump < 0 && dNext * jump < 0 &&
+        absJump > 3 * Math.max(Math.abs(dPrev), Math.abs(dNext), 1e-12)) return true
+    if (span > 0 && absJump > 0.85 * span &&
+        (dPrev === null || absJump > 6 * Math.abs(dPrev)) &&
+        (dNext === null || absJump > 6 * Math.abs(dNext))) return true
+    // Odd-pole sign geometry (both neighbors slope against the jump) with the
+    // jump dwarfing the series' typical segment: tan(x)-style poles whose
+    // neighbor segments are themselves pole-steep.
+    if (dPrev !== null && dNext !== null && dPrev * jump < 0 && dNext * jump < 0 &&
+        medianDelta > 0 && absJump > 4 * medianDelta) return true
+    return false
+  }
+}
+
 /**
  * Detect roots, extrema, and intersections for one or more uniformly-sampled
  * series over [xMin, xMax]. points.length should equal samples; null entries
@@ -55,10 +108,12 @@ export function detectGraphFeatures(
   series.forEach((s, si) => {
     const pts = s.points
     const color = colorOf(s, si)
+    const isJump = makeJumpCheck(pts)
     for (let i = 0; i + 1 < n && i + 1 < pts.length; i++) {
       const y1 = pts[i], y2 = pts[i + 1]
       if (y1 === null || y2 === null || y1 === undefined || y2 === undefined) continue
       if (!Number.isFinite(y1) || !Number.isFinite(y2)) continue
+      if (isJump(i)) continue
       // root: sign change or exact touch
       if ((y1 < 0 && y2 > 0) || (y1 > 0 && y2 < 0)) {
         const t = y1 / (y1 - y2)
@@ -77,6 +132,7 @@ export function detectGraphFeatures(
       const ym = pts[i - 1], y0 = pts[i], yp = pts[i + 1]
       if (ym === null || y0 === null || yp === null) continue
       if (![ym, y0, yp].every(Number.isFinite)) continue
+      if (isJump(i - 1) || isJump(i)) continue
       const isMin = y0! <= ym! && y0! <= yp! && (y0! < ym! || y0! < yp!)
       const isMax = y0! >= ym! && y0! >= yp! && (y0! > ym! || y0! > yp!)
       if (!isMin && !isMax) continue
@@ -100,9 +156,11 @@ export function detectGraphFeatures(
     for (let b = a + 1; b < series.length; b++) {
       const pa = series[a].points, pb = series[b].points
       const color = colorOf(series[a], a)
+      const jumpA = makeJumpCheck(pa), jumpB = makeJumpCheck(pb)
       for (let i = 0; i + 1 < n && i + 1 < pa.length && i + 1 < pb.length; i++) {
         const a1 = pa[i], a2 = pa[i + 1], b1 = pb[i], b2 = pb[i + 1]
         if ([a1, a2, b1, b2].some((v) => v === null || v === undefined || !Number.isFinite(v))) continue
+        if (jumpA(i) || jumpB(i)) continue
         const d1 = (a1 as number) - (b1 as number)
         const d2 = (a2 as number) - (b2 as number)
         if (d1 === 0 && d2 === 0) continue

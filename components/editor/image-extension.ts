@@ -5,6 +5,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
 import { allowedImageHosts, acquireImageURL, saveImageFiles } from "@/lib/notebook/images"
 import { ImageSafetyError } from "@/lib/notebook/image-validation"
 import { parseImageLine, type ImageLine } from "@/lib/notebook/lines"
+import { notebookView } from "./notebook-view-mode"
 
 /*
  * Images are Markdown lines: `![caption](local:<id>)` or `![caption](https://…)`.
@@ -148,6 +149,9 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
 }
 
 function build(state: EditorState): DecorationSet {
+  // Source mode shows the literal `![caption](src)` line; file insertion and
+  // anchor tracking are plugin state, not decorations, and stay fully alive.
+  if (notebookView(state) === "source") return DecorationSet.empty
   const decorations: Decoration[] = []
   const caret = state.selection.from
   state.doc.forEach((node, pos) => {

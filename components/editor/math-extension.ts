@@ -2,7 +2,7 @@ import { toast } from "sonner"
 import { MAX_NOTEBOOK_CHARACTERS } from "@/lib/math/limits"
 import { Extension } from "@tiptap/core"
 import type { Node as PMNode } from "@tiptap/pm/model"
-import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state"
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { registerSourcePosition, sourcePosition } from "./source-position"
@@ -21,15 +21,19 @@ import type { PlotPayload } from "@/lib/notebook/plot-types"
 import { CATALOG } from "@/lib/notebook/suggestions"
 import { workToLatex } from "@/lib/notebook/latex"
 import { typesetInto } from "@/lib/notebook/typeset"
+import { typesetStep, type TypesetContext } from "@/lib/notebook/mathml"
 import { answerArrowIndex, isPictureLine, lineKind, type LineOutcome, type NotebookSnapshot } from "@/lib/notebook/lines"
-import { delocalize, getNumberStyle, localizeNumberText, type DecimalMark } from "@/lib/notebook/locale"
+import { delocalize, getNumberStyle, type DecimalMark } from "@/lib/notebook/locale"
+import { scrubbedNumber } from "@/lib/notebook/scrub"
+import { notebookView } from "./notebook-view-mode"
 
 export type { LineOutcome, NotebookSnapshot }
 
 interface MathOptions {
   onEvaluate: (snapshot: NotebookSnapshot) => void
-  /** Clicking a function's mini graph opens the full graph. */
-  onOpenGraph: (name: string) => void
+  /** Clicking a function's mini graph opens the full graph. Absent where no
+   *  graph exists (the landing page): the spark renders as a static picture. */
+  onOpenGraph?: (name: string) => void
 }
 
 export interface EvaluatedSnapshot extends NotebookSnapshot { text: string; decimal: DecimalMark }
@@ -181,7 +185,7 @@ function build(
     for (const m of code.matchAll(numberRe)) {
       const start = from + m.index!
       decorations.push(
-        Decoration.inline(start, start + m[0].length, { class: "np-num", "data-np-num": "" }),
+        Decoration.inline(start, start + m[0].length, { class: "np-num", "data-np-num": "" }, { sourceVisible: true }),
       )
     }
 
@@ -192,7 +196,7 @@ function build(
       if (!isVar && !isFn) continue
       const start = from + m.index!
       decorations.push(
-        Decoration.inline(start, start + name.length, { class: isFn ? "np-fn" : "np-var" }),
+        Decoration.inline(start, start + name.length, { class: isFn ? "np-fn" : "np-var" }, { sourceVisible: true }),
       )
     }
 
@@ -203,7 +207,7 @@ function build(
       const spark = evaluation?.sparklines[pos]
       if (spark) {
         decorations.push(
-          Decoration.widget(end, () => sparkEl(fn.name, spark, () => options.onOpenGraph(fn.name)), {
+          Decoration.widget(end, () => sparkEl(fn.name, spark, options.onOpenGraph ? () => options.onOpenGraph?.(fn.name) : undefined), {
             side: 1,
             key: `s:${spark.path}`,
             ignoreSelection: true,
@@ -218,7 +222,7 @@ function build(
       engineError ?? (result?.type === "error" ? String(result.value) : undefined)
 
     if (arrow !== -1) {
-      decorations.push(Decoration.inline(from + arrow, from + arrow + 2, { class: "np-arrow" }))
+      decorations.push(Decoration.inline(from + arrow, from + arrow + 2, { class: "np-arrow" }, { sourceVisible: true }))
     }
 
     if (errorMessage) {
@@ -235,7 +239,7 @@ function build(
           end,
           (view, getPos) =>
             errorEl(friendly.title, hint, fix && unknown ? { label: `Use ${fix}`, apply: () => replaceWord(view, getPos(), unknown, fix) } : undefined),
-          { side: 1, key: `e:${friendly.title}:${fix ?? ""}`, ignoreSelection: true },
+          { side: 1, key: `e:${friendly.title}:${fix ?? ""}`, ignoreSelection: true, sourceVisible: true },
         ),
       )
       return
@@ -259,6 +263,7 @@ function build(
         side: 1,
         key: `r:${shown}:${isOpen}`,
         ignoreSelection: true,
+        sourceAnswer: shown,
       }),
     )
 
@@ -289,7 +294,11 @@ function build(
       if (work) {
         decorations.push(
           Decoration.widget(end, () => {
-            const element = workEl(work, shown)
+            const element = workEl(work, shown, {
+              decimal: getNumberStyle().decimal,
+              variables: new Set(Object.keys(processed.variables)),
+              functions: new Set(Object.keys(processed.functions)),
+            })
             if (prev.pendingCalculation) element.classList.add("np-work-static")
             return element
           }, {
@@ -532,13 +541,19 @@ function inlinePlotEl(plot: PlotPayload) {
 
 const SVG_NS = "http://www.w3.org/2000/svg"
 
-function sparkEl(name: string, spark: Sparkline, onOpen: () => void) {
-  const button = document.createElement("button")
-  button.type = "button"
+function sparkEl(name: string, spark: Sparkline, onOpen?: () => void) {
+  // With nowhere to open, the spark is a labelled picture, not a dead control.
+  const button = document.createElement(onOpen ? "button" : "span")
+  if (onOpen) (button as HTMLButtonElement).type = "button"
   button.className = "np-spark"
   button.contentEditable = "false"
-  button.title = `Graph of ${name} — click to open`
-  button.setAttribute("aria-label", `Open the graph of ${name}`)
+  if (onOpen) {
+    button.title = `Graph of ${name} — click to open`
+    button.setAttribute("aria-label", `Open the graph of ${name}`)
+  } else {
+    button.setAttribute("role", "img")
+    button.setAttribute("aria-label", `Graph of ${name}`)
+  }
   const svg = document.createElementNS(SVG_NS, "svg")
   svg.setAttribute("viewBox", `0 0 ${SPARK_W} ${SPARK_H}`)
   svg.setAttribute("width", String(SPARK_W))
@@ -558,7 +573,18 @@ function sparkEl(name: string, spark: Sparkline, onOpen: () => void) {
   svg.appendChild(path)
   button.appendChild(svg)
   button.addEventListener("mousedown", (e) => e.preventDefault())
-  button.addEventListener("click", onOpen)
+  if (onOpen) {
+    button.addEventListener("click", onOpen)
+    // Inside the editable host Enter never reaches the button's native
+    // activation — the editor consumes the keydown first — so activate
+    // explicitly; preventDefault keeps the native click from double-firing.
+    button.addEventListener("keydown", (e) => {
+      if ((e as KeyboardEvent).key !== "Enter" && (e as KeyboardEvent).key !== " ") return
+      e.preventDefault()
+      e.stopPropagation()
+      onOpen()
+    })
+  }
   return button
 }
 
@@ -615,7 +641,7 @@ function replaceWord(view: EditorView, pos: number | undefined, from: string, to
   view.focus()
 }
 
-function workEl(work: Work, answer: string) {
+function workEl(work: Work, answer: string, notation: Omit<TypesetContext, "styleSymbols">) {
   const el = document.createElement("span")
   el.className = "np-work"
   el.contentEditable = "false"
@@ -629,7 +655,14 @@ function workEl(work: Work, answer: string) {
     lhs.textContent = work.equations ? (i === 0 && work.label ? `${work.label}:` : "") : i === 0 ? (work.label ? `${work.label} =` : "") : relation
     const rhs = document.createElement("span")
     rhs.className = i === work.steps.length - 1 ? "np-work-rhs np-work-final" : "np-work-rhs"
-    typesetInto(rhs, step)
+    // Notation when the step is plain math; otherwise the light text form.
+    const mathml = typesetStep(step, notation)
+    if (mathml) {
+      rhs.classList.add("np-work-math")
+      rhs.innerHTML = `<math>${mathml}</math>`
+    } else {
+      typesetInto(rhs, step)
+    }
     const note = document.createElement("span")
     note.className = "np-work-note"
     note.textContent = work.notes?.[i] ?? ""
@@ -671,11 +704,6 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
   const from = sourcePosition(target) ?? view.posAtDOM(target, 0)
   if (from < 0) return false
 
-  // Write back with the mark the student used (12,50 stays 12,xx).
-  const mark: DecimalMark = original.includes(",") ? "," : original.includes(".") ? "." : getNumberStyle().decimal
-  const decimals = original.split(/[.,]/)[1]?.length ?? 0
-  const baseStep = decimals === 0 ? 1 : 10 ** -Math.min(decimals, 1)
-  const whole = /^\d{1,309}$/.test(original) ? BigInt(original) : undefined
   const startX = event.clientX
   const startY = event.clientY
   let length = original.length
@@ -689,21 +717,7 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
     if (!dragging && Math.abs(dx) < (event.pointerType === "touch" ? 8 : 3)) return
     if (!dragging) document.body.classList.add("np-scrubbing")
     dragging = true
-    const steps = Math.round(dx / 6)
-    let nextText: string
-    if (whole !== undefined) {
-      const scale = e.altKey ? 10n : 1n
-      const delta = BigInt(steps) * (e.shiftKey ? 10n : 1n)
-      const scaled = whole * scale + delta
-      const next = scaled < 0n ? 0n : scaled
-      nextText = e.altKey ? `${next / 10n}.${next % 10n}` : String(next)
-    } else {
-      const step = baseStep * (e.shiftKey ? 10 : 1) / (e.altKey ? 10 : 1)
-      const next = Math.max(0, initial + steps * step)
-      const shownDecimals = e.altKey ? decimals + 1 : decimals
-      nextText = next.toFixed(Math.min(shownDecimals, 6))
-    }
-    const text = localizeNumberText(nextText, mark)
+    const text = scrubbedNumber(original, dx, { altKey: e.altKey, shiftKey: e.shiftKey }, getNumberStyle().decimal)
     if (text === view.state.doc.textBetween(from, from + length)) return
     view.dispatch(view.state.tr.insertText(text, from, from + length).setMeta(mathPluginKey, {scrub: true} satisfies WorkMeta))
     length = text.length
@@ -777,7 +791,7 @@ function lineSourceDecorations(
   for (const m of code.matchAll(numberRe)) {
     const start = from + m.index!
     decorations.push(
-      Decoration.inline(start, start + m[0].length, { class: "np-num", "data-np-num": "" }),
+      Decoration.inline(start, start + m[0].length, { class: "np-num", "data-np-num": "" }, { sourceVisible: true }),
     )
   }
   for (const m of code.matchAll(IDENT_RE)) {
@@ -787,11 +801,11 @@ function lineSourceDecorations(
     if (!isVar && !isFn) continue
     const start = from + m.index!
     decorations.push(
-      Decoration.inline(start, start + name.length, { class: isFn ? "np-fn" : "np-var" }),
+      Decoration.inline(start, start + name.length, { class: isFn ? "np-fn" : "np-var" }, { sourceVisible: true }),
     )
   }
   if (arrow !== -1) {
-    decorations.push(Decoration.inline(from + arrow, from + arrow + 2, { class: "np-arrow" }))
+    decorations.push(Decoration.inline(from + arrow, from + arrow + 2, { class: "np-arrow" }, { sourceVisible: true }))
   }
   return decorations
 }
@@ -879,7 +893,7 @@ export const MathExtension = Extension.create<MathOptions>({
   priority: 1100,
 
   addOptions() {
-    return { onEvaluate: () => {}, onOpenGraph: () => {} }
+    return { onEvaluate: () => {} }
   },
 
   addKeyboardShortcuts() {
@@ -887,6 +901,8 @@ export const MathExtension = Extension.create<MathOptions>({
       // Keyboard access to show-your-work: ⌘/Ctrl+Enter on a line with an answer.
       "Mod-Enter": ({ editor }) => {
         const { $from } = editor.state.selection
+        // In Source the work is never visible — toggling it would be a dead action.
+        if (notebookView(editor.state) === "source") return false
         if ($from.depth < 1 || !$from.parent.textContent.includes("=>")) return false
         editor.view.dispatch(
           editor.state.tr.setMeta(mathPluginKey, { toggle: $from.before(1) } satisfies WorkMeta),
@@ -898,6 +914,31 @@ export const MathExtension = Extension.create<MathOptions>({
 
   addProseMirrorPlugins() {
     const options = this.options
+    // Source mode projects the live decoration set down to ink-only source
+    // decorations plus a plain-text answer per line. Cached on the exact
+    // DecorationSet + document so selection and menu transactions cost nothing.
+    let sourceCache: { raw: DecorationSet; doc: PMNode; projected: DecorationSet } | null = null
+    const projectForSource = (state: EditorState, raw: DecorationSet): DecorationSet => {
+      if (sourceCache && sourceCache.raw === raw && sourceCache.doc === state.doc) return sourceCache.projected
+      const found = raw.find(undefined, undefined, (spec) => spec.sourceVisible === true || typeof spec.sourceAnswer === "string")
+      const source = found.map((d) => {
+        if (typeof d.spec.sourceAnswer !== "string") return d
+        const answer = d.spec.sourceAnswer as string
+        return Decoration.widget(d.from, () => {
+          const el = document.createElement("span")
+          el.className = "np-answer np-source-answer"
+          el.contentEditable = "false"
+          const value = document.createElement("span")
+          value.className = "np-answer-value"
+          value.textContent = answer
+          el.append(value)
+          return el
+        }, { side: 1, key: `source:${d.from}:${answer}`, ignoreSelection: true })
+      })
+      const projected = DecorationSet.create(state.doc, source)
+      sourceCache = { raw, doc: state.doc, projected }
+      return projected
+    }
     return [
       new Plugin<PluginState>({
         key: mathPluginKey,
@@ -1023,7 +1064,10 @@ export const MathExtension = Extension.create<MathOptions>({
         },
         props: {
           decorations(state) {
-            return mathPluginKey.getState(state)?.decorations
+            const pluginState = mathPluginKey.getState(state)
+            if (!pluginState) return undefined
+            if (notebookView(state) === "source") return projectForSource(state, pluginState.decorations)
+            return pluginState.decorations
           },
           handleDOMEvents: {
             click(view, event) {

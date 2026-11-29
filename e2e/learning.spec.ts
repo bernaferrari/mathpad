@@ -35,10 +35,13 @@ test("solve() shows the algebra step by step", async ({ page }) => {
   await page.keyboard.press("Escape")
   await page.keyboard.press("ControlOrMeta+Enter")
   const work = page.locator(".np-work")
-  await expect(work).toContainText("2x = 11 − 3")
+  await expect(work.locator("math").first()).toBeVisible()
   await expect(work).toContainText("subtract 3")
-  await expect(work).toContainText("x = 8 ÷ 2")
-  await expect(work).toContainText("x = 4")
+  await expect(work).toContainText("divide by 2")
+  const frac = work.locator("mfrac").first()
+  await expect(frac).toContainText("8")
+  await expect(frac).toContainText("2")
+  await expect(work.locator("math").last()).toContainText(/x\s*=\s*4/)
 })
 
 test("a numerical root assignment shows that the search may miss other roots", async ({page}) => {

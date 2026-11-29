@@ -19,7 +19,5 @@ jobs:
           node-version: "22"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm test
       - run: pnpm exec playwright install --with-deps chromium webkit
-      - run: pnpm e2e --workers=2
+      - run: pnpm check:release

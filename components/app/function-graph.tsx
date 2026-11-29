@@ -210,8 +210,14 @@ export function FunctionGraph({
 
   const features = useMemo(() => {
     if (!current || series.length === 0) return []
-    return detectGraphFeatures(series, sampleRange.min, sampleRange.max, SAMPLES)
+    // The worker emits one point per interval boundary — intervals + 1 points —
+    // and detection converts index to x with dx = span / (n - 1). Passing the
+    // point count keeps the sampled grid exact even when a series is partial.
+    return detectGraphFeatures(series, sampleRange.min, sampleRange.max, SAMPLES + 1)
   }, [current, series, sampleRange.min, sampleRange.max])
+  // The features actually drawn — circles, and the keyboard-accessible pin
+  // select — are the same set, so neither can reference an invisible one.
+  const visibleFeatures = features.filter((f) => !(f.x < xMin || f.x > xMax || f.y < yMin || f.y > yMax))
 
   if (plottable.length === 0 && plots.length === 0) {
     return (
@@ -354,8 +360,7 @@ export function FunctionGraph({
               </g>
             ) : null
           })}
-          {features.map((f, fi) =>
-            f.x < xMin || f.x > xMax || f.y < yMin || f.y > yMax ? null : (
+          {visibleFeatures.map((f, fi) => (
               <circle
                 key={`feat${fi}`}
                 cx={sx(f.x)}
@@ -373,8 +378,7 @@ export function FunctionGraph({
               >
                 <title>{`${f.label} — click to pin`}</title>
               </circle>
-            ),
-          )}
+          ))}
           {pinned && (
             <text
               x={Math.min(W - 4, Math.max(4, sx(pinned.x) + 9))}
@@ -490,6 +494,30 @@ export function FunctionGraph({
           className="mt-1 block h-9 w-full accent-foreground"
         />
       </label>
+
+      {visibleFeatures.length > 0 && (
+        <label className="block rounded-xl bg-paper px-3.5 py-2.5 text-xs text-muted-foreground shadow-(--elevation-subtle)">
+          <span>Pinned feature</span>
+          <select
+            aria-label="Pinned feature"
+            value={(() => {
+              if (!pinned) return ""
+              const index = visibleFeatures.findIndex((f) => f.kind === pinned.kind && f.x === pinned.x && f.y === pinned.y)
+              return index < 0 ? "" : String(index)
+            })()}
+            onChange={(event) => {
+              const index = event.target.value
+              setPinned(index === "" ? null : visibleFeatures[Number(index)] ?? null)
+            }}
+            className="mt-1 block min-h-10 w-full rounded-lg border border-border bg-background px-2 text-sm text-foreground"
+          >
+            <option value="">No pinned feature</option>
+            {visibleFeatures.map((f, index) => (
+              <option key={index} value={String(index)}>{f.label}</option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {available.length > 4 && (
         <div className="space-y-2 rounded-xl bg-paper p-3 shadow-(--elevation-subtle)">

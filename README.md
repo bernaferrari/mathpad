@@ -40,11 +40,25 @@ answer that depends on it move.
   calculations for a numeric column; source data stays in the notebook
 - Live notation: lines you aren't editing read like a textbook — `a / b`
   becomes a fraction, `x^2` a superscript, `sqrt` a radical, `v0` is v₀ —
-  and numbers stay draggable. Click a line to edit the plain text (switch it
-  off from the command menu)
+  and numbers stay draggable. The line you're editing stays structured too:
+  the caret lives inside the fraction or exponent you're typing, Arrow Up/Down
+  move between numerator and denominator, and clicking a symbol reopens it in
+  place. The plain text source stays authoritative underneath — anything that
+  can't be projected (long expressions, selections across tokens, IME input)
+  simply edits as source
+- Source view: the whole notebook exactly as typed — markdown markers, diagram
+  source, image links and all — with a compact plain answer next to each
+  expression. The calculation, number dragging and syntax ink stay live, and
+  switching back restores everything, including open steps. Pick Rendered or
+  Source in the View menu (desktop) or the ⋮ menu (phone), or use the command
+  menu (⌘K): "Switch to Source view" / "Switch to Rendered view"
 - Typing works like search: start a word and MathPad suggests functions,
-  units and your own names — by spelling or meaning (`root` finds `sqrt`),
-  each with a live example; Enter/Tab to insert, Space to ignore
+  units, structures and your own names — by spelling or meaning (`root` finds
+  `sqrt`); Enter/Tab to insert, Space to ignore.
+  `fraction`, `power`, `matrix` and `definite` insert editable
+  structures — Tab accepts a structure, then moves between numerator and
+  denominator or cell to cell; Shift+Tab back, one more Tab steps out;
+  Space keeps the word
 - Greek names show as symbols (`theta` → θ) while the text stays plain
 - Units and conversions (`5 km in miles`, `100 km / 2 hr`, `68 F in C`)
 - Percent the way people say it (`150 + 10%`, `20% of 150`)
@@ -92,6 +106,25 @@ pnpm lint     # typecheck
 pnpm build
 ```
 
+### Deploying
+
+No public production instance is known; MathPad is self-hosted. Absolute
+social-preview (Open Graph/Twitter) image URLs need a real origin, and the
+build figures it out in this order:
+
+1. `SITE_URL`, when set at build time — the canonical override, e.g. behind a
+   proxy that rewrites Host, or when statically rendering for one domain:
+
+   ```bash
+   SITE_URL=https://your-domain.example pnpm build
+   ```
+
+2. Vercel's production URL, automatically on Vercel deployments.
+3. Otherwise the origin is derived per request from the `Host` header (with
+   an exact `x-forwarded-proto` honored), so one self-hosted build serves
+   correct previews for whatever domain it is actually deployed behind —
+   nothing is hardcoded and no made-up domain is embedded.
+
 | Path | What lives there |
 |---|---|
 | `lib/calculator.ts` | Public calculator exports |
@@ -131,9 +164,16 @@ Parser depth/token limits, bounded list flattening, result/display budgets, and
 file-size caps reject oversized work before expensive allocation or transfer.
 Exports wait for a calculation matching the current text and number grammar;
 backup snapshots synchronously include a pending draft even on the first failed save.
-The landing demo loads its editor only when the visitor chooses to try it.
-CI runs typecheck, unit tests, and production-build browser tests, including
-Chrome, Android Chrome emulation and iPhone WebKit emulation.
+Run `pnpm check:release` to run the same checks as CI. On a new machine, run
+`pnpm exec playwright install --with-deps chromium webkit` first. The command
+typechecks, runs the unit suite, builds the production app, and tests it in
+desktop Chromium and Android/iPhone emulation. Focused tests fail the release
+check rather than silently skipping the rest of the suite.
+
+Use a passing run with no known wrong-answer, data-loss, or blocked-workflow
+defect as the stopping point for a candidate. New features and visual changes
+belong in the next one. Browser emulation does not test a physical phone's
+keyboard or screen reader.
 
 The Flutter experiment is kept separately at
 `~/Downloads/tiptap-editor-with-expressions/mathpad_mobile`. It retains its

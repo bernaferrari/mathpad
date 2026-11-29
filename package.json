@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "check:release": "pnpm lint && pnpm test --allowOnly=false && pnpm e2e --forbid-only --workers=2"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

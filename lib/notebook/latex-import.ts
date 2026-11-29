@@ -867,7 +867,7 @@ function stripComments(tex: string): string {
 }
 
 export function texDocumentToNotebook(tex: string, fallbackTitle = "Imported LaTeX"): { title: string; text: string } {
-  let src = stripComments(tex.replace(/\r\n?/g, "\n"))
+  let src = stripComments(tex.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"))
   let title = fallbackTitle
   const tm = src.match(/\\title\{([^{}]+)\}/)
   if (tm) title = tm[1].trim()

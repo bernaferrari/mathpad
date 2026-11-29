@@ -1,5 +1,5 @@
 import {referencedImageIds} from "./backup"
-import {listNotebooks} from "./storage"
+import {hydrateNotebookStorage, listNotebooks} from "./storage"
 import {removeUnreferencedImages} from "./images"
 
 const LOCK = "mathpad-photo-library"
@@ -18,7 +18,9 @@ export async function startImageSession(): Promise<() => void> {
   if (typeof navigator !== "undefined" && navigator.locks) {
     try {
       await navigator.locks.request(LOCK, {ifAvailable: true}, async lock => {
-        if (lock) await removeUnreferencedImages(referencedImageIds(listNotebooks()))
+        // Collect only on a complete usable snapshot: an unreadable database or
+        // an unresolvable spilled text must prevent collection, never count as empty.
+        if (lock && (await hydrateNotebookStorage())) await removeUnreferencedImages(referencedImageIds(listNotebooks()))
       })
     } catch { /* Unreadable notebook/image storage must never trigger deletion or block recovery. */ }
   }

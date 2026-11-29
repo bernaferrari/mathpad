@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { evaluateExpression } from "../lib/calculator"
+import { resolveUnit } from "../lib/math/units"
 import { formatValue } from "../lib/notebook/format"
 
 const ev = (src: string, vars: any = {}) => evaluateExpression(src, vars)
@@ -185,5 +186,83 @@ describe("indexed sum/prod and piecewise", () => {
     expect(ev("piecewise(0, x == 0, 1/x, x > 0, -1)", { x: 0 }).value).toBe(0)
     expect(ev("piecewise(0, x == 0, 1/x, x > 0, -1)", { x: 4 }).value).toBe(0.25)
     expect(ev("piecewise(0, x == 0, 1/x, x > 0, -1)", { x: -2 }).value).toBe(-1)
+  })
+})
+
+describe("dimensional unit canonicalization and cancellation", () => {
+  const q = (src: string) => {
+    const r: any = evaluateExpression(src, {})
+    if (r.type === "error") return r.value
+    const v = r.value
+    return v?.__custom_type === "quantity" ? `${v.val} ${v.unit}` : v
+  }
+  it("parenthesizes multi-factor denominators so they re-parse correctly", () => {
+    expect(q("10 Pa * 2 s")).toBe("20 kg/(m*s)")
+    expect(q("1 / (2 m * 3 s)")).toBe(`${1 / 6} 1/(m*s)`)
+    // the written form round-trips: kg/(m*s) is pressure·time, not (kg/m)*s
+    const r: any = evaluateExpression("10 Pa * 2 s in kg/(m*s)", {})
+    expect(r.type).not.toBe("error")
+  })
+  it("cancelling inverse units yields a plain number", () => {
+    expect(q("(1 / 2 m) * 2 m")).toBe(1)
+  })
+  it("resolves Kelvin and underscored units inside compound units", () => {
+    expect(resolveUnit("J/(kg*K)")?.dims).toEqual({ L: 2, T: -2, Th: -1 })
+    expect(resolveUnit("J/(mol*K)")).not.toBeNull()
+    expect(resolveUnit("W/(m*K)")).not.toBeNull()
+    expect(resolveUnit("m^2/(s^2*K)")).not.toBeNull()
+    expect(resolveUnit("metric_ton^2")).not.toBeNull()
+    expect(resolveUnit("metric_ton/m^3")).not.toBeNull()
+    // affine Celsius/Fahrenheit are still forbidden inside compounds
+    expect(resolveUnit("J/(kg*C)")).toBeNull()
+  })
+  it("4184 J / (1 kg * 1 deltaK) in J/(kg*K)", () => {
+    const r: any = evaluateExpression("4184 J / (1 kg * 1 deltaK) in J/(kg*K)", {})
+    expect(r.type).not.toBe("error")
+    expect(r.value?.val ?? r.value).toBeCloseTo(4184, 6)
+  })
+  it("standalone Kelvin conversion is unchanged", () => {
+    const r: any = evaluateExpression("300 K in C", {})
+    expect(r.value?.val ?? r.value).toBeCloseTo(26.85, 2)
+  })
+  it("cbrt of a negative quantity keeps the written unit", () => {
+    expect(q("cbrt(-8 cm^3)")).toBe("-2 cm")
+  })
+})
+
+describe("solver and builtins edge cases", () => {
+  const err = (src: string) => {
+    const r: any = evaluateExpression(src, {})
+    return r.type === "error" ? String(r.value) : null
+  }
+  it("exp(x) with non-positive right side has no real solutions", () => {
+    expect(err('solve("exp(x) = -5")')).toMatch(/No real solutions/i)
+    expect(err('solve("exp(x) = 0")')).toMatch(/No real solutions/i)
+  })
+  it("periodic trig solutions have no duplicate root at the period boundary", () => {
+    const r1: any = evaluateExpression('solve("sin(3x - pi) = 0")', {})
+    const roots1 = r1.value as number[]
+    expect(new Set(roots1.map((x) => x.toPrecision(12))).size).toBe(roots1.length)
+    // cos(x - 2pi) = 1 has the single root x = 0 — the wrap cleanup must not
+    // introduce a phantom duplicate at the period boundary
+    const r2: any = evaluateExpression('solve("cos(x - 2*pi) = 1")', {})
+    const roots2 = Array.isArray(r2.value) ? r2.value : [r2.value]
+    expect(new Set(roots2.map((x: number) => x.toPrecision(12))).size).toBe(roots2.length)
+    expect(roots2).toHaveLength(1)
+  })
+  it("nCr/nPr overflow fails fast instead of hanging", () => {
+    expect(err("nCr(1e9, 5e8)")).toMatch(/overflow/i)
+    expect(err("nPr(1e9, 1e9)")).toMatch(/overflow/i)
+  })
+  it("slice works on lists as well as strings", () => {
+    expect((evaluateExpression('slice(["a", "b", "c", "d"], 1, 3)', {}) as any).value).toEqual(["b", "c"])
+    expect((evaluateExpression('slice("hello", 1, 4)', {}) as any).value).toBe("ell")
+    expect((evaluateExpression("slice([1 m, 2 m, 3 m], 0, 2)", {}) as any).value).toHaveLength(2)
+  })
+  it("scatter validates matching lengths", () => {
+    expect(err("scatter([1, 2, 3], [4, 5])")).toMatch(/same length/i)
+  })
+  it("zip requires lists", () => {
+    expect(err("zip([1, 2], 3)")).toMatch(/zip needs lists/i)
   })
 })

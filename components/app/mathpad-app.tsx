@@ -29,6 +29,8 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
@@ -36,7 +38,7 @@ import {
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { NotebookEditor, type NotebookEditorHandle } from "@/components/editor/notebook-editor"
 import type { ImageInsertion } from "@/components/editor/image-extension"
-import { typesetEnabled } from "@/components/editor/typeset-extension"
+import { readNotebookViewPreference, writeNotebookViewPreference, type NotebookViewMode } from "@/components/editor/notebook-view-mode"
 import { CommandMenu, type CommandAction } from "./command-menu"
 import { IconButton } from "./icon-button"
 import { SidePanel, type PanelTab } from "./side-panel"
@@ -90,9 +92,9 @@ export function MathPadApp() {
   const [issues, setIssues] = useState<{ notebookId: string; lines: LineOutcome[] }>()
   const [caretLine, setCaretLine] = useState(-1)
   const [allWork, setAllWork] = useState(false)
-  const [notation, setNotation] = useState(true)
-  useEffect(() => setNotation(typesetEnabled()), [])
+  const [viewMode, setViewMode] = useState<NotebookViewMode>(() => readNotebookViewPreference())
   const [renaming, setRenaming] = useState(false)
+  const cancelRename = useRef(false)
   const scroller = useRef<HTMLDivElement>(null)
   // Where you were in each notebook, so switching back lands in the same place.
   const places = useRef(new Map<string, { scroll: number; selection: { from: number; to: number } | null }>())
@@ -116,7 +118,7 @@ export function MathPadApp() {
     const { decimal } = getNumberStyle()
     toast(decimal === "," ? "Decimal comma: 3,5 — separate lists with ;" : "Decimal point: 3.5")
   }
-  const { theme, setTheme } = useTheme()
+  const { resolvedTheme, setTheme } = useTheme()
 
   const openPanel = useCallback((tab: PanelTab) => {
     if (!panelOpen && document.activeElement instanceof HTMLElement) {
@@ -250,13 +252,20 @@ export function MathPadApp() {
       return
     }
     if (editor !== editorRef.current) { printing.current = false; return }
+    // Printing must keep its promise even from Source: the editor switches to
+    // Rendered transiently — never written to the preference — and switches back
+    // on every exit path.
+    const previousView = editor.setViewMode("rendered")
     const previousShowAll = editor.showAllWork(true)
     let restored = false
     const restore = () => {
       if (restored) return
       restored = true
       printing.current = false
-      if (editor === editorRef.current) editor.showAllWork(previousShowAll)
+      if (editor === editorRef.current) {
+        editor.showAllWork(previousShowAll)
+        editor.setViewMode(previousView)
+      }
       window.removeEventListener("afterprint", restore)
     }
     window.addEventListener("afterprint", restore)
@@ -303,10 +312,12 @@ export function MathPadApp() {
     if (!isDesktop) setPanelOpen(false)
   }
 
-  const toggleNotation = () => {
-    const on = !typesetEnabled()
-    editorRef.current?.setTypeset(on)
-    setNotation(on)
+  const chooseView = (mode: NotebookViewMode) => {
+    // React state is definitive even when storage is blocked: it initializes
+    // every later editor mount, while the live editor obeys the dispatch.
+    editorRef.current?.setViewMode(mode)
+    setViewMode(mode)
+    writeNotebookViewPreference(mode)
   }
 
   const toggleAllWork = () => {
@@ -329,9 +340,11 @@ export function MathPadApp() {
     if (text !== undefined) editorRef.current?.setText(text)
   }
 
-  const renameNotebook = (id: string, title: string) => {
-    if (id === active?.id) return renameActive(title)
-    library.rename(id, title)
+  const renameNotebook = (id: string, title: string): boolean => {
+    if (id === active?.id) { renameActive(title); return true }
+    // The active notebook's rename rides the autosave even when the save fails;
+    // an inactive one has no such draft — report failure so the input stays open.
+    return library.rename(id, title) !== undefined
   }
 
   const nextIssue = () => {
@@ -360,9 +373,9 @@ export function MathPadApp() {
       case "values":
       case "graph":
       case "cheatsheet": return openPanel(action)
-      case "theme": return setTheme(theme === "system" ? "light" : theme === "light" ? "dark" : "system")
+      case "theme": return setTheme(resolvedTheme === "dark" ? "light" : "dark")
       case "decimal": return changeDecimal(getNumberStyle().decimal === "," ? "." : ",")
-      case "notation": return toggleNotation()
+      case "notation": return chooseView(viewMode === "source" ? "rendered" : "source")
       case "diagram": return insert("```mermaid\nflowchart LR\n  A[Start] --> B[Next]\n```")
       case "image": return openImagePicker()
       case "backup": return void backupApi.backup()
@@ -435,13 +448,6 @@ export function MathPadApp() {
   }, [backupApi])
 
 
-
-  // Offline support (production builds only — dev assets change constantly).
-  useEffect(() => {
-    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
-      void navigator.serviceWorker.register("/sw.js")
-    }
-  }, [])
 
   // Keyboard: ⌘K commands, ⌘P prints with the work shown.
   const printRef = useRef(print)
@@ -546,10 +552,20 @@ export function MathPadApp() {
                   autoFocus
                   defaultValue={active.title === "Untitled" ? "" : active.title}
                   placeholder="Name this notebook"
-                  onFocus={(e) => e.currentTarget.select()}
-                  onBlur={(e) => renameActive(e.currentTarget.value)}
+                  onFocus={(e) => {
+                    // A fresh focus means a new editing gesture — a stale cancel
+                    // flag from an earlier Escape must not swallow this commit.
+                    cancelRename.current = false
+                    e.currentTarget.select()
+                  }}
+                  onBlur={(e) => {
+                    // Escape cancels: focusing the editor blurs this input first,
+                    // and a blur commit would save exactly what was cancelled.
+                    if (cancelRename.current) { cancelRename.current = false; return }
+                    renameActive(e.currentTarget.value)
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key === "Escape") { e.preventDefault(); setRenaming(false); editorRef.current?.focus() }
+                    if (e.key === "Escape") { e.preventDefault(); cancelRename.current = true; setRenaming(false); editorRef.current?.focus() }
                   }}
                   className="-ml-1.5 h-8 w-full max-w-md rounded-md bg-paper px-1.5 text-base font-semibold tracking-[-0.01em] text-foreground shadow-(--elevation-subtle) outline-none placeholder:font-normal placeholder:text-muted-foreground sm:text-[15px]"
                 />
@@ -601,13 +617,16 @@ export function MathPadApp() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
                 <DropdownMenuGroup>
-                  <DropdownMenuLabel>View</DropdownMenuLabel>
-                  <DropdownMenuCheckboxItem checked={notation} onCheckedChange={toggleNotation}>
-                    Math notation <span className="ml-auto font-mono text-xs text-muted-foreground">{notation ? "x²" : "x^2"}</span>
-                  </DropdownMenuCheckboxItem>
-                  <DropdownMenuCheckboxItem checked={allWork} onCheckedChange={toggleAllWork}>
-                    Show all steps
-                  </DropdownMenuCheckboxItem>
+                  <DropdownMenuLabel>Notebook view</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup aria-label="Notebook view" value={viewMode} onValueChange={(value) => chooseView(value as NotebookViewMode)}>
+                    <DropdownMenuRadioItem value="rendered" className="pointer-coarse:min-h-11">Rendered</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="source" className="pointer-coarse:min-h-11">Source</DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                  {viewMode === "rendered" && (
+                    <DropdownMenuCheckboxItem checked={allWork} onCheckedChange={toggleAllWork}>
+                      Show all steps
+                    </DropdownMenuCheckboxItem>
+                  )}
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -641,8 +660,16 @@ export function MathPadApp() {
                 <DropdownMenuSeparator />
                 {renderExportItems()}
                 <DropdownMenuSeparator />
-                <DropdownMenuCheckboxItem checked={notation} onCheckedChange={toggleNotation}>Math notation (x²)</DropdownMenuCheckboxItem>
-                <DropdownMenuCheckboxItem checked={allWork} onCheckedChange={toggleAllWork}>Show all steps</DropdownMenuCheckboxItem>
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Notebook view</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup aria-label="Notebook view" value={viewMode} onValueChange={(value) => chooseView(value as NotebookViewMode)}>
+                    <DropdownMenuRadioItem value="rendered" className="pointer-coarse:min-h-11">Rendered</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="source" className="pointer-coarse:min-h-11">Source</DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                  {viewMode === "rendered" && (
+                    <DropdownMenuCheckboxItem checked={allWork} onCheckedChange={toggleAllWork}>Show all steps</DropdownMenuCheckboxItem>
+                  )}
+                </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem className="min-[360px]:hidden" onClick={() => openPanel("values")}><PanelRight /> Values, graph &amp; examples</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => void backupApi.backup()}><Download /> Back up all notebooks</DropdownMenuItem>
@@ -724,6 +751,7 @@ export function MathPadApp() {
                     ref={editorRef}
                     docKey={active.id}
                     initialText={active.text}
+                    initialViewMode={viewMode}
                     onChange={library.saveText}
                     onEvaluate={(snapshot) => {
                       setEvaluation({ notebookId: active.id, revision: library.editorRevision, snapshot })
@@ -845,6 +873,7 @@ export function MathPadApp() {
         notebooks={library.notebooks}
         onAction={runAction}
         onOpenNotebook={openNotebook}
+        viewMode={viewMode}
       />
     </div>
   )

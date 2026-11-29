@@ -2,6 +2,7 @@ import { Extension } from "@tiptap/core"
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state"
 import type { EditorView } from "@tiptap/pm/view"
 import { answerArrowIndex, lineKind } from "@/lib/notebook/lines"
+import { getNumberStyle } from "@/lib/notebook/locale"
 import { expectsUnit, searchSuggestions, userSuggestions, type Suggestion } from "@/lib/notebook/suggestions"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { docLines, mathPluginKey } from "./math-extension"
@@ -27,9 +28,9 @@ export interface SuggestView {
 }
 
 interface SnippetSlot { from: number; to: number }
-interface SnippetSession { slots: SnippetSlot[]; index: number; linePos: number }
+interface SnippetSession { slots: SnippetSlot[]; index: number; linePos: number; end: number }
 
-type Meta = { index: number } | { dismiss: true } | { snippet: SnippetSession } | { clearSnippet: true }
+type Meta = { index: number } | { dismiss: true } | { hide: true } | { snippet: SnippetSession } | { clearSnippet: true }
 
 interface PluginState {
   active: SuggestState | null
@@ -104,7 +105,12 @@ export function acceptSuggestion(view: EditorView, index?: number) {
   if (!item) return false
   const nextChar = view.state.doc.textBetween(active.to, Math.min(active.to + 1, view.state.doc.content.size))
   if (item.snippet && nextChar !== "(") {
-    const { text, slots } = parseSnippet(item.snippet)
+    // Separators follow the number style: in comma-decimal locales lists and
+    // argument separators are `;`. The swap is one character for one, so the
+    // slot offsets below never move — and the ${…} braces are template syntax,
+    // never notebook interpolation.
+    const localized = getNumberStyle().decimal === "," ? item.snippet.replace(/,/g, ";") : item.snippet
+    const { text, slots } = parseSnippet(localized)
     const tr = view.state.tr.insertText(text, active.from, active.to)
     if (slots.length) {
       const first = slots[0]
@@ -116,6 +122,7 @@ export function acceptSuggestion(view: EditorView, index?: number) {
           slots: slots.map((s) => ({ from: active.from + s.start, to: active.from + s.end })),
           index: 0,
           linePos,
+          end: active.from + text.length,
         },
       } satisfies Meta)
     }
@@ -216,6 +223,9 @@ export const SuggestExtension = Extension.create<Options>({
             if (meta && "dismiss" in meta) {
               return { active: null, dismissedFrom: prev.active?.from ?? null, snippet: null }
             }
+            if (meta && "hide" in meta) {
+              return { active: null, dismissedFrom: prev.dismissedFrom, snippet: prev.snippet }
+            }
             // Snippet session lifecycle.
             let snippet: SnippetSession | null = null
             if (meta && "snippet" in meta) {
@@ -230,10 +240,12 @@ export const SuggestExtension = Extension.create<Options>({
                 })),
                 index: prev.snippet.index,
                 linePos: tr.mapping.map(prev.snippet.linePos, -1),
+                end: tr.mapping.map(prev.snippet.end, 1),
               }
               let lineStart = -1
               try { lineStart = next.selection.$from.before(1) } catch { lineStart = -1 }
-              snippet = lineStart === mapped.linePos ? mapped : null
+              const caretInTemplate = next.selection.from >= mapped.slots[0].from && next.selection.to <= mapped.end
+              snippet = lineStart === mapped.linePos && caretInTemplate ? mapped : null
             }
             const active = compute(next, dismissedFrom)
             // A new word clears the dismissal.
@@ -259,11 +271,13 @@ export const SuggestExtension = Extension.create<Options>({
           // Brackets come in pairs: "(" adds its ")", and typing ")" right
           // before a ")" steps over it.
           handleTextInput(view, from, to, text) {
+            if (view.composing) return false
             if (text === ")" && from === to) return stepOverParen(view)
             if (text === "(" && from === to) return autoClose(view, from)
             return false
           },
           handleKeyDown(view, event) {
+            if (event.isComposing || view.composing) return false
             if (event.key === ")" && view.state.selection.empty && stepOverParen(view)) return true
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
               return answerLine(view)
@@ -273,7 +287,7 @@ export const SuggestExtension = Extension.create<Options>({
             const active = ps?.active
             if (!active && ps?.snippet) {
               const snippet = ps.snippet
-              if (event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+              if (event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing) {
                 const nextIdx = event.shiftKey ? snippet.index - 1 : snippet.index + 1
                 if (nextIdx >= 0 && nextIdx < snippet.slots.length) {
                   event.preventDefault()
@@ -285,12 +299,9 @@ export const SuggestExtension = Extension.create<Options>({
                 }
                 if (!event.shiftKey && nextIdx >= snippet.slots.length) {
                   event.preventDefault()
-                  // Past the last slot: hop over the closing paren and end the session.
-                  const last = snippet.slots[snippet.slots.length - 1]
-                  const after = view.state.doc.textBetween(last.to, Math.min(last.to + 8, view.state.doc.content.size))
-                  const closeIdx = after.indexOf(")")
-                  const caretPos = closeIdx >= 0 ? last.to + closeIdx + 1 : last.to
-                  const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, Math.min(caretPos, view.state.doc.content.size)))
+                  // Past the last slot: land at the very end of the template —
+                  // both matrix closers included — and end the session.
+                  const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, Math.min(snippet.end, view.state.doc.content.size)))
                   tr.setMeta(suggestPluginKey, { clearSnippet: true } satisfies Meta)
                   view.dispatch(tr)
                   return true

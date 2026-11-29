@@ -1,4 +1,5 @@
 import { matrixDimensions, ExecutionLimitError } from "./math/limits";
+import { compensatedSum } from "./math/statistics";
 
 export type Vector = number[];
 export type Matrix = number[][];
@@ -263,9 +264,7 @@ export class LinearAlgebra {
 
   static trace(m: Matrix): number {
     this.validateMatrix(m, true);
-    let sum = 0;
-    for (let i = 0; i < m.length; i++) sum += m[i][i];
-    return sum;
+    return compensatedSum(m.map((row, i) => row[i]));
   }
 
   static rref(m: Matrix): Matrix {
@@ -321,15 +320,21 @@ export class LinearAlgebra {
 
   static norm(v: Vector | Matrix, p: number | "inf" | "fro" = 2): number {
     if (this.isVector(v) && v.every(Number.isFinite)) {
-      if (p === Infinity || p === "inf") return Math.max(...v.map(Math.abs), 0);
+      if (p === Infinity || p === "inf") return v.reduce((best, x) => Math.max(best, Math.abs(x)), 0);
       if (p === 1) return v.reduce((acc, x) => acc + Math.abs(x), 0);
-      if (p === 2) return Math.hypot(...v);
-      if (typeof p === "number" && Number.isFinite(p) && p > 0)
-        return Math.pow(v.reduce((acc, x) => acc + Math.pow(Math.abs(x), p), 0), 1 / p);
+      if (typeof p === "number" && Number.isFinite(p) && p > 0) {
+        // Scale before powering: naive powers overflow/underflow the
+        // intermediate terms long before the norm itself leaves range.
+        const scale = v.reduce((best, x) => Math.max(best, Math.abs(x)), 0);
+        if (scale === 0) return 0;
+        const sum = v.reduce((acc, x) => acc + (Math.abs(x) / scale) ** p, 0);
+        const multiplier = sum ** (1 / p);
+        return Number.isFinite(multiplier) ? scale * multiplier : Math.exp(Math.log(scale) + Math.log(sum) / p);
+      }
       throw new Error("Vector norm needs p = 1, 2, inf, or a positive number");
     }
     if (this.isMatrix(v)) {
-      if (!v.every((row) => row.every(Number.isFinite))) throw new Error("Matrix norm needs finite values");
+      this.validateMatrix(v, false);
       if (p === 1) {
         // max column absolute sum
         let best = 0;
@@ -346,32 +351,36 @@ export class LinearAlgebra {
         for (const row of v) best = Math.max(best, row.reduce((acc, x) => acc + Math.abs(x), 0));
         return best;
       }
-      if (p === 2 || p === "fro") {
-        let sum = 0;
-        for (const row of v) for (const x of row) sum += x * x;
-        return Math.sqrt(sum);
-      }
+      if (p === 2 || p === "fro") return this.norm(v.flat(), 2);
       throw new Error("Matrix norm needs p = 1, 2 (Frobenius), or inf");
     }
     throw new Error("norm needs a vector or matrix");
   }
 
-  /** Exact characteristic-polynomial solve for a 2x2 block; returns real or complex eigenvalues. */
+  /** Characteristic-polynomial solve for a 2x2 block; returns real or complex eigenvalues.
+   *  Every quantity is scaled by a common magnitude, so no discriminant tolerance
+   *  mixes dimensions and no nearly equal roots are subtracted. */
   private static eigen2(a: number, b: number, c: number, d: number): (number | {re: number; im: number; __custom_type: "complex"})[] {
-    const tr = a + d;
-    const det = a * d - b * c;
-    const scale = Math.max(Math.abs(tr), Math.abs(det), 1);
-    const disc = tr * tr - 4 * det;
-    if (disc >= -1e-12 * scale * scale) {
-      const root = Math.sqrt(Math.max(disc, 0));
-      return [(tr + root) / 2, (tr - root) / 2].sort((x, y) => y - x);
+    if (b === 0 || c === 0) return [a, d].sort((x, y) => y - x);
+    const half = (x: number, y: number) => Number.isFinite(x + y) ? (x + y) / 2 : x / 2 + y / 2;
+    const mid = half(a, d), delta = Math.abs(half(a, -d));
+    const cross = Math.abs(b) === Math.abs(c) ? Math.abs(b) : Math.sqrt(Math.abs(b)) * Math.sqrt(Math.abs(c));
+    const s = Math.max(delta, cross);
+    const u = delta / s, v = cross / s;
+    const opposite = (b < 0) !== (c < 0);
+    const discr = opposite ? ((delta - cross) / s) * (u + v) : u * u + v * v;
+    if (discr < 0) {
+      const im = s * Math.sqrt(-discr);
+      return [
+        { re: mid, im, __custom_type: "complex" as const },
+        { re: mid, im: -im, __custom_type: "complex" as const },
+      ];
     }
-    const re = tr / 2;
-    const im = Math.sqrt(-disc) / 2;
-    return [
-      { re, im, __custom_type: "complex" as const },
-      { re, im: -im, __custom_type: "complex" as const },
-    ];
+    const shift = (opposite ? -1 : 1) * (v / (u + Math.sqrt(discr))) * cross;
+    const roots = [Math.max(a, d) + shift, Math.min(a, d) - shift];
+    if (!roots.every(Number.isFinite))
+      throw new Error("eigenvalues overflow the representable range for this matrix");
+    return roots;
   }
 
   static eigenvalues(m: Matrix): (number | {re: number; im: number; __custom_type: "complex"})[] {
@@ -381,8 +390,21 @@ export class LinearAlgebra {
     if (n === 1) return [m[0][0]];
     if (n === 2) return this.eigen2(m[0][0], m[0][1], m[1][0], m[1][1]);
 
-    // Householder reduction to upper Hessenberg form
-    const H = m.map((row) => row.slice());
+    // Triangular matrices carry their eigenvalues exactly on the diagonal.
+    const upper = m.every((row, i) => row.every((value, j) => j >= i || value === 0));
+    const lower = m.every((row, i) => row.every((value, j) => j <= i || value === 0));
+    if (upper || lower) return m.map((row, i) => row[i]).sort((x, y) => y - x);
+
+    // Normalize by a power of two — exact in binary floating point — so the
+    // iteration thresholds are independent of the matrix's magnitude.
+    const magnitude = Math.max(...m.flat().map(Math.abs));
+    const scale = 2 ** Math.min(1023, Math.floor(Math.log2(magnitude)));
+    const H = m.map((row) => row.map((value) => {
+      const scaled = value / scale;
+      if (value !== 0 && scaled === 0)
+        throw new Error("eigenvalues span too much numeric precision to resolve safely");
+      return scaled;
+    }));
     for (let k = 0; k < n - 2; k++) {
       let normx = 0;
       for (let i = k + 1; i < n; i++) normx = Math.max(normx, Math.abs(H[i][k]));
@@ -495,12 +517,19 @@ export class LinearAlgebra {
     if (size === 1) out.push(H[0][0]);
     else if (size === 2) out.push(...this.eigen2(H[0][0], H[0][1], H[1][0], H[1][1]));
 
-    // clean tiny imaginary parts and negative zero
-    const cleaned = out.map((v) => {
-      if (typeof v === "number") return v === 0 ? 0 : v;
-      if (Math.abs(v.im) < 1e-10 * Math.max(Math.abs(v.re), 1)) return v.re === 0 ? 0 : v.re;
-      return v;
-    });
+    // Restore the original units on every component. A finite eigenvalue of a
+    // finite matrix is representable unless the matrix itself was extreme; an
+    // unrepresentable component is rejected instead of returned as NaN/Infinity,
+    // and a finite imaginary part is never erased by a threshold.
+    const restore = (value: number): number => {
+      const restored = value * scale;
+      if (!Number.isFinite(restored))
+        throw new Error("eigenvalues overflow the representable range at this matrix's scale");
+      return restored === 0 ? 0 : restored;
+    };
+    const cleaned = out.map((v) => typeof v === "number"
+      ? restore(v)
+      : { re: restore(v.re), im: restore(v.im), __custom_type: "complex" as const });
     return cleaned.sort((a2, b2) => {
       const ra = typeof a2 === "number" ? a2 : a2.re;
       const rb = typeof b2 === "number" ? b2 : b2.re;

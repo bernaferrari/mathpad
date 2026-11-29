@@ -1,8 +1,8 @@
 import Link from "next/link"
-import { ArrowRight, Calculator, Copy, FileCode2, LineChart, Plus, Printer, Sigma } from "lucide-react"
+import { ArrowRight, Calculator, Copy, Download, FileCode2, LineChart, Plus, Printer, Sigma } from "lucide-react"
 import { Logo } from "@/components/app/logo"
 import { LiveDemo } from "@/components/landing/live-demo"
-import { renderPreviews } from "@/components/landing/demo-preview"
+import { renderPreview, renderPreviews, templateExcerpt } from "@/components/landing/demo-preview"
 import { StaticNotebook } from "@/components/landing/static-notebook"
 import { ThemeToggle } from "@/components/landing/theme-toggle"
 import { buttonVariants } from "@/components/ui/button"
@@ -61,52 +61,52 @@ export default function LandingPage() {
       </header>
 
       <main id="main" tabIndex={-1} className="scroll-mt-16">
-        {/* Hero */}
+        {/* Hero: the claim, then the app itself */}
         <section className="np-sheet-fade relative overflow-hidden">
-          <div className="mx-auto grid max-w-6xl items-start gap-10 px-5 pb-16 pt-10 sm:gap-12 sm:pb-24 sm:pt-16 lg:grid-cols-[0.86fr_1.14fr] lg:items-center lg:gap-14 lg:py-20">
-            <div className="min-w-0">
-              <h1 className="text-balance font-display text-[clamp(2.5rem,5.8vw,4.25rem)] font-semibold leading-[1.04] tracking-[-0.02em] text-foreground">
+          <div className="mx-auto max-w-6xl px-5 pb-16 pt-12 sm:pb-24 sm:pt-20">
+            <div className="grid items-end gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
+              <h1 className="text-balance font-display text-[clamp(2.75rem,7vw,5.25rem)] font-semibold leading-[0.98] tracking-[-0.025em] text-foreground">
                 Math that <span className="highlight-stroke">shows its work</span>.
               </h1>
-              <p className="mt-5 max-w-[44ch] text-pretty text-base leading-relaxed text-muted-foreground sm:mt-6 sm:text-lg">
-                Write notes and calculations on the same page. End a line with{" "}
-                <code className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[0.88em] text-foreground">=&gt;</code>{" "}
-                for an answer you can open to see each step.
-              </p>
-              <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3 sm:mt-9">
-                <Link
-                  href={site.appPath}
-                  className={cn(buttonVariants({ size: "lg", className: "press h-12 pl-5 pr-4 text-[15px]" }))}
-                >
-                  Start writing
-                  <ArrowRight className="size-4" aria-hidden />
-                </Link>
-                <a
-                  href="#how"
-                  className="inline-flex min-h-11 items-center text-sm font-medium text-foreground underline decoration-border decoration-[1.5px] underline-offset-[0.25em] transition-colors hover:decoration-foreground"
-                >
-                  See how it works
-                </a>
+              <div className="min-w-0 lg:pb-2">
+                <p className="max-w-[42ch] text-pretty text-[17px] leading-relaxed text-muted-foreground sm:text-lg">
+                  A notebook where calculations live next to your notes.{" "}
+                  <span className="whitespace-nowrap">
+                    Type{" "}
+                    <code className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[0.88em] text-foreground">=&gt;</code>{" "}
+                    for the answer,
+                  </span>{" "}
+                  then open it to see every step.
+                </p>
+                <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+                  <Link
+                    href={site.appPath}
+                    className={cn(buttonVariants({ size: "lg", className: "press h-12 pl-5 pr-4 text-[15px]" }))}
+                  >
+                    Start writing
+                    <ArrowRight className="size-4" aria-hidden />
+                  </Link>
+                  <span className="text-[13px] text-muted-foreground">Free · No account · Works offline</span>
+                </div>
               </div>
-              <p className="mt-7 text-xs text-muted-foreground">
-                Free and open source · Saves in your browser · Works offline
-              </p>
             </div>
 
-            <LiveDemo previews={renderPreviews()} />
+            <div className="mt-12 sm:mt-16">
+              <LiveDemo previews={renderPreviews()} />
+            </div>
           </div>
         </section>
 
-        {/* How it works — editorial walkthrough without nested boxes */}
+        {/* How it works: every snippet is a live notebook */}
         <section id="how" className="scroll-mt-16 border-t border-border/70 py-16 sm:py-24">
           <div className="mx-auto max-w-6xl px-5">
             <div className="max-w-2xl">
               <p className="font-mono text-xs uppercase tracking-[0.08em] text-muted-foreground">How it works</p>
-              <h2 className="mt-2.5 text-balance font-display text-3xl font-semibold leading-[1.12] tracking-[-0.015em] sm:text-4xl">
-                Your work, line by line
+              <h2 className="mt-2.5 text-balance font-display text-[clamp(2rem,4vw,3rem)] font-semibold leading-[1.06] tracking-[-0.02em]">
+                Your work, <Muted>line by line.</Muted>
               </h2>
               <p className="mt-3 max-w-[54ch] text-pretty text-base leading-relaxed text-muted-foreground">
-                Name values once and reuse them below. Change any number and every answer downstream updates with it.
+                Every example on this page is a real notebook. Click into one and change it.
               </p>
             </div>
 
@@ -114,9 +114,11 @@ export default function LandingPage() {
               <WalkthroughRow
                 step="01"
                 title="Write a calculation"
-                body="Name a value with =. End a line with => (or press ⌘/Ctrl Enter) and the answer appears beside it."
+                body={"Name a value with\u00a0=. End a line with\u00a0=> (or press ⌘/Ctrl\u00a0Enter) and the answer appears beside it."}
+                tryIt="Change 12 to 15."
               >
                 <StaticNotebook
+                  label="Write a calculation"
                   source={"speed = 12\ntime = 3\ndistance = speed * time =>"}
                   answers={{ 2: "36" }}
                 />
@@ -125,21 +127,25 @@ export default function LandingPage() {
               <WalkthroughRow
                 step="02"
                 title="Open the working"
-                body="Click any answer to unfold the formula with your own values substituted in, ready to copy into homework."
+                body="Click an answer to unfold the formula with your values substituted in, ready to copy into homework."
+                tryIt="Click 78.5398 to fold it, then change r."
               >
                 <StaticNotebook
+                  label="Open the working"
                   source={"r = 5\narea = pi * r^2 =>"}
                   answers={{ 1: "78.5398" }}
-                  work={{ 1: { label: "area", steps: ["π × r^2", "π × 5^2", "78.5398"] } }}
+                  work={{ 1: { label: "area", steps: ["π × r^2", "π × 5^2", "25 × π", "78.5398"], approximate: true } }}
                 />
               </WalkthroughRow>
 
               <WalkthroughRow
                 step="03"
                 title="Change anything"
-                body="Drag a number or retype it. Every answer below that depends on it updates as you go."
+                body="Drag a number sideways, or retype it. Every answer that depends on it follows."
+                tryIt="Drag the 7 left and right."
               >
                 <StaticNotebook
+                  label="Change anything"
                   source={"r = 7\narea = pi * r^2 =>\nfence = 2 * pi * r =>"}
                   answers={{ 1: "153.938", 2: "43.9823" }}
                 />
@@ -163,6 +169,7 @@ export default function LandingPage() {
               body="Convert kilometres to miles or °F to °C, divide minutes by kilometres for a pace, and get a plain explanation when two quantities don’t mix."
             >
               <StaticNotebook
+                label="Units"
                 source={"run = 5 km\nrun in miles =>\npace = 26 min / run =>\n68 F in C =>\n5 km + 3 kg =>"}
                 answers={{
                   1: "3.1069 miles",
@@ -194,52 +201,62 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Starter notebooks */}
+        {/* Starter notebooks: each card shows its own formulas */}
         <section id="subjects" className="scroll-mt-16 border-t border-border/70 py-16 sm:py-24">
           <div className="mx-auto max-w-6xl px-5">
             <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
-              <div>
-                <p className="font-mono text-xs uppercase tracking-[0.08em] text-muted-foreground">Starter notebooks</p>
-                <h2 className="mt-2.5 text-balance font-display text-3xl font-semibold leading-[1.12] tracking-[-0.015em] sm:text-4xl">
-                  Pick a subject and try it
-                </h2>
-              </div>
+              <h2 className="text-balance font-display text-[clamp(2rem,4vw,3rem)] font-semibold leading-[1.06] tracking-[-0.02em]">
+                Start from <Muted>a real notebook.</Muted>
+              </h2>
               <p className="max-w-[38ch] text-pretty text-sm leading-relaxed text-muted-foreground sm:text-base">
-                Each example opens as your own editable notebook. Change any number to explore.
+                Each one opens as your own copy. Change any number and watch it work.
               </p>
             </div>
 
-            <ul className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {TEMPLATES.filter((t) => t.id !== "welcome").map((t) => (
-                <li key={t.id}>
+                <li key={t.id} className="min-w-0">
                   <Link
                     href={`${site.appPath}#template=${t.id}`}
-                    className="press group flex h-full flex-col rounded-xl bg-paper p-5 shadow-(--elevation-subtle) transition-shadow hover:shadow-(--elevation-subtle-hover)"
+                    className="press group flex h-full flex-col overflow-hidden rounded-xl bg-paper shadow-(--elevation-subtle) transition-shadow hover:shadow-(--elevation-subtle-hover)"
                   >
-                    <span className="flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
-                      {t.subject}
-                      <ArrowRight
-                        aria-hidden
-                        className="size-3.5 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
-                      />
-                    </span>
-                    <span className="mt-2.5 font-semibold text-foreground">{t.title}</span>
-                    <span className="mt-1 text-pretty text-sm leading-relaxed text-muted-foreground">{t.description}</span>
+                    <div aria-hidden className="np-sheet pointer-events-none relative h-[7.25rem] overflow-hidden border-b border-border/60 px-4 pt-3">
+                      <div className="np-editor [mask-image:linear-gradient(to_right,black_82%,transparent)]">
+                        <div className="np-paper np-compact np-card-excerpt">
+                          {templateExcerpt(t.text).map((line, i) => (
+                            <p key={i} className={line.className} dangerouslySetInnerHTML={{ __html: line.html }} />
+                          ))}
+                        </div>
+                      </div>
+                      <div className="absolute inset-x-0 bottom-0 h-8 bg-linear-to-t from-paper to-transparent" />
+                    </div>
+                    <div className="flex flex-1 flex-col p-4">
+                      <span className="flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
+                        {t.subject}
+                        <ArrowRight
+                          aria-hidden
+                          className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+                        />
+                      </span>
+                      <span className="mt-1.5 font-semibold text-foreground">{t.title}</span>
+                      <span className="mt-0.5 text-pretty text-sm leading-relaxed text-muted-foreground">{t.description}</span>
+                    </div>
                   </Link>
                 </li>
               ))}
               <li>
                 <Link
                   href={`${site.appPath}#new`}
-                  className="press group flex h-full flex-col rounded-xl border border-dashed border-border bg-transparent p-5 transition-colors hover:border-foreground/30 hover:bg-paper/70"
+                  className="press group flex h-full min-h-48 flex-col justify-between rounded-xl border border-dashed border-border p-4 transition-colors hover:border-foreground/30 hover:bg-paper/70"
                 >
-                  <span className="flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
-                    New notebook
-                    <Plus aria-hidden className="size-3.5 text-muted-foreground transition-colors group-hover:text-foreground" />
+                  <span className="grid size-10 place-items-center rounded-lg bg-secondary text-muted-foreground transition-colors group-hover:text-foreground">
+                    <Plus aria-hidden className="size-5" />
                   </span>
-                  <span className="mt-2.5 font-semibold text-foreground">Blank page</span>
-                  <span className="mt-1 text-pretty text-sm leading-relaxed text-muted-foreground">
-                    Start fresh with your own notes or calculations.
+                  <span>
+                    <span className="block font-semibold text-foreground">Blank page</span>
+                    <span className="mt-0.5 block text-pretty text-sm leading-relaxed text-muted-foreground">
+                      Your own notes and calculations, from the first line.
+                    </span>
                   </span>
                 </Link>
               </li>
@@ -247,24 +264,34 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Closing privacy statement */}
-        <section className="border-t border-border/70 bg-card/55 py-16 sm:py-20">
-          <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-5 sm:flex-row sm:items-center">
-            <div className="min-w-0 max-w-xl">
-              <h2 className="text-balance font-display text-2xl font-semibold tracking-[-0.015em] sm:text-3xl">
-                Your notebooks stay with you
-              </h2>
-              <p className="mt-2.5 text-pretty text-sm leading-relaxed text-muted-foreground sm:text-base">
-                No account required. MathPad saves notes and photos in this browser and works offline after your first visit. Download a backup any time.
+        {/* Closing */}
+        <section className="border-t border-border/70 bg-card/55 py-20 sm:py-28">
+          <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 lg:grid-cols-[1.1fr_0.9fr]">
+            <div className="min-w-0">
+            <h2 className="max-w-[16ch] text-balance font-display text-[clamp(2.5rem,6vw,4.5rem)] font-semibold leading-[1] tracking-[-0.025em]">
+              Got math to do? <Muted>Open a page.</Muted>
+            </h2>
+            <div className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-4">
+              <Link
+                href={site.appPath}
+                className={cn(buttonVariants({ size: "lg", className: "press h-12 shrink-0 pl-5 pr-4 text-[15px]" }))}
+              >
+                Start writing
+                <ArrowRight className="size-4" aria-hidden />
+              </Link>
+              <p className="max-w-[52ch] text-pretty text-sm leading-relaxed text-muted-foreground">
+                No account. Notebooks and photos stay in this browser. Everything needed to work offline downloads automatically on your first visit. Back them up to a file any time.
               </p>
             </div>
-            <Link
-              href={site.appPath}
-              className={cn(buttonVariants({ size: "lg", className: "press h-12 shrink-0 pl-5 pr-4 text-[15px]" }))}
-            >
-              Open MathPad
-              <ArrowRight className="size-4" aria-hidden />
-            </Link>
+            </div>
+            <div className="min-w-0">
+              <StaticNotebook
+                label="Your first line"
+                source={"Your turn: change anything.\nhours = 3\nrate = 18.50\npay = hours * rate =>"}
+                answers={{ 3: "55.5" }}
+              />
+              <p className="mt-3 px-1 text-[13px] text-muted-foreground">This one’s live too. Press ⌘/Ctrl Enter on a new line for its answer.</p>
+            </div>
           </div>
         </section>
       </main>
@@ -296,11 +323,13 @@ function WalkthroughRow({
   step,
   title,
   body,
+  tryIt,
   children,
 }: {
   step: string
   title: string
   body: string
+  tryIt: string
   children: React.ReactNode
 }) {
   return (
@@ -312,6 +341,9 @@ function WalkthroughRow({
         </h3>
         <p className="mt-2 max-w-[40ch] text-pretty text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
           {body}
+        </p>
+        <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[color:var(--highlight)]/60 px-2.5 py-1 text-[12.5px] font-medium text-[color:var(--highlight-ink)]">
+          Try it · {tryIt}
         </p>
       </div>
       <div className="min-w-0">{children}</div>
@@ -347,8 +379,8 @@ const SUGGESTIONS = [
 function SuggestMock() {
   return (
     <div aria-hidden className="mx-auto w-full max-w-[430px] select-none">
-      <div className="np-sheet rounded-xl px-5 py-3 font-mono text-[16px] leading-8 text-[color:var(--ink)] shadow-(--elevation-paper)">
-        side = root<span className="ml-px inline-block h-5 w-px translate-y-1 animate-pulse bg-[color:var(--var-ink)]" />
+      <div className="np-sheet rounded-xl px-5 py-3 text-[17.9px] leading-8 text-[color:var(--ink)] shadow-(--elevation-paper) [font-family:'STIX_Two_Math','Cambria_Math','Latin_Modern_Math',math,serif]">
+        <span className="text-[color:var(--var-ink)]">side</span> = root<span className="ml-px inline-block h-5 w-px translate-y-1 animate-pulse bg-[color:var(--var-ink)]" />
       </div>
       <div className="ml-14 mt-2 overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-(--elevation-popover)">
         <ul className="p-1">
@@ -380,19 +412,44 @@ function ExportMock() {
     { icon: FileCode2, label: "Download as LaTeX (.tex)" },
     { icon: Printer, label: "Print with work shown" },
   ]
+  const lines = renderPreview({ source: "r = 5\narea = pi * r^2 =>", answers: { 1: "78.5398" } }, ".")
   return (
-    <div aria-hidden className="mx-auto w-full max-w-[430px] select-none">
-      <div className="w-64 overflow-hidden rounded-xl bg-popover p-1 text-sm text-popover-foreground shadow-(--elevation-popover) sm:ml-auto">
-        {items.map(({ icon: Icon, label, active }) => (
-          <div key={label} className={active ? "flex items-center gap-2 rounded-md bg-accent px-2 py-1.5" : "flex items-center gap-2 rounded-md px-2 py-1.5"}>
-            <Icon className="size-4 text-muted-foreground" />
-            {label}
+    <div aria-hidden className="mx-auto w-full max-w-[540px] select-none">
+      {/* The notebook, with its Export menu open */}
+      <div className="relative rounded-xl bg-card shadow-(--elevation-paper)">
+        <div className="flex h-11 items-center gap-2 border-b border-border/70 px-4">
+          <span className="flex-1 text-[13px] font-semibold text-foreground">Circle area</span>
+          <span className="grid size-7 place-items-center rounded-md bg-accent text-foreground">
+            <Download className="size-3.5" />
+          </span>
+        </div>
+        <div className="np-sheet rounded-b-xl px-5 pb-16 pt-3">
+          <div className="np-editor">
+            <div className="np-paper np-compact">
+              {lines.map((line, i) => (
+                <p key={i} className={line.className} dangerouslySetInnerHTML={{ __html: line.html }} />
+              ))}
+            </div>
           </div>
-        ))}
+        </div>
+        <div className="relative z-10 mx-auto -mt-12 mb-3 w-56 overflow-hidden sm:absolute sm:right-2 sm:top-10 sm:m-0 rounded-xl bg-popover p-1 text-[13px] text-popover-foreground shadow-(--elevation-popover)">
+          {items.map(({ icon: Icon, label, active }) => (
+            <div key={label} className={cn("flex items-center gap-2 rounded-md px-2 py-1.5", active && "bg-accent")}>
+              <Icon className="size-4 text-muted-foreground" />
+              {label}
+            </div>
+          ))}
+        </div>
       </div>
-      <pre className="mt-3 overflow-x-auto rounded-xl bg-paper px-4 py-3 font-mono text-[12.5px] leading-6 text-muted-foreground shadow-(--elevation-subtle)">
-{String.raw`\mathrm{area} = \pi \times r^{2} = 78.5398`}
-      </pre>
+      {/* …and where it lands */}
+      <div className="relative mx-4 -mt-px rounded-b-xl border border-t-0 border-border bg-secondary/60 px-4 pb-3 pt-2.5">
+        <span className="font-mono text-[10.5px] uppercase tracking-[0.06em] text-muted-foreground">Pasted into main.tex</span>
+        <pre className="mt-1 overflow-x-auto font-mono text-[12.5px] leading-6 text-foreground">
+          <span className="text-[color:var(--fn-ink)]">{"\\mathrm"}</span>{"{area} = "}
+          <span className="text-[color:var(--fn-ink)]">{"\\pi"}</span>{" "}
+          <span className="text-[color:var(--fn-ink)]">{"\\times"}</span>{" r^{2} = 78.5398"}
+        </pre>
+      </div>
     </div>
   )
 }

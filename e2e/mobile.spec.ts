@@ -24,6 +24,72 @@ test.describe("on a phone", () => {
     await expect(page.locator(".np-answer-value")).toHaveText("7")
   })
 
+  test("fractions stay structured while editing on a phone", async ({ page }) => {
+    await page.goto("/app#new")
+    const paper = page.locator(".np-paper")
+    await paper.tap()
+    await page.keyboard.type("1")
+    await page.getByRole("button", { name: "Divide" }).tap()
+    await page.keyboard.type("4")
+    // Still on the line: the division reads as a typeset fraction, not raw text.
+    const proj = page.locator(".np-paper > p").first().locator(".np-typeset.np-active-notation")
+    await expect(proj.locator("mfrac")).toBeVisible()
+    // The answer arrow first, while the caret is already at the end of the
+    // line — no End key, which phone keyboards don't have.
+    await page.getByRole("button", { name: "Show answer" }).tap()
+    await expect(page.locator(".np-answer-value").first()).toHaveText("0.25")
+    // Tap near the right edge of the rendered numerator: the caret lands after
+    // the 1, so typing extends exactly that operand — 1 → 12, nothing else,
+    // and the live answer follows.
+    const num = proj.locator("mfrac > *:nth-child(1) [data-slot-from]").first()
+    const box = (await num.boundingBox())!
+    await page.touchscreen.tap(box.x + box.width - 1, box.y + box.height / 2)
+    await page.keyboard.type("2")
+    const text = await page.evaluate(() => (document.querySelector(".np-paper") as any).editor.getText())
+    expect(text).toMatch(/^(?:12|21)\s*\/\s*4\s*=>/)
+    const answer = text.startsWith("12") ? "3" : "5.25"
+    await expect(page.locator(".np-answer-value").first()).toHaveText(answer)
+  })
+
+  test("the More menu switches the notebook to source and back", async ({ page }) => {
+    await page.goto("/app#new")
+    const paper = page.locator(".np-paper")
+    await paper.tap()
+    await page.keyboard.type("6")
+    await page.getByRole("button", { name: "Times" }).tap()
+    await page.keyboard.type("7")
+    await page.getByRole("button", { name: "Show answer" }).tap()
+    await expect(page.locator(".np-answer-value")).toHaveText("42")
+
+    await page.getByRole("button", { name: "More notebook actions" }).tap()
+    await page.getByRole("menuitemradio", { name: "Source" }).tap()
+    await expect(paper).toHaveAttribute("data-notebook-view", "source")
+    // Exactly what was typed, with a compact answer beside it.
+    expect(await page.locator(".np-paper > p").first().innerText()).toMatch(/^6 \* 7 =>/)
+    await expect(page.locator(".np-source-answer")).toContainText("42")
+    await expect(page.locator(".np-typeset")).toHaveCount(0)
+
+    await page.getByRole("button", { name: "More notebook actions" }).tap()
+    await page.getByRole("menuitemradio", { name: "Rendered" }).tap()
+    await expect(paper).toHaveAttribute("data-notebook-view", "rendered")
+    await expect(page.locator("button.np-answer")).toContainText("42")
+  })
+
+  test("a legacy notation-off preference opens new notebooks in source", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("mathpad.typeset", "off"))
+    await page.goto("/app#new")
+    const paper = page.locator(".np-paper")
+    await expect(paper).toBeVisible()
+    await expect(paper).toHaveAttribute("data-notebook-view", "source")
+    await paper.tap()
+    await page.keyboard.type("6")
+    await page.getByRole("button", { name: "Times" }).tap()
+    await page.keyboard.type("7")
+    await page.getByRole("button", { name: "Show answer" }).tap()
+    await expect(page.locator(".np-source-answer")).toContainText("42")
+    await expect(page.locator(".np-typeset")).toHaveCount(0)
+  })
+
   test("the side panel opens as a sheet", async ({ page }) => {
     await page.goto("/app")
     await page.getByRole("button", { name: /Values, graph/ }).tap()
@@ -156,4 +222,21 @@ test("a phone can add a photo and back up and reimport the notebook", async ({pa
     await expect(other.locator(".np-paper")).toContainText("Phone photo")
     await expect(other.locator(".np-image img")).toBeVisible()
   } finally { await fresh.close() }
+})
+
+test("search and rename inputs never zoom the page", async ({page}) => {
+  await page.goto("/app#new")
+  await page.getByRole("button", {name: "More notebook actions"}).tap()
+  await page.getByRole("menuitem", {name: "All commands"}).tap()
+  const search = page.getByPlaceholder("Type a command or notebook name…")
+  await expect(search).toBeVisible()
+  expect(await search.evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
+  await page.keyboard.press("Escape")
+
+  // Landscape: the small-screen input styles must still stay at or above 16px.
+  await page.setViewportSize({width: 844, height: 390})
+  await page.locator("main > header h1 button").tap()
+  const rename = page.getByRole("textbox", {name: "Notebook name"})
+  await expect(rename).toBeVisible()
+  expect(await rename.evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
 })

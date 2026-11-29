@@ -61,7 +61,7 @@ export type CommandAction =
 
 const ACTIONS: {
   group: string
-  items: { id: CommandAction; label: string; icon: typeof Plus; hint?: string; keywords?: string[] }[]
+  items: { id: CommandAction; label: string; icon: typeof Plus; hint?: string; keywords?: string[]; renderedOnly?: boolean }[]
 }[] = [
   {
     group: "Notebook",
@@ -95,9 +95,9 @@ const ACTIONS: {
       { id: "values", label: "Show values", icon: Variable },
       { id: "graph", label: "Show graph", icon: LineChart },
       { id: "cheatsheet", label: "Find examples, cheatsheet and syntax help", icon: BookOpen },
-      { id: "theme", label: "Switch theme: system / light / dark", icon: Moon },
-      { id: "all-work", label: "Show or hide all steps", icon: ListTree, keywords: ["work", "expand", "collapse", "unfold"] },
-      { id: "notation", label: "Switch math between notation and plain text (x² ↔ x^2)", icon: Sigma },
+      { id: "theme", label: "Switch between light and dark mode", icon: Moon, keywords: ["theme", "night", "appearance"] },
+      { id: "all-work", label: "Show or hide all steps", icon: ListTree, keywords: ["work", "expand", "collapse", "unfold"], renderedOnly: true },
+      { id: "notation", label: "switch-view", icon: Sigma, keywords: ["plain text", "markdown", "notation", "source", "rendered"] },
       { id: "decimal", label: "Switch decimal point / comma (3.5 ↔ 3,5)", icon: Hash },
     ],
   },
@@ -109,9 +109,10 @@ interface Props {
   notebooks: Notebook[]
   onAction: (action: CommandAction) => void
   onOpenNotebook: (id: string) => void
+  viewMode?: "rendered" | "source"
 }
 
-export function CommandMenu({ open, onOpenChange, notebooks, onAction, onOpenNotebook }: Props) {
+export function CommandMenu({ open, onOpenChange, notebooks, onAction, onOpenNotebook, viewMode = "rendered" }: Props) {
   const run = (fn: () => void) => {
     onOpenChange(false)
     fn()
@@ -123,10 +124,14 @@ export function CommandMenu({ open, onOpenChange, notebooks, onAction, onOpenNot
         <CommandEmpty>Nothing found.</CommandEmpty>
         {ACTIONS.map((g) => (
           <CommandGroup key={g.group} heading={g.group}>
-            {g.items.map(({ id, label, icon: Icon, hint, keywords }) => (
+            {g.items
+              .filter((item) => !(item.renderedOnly && viewMode === "source"))
+              .map(({ id, label, icon: Icon, hint, keywords }) => (
               <CommandItem key={id} keywords={keywords} onSelect={() => run(() => onAction(id))}>
                 <Icon />
-                {label}
+                {label === "switch-view"
+                  ? viewMode === "source" ? "Switch to Rendered view" : "Switch to Source view"
+                  : label}
                 {hint && <CommandShortcut>{hint}</CommandShortcut>}
               </CommandItem>
             ))}

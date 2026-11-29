@@ -7,7 +7,36 @@ export function scaledNumbers(numbers: number[], scale: number): number[] {
   })
 }
 
+/**
+ * Decimals as typed (9.78, 14.50) are sums of integers in disguise: scale them
+ * to integers, add exactly, and divide once. The result is the correctly
+ * rounded value, so mean([9.78, 9.84, 9.81, 9.79, 9.83]) is 9.81, not
+ * 9.809999999999999. Null when any value isn't a short exact decimal.
+ */
+function exactDecimalSum(numbers: number[]): { total: number; scale: number } | null {
+  let digits = 0
+  for (const value of numbers) {
+    if (!Number.isFinite(value)) return null
+    const text = String(Math.abs(value))
+    if (text.includes("e")) return null
+    const dot = text.indexOf(".")
+    digits = Math.max(digits, dot < 0 ? 0 : text.length - dot - 1)
+  }
+  if (digits > 12) return null
+  const scale = 10 ** digits
+  let total = 0
+  for (const value of numbers) {
+    const scaled = Math.round(value * scale)
+    if (!Number.isSafeInteger(scaled) || scaled / scale !== value) return null
+    total += scaled
+    if (!Number.isSafeInteger(total)) return null
+  }
+  return { total, scale }
+}
+
 export function compensatedSum(numbers: number[]): number {
+  const exact = exactDecimalSum(numbers)
+  if (exact) return exact.total / exact.scale
   if (numbers.some(value => !Number.isFinite(value))) return numbers.reduce((sum, value) => sum + value, 0)
   let total = 0, compensation = 0
   for (const value of numbers) {
@@ -23,6 +52,8 @@ export function compensatedSum(numbers: number[]): number {
 }
 
 export function mean(numbers: number[]): number {
+  const exact = exactDecimalSum(numbers)
+  if (exact && Number.isSafeInteger(exact.scale * numbers.length)) return exact.total / (exact.scale * numbers.length)
   const sum = compensatedSum(numbers)
   if (Number.isFinite(sum)) return sum / numbers.length
   const scale = numbers.reduce((max, n) => Math.max(max, Math.abs(n)), 0)

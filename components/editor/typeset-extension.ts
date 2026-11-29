@@ -7,9 +7,11 @@ import { fencedLines } from "@/lib/notebook/diagrams"
 import { formatValue } from "@/lib/notebook/format"
 import { answerArrowIndex, lineKind, findInlineMath } from "@/lib/notebook/lines"
 import { getNumberStyle } from "@/lib/notebook/locale"
-import { typesetLine, typesetInlineMath, type TypesetLine } from "@/lib/notebook/mathml"
+import { lineClass, typesetLine, typesetInlineMath, type TypesetLine } from "@/lib/notebook/mathml"
 import { registerSourcePosition } from "./source-position"
+import { activeNotation, clickOffsetInProjection, positionActiveInk, verticalSlotTarget } from "./active-notation"
 import { docLines, mathPluginKey } from "./math-extension"
+import { notebookView } from "./notebook-view-mode"
 
 /*
  * Live notation: lines you aren't editing read as typeset math (fractions,
@@ -24,23 +26,7 @@ import { docLines, mathPluginKey } from "./math-extension"
  * the one or two lines that changed caret status, instead of the whole document.
  */
 
-const PREF_KEY = "mathpad.typeset"
-let enabled = true
-try { if (typeof window !== "undefined") enabled = localStorage.getItem(PREF_KEY) !== "off" }
-catch { /* Notation remains available when browser storage is blocked. */ }
-
-export function typesetEnabled() {
-  return enabled
-}
-
 export const typesetPluginKey = new PluginKey("mathpad-typeset")
-
-/** Switch between notation and plain text; re-renders the editor. */
-export function setTypeset(view: EditorView, on: boolean) {
-  enabled = on
-  try { localStorage.setItem(PREF_KEY, on ? "on" : "off") } catch { /* Session preference. */ }
-  view.dispatch(view.state.tr.setMeta(typesetPluginKey, { on }))
-}
 
 const cache = new Map<string, TypesetLine | null>()
 
@@ -148,6 +134,82 @@ function widget(view: EditorView, t: TypesetLine, getPos: () => number | undefin
   return span
 }
 
+/**
+ * The projection's pointer target. Clicking a typeset token places the real
+ * caret at that source character (double-click selects the token) — the user
+ * edits the visual structure while every input lands in the plain source.
+ */
+function bindActiveNotation(view: EditorView, getPos: () => number | undefined, element: HTMLSpanElement) {
+  element.addEventListener("mousedown", (e) => {
+    // Touch scrolling must stay free; only primary mouse pointers place carets here.
+    if (e.button !== 0) return
+    e.preventDefault()
+    const at = getPos()
+    if (at === undefined) return
+    const max = () => view.state.doc.content.size
+    const { from, to } = clickOffsetInProjection(element, e)
+    // Shift extends the existing selection instead of starting a new one.
+    const anchor = e.shiftKey ? view.state.selection.anchor : Math.min(at + from, max())
+    const head = Math.min(at + to, max())
+    // Captured BEFORE the dispatch: placing the caret redraws the projection,
+    // which replaces this element in place — closest() on it afterwards is null.
+    const paragraph = element.closest("p")
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, head)))
+    view.focus()
+
+    // Dragging selects a range across operands: the anchor stays where the
+    // pointer went down, the head follows the mapped coordinates. When the
+    // selection outgrows what the projection can draw the line falls back to
+    // raw source mid-gesture — the mapping then comes from the editor itself.
+    const headAt = (ev: PointerEvent): number | null => {
+      // Outside this paragraph the projection's clamped token mapping is wrong:
+      // the editor's own coordinate mapping is the honest one everywhere else.
+      if (paragraph) {
+        const rect = paragraph.getBoundingClientRect()
+        if (ev.clientY < rect.top - 4 || ev.clientY > rect.bottom + 4) {
+          const pos = view.posAtCoords({ left: ev.clientX, top: ev.clientY })
+          return pos ? pos.pos : null
+        }
+      }
+      // Keystrokes during the drag redraw the projection: the original widget
+      // is replaced in place, so map against its live successor in the same
+      // paragraph rather than the collapsed raw source.
+      const current = element.isConnected
+        ? element
+        : paragraph?.querySelector<HTMLElement>(".np-active-notation") ?? null
+      if (current) {
+        const hit = clickOffsetInProjection(current, ev as unknown as MouseEvent)
+        return Math.min(at + hit.to, max())
+      }
+      // The selection outgrew what the projection draws — the line is honest
+      // raw source now, and the editor's own coordinate mapping is correct.
+      const pos = view.posAtCoords({ left: ev.clientX, top: ev.clientY })
+      return pos ? pos.pos : null
+    }
+    const onMove = (ev: PointerEvent) => {
+      if (!(ev.buttons & 1) || view.isDestroyed) {
+        cleanup()
+        return
+      }
+      const headPos = headAt(ev)
+      if (headPos === null) return
+      const sel = view.state.selection
+      if (sel.anchor === anchor && sel.head === headPos) return
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, headPos)))
+    }
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove)
+      window.removeEventListener("pointerup", onUp)
+      window.removeEventListener("pointercancel", cleanup)
+    }
+    const onUp = () => cleanup()
+    window.addEventListener("pointermove", onMove)
+    window.addEventListener("pointerup", onUp)
+    window.addEventListener("pointercancel", cleanup)
+  })
+  return element
+}
+
 function inlineValueWidget(
   view: EditorView,
   name: string,
@@ -201,6 +263,7 @@ interface LineCtx {
   rawVars: Record<string, unknown>
   variables: Set<string>
   functions: Set<string>
+  composing?: boolean
 }
 
 /** Inline Markdown (`**bold**`, `*italic*`, `` `code` ``) within one prose range. */
@@ -308,27 +371,66 @@ function decorationsForLine(
     return decorations
   }
 
-  if (!enabled || kind !== "math") return decorations
+  if (kind !== "math") return decorations
   const t = cachedTypeset(text, variables, functions)
+
+  // The line being edited projects structured math even when the source does
+  // not parse yet — a missing operand is exactly when the empty slot matters.
+  const relFrom0 = selFrom - start
+  const relTo0 = selTo - start
+  if (onCaretLine && !ctx.composing) {
+    const simpleSelection =
+      state.selection.empty || (t !== null && relFrom0 >= 0 && relTo0 <= t.replaces && relTo0 - relFrom0 <= 24)
+    if (simpleSelection) {
+      const live = activeNotation(text, relFrom0, relTo0, (src) => cachedTypeset(src, variables, functions))
+      if (live) {
+        decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: lineClass(live.mathml) }))
+        const arrowAt = answerArrowIndex(text)
+        const caretPos = state.selection.empty ? selFrom : -1
+        // The arrow occupies the same 2ch box in every state: strictly inside
+        // its two characters the source ink shows through with the native
+        // caret; everywhere else the ⇒ glyph covers the identical box.
+        if (arrowAt !== -1) {
+          const inside = caretPos > start + arrowAt && caretPos < start + arrowAt + 2
+          decorations.push(
+            Decoration.inline(start + arrowAt, start + arrowAt + 2, {
+              class: "np-glyph np-result-arrow",
+              ...(inside ? { "data-edit-arrow": "true" } : {}),
+            }),
+          )
+        }
+        decorations.push(Decoration.inline(start, start + live.replaces, { class: "np-notation-source" }))
+        decorations.push(
+          Decoration.widget(start, (view, getPos) => bindActiveNotation(view, getPos, live.element), {
+            side: -1,
+            ignoreSelection: true,
+            key: `active:${index}:${text}:${relFrom0}:${relTo0}:${live.mathml}`,
+          }),
+        )
+        return decorations
+      }
+    }
+  }
+
   if (!t) return decorations
-  const hasFraction = t.mathml.includes("<mfrac")
   decorations.push(
-    Decoration.node(pos, pos + node.nodeSize, {
-      class: hasFraction ? "np-line-math np-line-frac" : "np-line-math",
-    }),
+    Decoration.node(pos, pos + node.nodeSize, { class: lineClass(t.mathml) }),
   )
-  const caret = state.selection.empty ? selFrom : -1
+  // Glyphs stay glyphs wherever the caret is: `=>` is always ⇒ and `*` always
+  // ×, so nothing on the line changes width as the caret passes through.
   const arrow = answerArrowIndex(text)
-  if (arrow !== -1 && (caret < start + arrow || caret > start + arrow + 2)) {
+  if (arrow !== -1) {
     decorations.push(
-      Decoration.inline(start + arrow, start + arrow + 2, { class: "np-glyph", "data-glyph": "⇒" }),
+      Decoration.inline(start + arrow, start + arrow + 2, { class: "np-glyph np-result-arrow" }),
     )
   }
   if (onCaretLine) {
-    for (const m of codeMask(text.slice(0, t.replaces)).matchAll(/(?<!\*)\*(?!\*)/g)) {
+    // Drawn as their notation glyphs so the line keeps its width: `*` is ×,
+    // and a minus (not `->`, not the `e-` of 1e-5) is the wider −.
+    const masked = codeMask(text.slice(0, t.replaces))
+    for (const m of masked.matchAll(/(?<!\*)\*(?!\*)|(?<![\d.][eE])-(?![>=])/g)) {
       const from = start + m.index!
-      if (caret === from || caret === from + 1) continue
-      decorations.push(Decoration.inline(from, from + 1, { class: "np-glyph", "data-glyph": "×" }))
+      decorations.push(Decoration.inline(from, from + 1, { class: "np-glyph", "data-glyph": m[0] === "*" ? "×" : "−" }))
     }
     return decorations
   }
@@ -351,11 +453,25 @@ interface TypesetState {
   mathRef: unknown
   fenced: Set<number>
   fencedKey: string
+  composing: boolean
+  mode: "rendered" | "source"
 }
 
 function lineIndexAt(doc: PMNode, pos: number): number {
   if (doc.childCount === 0) return -1
   return doc.resolve(Math.min(Math.max(pos, 0), doc.content.size)).index(0)
+}
+
+/**
+ * This paragraph's decorations only. `find(pos, end)` also returns decorations
+ * that merely touch the range — the previous line's node decoration ends at
+ * `pos` and the next one's starts at `end` — and dropping those made the
+ * neighbouring lines lose their notation styling and jump on every keystroke.
+ */
+function ownDecorations(set: DecorationSet, pos: number, node: PMNode): Decoration[] {
+  const end = pos + node.nodeSize
+  // Its node decoration spans exactly [pos, end]; everything else sits inside.
+  return set.find(pos, end).filter((d) => (d.from === pos && d.to === end) || (d.from > pos && d.to < end))
 }
 
 function forEachParagraph(
@@ -368,7 +484,21 @@ function forEachParagraph(
   })
 }
 
-function fullBuild(state: EditorState): TypesetState {
+function fullBuild(state: EditorState, composing = false): TypesetState {
+  const mode = notebookView(state)
+  if (mode === "source") {
+    return {
+      decorations: DecorationSet.empty,
+      caretFromLine: -1,
+      caretToLine: -1,
+      caretPos: -1,
+      mathRef: null,
+      fenced: new Set(),
+      fencedKey: "",
+      composing,
+      mode,
+    }
+  }
   const math = mathPluginKey.getState(state)
   const rawVars = math?.variables ?? {}
   const variables = new Set(Object.keys(rawVars))
@@ -376,7 +506,7 @@ function fullBuild(state: EditorState): TypesetState {
   const lines = docLines(state.doc)
   const fenced = fencedLines(lines)
   const fencedKey = lines.map((l, i) => (l.startsWith("```") ? `${i}` : "")).join("|")
-  const ctx: LineCtx = { state, rawVars, variables, functions }
+  const ctx: LineCtx = { state, rawVars, variables, functions, composing }
   const decorations: Decoration[] = []
   state.doc.forEach((node, pos, index) => {
     if (fenced.has(index)) return
@@ -391,6 +521,8 @@ function fullBuild(state: EditorState): TypesetState {
     mathRef: mathPluginKey.getState(state),
     fenced,
     fencedKey,
+    composing,
+    mode,
   }
 }
 
@@ -406,6 +538,19 @@ export const TypesetExtension = Extension.create({
         init: (_config, state) => fullBuild(state),
         apply: (tr, prev, oldState, newState): TypesetState => {
           const typesetMeta = tr.getMeta(typesetPluginKey)
+          const composing = typesetMeta?.composing ?? prev.composing
+          // Source mode draws nothing: skip every build cheaply, and rebuild
+          // the current state from scratch when the notebook switches back —
+          // no stale mapped decorations survive the round trip.
+          const mode = notebookView(newState)
+          if (mode === "source") {
+            // Composition boundaries still apply in Source: a composition begun
+            // in Rendered and ended here must not wedge `composing` on, or the
+            // live projection stays suppressed after switching back.
+            if (prev.mode === "source") return prev.composing === composing ? prev : { ...prev, composing }
+            return { ...prev, decorations: DecorationSet.empty, mode, composing }
+          }
+          if (prev.mode === "source") return fullBuild(newState, composing)
           // What matters here is the variable/function scope, not the math plugin's
           // container object (a fresh one is spread on every keystroke).
           const mathBefore = mathPluginKey.getState(oldState)
@@ -423,6 +568,7 @@ export const TypesetExtension = Extension.create({
               rawVars,
               variables: new Set(Object.keys(rawVars)),
               functions: new Set(Object.keys(math?.functions ?? {})),
+              composing,
             }
           }
 
@@ -435,8 +581,8 @@ export const TypesetExtension = Extension.create({
             const caretLineShift =
               newFromLine !== prev.caretFromLine || newToLine !== prev.caretToLine
             const caretMovesWithinLine =
-              caretPos !== prev.caretPos && newState.selection.empty &&
-              newFromLine === prev.caretFromLine && prev.caretFromLine !== -1
+              !oldState.selection.eq(newState.selection) &&
+              newFromLine === prev.caretFromLine && newToLine === prev.caretToLine && prev.caretFromLine !== -1
             if (!caretLineShift && !caretMovesWithinLine) {
               return { ...prev, caretPos }
             }
@@ -456,7 +602,7 @@ export const TypesetExtension = Extension.create({
             const removal: Decoration[] = []
             const addition: { node: PMNode; pos: number; index: number }[] = []
             forEachParagraph(newState.doc, indices, (node, pos, index) => {
-              removal.push(...decorations.find(pos, pos + node.nodeSize))
+              removal.push(...ownDecorations(decorations, pos, node))
               addition.push({ node, pos, index })
             })
             if (removal.length) decorations = decorations.remove(removal)
@@ -470,13 +616,14 @@ export const TypesetExtension = Extension.create({
               caretFromLine: newFromLine,
               caretToLine: newToLine,
               caretPos,
+              composing,
             }
           }
 
           if (tr.docChanged && !mathChanged && !typesetMeta) {
             const lines = docLines(newState.doc)
             const fencedKey = lines.map((l, i) => (l.startsWith("```") ? `${i}` : "")).join("|")
-            if (fencedKey !== prev.fencedKey) return fullBuild(newState) // fence structure changed
+            if (fencedKey !== prev.fencedKey) return fullBuild(newState, composing) // fence structure changed
 
             let decorations = prev.decorations.map(tr.mapping, tr.doc)
             // Paragraphs overlapping any changed step range (in new-doc coords).
@@ -506,7 +653,7 @@ export const TypesetExtension = Extension.create({
             const removal: Decoration[] = []
             const addition: { node: PMNode; pos: number; index: number }[] = []
             forEachParagraph(newState.doc, indices, (node, pos, index) => {
-              removal.push(...decorations.find(pos, pos + node.nodeSize))
+              removal.push(...ownDecorations(decorations, pos, node))
               addition.push({ node, pos, index })
             })
             if (removal.length) decorations = decorations.remove(removal)
@@ -523,15 +670,130 @@ export const TypesetExtension = Extension.create({
               mathRef: mathPluginKey.getState(newState),
               fenced,
               fencedKey,
+              composing,
+              mode,
             }
           }
 
-          return fullBuild(newState)
+          return fullBuild(newState, composing)
         },
+      },
+      view(editorView) {
+        // The overlay caret/selection is pure paint over real token geometry:
+        // measure and position it only after the editor DOM has settled, never
+        // in the decoration build. At most one projected line exists per editor.
+        // Inert transactions — evaluation results, menu state, blur — change
+        // neither the widget nor the selection, and cost no layout reads at all.
+        let observed: Element | null = null
+        let widget: HTMLElement | null = null
+        let anchor = -1
+        let head = -1
+        let force = true
+        const observer = new ResizeObserver(() => {
+          force = true
+          repaint()
+        })
+        const repaint = () => {
+          if (editorView.isDestroyed) return
+          // The widget survives inert transactions: only scan the editor DOM
+          // once it is actually gone.
+          if (!widget?.isConnected) {
+            widget = editorView.dom.querySelector<HTMLElement>(".np-active-notation")
+            const math = widget?.querySelector("math") ?? null
+            if (math !== observed) {
+              observed = math
+              observer.disconnect()
+              if (math) observer.observe(math)
+            }
+            force = true
+          }
+          const sel = editorView.state.selection
+          if (widget && (force || sel.anchor !== anchor || sel.head !== head)) {
+            positionActiveInk(widget)
+          }
+          anchor = sel.anchor
+          head = sel.head
+          force = false
+        }
+        const raf = requestAnimationFrame(repaint)
+        document.fonts?.ready.then(() => {
+          force = true
+          repaint()
+        }).catch(() => {})
+        return {
+          update() {
+            repaint()
+          },
+          destroy() {
+            cancelAnimationFrame(raf)
+            observer.disconnect()
+          },
+        }
       },
       props: {
         decorations(state) {
+          if (notebookView(state) === "source") return DecorationSet.empty
           return (typesetPluginKey.getState(state) as TypesetState | undefined)?.decorations ?? DecorationSet.empty
+        },
+        handleDOMEvents: {
+          // A click in the empty space beside a typeset line: its source text
+          // is hidden, so the browser would put the caret at the very start.
+          // Past the end of what's drawn means the end of the line.
+          mousedown(view, event) {
+            if (event.button !== 0 || event.shiftKey || event.detail > 1) return false
+            const line = event.target as HTMLElement
+            if (line.parentElement !== view.dom || !line.classList.contains("np-line-math")) return false
+            const drawn = [...line.children].filter((el) => {
+              if (el.classList.contains("np-raw-hidden") || el.classList.contains("np-notation-source") || el.matches("br, img")) return false
+              const r = el.getBoundingClientRect()
+              return r.width > 0 && r.height > 0
+            })
+            if (!drawn.length) return false
+            const right = Math.max(...drawn.map((el) => el.getBoundingClientRect().right))
+            const left = Math.min(...drawn.map((el) => el.getBoundingClientRect().left))
+            const at = view.posAtDOM(line, 0)
+            const node = view.state.doc.resolve(at).parent
+            let target: number
+            if (event.clientX >= right) target = at + node.content.size
+            else if (event.clientX <= left) target = at
+            else return false
+            event.preventDefault()
+            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target)))
+            view.focus()
+            return true
+          },
+          // While an IME composition is in flight the projection would lie
+          // about text that doesn't exist yet — the line edits as raw source
+          // until the composition commits. No keys are ever intercepted.
+          compositionstart: (view) => {
+            view.dispatch(view.state.tr.setMeta(typesetPluginKey, { composing: true }))
+            return false
+          },
+          compositionend: (view) => {
+            view.dispatch(view.state.tr.setMeta(typesetPluginKey, { composing: false }))
+            return false
+          },
+        },
+        handleKeyDown(view, event) {
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return false
+          if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false
+          // Never steal the suggestion popup's keys: it lives in a portal, but
+          // this editor owns it while aria-controls points at the list.
+          if (view.dom.getAttribute("aria-controls")) return false
+          if (event.isComposing || view.composing) return false
+          const projection = view.dom.querySelector<HTMLElement>(".np-active-notation")
+          if (!projection) return false
+          const { selection, doc } = view.state
+          if (!selection.empty) return false
+          const $pos = selection.$from
+          if ($pos.depth < 1) return false
+          const lineStart = $pos.start(1)
+          const caret = selection.from - lineStart
+          const target = verticalSlotTarget(projection, caret, event.key === "ArrowUp" ? "up" : "down")
+          if (target === null) return false
+          const at = Math.min(lineStart + target, doc.content.size)
+          view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, at)).scrollIntoView())
+          return true
         },
       },
     })]

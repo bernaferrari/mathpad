@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   BookOpen,
+  Calculator,
   FlaskConical,
   Sigma,
   Target,
@@ -23,6 +24,8 @@ const TEMPLATE_ICONS: Record<string, LucideIcon> = {
   algebra: Sigma,
   gas: FlaskConical,
   units: ArrowLeftRight,
+  calculus: Calculator,
+  "symbolic-cas": Calculator,
 }
 
 interface Props {

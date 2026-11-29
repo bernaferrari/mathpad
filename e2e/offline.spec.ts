@@ -1,5 +1,34 @@
-import {expect, test} from "@playwright/test"
+import {expect, test, type Page} from "@playwright/test"
 import {readFileSync} from "node:fs"
+
+/** The active shell cache, whatever release id this build generated. */
+function shellCacheName(page: Page): Promise<string | undefined> {
+  return page.evaluate(() => caches.keys().then(keys => keys.find(k => k.startsWith("mathpad-shell-")) ?? keys.find(k => k === "mathpad-v2")))
+}
+
+test("visiting only the landing page prepares a fully working offline notebook", async ({page, context}) => {
+  const errors: string[] = []
+  page.on("pageerror", error => errors.push(String(error)))
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()) })
+  await page.goto("/")
+  await expect(page.getByRole("region", {name: "Interactive example"})).toBeVisible()
+  // The landing visit alone must cache the shell and every build asset.
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)), {timeout: 15000}).toBe(true)
+  await context.setOffline(true)
+  await page.goto("/app#new")
+  const editor = page.locator(".np-paper[contenteditable]")
+  await expect(editor).toBeVisible()
+  await editor.evaluate(el => {
+    const editor = (el as any).editor
+    editor.commands.setContent({type: "doc", content: ["# Offline notebook", "6 * 7 =>"].map(text => ({type: "paragraph", content: [{type: "text", text}]}))})
+  })
+  await expect(page.locator(".np-answer-value")).toHaveText("42")
+  await expect(page.getByText("Saved in this browser", {exact: true})).toBeVisible()
+  await page.reload({waitUntil: "domcontentloaded"})
+  await expect(editor).toContainText("Offline notebook")
+  await expect(page.locator(".np-answer-value")).toHaveText("42")
+  expect(errors.filter(e => !e.includes("net::ERR_INTERNET_DISCONNECTED") && !e.includes("Failed to fetch"))).toEqual([])
+})
 
 test("a first visit prepares the notebook and calculator for an offline reload", async ({page, context}) => {
   await page.goto("/app#new")
@@ -27,12 +56,16 @@ test("old hashed assets are bounded when new assets are cached", async ({page}) 
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
   const asset = await page.evaluate(() => performance.getEntriesByType("resource").map(entry => entry.name).find(url => url.includes("/_next/static/") && url.endsWith(".js")))
   expect(asset).toBeTruthy()
-  await page.evaluate(async asset => {
-    const cache = await caches.open("mathpad-v2")
+  const cacheName = await shellCacheName(page)
+  expect(cacheName).toBeTruthy()
+  await page.evaluate(async ({asset, cacheName}) => {
+    const cache = await caches.open(cacheName)
     for (let i = 0; i < 130; i++) await cache.put(`/_next/static/old-${i}.js`, new Response("old"))
     await fetch(`${asset}?fresh=1`)
-  }, asset!)
-  await expect.poll(async () => page.evaluate(async () => (await (await caches.open("mathpad-v2")).keys()).filter(request => new URL(request.url).pathname.includes("/_next/static/")).length)).toBeLessThanOrEqual(128)
+  }, {asset: asset!, cacheName: cacheName!})
+  await expect.poll(async () => page.evaluate(async name =>
+    (await (await caches.open(name)).keys()).filter(request => new URL(request.url).pathname.includes("/_next/static/")).length
+  , cacheName!)).toBeLessThanOrEqual(128)
 })
 
 test("restores a photo backup on the first import while offline", async ({page, context}) => {

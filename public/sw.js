@@ -1,8 +1,13 @@
 // MathPad offline support. Pages: network first, falling back to the cached
 // shell. Static assets: cache first. Notebooks live in localStorage, so the
 // app works fully offline once it has loaded once.
-const CACHE = "mathpad-v2"
+// Generated builds import this file after defining MATHPAD_BUILD/MATHPAD_ASSETS
+// (see app/offline-worker.js). A visitor on the previous direct worker has
+// neither and keeps the legacy discovery install below.
+const CACHE = self.MATHPAD_BUILD ? `mathpad-shell-${self.MATHPAD_BUILD}` : "mathpad-v2"
 const SHELL = ["/", "/app", "/manifest.webmanifest", "/icons/icon.svg"]
+// Hashed asset paths this build ships; they must survive runtime eviction.
+const required = new Set(self.MATHPAD_ASSETS || [])
 // Keep a bounded recent working set of hashed assets across deployments.
 // Cache failures never block network responses or notebook saves.
 const MAX_STATIC_ASSETS = 128
@@ -23,11 +28,23 @@ function store(key, response, isStatic) {
     await cache.put(key, response)
     if (isStatic) {
       touch(key)
+      // Required hashed chunks are counted but never evicted: evicting one
+      // would strand the offline shell. Everything else is LRU fair game,
+      // down to the usual bound (or the required set itself, if larger).
+      const limit = Math.max(MAX_STATIC_ASSETS, required.size)
       const assets = (await cache.keys()).filter(request => new URL(request.url).pathname.includes("/_next/static/"))
       assets.sort((a, b) => (recent.get(a.url) ?? 0) - (recent.get(b.url) ?? 0))
-      for (const old of assets.slice(0, Math.max(0, assets.length - MAX_STATIC_ASSETS))) {
+      let excess = assets.length - limit
+      for (const old of assets) {
+        if (excess <= 0) break
+        // Only the canonical precache keys are protected: entries whose URL
+        // carries a query (e.g. runtime re-puts of worker requests) are
+        // duplicates, and shielding them would grow the cache without bound.
+        const oldUrl = new URL(old.url)
+        if (!oldUrl.search && required.has(oldUrl.pathname)) continue
         await cache.delete(old)
         recent.delete(old.url)
+        excess -= 1
       }
     }
   })
@@ -45,6 +62,13 @@ function discoverAssets(html) {
 }
 
 async function precacheShell(cache) {
+  if (required.size) {
+    // One atomic batch: a missing chunk rejects the install outright rather
+    // than activating a worker whose offline shell is quietly incomplete.
+    await cache.addAll([...SHELL, ...required])
+    return
+  }
+  // Legacy path for the pre-generated worker: discover what the HTML references.
   await cache.addAll(SHELL)
   const assets = new Set()
   await Promise.allSettled(
@@ -101,6 +125,25 @@ function network(event, key) {
   })
 }
 
+// Turbopack worker entries carry their bootstrap config in the URL hash
+// (#params=…), read from the worker's own location. Any response handed back
+// through respondWith re-derives that location from response.url — for a cache
+// entry the bare, fragmentless precache key — so the bootstrap config silently
+// vanishes and the worker cannot start. Copying the body into a synthetic
+// response leaves response.url empty, and the browser falls back to the
+// original constructor URL with its fragment intact, online and offline.
+function preservingFragment(request, response) {
+  if (!new URL(request.url).hash.startsWith("#params=")) return response
+  return response.arrayBuffer().then(
+    (body) =>
+      new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      }),
+  )
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event
   if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return
@@ -118,9 +161,9 @@ self.addEventListener("fetch", (event) => {
   if (/\/_next\/static\/|\.(?:js|css|woff2?|svg|png|ico|json)$/.test(new URL(request.url).pathname)) {
     event.respondWith(
       cached(request).then((hit) => {
-        if (!hit) return network(event, request)
+        if (!hit) return network(event, request).then((res) => preservingFragment(request, res))
         if (new URL(request.url).pathname.includes("/_next/static/")) touch(request)
-        return hit
+        return preservingFragment(request, hit)
       }),
     )
   }

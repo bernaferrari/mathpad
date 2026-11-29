@@ -174,6 +174,7 @@ function solveForRoots(
         (functionName === "acos" && (rightConstant < 0 || rightConstant > Math.PI)) ||
         (functionName === "atan" && Math.abs(rightConstant) >= Math.PI/2) ||
         (functionName === "sqrt" && rightConstant < 0) ||
+        (functionName === "exp" && rightConstant <= 0) ||
         (["sin", "cos"].includes(functionName) && Math.abs(rightConstant) > 1))
       throw new Error("No real solutions");
     const inverse: Record<string, (x: number) => number> = {ln: Math.exp, log: (x) => 10 ** x, exp: Math.log, asin: Math.sin, acos: Math.cos, atan: Math.tan, sqrt: (x) => x*x};
@@ -289,7 +290,9 @@ function solveForRoots(
         // x = (theta + angularPeriod*k - b)/a normalized into [0, period)
         const x0 = (theta - bCoeff) / aCoeff;
         const wrapped = ((x0 % period) + period) % period;
-        const cleaned = cleanRoot(wrapped === period ? 0 : Math.abs(wrapped) < 1e-14 * Math.max(1, period) ? 0 : wrapped);
+        const eps = 1e-14 * Math.max(1, period);
+        const nearZero = wrapped === period || Math.abs(wrapped) < eps || Math.abs(wrapped - period) < eps;
+        const cleaned = cleanRoot(nearZero ? 0 : wrapped);
         inPeriod.add(cleaned);
       }
       const roots = [...inPeriod].sort((p, q2) => p - q2);

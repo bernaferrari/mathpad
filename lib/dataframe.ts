@@ -59,7 +59,13 @@ export class DataFrame {
 
   sort(col: string, asc: boolean = true): DataFrame {
     this.requireColumn(col);
+    const missing = (v: unknown) => v === null || v === undefined || (typeof v === "number" && Number.isNaN(v));
     const sorted = [...this.data].sort((a, b) => {
+      const am = missing(a[col]), bm = missing(b[col]);
+      // missing values always sort to the end, regardless of direction
+      if (am && bm) return 0;
+      if (am) return 1;
+      if (bm) return -1;
       if (a[col] < b[col]) return asc ? -1 : 1;
       if (a[col] > b[col]) return asc ? 1 : -1;
       return 0;

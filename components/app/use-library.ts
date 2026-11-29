@@ -260,18 +260,41 @@ export function useLibrary() {
    */
   const rename = useCallback(
     (id: string, title: string): string | undefined => {
+      if (id === activeIdRef.current) {
+        // Rename the live draft, not a refreshed copy: a pre-flush here would
+        // surface the save error and return before the rename was ever queued,
+        // and refreshing over a pending draft would rename stale text. The
+        // snapshot's revision keeps the usual stale-conflict semantics.
+        const nb = notebooksRef.current.find((n) => n.id === id)
+        if (!nb) return
+        const pending = autosave.pending
+        const body = pending?.id === id ? pending.text : nb.text
+        const text = retitleText(body, title)
+        // The same machinery as typing: a failed save keeps the renamed draft
+        // pending, so retry and backup still carry it — and the editor must
+        // show the pending renamed text, or subsequent edits would apply on
+        // top of the pre-rename text and silently drop the new title.
+        if (text !== body) {
+          autosave.queue(id, text, nb.revision)
+          flush()
+        }
+        return text
+      }
       if (!flush()) return
       try {
         const notebook = listNotebooks().find((n) => n.id === id)
         if (!notebook) return
         const text = retitleText(notebook.text, title)
-        if (text === notebook.text) return
+        if (text === notebook.text) return text
+        // Inactive notebooks never enter the active autosave — enqueuing one
+        // would hijack the editor's conflict identity. A failed direct write
+        // returns undefined, and the sidebar keeps its rename input open.
         updateNotebook(id, { text, title })
         refresh()
         return text
       } catch (error) { reportError(error) }
     },
-    [flush, refresh, reportError],
+    [flush, refresh, reportError, autosave],
   )
 
   const duplicate = useCallback(

@@ -21,11 +21,21 @@ for (const notation of ["on", "off"]) test(`scrubbing keeps answers and expanded
       type: "paragraph", content: [{type: "text", text}],
     })),
   }))
-  const answer = page.locator("button.np-answer")
+  const rendered = notation === "on"
+  const answer = page.locator(".np-answer").first()
   await expect(answer).toContainText("42")
-  await answer.click()
-  await expect(page.locator(".np-work")).toBeVisible()
-  const gap = () => editor.evaluate(el => el.querySelector("p.np-note")!.getBoundingClientRect().y - el.querySelector("button.np-answer")!.getBoundingClientRect().y)
+  if (rendered) {
+    await answer.click()
+    await expect(page.locator(".np-work")).toBeVisible()
+  } else {
+    // Source view: the compact answer is plain text and no work ever unfolds.
+    expect(await answer.evaluate(el => el.tagName)).toBe("SPAN")
+    await expect(page.locator(".np-work")).toHaveCount(0)
+  }
+  const gap = () => editor.evaluate(el => {
+    const note = [...el.querySelectorAll("p")].find(p => p.textContent?.includes("Keep this line steady"))!
+    return note.getBoundingClientRect().y - el.querySelector(".np-answer")!.getBoundingClientRect().y
+  })
   const before = await gap()
   const firstLine = editor.locator("p").first()
   const originalTop = await firstLine.evaluate(el => el.getBoundingClientRect().top)
@@ -38,18 +48,27 @@ for (const notation of ["on", "off"]) test(`scrubbing keeps answers and expanded
   await page.mouse.down()
   await page.mouse.move(box.x + box.width / 2 + 6, box.y + box.height / 2)
   await expect.poll(() => page.evaluate(() => typeof (window as any).releaseMath)).toBe("function")
+  // The previous result stays put while the recalculation is in flight.
   await expect(answer).toContainText("42")
-  await expect(page.locator(".np-work")).toBeVisible()
   await expect(editor).toHaveAttribute("aria-busy", "true")
-  await expect(page.locator(".np-work")).toHaveAttribute("inert", "")
+  if (rendered) {
+    await expect(page.locator(".np-work")).toBeVisible()
+    await expect(page.locator(".np-work")).toHaveAttribute("inert", "")
+  } else {
+    await expect(page.locator(".np-work")).toHaveCount(0)
+  }
   await expect(editor.locator("p").first().locator("[data-np-num]:visible")).toHaveText("7")
   expect(await gap()).toBeCloseTo(before, 1)
   await page.mouse.up()
   await page.evaluate(() => { (window as any).holdMath = false; (window as any).releaseMath() })
   await expect(answer).toContainText("49")
-  await expect(page.locator(".np-work")).toContainText("7 × 7")
   await expect(editor).not.toHaveAttribute("aria-busy", "true")
-  await expect(page.locator(".np-work")).not.toHaveAttribute("inert", "")
-  await expect(page.locator(".np-work")).toHaveCSS("animation-name", "none")
+  if (rendered) {
+    await expect(page.locator(".np-work")).toContainText("7 × 7")
+    await expect(page.locator(".np-work")).not.toHaveAttribute("inert", "")
+    await expect(page.locator(".np-work")).toHaveCSS("animation-name", "none")
+  } else {
+    await expect(page.locator(".np-work")).toHaveCount(0)
+  }
   await page.screenshot({path: testInfo.outputPath("scrubbing.png")})
 })

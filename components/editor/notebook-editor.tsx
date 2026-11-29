@@ -11,7 +11,8 @@ import { DependencyExtension, focusSymbol, setHighlightedSymbol } from "./depend
 import { DiagramExtension } from "./diagram-extension"
 import { GreekExtension } from "./greek-extension"
 import { ImageExtension, insertImageFiles, prepareImageInsertion, type ImageInsertion } from "./image-extension"
-import { TypesetExtension, setTypeset } from "./typeset-extension"
+import { TypesetExtension } from "./typeset-extension"
+import { NotebookViewExtension, notebookView, setNotebookView, type NotebookViewMode } from "./notebook-view-mode"
 import { LatexPasteExtension } from "./latex-paste-extension"
 import { MathExtension, evaluatedSnapshot, mathPluginKey, type EvaluatedSnapshot, refreshMath, setShowAllWork, type NotebookSnapshot } from "./math-extension"
 import { SuggestExtension, acceptSuggestion, answerLine, suggestPluginKey, type SuggestView } from "./suggest-extension"
@@ -51,8 +52,9 @@ export interface NotebookEditorHandle {
   insertImages: (files: File[]) => Promise<boolean>
   /** Capture the current notebook and position before opening a file picker. */
   prepareImages: () => ImageInsertion | null
-  /** Show math as notation (true) or exactly as typed (false). */
-  setTypeset: (on: boolean) => void
+  /** Switch the whole notebook between the rendered and source views.
+   *  Returns the previous mode so transient overrides (printing) can restore it. */
+  setViewMode: (mode: NotebookViewMode) => NotebookViewMode
   /** Highlight definition & references for a symbol (from the Values panel). */
   highlightSymbol: (name: string | null) => void
   /** Jump to where a variable or function is defined. */
@@ -84,10 +86,12 @@ interface Props {
   onOpenGraph?: (name: string) => void
   /** The caret moved to another line (0-based). */
   onCaretLine?: (index: number) => void
+  /** View mode at editor creation; afterwards only setViewMode changes it. */
+  initialViewMode?: NotebookViewMode
 }
 
 export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
-  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, onReady, compact = false, onOpenGraph, onCaretLine }, ref) {
+  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, onReady, compact = false, onOpenGraph, onCaretLine, initialViewMode }, ref) {
     // Callbacks change every render; the editor reads them through refs.
     const onReadyRef = useRef(onReady)
     onReadyRef.current = onReady
@@ -102,7 +106,23 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
     const onCaretLineRef = useRef(onCaretLine)
     onCaretLineRef.current = onCaretLine
     const caretLine = useRef(-1)
+    // Read once at editor creation: the extension is configured for this
+    // document's lifetime and never re-applied per keystroke.
+    const initialMode = useRef<NotebookViewMode>(initialViewMode ?? "rendered")
     const [suggest, setSuggest] = useState<SuggestView | null>(null)
+    // Timestamp of the last editor interaction, so caret-follow scrolls can be told
+    // apart from deliberate scrolling. Tracked on window capture because the click or
+    // keystroke that opens the popup happens before it exists.
+    const interactionRef = useRef(0)
+    useEffect(() => {
+      const interact = () => { interactionRef.current = performance.now() }
+      window.addEventListener("mousedown", interact, true)
+      window.addEventListener("keydown", interact, true)
+      return () => {
+        window.removeEventListener("mousedown", interact, true)
+        window.removeEventListener("keydown", interact, true)
+      }
+    }, [])
 
     // Built once: TipTap re-applies options when they change identity.
     const extensions = useMemo(
@@ -117,12 +137,15 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         }),
         MathExtension.configure({
           onEvaluate: (snapshot) => onEvaluateRef.current(snapshot),
-          onOpenGraph: (name) => onOpenGraphRef.current?.(name),
+          // No graph exists behind the landing page: leave the opener undefined
+          // so sparks there render as labelled pictures, not dead buttons.
+          ...(onOpenGraphRef.current ? { onOpenGraph: (name) => onOpenGraphRef.current?.(name) } : {}),
         }),
         SuggestExtension.configure({ onChange: setSuggest }),
         GreekExtension,
         DiagramExtension,
         ImageExtension,
+        NotebookViewExtension.configure({ initialMode: initialMode.current }),
         TypesetExtension,
         DependencyExtension,
         LatexPasteExtension,
@@ -188,8 +211,11 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         hasFocus: () => !!editor?.view.hasFocus(),
         insertImages: (files: File[]) => (editor ? insertImageFiles(editor.view, files) : Promise.resolve(false)),
         prepareImages: () => editor ? prepareImageInsertion(editor.view) : null,
-        setTypeset: (on: boolean) => {
-          if (editor) setTypeset(editor.view, on)
+        setViewMode: (mode: NotebookViewMode) => {
+          if (!editor) return "rendered"
+          const previous = notebookView(editor.state)
+          setNotebookView(editor.view, mode)
+          return previous
         },
         highlightSymbol: (name: string | null) => {
           if (editor) setHighlightedSymbol(editor.view, name)
@@ -240,6 +266,12 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         },
         insertText: (text: string, caretOffset = 0) => {
           if (!editor) return
+          // A closing bracket typed onto an existing one steps over it instead
+          // of duplicating — the math keys insert `sqrt()` with the caret inside.
+          if (/^[)\]}]$/.test(text) && editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.from + 1) === text) {
+            editor.chain().focus().setTextSelection(editor.state.selection.from + 1).run()
+            return
+          }
           // Raw insertText: insertContent would parse HTML and trim the spaces.
           editor
             .chain()
@@ -276,17 +308,35 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
       [editor],
     )
 
-    // The popup is positioned in viewport space; hide it when anything scrolls.
+    // The popup is positioned in viewport space; hide it when anything scrolls —
+    // except scrolling inside the popup's own list.
     useEffect(() => {
       if (!suggest) return
-      const hide = () => setSuggest(null)
+      // Caret-follow scrolls (the editor scrolling the caret into view right after a
+      // click or keystroke) must not clear the popup: they race with the very keystrokes
+      // the popup exists for. Only scrolls unrelated to a recent editor interaction hide it.
+      const hide = (e?: Event) => {
+        if (e?.target instanceof Element && e.target.closest("#np-suggest-list")) return
+        if (
+          e?.target instanceof Element &&
+          editor &&
+          !editor.isDestroyed &&
+          e.target.contains(editor.view.dom) &&
+          performance.now() - interactionRef.current < 500
+        )
+          return
+        setSuggest(null)
+        // Hide the plugin popup too, or Enter/Tab/Arrows stay hijacked by an invisible popup.
+        if (editor && !editor.isDestroyed)
+          editor.view.dispatch(editor.view.state.tr.setMeta(suggestPluginKey, { hide: true }))
+      }
       window.addEventListener("scroll", hide, true)
       window.addEventListener("resize", hide)
       return () => {
         window.removeEventListener("scroll", hide, true)
         window.removeEventListener("resize", hide)
       }
-    }, [suggest])
+    }, [suggest, editor])
 
     return (
       <>

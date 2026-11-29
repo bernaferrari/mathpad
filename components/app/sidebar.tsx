@@ -48,7 +48,7 @@ interface Props {
   onNew: () => void
   onClose?: () => void
   onDelete: (id: string) => void
-  onRename: (id: string, title: string) => void
+  onRename: (id: string, title: string) => boolean | void
   onDuplicate: (id: string) => void
   onMoveToFolder: (id: string, folder: string | undefined) => void
   onRenameFolder: (from: string, to: string) => void
@@ -133,7 +133,10 @@ export function Sidebar({
     const value = draft.value.trim()
     if (value) {
       if (draft.kind === "move") onMoveToFolder(draft.notebookId, value)
-      else if (draft.kind === "rename") onRename(draft.notebookId, value)
+      else if (draft.kind === "rename") {
+        // A failed save keeps the input open — the typed name is the only copy.
+        if (onRename(draft.notebookId, value) === false) return
+      }
       else onRenameFolder(draft.folder, value)
     }
     setDraft(null)
@@ -162,7 +165,7 @@ export function Sidebar({
               if (e.key === "Escape") setDraft(null)
             }}
             placeholder={placeholder}
-            className="h-8 text-xs"
+            className="h-8 text-base sm:text-xs"
           />
           <Button type="submit" size="sm" className="h-8 px-2.5 text-xs">
             Save
@@ -288,7 +291,7 @@ export function Sidebar({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search notebooks"
             aria-label="Search notebooks"
-            className="h-9 border-border/70 bg-background/65 pl-8 text-sm shadow-none focus-visible:bg-paper"
+            className="h-9 border-border/70 bg-background/65 pl-8 text-base shadow-none focus-visible:bg-paper sm:text-sm"
           />
         </label>
 
@@ -397,7 +400,7 @@ export function Sidebar({
               <HardDriveDownload /> Back up all notebooks
             </DropdownMenuItem>
             <DropdownMenuItem onClick={backup.onImport}>
-              <FolderInput /> Import a backup, text or CSV files
+              <FolderInput /> Import a backup, LaTeX, text or CSV
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <p className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">

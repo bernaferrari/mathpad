@@ -1,6 +1,6 @@
 import { lineKind } from "@/lib/notebook/lines"
 import { localizeNumberText, localizeSource, type DecimalMark } from "@/lib/notebook/locale"
-import { typesetLine } from "@/lib/notebook/mathml"
+import { lineClass, typesetLine, typesetStep } from "@/lib/notebook/mathml"
 import { typeset } from "@/lib/notebook/typeset"
 import { DEMOS, type DemoPreviews, type PreviewLine } from "./demos"
 
@@ -9,7 +9,9 @@ export interface StaticSource {
   source: string
   answers: Record<number, string | { error: string; hint: string }>
   inline?: Record<string, string>
-  work?: Record<number, { label?: string; steps: string[] }>
+  work?: Record<number, { label?: string; steps: string[]; approximate?: boolean }>
+  /** Where names are defined, when `source` is an excerpt of a larger notebook. */
+  scope?: string
 }
 
 const escape = (s: string) =>
@@ -24,7 +26,7 @@ export function renderPreview(demo: StaticSource, decimal: DecimalMark): Preview
   const lines = localizeSource(demo.source, decimal).split("\n")
   const variables = new Set<string>()
   const functions = new Set<string>()
-  for (const line of lines) {
+  for (const line of demo.scope ? demo.scope.split("\n") : lines) {
     const fn = line.match(/^\s*([a-zA-Z_]\w*)\s*\([^)]*\)\s*=(?![=>])/)
     if (fn) functions.add(fn[1])
     else {
@@ -53,18 +55,18 @@ export function renderPreview(demo: StaticSource, decimal: DecimalMark): Preview
       : typeof answer === "string"
         ? `<span class="np-answer"><span class="np-answer-value">${escape(localizeNumberText(answer, decimal))}</span></span>`
         : `<span class="np-answer np-answer-error"><span class="np-answer-value">${escape(answer.error)}</span><span class="np-answer-hint">${escape(answer.hint)}</span></span>`)
-      + (work ? workHtml(work) : "")
+      + (work ? workHtml(work, { decimal, variables, functions }) : "")
     const t = typesetLine(text, { decimal, variables, functions, styleSymbols: true })
     if (!t) return { html: escape(text) + answerHtml }
     const math = t.mathml.replace(/data-np-k="(\d+)"/g, (_, k) =>
-      t.numbers[Number(k)] ? `class="np-num" data-np-num="" data-np-k="${k}"` : "",
+      t.numbers[Number(k)] ? `class="np-num" data-np-num="" data-np-k="${k}" data-np-off="${t.numbers[Number(k)].start}"` : "",
     )
     const rest = escape(text.slice(t.replaces)).replace(
       "=&gt;",
-      `<span class="np-arrow np-glyph" data-glyph="⇒">=&gt;</span>`,
+      `<span class="np-arrow np-glyph np-result-arrow">=&gt;</span>`,
     )
     return {
-      className: t.mathml.includes("<mfrac") ? "np-line-math np-line-frac" : "np-line-math",
+      className: lineClass(t.mathml),
       html: `<span class="np-typeset"><math>${math}</math></span>${rest}${answerHtml}`,
     }
   })
@@ -76,12 +78,28 @@ export function renderPreviews(): DemoPreviews {
   ) as DemoPreviews
 }
 
-function workHtml(work: { label?: string; steps: string[] }): string {
+function workHtml(work: { label?: string; steps: string[]; approximate?: boolean }, notation: { decimal: DecimalMark; variables: Set<string>; functions: Set<string> }): string {
   const rows = work.steps.map((step, i) => {
-    const rhs = typeset(step).map((seg) => (seg.sup ? `<sup>${escape(seg.text)}</sup>` : escape(seg.text))).join("")
-    const lhs = i === 0 ? (work.label ? `${escape(work.label)} =` : "") : "="
+    const math = typesetStep(step, notation)
+    const rhs = math
+      ? `<math>${math}</math>`
+      : typeset(step).map((seg) => (seg.sup ? `<sup>${escape(seg.text)}</sup>` : escape(seg.text))).join("")
+    const relation = work.approximate && i === work.steps.length - 1 ? "≈" : "="
+    const lhs = i === 0 ? (work.label ? `${escape(work.label)} =` : "") : relation
     const final = i === work.steps.length - 1 ? " np-work-final" : ""
-    return `<span class="np-work-row"><span class="np-work-lhs">${lhs}</span><span class="np-work-rhs${final}">${rhs}</span><span class="np-work-note"></span></span>`
+    return `<span class="np-work-row"><span class="np-work-lhs">${lhs}</span><span class="np-work-rhs${final}${math ? " np-work-math" : ""}">${rhs}</span><span class="np-work-note"></span></span>`
   })
   return `<span class="np-work np-work-static">${rows.join("")}</span>`
+}
+
+/**
+ * A few formula lines from a template, for its card: the lines that show what
+ * the notebook does (`peak = vy^2 / (2 * g)`), not its plain inputs.
+ */
+export function templateExcerpt(text: string, count = 3): PreviewLine[] {
+  const math = text.split("\n").filter((l) => lineKind(l) === "math" && !l.trimStart().startsWith("```"))
+  const formula = (l: string) => /[a-zA-Z_]\w*\s*(?:\([^)]*\))?\s*=[^=>]*[a-zA-Z(]/.test(l.replace(/=>.*$/, ""))
+  const picked = [...math.filter(formula), ...math.filter((l) => !formula(l))].slice(0, count)
+  const source = math.filter((l) => picked.includes(l)).map((l) => l.replace(/\s*=>.*$/, "")).join("\n")
+  return renderPreview({ source, answers: {}, scope: text }, ".")
 }

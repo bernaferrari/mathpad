@@ -67,6 +67,19 @@ describe("search by spelling and meaning", () => {
     expect(labels("sqrt")[0]).toBe("sqrt")
   })
 
+  it("offers editable structures with snippets, even on an exact match", () => {
+    const fraction = searchSuggestions("fraction", [])[0]
+    expect(fraction.kind).toBe("structure")
+    expect(fraction.snippet).toBe("(${1:a})/(${2:b})")
+    // Exact-match names with a snippet still complete — accepting inserts the structure.
+    expect(searchSuggestions("fraction", []).length).toBeGreaterThan(0)
+    expect(searchSuggestions("matrix", [])[0].snippet).toBe("[[${1:a}, ${2:b}], [${3:c}, ${4:d}]]")
+    // `integral` still selects the integrate function, not the definite-integral structure.
+    expect(searchSuggestions("integral", [])[0].label).toBe("integrate")
+    // The notebook's own names keep priority over structures while typing.
+    expect(searchSuggestions("fract", userSuggestions({ fraction: 1 }, {}))[0].kind).toBe("variable")
+  })
+
   it("prefers units after a number or `in`", () => {
     expect(expectsUnit("5 km in ")).toBe(true)
     expect(expectsUnit("12")).toBe(true)

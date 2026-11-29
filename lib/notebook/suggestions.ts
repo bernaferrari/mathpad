@@ -6,7 +6,7 @@
 import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { formatValue } from "./format"
 
-export type SuggestionKind = "function" | "unit" | "constant" | "variable" | "your-function"
+export type SuggestionKind = "function" | "unit" | "constant" | "variable" | "your-function" | "structure"
 
 export interface Suggestion {
   kind: SuggestionKind
@@ -214,6 +214,43 @@ export const CATALOG: Suggestion[] = [
   unit("m/s^2", "Metres per second² · acceleration", "9.8 m/s^2", ["acceleration", "gravity"], "m/s²", "Acceleration"),
   unit("MB", "Megabytes · digital data", "100 MB in GB", ["megabyte", "megabytes", "data", "storage"], "MB", "Data"),
   unit("GB", "Gigabytes · digital data", "2 GB in MB", ["gigabyte", "gigabytes", "data", "storage"], "GB", "Data"),
+  // Structures — not calculator functions but notation with Tab-navigable slots.
+  {
+    kind: "structure",
+    label: "fraction",
+    detail: "Stacked fraction · Tab between numerator and denominator",
+    glyph: "a/b",
+    category: "Structure",
+    aliases: ["frac", "numerator", "denominator"],
+    snippet: "(${1:a})/(${2:b})",
+  },
+  {
+    kind: "structure",
+    label: "power",
+    detail: "Base and exponent",
+    glyph: "xⁿ",
+    category: "Structure",
+    aliases: ["exponent"],
+    snippet: "(${1:x})^(${2:n})",
+  },
+  {
+    kind: "structure",
+    label: "matrix",
+    detail: "2 × 2 matrix · Tab between cells",
+    glyph: "[ ]",
+    category: "Structure",
+    aliases: ["grid"],
+    snippet: "[[${1:a}, ${2:b}], [${3:c}, ${4:d}]]",
+  },
+  {
+    kind: "structure",
+    label: "definite integral",
+    detail: "Integral with lower and upper bounds",
+    glyph: "∫",
+    category: "Structure",
+    aliases: ["definite", "bounds"],
+    snippet: "integrate(${1:x}, ${2:x}, ${3:0}, ${4:1})",
+  },
   // Money (approximate rates)
   unit("usd", "US dollars · money", "100 usd in eur", ["dollar", "dollars", "money"], "$", "Currency"),
   unit("eur", "Euros · money", "50 eur in usd", ["euro", "euros", "money"], "€", "Currency"),
@@ -260,8 +297,8 @@ const EXAMPLE_RESULTS: Record<string, string> = {
   "nCr": "10",
   "nPr": "20",
   "infinity": "0",
-  "deriv": "0.9999999999999998",
-  "integrate": "2.0000000000002",
+  "deriv": "1",
+  "integrate": "2",
   "det": "\u22122",
   "pi": "6.2832",
   "tau": "3.1416",
@@ -391,6 +428,7 @@ const KIND_BONUS: Record<SuggestionKind, number> = {
   variable: 12,
   "your-function": 12,
   function: 4,
+  structure: 3,
   constant: 2,
   unit: 0,
 }
@@ -443,6 +481,6 @@ export function searchSuggestions(
 
   // Nothing to complete: the word is already a whole name and accepting
   // would only swallow the key press (Enter should start a new line).
-  if (ranked.some((s) => s.label === query && !s.call)) return []
+  if (ranked.some((s) => s.label === query && !s.call && !s.snippet)) return []
   return ranked
 }

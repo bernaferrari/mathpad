@@ -5,6 +5,7 @@ import type { Node as PMNode } from "@tiptap/pm/model"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { findGreek } from "@/lib/notebook/greek"
 import { answerArrowIndex, lineKind } from "@/lib/notebook/lines"
+import { notebookView } from "./notebook-view-mode"
 
 /**
  * Show `theta` as θ on lines you aren't editing (plain-text mode, or lines
@@ -19,8 +20,10 @@ export const greekPluginKey = new PluginKey<GreekState>("mathpad-greek")
 
 interface GreekState {
   decorations: DecorationSet
-  caretLine: number
+  caretFromLine: number
+  caretToLine: number
   fenced: Set<number>
+  mode: "rendered" | "source"
 }
 
 function lineIndexAt(doc: PMNode, pos: number): number {
@@ -44,6 +47,10 @@ function decorationsForLine(state: EditorState, node: PMNode, pos: number): Deco
 }
 
 function fullBuild(state: EditorState): GreekState {
+  const mode = notebookView(state)
+  if (mode === "source") {
+    return { decorations: DecorationSet.empty, caretFromLine: -1, caretToLine: -1, fenced: new Set(), mode }
+  }
   const lines: string[] = []
   state.doc.forEach((n) => lines.push(n.textContent))
   const fenced = fencedLines(lines)
@@ -54,8 +61,10 @@ function fullBuild(state: EditorState): GreekState {
   })
   return {
     decorations: DecorationSet.create(state.doc, decorations),
-    caretLine: lineIndexAt(state.doc, state.selection.from),
+    caretFromLine: lineIndexAt(state.doc, state.selection.from),
+    caretToLine: lineIndexAt(state.doc, state.selection.to),
     fenced,
+    mode,
   }
 }
 
@@ -69,15 +78,26 @@ export const GreekExtension = Extension.create({
         state: {
           init: (_config, state) => fullBuild(state),
           apply: (tr, prev, _oldState, newState): GreekState => {
+            // Source mode shows exactly what was typed — no Greek glyphs.
+            const mode = notebookView(newState)
+            if (mode === "source") {
+              if (prev.mode === "source") return prev
+              return { ...prev, decorations: DecorationSet.empty, mode }
+            }
+            if (prev.mode === "source") return fullBuild(newState)
             if (!tr.docChanged && !tr.selectionSet) return prev
 
             if (!tr.docChanged) {
-              // Selection-only move: refresh just the lines entering/leaving the caret.
-              const newCaretLine = lineIndexAt(newState.doc, newState.selection.from)
-              if (newCaretLine === prev.caretLine) return { ...prev, caretLine: newCaretLine }
+              // Selection-only move: refresh the lines entering/leaving the selection.
+              const newFromLine = lineIndexAt(newState.doc, newState.selection.from)
+              const newToLine = lineIndexAt(newState.doc, newState.selection.to)
+              if (newFromLine === prev.caretFromLine && newToLine === prev.caretToLine)
+                return { ...prev, caretFromLine: newFromLine, caretToLine: newToLine }
               const indices = new Set<number>()
-              if (prev.caretLine >= 0) indices.add(prev.caretLine)
-              if (newCaretLine >= 0) indices.add(newCaretLine)
+              for (let i = Math.min(prev.caretFromLine, prev.caretToLine); i <= Math.max(prev.caretFromLine, prev.caretToLine); i++)
+                if (i >= 0) indices.add(i)
+              for (let i = Math.min(newFromLine, newToLine); i <= Math.max(newFromLine, newToLine); i++)
+                if (i >= 0) indices.add(i)
               let decorations = prev.decorations
               const removal: Decoration[] = []
               const addition: { node: PMNode; pos: number; index: number }[] = []
@@ -91,7 +111,7 @@ export const GreekExtension = Extension.create({
                 const fresh = prev.fenced.has(index) ? [] : decorationsForLine(newState, node, pos)
                 if (fresh.length) decorations = decorations.add(newState.doc, fresh)
               }
-              return { decorations, caretLine: newCaretLine, fenced: prev.fenced }
+              return { decorations, caretFromLine: newFromLine, caretToLine: newToLine, fenced: prev.fenced, mode }
             }
 
             // Document edit: map forward, re-decorate touched paragraphs only —
@@ -115,9 +135,11 @@ export const GreekExtension = Extension.create({
                 if (ts <= end && te >= pos) { indices.add(index); break }
               }
             })
-            const caretLine = lineIndexAt(newState.doc, newState.selection.from)
-            if (caretLine >= 0) indices.add(caretLine)
-            if (indices.size === 0) return { decorations, caretLine, fenced }
+            const caretFromLine = lineIndexAt(newState.doc, newState.selection.from)
+            const caretToLine = lineIndexAt(newState.doc, newState.selection.to)
+            for (let i = Math.min(caretFromLine, caretToLine); i <= Math.max(caretFromLine, caretToLine); i++)
+              if (i >= 0) indices.add(i)
+            if (indices.size === 0) return { decorations, caretFromLine, caretToLine, fenced, mode }
 
             const removal: Decoration[] = []
             const addition: { node: PMNode; pos: number; index: number }[] = []
@@ -131,11 +153,12 @@ export const GreekExtension = Extension.create({
               const fresh = fenced.has(index) ? [] : decorationsForLine(newState, node, pos)
               if (fresh.length) decorations = decorations.add(newState.doc, fresh)
             }
-            return { decorations, caretLine, fenced }
+            return { decorations, caretFromLine, caretToLine, fenced, mode }
           },
         },
         props: {
           decorations(state) {
+            if (notebookView(state) === "source") return DecorationSet.empty
             return greekPluginKey.getState(state)?.decorations ?? DecorationSet.empty
           },
         },
