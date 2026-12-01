@@ -18,8 +18,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
   const notebook = useRef<LiveNotebookHandle>(null)
   const [activeId, setActiveId] = useState<DemoId>("pendulum")
   const [edited, setEdited] = useState(false)
-  // The pendulum drawing reads the live notebook: its L and g drive the swing.
-  const [pendulumText, setPendulumText] = useState(() => DEMOS.find((d) => d.id === "pendulum")?.source ?? "")
+  const [pendulumVariables, setPendulumVariables] = useState<Record<string, unknown> | null>(null)
   // Each demo's visitor draft survives tab switches; an empty page is a draft too.
   const drafts = useRef<Partial<Record<DemoId, string>>>({})
   const opening = useRef(false)
@@ -136,21 +135,22 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
             <div className="min-w-0">
               <LiveNotebook
                 key={activeId}
+                eager={featured}
                 ref={notebook}
                 label={`${demo.title} example notebook`}
                 source={demo.source}
                 previews={previews[activeId]}
                 draft={drafts.current[activeId]}
+                onEvaluate={featured ? (snapshot) => setPendulumVariables(snapshot.variables) : undefined}
                 onChange={(text) => {
                   drafts.current[activeId] = text
-                  if (activeId === "pendulum") setPendulumText(text)
                   setEdited(text !== localizeSource(demo.source))
                 }}
               />
             </div>
             {featured && (
               <div className="hidden lg:block">
-                <Pendulum text={pendulumText} />
+                <Pendulum variables={pendulumVariables} />
               </div>
             )}
           </div>
@@ -177,7 +177,6 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
                 delete drafts.current[activeId]
                 notebook.current?.reset()
                 setEdited(false)
-                if (activeId === "pendulum") setPendulumText(demo.source)
               }}
               disabled={!edited}
               className={cn(

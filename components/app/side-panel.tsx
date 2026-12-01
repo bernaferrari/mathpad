@@ -13,7 +13,6 @@ import { ExampleBrowser } from "./example-browser"
 import { FunctionGraph } from "./function-graph"
 import { typesetAnswer, typesetStep } from "@/lib/notebook/mathml"
 import { getNumberStyle } from "@/lib/notebook/locale"
-import { SymbolPalette } from "./symbol-palette"
 
 export type PanelTab = "values" | "graph" | "cheatsheet"
 
@@ -98,8 +97,8 @@ export function SidePanel({
           <FunctionGraph functions={functions} variables={variables} source={notebookSource} focus={graphFocus} plots={plots} />
         </TabsContent>
         <TabsContent value="cheatsheet">
-          {onInsertText && <SymbolPalette onInsertText={onInsertText} />}
           <ExampleBrowser
+            onInsertText={onInsertText}
             onInsert={onInsert}
             onGraph={() => onTabChange("graph")}
             onBackup={onBackup}

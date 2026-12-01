@@ -1,44 +1,34 @@
 "use client"
 
-import { useId, useMemo } from "react"
-import { delocalize } from "@/lib/notebook/locale"
+import { useId } from "react"
+import { convertValue } from "@/lib/math/units"
+import { formatDecimal } from "@/lib/notebook/locale"
 import { symbolHue } from "@/lib/notebook/symbol-hue"
 
-const TO_METRES: Record<string, number> = { m: 1, cm: 0.01, mm: 0.001, km: 1000, ft: 0.3048, in: 0.0254 }
 const SWING_DEG = 14
 
-/** `L = 4 m`, `L = 80 cm` → metres; null when the line isn't a plain length. */
-function readLength(text: string): number | null {
-  const m = text.match(/^\s*L\s*=\s*([0-9]*\.?[0-9]+)\s*(m|cm|mm|km|ft|in)?\s*(?:\/\/.*)?$/m)
-  if (!m) return null
-  const metres = Number(m[1]) * TO_METRES[m[2] ?? "m"]
-  return Number.isFinite(metres) && metres > 0 ? metres : null
+function positiveQuantity(value: unknown, unit: string): number | null {
+  if (!value || typeof value !== "object" ||
+      !("__custom_type" in value) || value.__custom_type !== "quantity" ||
+      !("val" in value) || typeof value.val !== "number" ||
+      !("unit" in value) || typeof value.unit !== "string") return null
+  try {
+    const converted = convertValue(value.val, value.unit, unit)
+    return Number.isFinite(converted) && converted > 0 ? converted : null
+  } catch {
+    return null
+  }
 }
 
-/** `g = 9.81 m/s^2` → 9.81; Earth's value when it isn't written plainly. */
-function readGravity(text: string): number {
-  const m = text.match(/^\s*g\s*=\s*([0-9]*\.?[0-9]+)/m)
-  const g = m ? Number(m[1]) : 9.81
-  return Number.isFinite(g) && g > 0 ? g : 9.81
-}
-
-/**
- * The pendulum beside its notebook, drawn from the notebook: the string is
- * as long as `L` says (on a gentle scale), and it swings with the period the
- * page computes — one full trip out and back every T seconds, in real time.
- * Change `L` to 4 m and the bob visibly slows down.
- */
-export function Pendulum({ text }: { text: string }) {
+export function Pendulum({ variables }: { variables: Record<string, unknown> | null }) {
   const id = useId().replace(/:/g, "")
-  const source = useMemo(() => delocalize(text), [text])
-  const length = readLength(source)
-  const gravity = readGravity(source)
+  const length = positiveQuantity(variables?.L, "m")
+  const period = positiveQuantity(variables?.T, "s")
   const metres = length ?? 1
-  const period = 2 * Math.PI * Math.sqrt(metres / gravity)
   // Square-root scale: 25 cm to 10 m all fit, and longer still reads longer.
   const drawn = Math.min(176, Math.max(62, 58 + 62 * Math.sqrt(metres)))
   // Real time while it stays watchable; extreme lengths are clamped, not faked.
-  const half = Math.min(6, Math.max(0.35, period / 2))
+  const half = length !== null && period !== null ? Math.min(6, Math.max(0.35, period / 2)) : null
   const hue = symbolHue("L")
   const pivot = { x: 110, y: 30 }
   const bobR = 11
@@ -48,8 +38,8 @@ export function Pendulum({ text }: { text: string }) {
   const arcTo = { x: pivot.x + arcR * Math.sin(rad), y: arcFrom.y }
 
   return (
-    <figure className="np-pendulum pointer-events-none mx-auto w-full max-w-60 select-none" aria-hidden>
-      <svg viewBox={`0 0 220 ${Math.round(pivot.y + drawn + bobR + 14)}`} className="w-full overflow-visible">
+    <figure className="np-pendulum pointer-events-none mx-auto w-full max-w-60 select-none">
+      <svg aria-hidden="true" viewBox={`0 0 220 ${Math.round(pivot.y + drawn + bobR + 14)}`} className="w-full overflow-visible">
         <defs>
           <radialGradient id={`${id}-bob`} cx="35%" cy="32%" r="75%">
             <stop offset="0%" stopColor="oklch(0.97 0.02 85)" />
@@ -81,7 +71,7 @@ export function Pendulum({ text }: { text: string }) {
         />
 
         {/* The swinging arm: string, bob and its label move together. */}
-        <g className="np-pendulum-arm" style={{ transformOrigin: `${pivot.x}px ${pivot.y}px`, animationDuration: `${half}s`, ["--np-swing" as string]: `${SWING_DEG}deg` }}>
+        <g className={half === null ? undefined : "np-pendulum-arm"} style={{ transformOrigin: `${pivot.x}px ${pivot.y}px`, animationDuration: half === null ? undefined : `${half}s`, ["--np-swing" as string]: `${SWING_DEG}deg` }}>
           <line x1={pivot.x} x2={pivot.x} y1={pivot.y} y2={pivot.y + drawn - bobR + 1} stroke="var(--ink)" strokeOpacity="0.8" strokeWidth="1.25" />
           <ellipse cx={pivot.x + 2} cy={pivot.y + drawn + 3} rx={bobR} ry={bobR * 0.9} fill="var(--ink)" opacity="0.1" />
           <circle cx={pivot.x} cy={pivot.y + drawn} r={bobR} fill={`url(#${id}-bob)`} />
@@ -99,11 +89,11 @@ export function Pendulum({ text }: { text: string }) {
         <circle cx={pivot.x} cy={pivot.y} r="3.5" fill="var(--paper)" stroke="var(--ink)" strokeOpacity="0.75" strokeWidth="1.25" />
       </svg>
       <figcaption className="mt-1 text-center text-[12px] leading-snug text-muted-foreground tabular-nums">
-        {length === null ? (
-          "Give L a length to see it swing"
+        {half === null || period === null ? (
+          variables === null ? "Calculating swing time…" : "Use a positive length L and time T to see the swing."
         ) : (
           <>
-            One swing every <span className="font-medium text-foreground">{period.toFixed(2)} s</span>
+            One swing every <span className="font-medium text-foreground">{formatDecimal(period, 2, 2)} s</span>
             {half !== period / 2 && <span className="block text-[11px]">shown at a watchable pace</span>}
           </>
         )}

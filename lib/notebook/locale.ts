@@ -11,7 +11,7 @@
  * than a dot, so a copied answer can't be misread as a decimal elsewhere.
  */
 
-import { mapCode } from "../math/source"
+import { codeMask, mapCode } from "../math/source"
 import { fencedLines } from "./diagrams"
 import { lineKind } from "./lines"
 
@@ -133,6 +133,32 @@ export function localizeSource(text: string, decimal: DecimalMark = current.deci
     .join("\n")
 }
 
+/** Expand point-style matrix rows before semicolons become column separators. */
+function explicitMatrixRows(line: string): string {
+  if (!line.includes(";")) return line
+  const mask = codeMask(line)
+  const stack: { open: number; separators: number[] }[] = []
+  const edits = new Map<number, string>()
+  for (let i = 0; i < mask.length; i++) {
+    const ch = mask[i]
+    if ("[({".includes(ch)) {
+      stack.push({ open: i, separators: [] })
+    } else if (ch === ";") {
+      const frame = stack.at(-1)
+      if (frame && mask[frame.open] === "[") frame.separators.push(i)
+    } else if ("])}".includes(ch)) {
+      const frame = stack.pop()
+      if (ch !== "]" || !frame || mask[frame.open] !== "[" || !frame.separators.length) continue
+      edits.set(frame.open, "[[")
+      edits.set(i, "]]")
+      for (const separator of frame.separators) edits.set(separator, "],[")
+      const last = frame.separators[frame.separators.length - 1]
+      if (!line.slice(last + 1, i).trim()) edits.set(last, "")
+    }
+  }
+  return edits.size ? line.replace(/[\[;\]]/g, (ch, index: number) => edits.get(index) ?? ch) : line
+}
+
 /** Change syntax without changing values. Keep prose, strings, diagrams and images intact. */
 export function convertSource(text: string, from: DecimalMark, to: DecimalMark): string {
   if (from === to) return text
@@ -140,6 +166,6 @@ export function convertSource(text: string, from: DecimalMark, to: DecimalMark):
   return lines.map((line, i) => {
     if (fenced.has(i) || lineKind(line.trimStart()) !== "math") return line
     const canonical = delocalize(line, from)
-    return to === "." ? canonical : mapCode(canonical, code => code.replace(/,/g, ";").replace(/(?<=\d)\.(?=\d)/g, ","))
+    return to === "." ? canonical : mapCode(explicitMatrixRows(canonical), code => code.replace(/,/g, ";").replace(/(?<=\d)\.(?=\d)/g, ","))
   }).join("\n")
 }

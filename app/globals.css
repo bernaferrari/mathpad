@@ -350,6 +350,14 @@ button.np-answer {
 button.np-answer:not(.np-answer-error)[aria-expanded="true"] .np-answer-value {
   background-color: color-mix(in oklch, var(--highlight) 32%, transparent);
 }
+@media screen {
+  .np-print-root button.np-first-answer[aria-expanded="false"]::after {
+    content: "Show work";
+    margin-inline-start: 0.4rem;
+    color: var(--muted-foreground);
+    font: 0.75rem var(--font-sans);
+  }
+}
 button.np-answer:focus-visible {
   outline: none;
 }

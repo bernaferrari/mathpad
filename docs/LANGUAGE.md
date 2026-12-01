@@ -43,6 +43,9 @@ followed by a space still separates (`[1, 2]`). Answers group digits with a
 thin space — `12 345,5` — so they can't be misread. A point always works as a
 decimal too.
 
+Switching to comma mode writes matrix rows as nested lists. For example,
+`[1, 2; 3, 4]` becomes `[[1; 2]; [3; 4]]` and keeps its two rows.
+
 Saved notebooks, new share links, and backups retain their number grammar.
 Opening them with another number style converts the syntax while preserving
 values. Switching the number style also converts the open notebook.

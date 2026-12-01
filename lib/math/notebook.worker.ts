@@ -1,7 +1,8 @@
 import { MathEngine, type MathEngineCache } from "../math-engine"
-import { evaluateExpression, type CustomFunctionDefinition } from "../calculator"
+import { evaluateExpression, graphFunctionSampler, type CustomFunctionDefinition } from "../calculator"
 import { applyVariableChange, copyBindings } from "./bindings"
 import { transport } from "./transport"
+import { WORKER_READY } from "./types"
 import { ExecutionBudget } from "./limits"
 import { findFences, interpolate, type Interpolated } from "../notebook/diagrams"
 import { delocalize, type DecimalMark } from "../notebook/locale"
@@ -55,8 +56,9 @@ function notebookDoc(source: string) {
   }}
 }
 
-self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest | SelectionGraphRequest>) => {
+self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest | SelectionGraphRequest | typeof WORKER_READY>) => {
   const request = event.data
+  if (request === WORKER_READY) { self.postMessage(WORKER_READY); return }
   if (request.kind === "selection") {
     let engineCache = selectionCache?.source === request.source ? selectionCache.engineCache : undefined
     if (!engineCache) {
@@ -109,13 +111,13 @@ self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest | Selection
     const span = request.max - request.min
     const points = selected.map(fn => {
       const ys: (number | null)[] = []
+      const sample = graphFunctionSampler(fn.name, variables, functions, budget)
       for (let i = 0; i <= intervals; i++) {
         const fraction = i / intervals
         const x = i === intervals ? request.max : Number.isFinite(span)
           ? request.min + span * fraction
           : request.min * (1 - fraction) + request.max * fraction
-        const r = evaluateExpression(`${fn.name}(${x})`, variables, false, functions, budget)
-        ys.push(typeof r.value === "number" && Number.isFinite(r.value) ? r.value : null)
+        ys.push(sample(x))
         if (budget.operations > budget.maxOperations || Date.now() - budget.started > budget.maxTimeMs) break
       }
       return {name: fn.name, points: ys}

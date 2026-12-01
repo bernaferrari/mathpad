@@ -15,7 +15,7 @@ import { combineExact, combineExactLists, exactExpression, isWideInteger, projec
 // Error with a student-friendly message, surfaced as `type: "error"`.
 // =============================================================================
 
-import type { EvaluationResult, CustomFunctionDefinition, Complex, ExecutionContext } from "./types";
+import type { EvaluationResult, CustomFunctionDefinition, Complex, Quantity, ExecutionContext } from "./types";
 export type { EvaluationResult, CustomFunctionDefinition, Complex, Quantity, ExecutionContext } from "./types";
 import { createBuiltins } from "./builtins";
 import { derivative, integral } from "./calculus";
@@ -23,7 +23,7 @@ import { literalAffineSlope } from "./polynomial";
 import { simplifyAst, expandAst, factorAst, formatSymbolicAst, differentiateAst, differentiateWithSteps, integrateWithSteps, symbolicSolve, taylorAst, limitSymbolic, type SymbolicStep } from "./symbolic-algebra";
 import { ExecutionBudget, ExecutionLimitError, PrecisionError } from "./limits";
 import { assertFiniteValue as checkFinite, compareValues } from "./values";
-import { mentionsIdentifier, parseExpression as parseMathExpression, relativePercentOperand, tokenize, type AstNode } from "./parser";
+import { builtinCallName, mentionsIdentifier, parseExpression as parseMathExpression, relativePercentOperand, tokenize, type AstNode } from "./parser";
 export type { AstNode } from "./parser";
 
 import { createSolver, findEquationSign } from "./solver";
@@ -114,6 +114,15 @@ function equationSides(node: AstNode): { lhs: AstNode; rhs: AstNode } | null {
 
 type RealFn = (x: number) => number;
 
+function realSamples(ast: AstNode, variable: string, ctx: ExecutionContext, where: string): RealFn {
+  const scope = childBindings(ctx.variables, [], []);
+  const sampled = { ...ctx, variables: scope };
+  return x => {
+    applyVariableChange(scope, [variable, x, opaqueNumber]);
+    return toNum(evaluateAst(ast, sampled), where);
+  };
+}
+
 function callableFromValue(v: any, ctx: any, where: string): RealFn {
   let name: string | null = null;
   if (v && typeof v === "object" && v.__customFn) name = v.__customFn;
@@ -124,7 +133,7 @@ function callableFromValue(v: any, ctx: any, where: string): RealFn {
     if (typeof v === "string") {
       // treat as an expression in x
       const ast = parseExpression(v);
-      return (x) => toNum(evaluateAst(ast, { ...ctx, variables: childBindings(ctx.variables, ["x"], [x]) }), where);
+      return realSamples(ast, "x", ctx, where);
     }
     throw new Error(`${where}: unknown function ${name}`);
   }
@@ -137,17 +146,9 @@ function lookupCallable(name: string, ctx: any): RealFn | null {
   if (custom && typeof custom === "object" && Array.isArray(custom.params)) {
     if (custom.params.length !== 1) throw new Error(`${name}: calculus needs a function with exactly one parameter`);
     const ast = parsedBody(custom.body);
-    return (x) =>
-      toNum(
-        evaluateAst(ast, {
-          ...ctx,
-          variables: childBindings(ctx.variables, custom.params, [x]),
-          depth: (ctx.depth ?? 0) + 1,
-        }),
-        name,
-      );
+    return realSamples(ast, custom.params[0], { ...ctx, depth: (ctx.depth ?? 0) + 1 }, name);
   }
-  const builtin = FUNCTIONS[lower];
+  const builtin = FUNCTIONS[builtinCallName(name)];
   if (builtin && !ZERO_ARG_FUNCTIONS.has(lower))
     return (x) => toNum(builtin([x], ctx), name);
   return null;
@@ -202,7 +203,7 @@ function resolveSymbolicAst(arg: AstNode, ctx: ExecutionContext, boundVars: Set<
     const resolvedArgs = arg.args.map((a) => resolveSymbolicAst(a, ctx, boundVars, depth + 1));
     // Collapse inner deriv/diff calls (e.g. deriv(deriv(x^4, x), x) from \frac{d^2}{dx^2})
     // so structural CAS operations see a plain expression tree.
-    if ((arg.name === "deriv" || arg.name === "diff") && !customFunction(arg.name, ctx) && resolvedArgs.length === 2) {
+    if (["deriv", "diff"].includes(builtinCallName(arg.name)) && !customFunction(arg.name, ctx) && resolvedArgs.length === 2) {
       const innerVar = resolvedArgs[1].type === "identifier" ? resolvedArgs[1].name
         : resolvedArgs[1].type === "string" && /^[A-Za-z_]\w*$/.test(resolvedArgs[1].value) ? resolvedArgs[1].value : null;
       if (innerVar) {
@@ -225,7 +226,7 @@ function resolveSymbolicAst(arg: AstNode, ctx: ExecutionContext, boundVars: Set<
         return { ...arg, args: resolvedArgs };
       }
     }
-    return { ...arg, args: resolvedArgs };
+    return { ...arg, name: fn ? arg.name : builtinCallName(arg.name), args: resolvedArgs };
   }
   return arg;
 }
@@ -238,7 +239,7 @@ function callableFromAst(node: AstNode, ctx: ExecutionContext, where: string): R
       // Symbolic strings (e.g. `p = taylor(sin(x), x, 0, 5)`) plot as expressions in x.
       try {
         const ast = parseExpression(userVal);
-        return (x) => toNum(evaluateAst(ast, { ...ctx, variables: childBindings(ctx.variables, ["x"], [x]) }), where);
+        return realSamples(ast, "x", ctx, where);
       } catch {
         throw new Error(`${where} needs a function — ${node.name} is a value`);
       }
@@ -251,17 +252,16 @@ function callableFromAst(node: AstNode, ctx: ExecutionContext, where: string): R
   }
   if (node.type === "string") return callableFromValue(node.value, ctx, where);
   if (node.type === "call" && !customFunction(node.name, ctx) &&
-      ["taylor", "deriv", "diff", "simplify", "expand", "factor"].includes(node.name.toLowerCase())) {
+      ["taylor", "deriv", "diff", "simplify", "expand", "factor"].includes(builtinCallName(node.name))) {
     // Inline symbolic calls: plot(taylor(sin(x), x, 0, 5), -pi, pi) samples the resulting expression.
     const sym = evaluateAst(node, ctx);
     if (typeof sym === "string") {
       const ast = parseExpression(sym);
-      return (x) => toNum(evaluateAst(ast, { ...ctx, variables: childBindings(ctx.variables, ["x"], [x]) }), where);
+      return realSamples(ast, "x", ctx, where);
     }
   }
   // An expression in x
-  return (x) =>
-    toNum(evaluateAst(node, { ...ctx, variables: childBindings(ctx.variables, ["x"], [x]) }), where);
+  return realSamples(node, "x", ctx, where);
 }
 
 /** Public parser entry point, retaining the calculator's unit vocabulary. */
@@ -506,7 +506,7 @@ export function evaluateAst(
       return evalBinary(node.op, left, right);
     }
     case "call": {
-      const name = node.name.toLowerCase();
+      const name = builtinCallName(node.name);
 
       // Lazy evaluation for 'if'
       if (name === "if") {
@@ -540,7 +540,7 @@ export function evaluateAst(
         };
         const numericIn = (expr: AstNode, varName: string): RealFn => {
           const ast = resolveSymbolicAst(symbolicAstOf(expr), ctx, new Set([varName]));
-          return (x) => toNum(evaluateAst(ast, { ...ctx, variables: childBindings(ctx.variables, [varName], [x]) }), name);
+          return realSamples(ast, varName, ctx, name);
         };
         // A literally affine expression — `1e12 + 1.03*x` — has its slope written
         // down exactly; sampling it against a large vertical offset quantizes
@@ -1009,13 +1009,13 @@ export function evaluateAst(
             evaluateAst(right.args[0], ctx, it),
           );
         }
-        const f = customFunction(right.name, ctx) ?? FUNCTIONS[name];
+        const f = customFunction(right.name, ctx) ?? FUNCTIONS[builtinCallName(right.name)];
         if (!f) throw new Error(`Unknown function: ${right.name}`);
         const args = [left, ...right.args.map((a) => evaluateAst(a, ctx, item))];
         return typeof f === "function" ? f(args, ctx) : invokeCustom(f, right.name, args, ctx);
       }
       if (node.right.type === "identifier") {
-        const fn = customFunction(node.right.name, ctx) ?? FUNCTIONS[node.right.name.toLowerCase()];
+        const fn = customFunction(node.right.name, ctx) ?? FUNCTIONS[builtinCallName(node.right.name)];
         if (!fn) throw new Error(`Unknown function: ${node.right.name}`);
         return typeof fn === "function" ? fn([left], ctx) : invokeCustom(fn, node.right.name, [left], ctx);
       }
@@ -1211,84 +1211,129 @@ export function evaluateExpression(
     }
 
     const ast = parseExpression(p);
-    let uncertain: PrecisionError | undefined;
-    try {
-      // A named array already carries its exact entries. Preserve its identity.
-      const exact = ast.type === "identifier" && Array.isArray(readBinding(vars, ast.name))
-        ? undefined : evaluateExact(ast, vars, budget, funcs);
-      if (isExactList(exact)) {
-        if (isCompleteExactList(exact, budget)) {
-          const value = projectExactList(exact, budget);
-          checkFinite(value);
-          const exactIntegers = exactIntegersIn(value, budget);
-          return { value, type: classify(value), steps: [], ...(exactIntegers && { exactIntegers }) };
-        }
-      } else if (exact) {
-        const { exact: metadata, ...numeric } = projectExact(exact);
-        const result: EvaluationResult = { ...numeric, type: "number", steps: [] };
-        if (metadata) {
-          if (isCompactExact(metadata)) result.exact = metadata;
-          else retainedMetadata.set(result, metadata);
-        }
-        return result;
-      }
-    } catch (error) {
-      if (!(error instanceof PrecisionError)) throw error;
-      uncertain = error;
-    }
-
-    const diagnostics: NonNullable<ExecutionContext["diagnostics"]> = {};
-    const ctx: ExecutionContext = {
-      variables: vars,
-      diagnostics,
-      customFunctions: funcs,
-      budget,
-      evaluateAst,
-      opsCount: 0,
-      startTime: Date.now(),
-      depth: 0,
-    };
-
-    let res: any;
-    let fastError: { error: unknown } | undefined;
-    try {
-      res = evaluateAst(ast, ctx);
-      checkFinite(res, tokenize(p).some((t) => t.type === "identifier" && /^(?:infinity|∞)$/i.test(t.value!)));
-    } catch (error) {
-      if (error instanceof ExecutionLimitError || !(uncertain || diagnostics.cancellation)) throw error;
-      fastError = { error };
-    }
-
-    const retry = uncertain || (diagnostics.cancellation && (fastError || typeof res === "number"));
-    const recipe = retry || (capturePrecision && typeof res === "number")
-      ? buildNumericRecipe(ast, vars, budget, precisionFunctions(vars, funcs)) : undefined;
-    if (retry && recipe) {
-      const refined = refineNumericRecipe(recipe, budget);
-      if (refined) {
-        const result: EvaluationResult = { ...refined, type: "number", steps: [] };
-        if (capturePrecision) retainedMetadata.set(result, { kind: "recipe", recipe });
-        return result;
-      }
-    }
-    if (uncertain) throw uncertain;
-    if (fastError) throw fastError.error;
-
-    const notice = diagnostics.numericalRoots ? {notice: numericalRootNotice}
-      : diagnostics.periodic ? {notice: diagnostics.periodic as string} : {};
-    const diagSteps = { steps: diagnostics.steps ?? [], ...(diagnostics.stepEquations ? { stepEquations: true } : {}) };
-    // `X in unit` at the top level keeps the historical shape
-    if (ast.type === "convert" && isQuantity(res))
-      return { value: res.val, type: "number", unit: res.unit, ...diagSteps, ...notice };
-    const type = classify(res);
-    if (type === "quantity") return { value: res, type, unit: res.unit, ...diagSteps, ...notice };
-    const exactIntegers = Array.isArray(res) ? exactIntegersIn(res, budget) : undefined;
-    const result: EvaluationResult = { value: res, ...diagSteps, type, ...notice, ...(exactIntegers && { exactIntegers }) };
-    if (capturePrecision && type === "number")
-      retainedMetadata.set(result, recipe ? { kind: "recipe", recipe } : opaqueNumber);
-    return result;
+    const allowInfinity = /infinity|∞/i.test(p) && tokenize(p).some(t => t.type === "identifier" && /^(?:infinity|∞)$/i.test(t.value!));
+    return evaluateParsedExpression(ast, vars, funcs, budget, capturePrecision, allowInfinity);
   } catch (e: any) {
     if (e instanceof ExecutionLimitError) budget.exhausted = true;
     return { value: e?.message || "Error", type: "error", steps: [] };
+  }
+}
+
+/** Evaluation shared by written expressions and repeated samples of the same syntax. */
+function evaluateParsedExpression(ast: AstNode, vars: Record<string, unknown>, funcs: Record<string, CustomFunctionDefinition>,
+  budget: ExecutionBudget, capturePrecision = false, allowInfinity = false): EvaluationResult {
+  let uncertain: PrecisionError | undefined;
+  try {
+    // A named array already carries its exact entries. Preserve its identity.
+    const exact = ast.type === "identifier" && Array.isArray(readBinding(vars, ast.name))
+      ? undefined : evaluateExact(ast, vars, budget, funcs);
+    if (isExactList(exact)) {
+      if (isCompleteExactList(exact, budget)) {
+        const value = projectExactList(exact, budget);
+        checkFinite(value);
+        const exactIntegers = exactIntegersIn(value, budget);
+        return { value, type: classify(value), steps: [], ...(exactIntegers && { exactIntegers }) };
+      }
+    } else if (exact) {
+      const { exact: metadata, ...numeric } = projectExact(exact);
+      const result: EvaluationResult = { ...numeric, type: "number", steps: [] };
+      if (metadata) {
+        if (isCompactExact(metadata)) result.exact = metadata;
+        else retainedMetadata.set(result, metadata);
+      }
+      return result;
+    }
+  } catch (error) {
+    if (!(error instanceof PrecisionError)) throw error;
+    uncertain = error;
+  }
+
+  const diagnostics: NonNullable<ExecutionContext["diagnostics"]> = {};
+  const ctx: ExecutionContext = {
+    variables: vars,
+    diagnostics,
+    customFunctions: funcs,
+    budget,
+    evaluateAst,
+    opsCount: 0,
+    startTime: Date.now(),
+    depth: 0,
+  };
+
+  let res: any;
+  let fastError: { error: unknown } | undefined;
+  try {
+    res = evaluateAst(ast, ctx);
+    checkFinite(res, allowInfinity);
+  } catch (error) {
+    if (error instanceof ExecutionLimitError || !(uncertain || diagnostics.cancellation)) throw error;
+    fastError = { error };
+  }
+
+  const retry = uncertain || (diagnostics.cancellation && (fastError || typeof res === "number"));
+  const recipe = retry || (capturePrecision && typeof res === "number")
+    ? buildNumericRecipe(ast, vars, budget, precisionFunctions(vars, funcs)) : undefined;
+  if (retry && recipe) {
+    const refined = refineNumericRecipe(recipe, budget);
+    if (refined) {
+      const result: EvaluationResult = { ...refined, type: "number", steps: [] };
+      if (capturePrecision) retainedMetadata.set(result, { kind: "recipe", recipe });
+      return result;
+    }
+  }
+  if (uncertain) throw uncertain;
+  if (fastError) throw fastError.error;
+
+  const notice = diagnostics.numericalRoots ? {notice: numericalRootNotice}
+    : diagnostics.periodic ? {notice: diagnostics.periodic as string} : {};
+  const diagSteps = { steps: diagnostics.steps ?? [], ...(diagnostics.stepEquations ? { stepEquations: true } : {}) };
+  // `X in unit` at the top level keeps the historical shape
+  if (ast.type === "convert" && isQuantity(res))
+    return { value: res.val, type: "number", unit: res.unit, ...diagSteps, ...notice };
+  const type = classify(res);
+  if (type === "quantity") return { value: res, type, unit: res.unit, ...diagSteps, ...notice };
+  const exactIntegers = Array.isArray(res) ? exactIntegersIn(res, budget) : undefined;
+  const result: EvaluationResult = { value: res, ...diagSteps, type, ...notice, ...(exactIntegers && { exactIntegers }) };
+  if (capturePrecision && type === "number")
+    retainedMetadata.set(result, recipe ? { kind: "recipe", recipe } : opaqueNumber);
+  return result;
+}
+
+/** A graph varies one binding. Parse once and retain the notebook's exact-arithmetic path. */
+export function graphSampler(ast: AstNode, variable: string, variables: Record<string, unknown>,
+  functions: Record<string, CustomFunctionDefinition>, budget: ExecutionBudget) {
+  const scope = childBindings(variables, [], []);
+  const funcs = Object.getPrototypeOf(functions) === null ? functions : Object.assign(Object.create(null), functions);
+  return (input: number | Quantity): unknown => {
+    applyVariableChange(scope, [variable, input, typeof input === "number" ? opaqueNumber : undefined]);
+    return graphValue(ast, scope, funcs, budget);
+  };
+}
+
+/** Sample calls with the same literal arguments a written call would receive. */
+export function graphFunctionSampler(name: string, variables: Record<string, unknown>,
+  functions: Record<string, CustomFunctionDefinition>, budget: ExecutionBudget) {
+  const scope = Object.getPrototypeOf(variables) === null ? variables : copyBindings(variables);
+  const funcs = Object.getPrototypeOf(functions) === null ? functions : Object.assign(Object.create(null), functions);
+  return (x: number): number | null => {
+    if (!Number.isFinite(x)) return null;
+    const magnitude = Math.abs(x);
+    const literal: AstNode = {type: "number", value: magnitude, literal: String(magnitude)};
+    const argument: AstNode = x < 0 ? {type: "unary", op: "-", expr: literal} : literal;
+    const value = graphValue({type: "call", name, args: [argument]}, scope, funcs, budget);
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  };
+}
+
+function graphValue(ast: AstNode, scope: Record<string, unknown>, functions: Record<string, CustomFunctionDefinition>,
+  budget: ExecutionBudget): unknown {
+  try {
+    const result = evaluateParsedExpression(ast, scope, functions, budget);
+    // Plots use numeric coordinates, including the numeric projection of a wide integer.
+    return result.type === "number" && result.unit ? quantity(result.value, result.unit) : result.value;
+  } catch (error) {
+    if (error instanceof ExecutionLimitError) budget.exhausted = true;
+    return null;
   }
 }
 

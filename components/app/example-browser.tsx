@@ -6,17 +6,20 @@ import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { searchExamples, type CheatExample } from "@/lib/notebook/cheatsheet"
 import { prepareExample } from "@/lib/notebook/example-insertion"
 import { getNumberStyle, localizeSource } from "@/lib/notebook/locale"
+import { SymbolPalette } from "./symbol-palette"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
 export function ExampleBrowser({
   onInsert,
   onGraph,
+  onInsertText,
   onBackup,
   variables,
   functions,
 }: {
   onInsert: (code: string) => void
+  onInsertText?: (text: string, caretOffset?: number) => void
   onGraph: () => void
   onBackup: () => void
   variables: Record<string, unknown>
@@ -112,6 +115,8 @@ export function ExampleBrowser({
           </Button>
         </div>
       </div>
+
+      {!query.trim() && onInsertText && <SymbolPalette onInsertText={onInsertText} />}
 
       <details className="group rounded-xl bg-paper px-3.5 shadow-(--elevation-subtle)">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">

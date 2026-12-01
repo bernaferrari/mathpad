@@ -7,6 +7,9 @@ export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
   retries: 0,
+  // Mobile Safari starts a fresh browser context and loads the editor and worker.
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
   reporter: [["list"]],
   use: {
     baseURL: `http://localhost:${PORT}`,
@@ -32,7 +35,8 @@ export default defineConfig({
   webServer: {
     command: `NEXT_DIST_DIR=.next-e2e npx next build && NEXT_DIST_DIR=.next-e2e npx next start -p ${PORT}`,
     url: `http://localhost:${PORT}`,
-    timeout: 180_000,
+    // This includes the production build and static page generation on a cold machine.
+    timeout: 300_000,
     reuseExistingServer: false,
   },
 })

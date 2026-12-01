@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest"
+import { ExecutionBudget } from "@/lib/math/limits"
+import { sampleGraphGrid } from "@/lib/notebook/graph-samples"
 import { evaluateExpression } from "@/lib/calculator"
 import { sampleSelection } from "@/lib/notebook/selection-graph"
 import { selectionExpression } from "@/lib/notebook/selection-graph-types"
@@ -37,7 +39,7 @@ describe("sampleSelection", () => {
     expect(g.variable).toBe("x")
     expect(g.free).toBe(true)
     expect([g.min, g.max]).toEqual([-10, 10])
-    expect(g.points[80]).toBeCloseTo(-4)
+    expect(g.points[(g.points.length - 1) / 2]).toBeCloseTo(-4)
     expect(g.current).toBeNull()
   })
   it("runs a notebook value from 0 to twice it and marks its point", () => {
@@ -67,7 +69,17 @@ describe("sampleSelection", () => {
   })
   it("leaves gaps where the expression is undefined", () => {
     const g = sampleSelection("1/x", Object.create(null), Object.create(null))!
-    expect(g.points[80]).toBeNull()
+    expect(g.points[(g.points.length - 1) / 2]).toBeNull()
     expect(g.points[0]).toBeCloseTo(-0.1)
   })
+})
+
+it("keeps a complete graph across both endpoints when further samples exceed the budget", () => {
+  const budget = new ExecutionBudget(30, Infinity)
+  const grid = sampleGraphGrid(-1, 1, 160, x => {
+    budget.operations++
+    return x * x
+  }, budget)
+  expect(grid).toHaveLength(21)
+  expect([grid[0], grid[10], grid[20]]).toEqual([1, 0, 1])
 })

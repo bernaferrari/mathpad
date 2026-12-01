@@ -9,6 +9,9 @@ export class ExecutionBudget {
   exhausted = false
   readonly started = Date.now()
   constructor(readonly maxOperations = 250_000, readonly maxTimeMs = 1000) {}
+  get expired(): boolean {
+    return this.exhausted || this.operations > this.maxOperations || Date.now() - this.started > this.maxTimeMs
+  }
   check(cost = 1) {
     this.operations += cost
     if (this.operations > this.maxOperations) throw new ExecutionLimitError("Operation limit exceeded — simplify this notebook or split it into smaller notebooks")

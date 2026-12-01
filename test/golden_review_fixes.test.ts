@@ -62,3 +62,26 @@ it("rejects shares and saved notebooks without number grammar", async () => {
   const payload = "0" + btoa(JSON.stringify({t: "N", x: notebook.text})).replace(/=+$/, "")
   expect(await decodeNotebook(payload)).toBeNull()
 })
+
+it("resolves a notebook function before a built-in alias in both call forms", () => {
+  const functions = {average: {name: "average", params: ["x"], body: "x + 10"}}
+  for (const expression of ["average(2)", "2 | average", "2 | average()"]) {
+    expect(evaluateExpression(expression, {}, false, functions).value).toBe(12)
+  }
+  expect(evaluateExpression("average([2, 4])").value).toBe(3)
+  expect(evaluateExpression("[2, 4] | average").value).toBe(3)
+  expect(evaluateExpression("derivative(x^2, 3)").value).toBe(6)
+})
+
+it.each([
+  "det([1, 2; 3, 4])",
+  "det([1.5, 2; 3, 4;])",
+  "det([sum([1, 2]), 3; len(\"[;]\"), 4])",
+  "det([1, 2; 3, det([5, 6; 7, 8])])",
+])("preserves matrix rows through both decimal conventions: %s", source => {
+  const original = evaluateExpression(source)
+  expect(original.type).toBe("number")
+  const comma = convertSource(source, ".", ",")
+  expect(evaluateExpression(delocalize(comma, ",")).value).toBe(original.value)
+  expect(evaluateExpression(convertSource(comma, ",", ".")).value).toBe(original.value)
+})

@@ -77,6 +77,12 @@ const CALL_ALIASES: Record<string, string> = {
   average: "mean", squareroot: "sqrt", cases: "piecewise", arcsin: "asin", arccos: "acos", arctan: "atan",
 };
 
+/** Keep the source name on the AST so notebook definitions can shadow built-ins. */
+export function builtinCallName(name: string): string {
+  const lower = name.toLowerCase();
+  return Object.hasOwn(CALL_ALIASES, lower) ? CALL_ALIASES[lower] : lower;
+}
+
 const PAPER_FUNCTIONS = new Set(["sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "ln", "log", "sqrt", "cbrt", "exp", "abs"]);
 
 /** Typed or pasted Greek letters name the same value as their spelled form: `θ` is `theta`. */
@@ -458,7 +464,7 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
           right: { type: "identifier", name, unit: true },
         };
       } else if (!curr().newline && consume("lparen")) {
-        node = { type: "call", name: CALL_ALIASES[name.toLowerCase()] ?? name, args: parseArgs("rparen", `closing parenthesis ) for ${name}(`) };
+        node = { type: "call", name, args: parseArgs("rparen", `closing parenthesis ) for ${name}(`) };
         if (calls) calls.set(node, {start: t.start, nameEnd: t.start + name.length, end: tokens[idx - 1].start + 1});
       } else if (PAPER_FUNCTIONS.has(name.toLowerCase()) && curr().spaced &&
                  ["number", "identifier"].includes(curr().type) && !curr().newline) {

@@ -186,6 +186,7 @@ interface Props {
   previews: Record<DecimalMark, PreviewLine[]>
   label: string
   onEvaluate?: (snapshot: NotebookSnapshot) => void
+  eager?: boolean
   onLive?: () => void
   /** Lines (0-based) whose work starts unfolded, as in the preview. */
   openWork?: number[]
@@ -201,7 +202,7 @@ interface Props {
  * first and nothing visibly changes when it goes live.
  */
 export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveNotebook(
-  { source, previews, label, onEvaluate, onLive, openWork, draft, onChange },
+  { source, previews, label, onEvaluate, onLive, openWork, draft, onChange, eager = false },
   ref,
 ) {
   const root = useRef<HTMLDivElement>(null)
@@ -267,10 +268,10 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
 
   useEffect(() => setDecimal(applyDecimalPreference(readDecimalPreference(), false).decimal), [])
 
-  // Restored drafts skip the static phase entirely.
+  // Start the featured notebook and restored drafts as soon as locale is ready.
   useEffect(() => {
-    if (draftDiffers && !started) setStarted(true)
-  }, [draftDiffers, started])
+    if (eager || draftDiffers) setStarted(true)
+  }, [eager, draftDiffers])
   useEffect(() => {
     if (ready) void loadGraph()
   }, [ready])

@@ -513,3 +513,49 @@ test("cold preview click on theta lands on a spelling edge", async ({ page }) =>
   // Right of center: the far edge of the spelling — never inside it.
   expect(landed.offset).toBe(landed.end)
 })
+
+test("the pendulum follows evaluated quantities and pauses when its period is invalid", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await page.goto("/")
+  const demo = page.getByRole("region", {name: "Interactive example"})
+  const editor = demo.getByRole("textbox", {name: "Notebook"})
+  const caption = demo.locator("figcaption")
+  await expect(caption).toContainText("2.01 s")
+  const replaceLine = async (index: number, text: string) => {
+    // Replace the source line, including characters hidden by rendered notation.
+    await editor.evaluate((el, {index, text}) => {
+      const notebook = (el as HTMLElement & {editor: import("@tiptap/core").Editor}).editor
+      let from = 1
+      for (let i = 0; i < index; i++) from += notebook.state.doc.child(i).nodeSize
+      notebook.commands.insertContentAt({from, to: from + notebook.state.doc.child(index).content.size}, {type: "text", text})
+    }, {index, text})
+    await expect.poll(() => editor.evaluate((el, i) =>
+      (el as HTMLElement & {editor: import("@tiptap/core").Editor}).editor.state.doc.child(i).textContent, index)).toBe(text)
+  }
+  await replaceLine(4, "g = 981 cm/s^2")
+  await expect(editor.locator(".np-answer-value")).toHaveText("2.0061 s")
+  await expect(caption).toContainText("2.01 s")
+  await replaceLine(6, "T = 3 * 1000 ms =>")
+  await expect(caption).toContainText("3.00 s")
+  await replaceLine(6, "T = 3 kg =>")
+  await expect(caption).toContainText("positive length L and time T")
+  await expect(demo.locator(".np-pendulum-arm")).toHaveCount(0)
+})
+
+test("custom calls and matrix rows survive rendering, a decimal switch, and reload", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await blankNotebook(page)
+  const notebook = page.getByRole("textbox", {name: "Notebook", exact: true})
+  for (const text of ["average(x) = x + 10", "average(2) =>", "2 | average =>", "det([1, 2; 3, 4]) =>"]) {
+    await page.keyboard.insertText(text)
+    await page.keyboard.press("Enter")
+  }
+  const answers = notebook.locator(".np-answer-value")
+  await expect(answers).toHaveText(["12", "12", "−2"])
+  await expect(notebook.locator("p").nth(1).locator("math").first()).toContainText("average")
+  await page.getByRole("button", {name: /decimal mark/}).click()
+  await page.getByRole("menuitemradio", {name: /Comma/}).click()
+  await expect(answers).toHaveText(["12", "12", "−2"])
+  await page.reload()
+  await expect(answers).toHaveText(["12", "12", "−2"])
+})

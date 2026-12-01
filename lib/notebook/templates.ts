@@ -19,16 +19,11 @@ export const WELCOME: Template = {
   description: "Calculate a total, change a value, and see the work",
   emoji: "👋",
   text: `# Welcome to MathPad
-// A notebook that calculates as you write. End a calculation with => for an answer.
+// Change qty to 5 and watch the total.
 
 price = 12.50 usd
 qty = 4
-total = price * qty =>
-
-// Try it: change qty to 5. The total updates to 62.50 USD.
-// Select the highlighted answer to see how it was calculated.
-// Name a value with =, then reuse it on the lines below.
-// Use // for notes and # for headings. Open Examples when you're ready for more.`,
+total = price * qty =>`,
 }
 
 export const TEMPLATES: Template[] = [

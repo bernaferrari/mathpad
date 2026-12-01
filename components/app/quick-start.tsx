@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Check, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { IconButton } from "./icon-button"
@@ -10,6 +10,7 @@ const COMPLETE_KEY = "mathpad.quickStartComplete"
 /** A gentle, runnable first step offered on an empty notebook. */
 export function QuickStart({
   initiallyOffered,
+  hasCalculation,
   hasAnswer,
   hasEditedAnswer,
   onInsert,
@@ -17,6 +18,7 @@ export function QuickStart({
   onExamples,
 }: {
   initiallyOffered: boolean
+  hasCalculation: boolean
   hasAnswer: boolean
   hasEditedAnswer: boolean
   onInsert: () => void
@@ -32,15 +34,18 @@ export function QuickStart({
     }
   })
   const [tried, setTried] = useState(false)
-  if (dismissed) return null
-  const finish = () => {
+  const finish = useCallback(() => {
     setDismissed(true)
     try {
       localStorage.setItem(COMPLETE_KEY, "1")
     } catch {
       /* Optional guidance preference. */
     }
-  }
+  }, [])
+  useEffect(() => {
+    if (!dismissed && !tried && hasCalculation) finish()
+  }, [dismissed, tried, hasCalculation, finish])
+  if (dismissed) return null
   return (
     <section
       aria-label="Getting started"

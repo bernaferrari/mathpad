@@ -1,6 +1,9 @@
 import type { ExactIntegers, ExactValue } from "./exact-value";
 import type { AstNode } from "./parser";
 import type { ExecutionBudget } from "./limits";
+/** Startup handshake shared by the notebook and graph worker clients. */
+export const WORKER_READY = "mathpad-worker-ready"
+
 export interface Step {latex: string; description: string}
 export interface AlgebraResult {result: string; steps: Step[]}
 

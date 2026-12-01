@@ -2,7 +2,7 @@ import {parseExpression, type CustomFunctionDefinition} from "./evaluator"
 import { ownMetadata } from "./bindings"
 import type { ScalarMetadata } from "./numeric-recipe"
 import { sameExactValue } from "./exact-value"
-import type {AstNode} from "./parser"
+import {builtinCallName, type AstNode} from "./parser"
 
 /** Exact binding identities for a supported expression, including missing names. */
 export interface DependencyStamp {
@@ -39,7 +39,7 @@ export function captureDependencies(source: string, variables: Variables, functi
   }
   const readFunction = (name: string, locals: ReadonlySet<string>) => {
     const key = name.toLowerCase()
-    if (DYNAMIC_NAMES.has(key)) throw new Error("Dynamic expression")
+    if (DYNAMIC_NAMES.has(builtinCallName(key))) throw new Error("Dynamic expression")
     const definition = Object.hasOwn(functions, key) ? functions[key] : undefined
     functionReads.set(key, definition)
     bound()

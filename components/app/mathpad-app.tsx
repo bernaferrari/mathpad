@@ -136,7 +136,10 @@ export function MathPadApp() {
   }
 
   const closePanel = () => {
-    if (dockedPanel.current?.contains(document.activeElement)) panelOpener.current?.focus()
+    if (dockedPanel.current?.contains(document.activeElement)) {
+      const opener = panelOpener.current
+      requestAnimationFrame(() => opener?.focus())
+    }
     setPanelOpen(false)
   }
 
@@ -682,7 +685,7 @@ export function MathPadApp() {
               </DropdownMenuContent>
             </DropdownMenu>
             {/* Panel tabs as toggles on wide screens; one button on small ones. */}
-            <div role="group" aria-label="Side panel" className="ml-1 hidden items-center gap-0.5 rounded-lg bg-muted/70 p-0.5 lg:flex">
+            <div role="group" aria-label="Side panel" className={cn("ml-1 hidden items-center gap-0.5 rounded-lg bg-muted/70 p-0.5", !(panelOpen && isDesktop) && "lg:flex")}>
               {PANEL_TABS.map(({ id, label, icon: Icon }) => {
                 const on = panelOpen && panelTab === id
                 return (
@@ -708,16 +711,15 @@ export function MathPadApp() {
             >
               <PanelRight className="size-4" />
             </IconButton>
-            <IconButton
-              label="Examples"
-              variant={panelOpen && panelTab === "cheatsheet" ? "secondary" : "ghost"}
+            <Button
+              variant="ghost"
               aria-expanded={panelOpen && panelTab === "cheatsheet"}
-              className={cn("size-11 lg:hidden", !(panelOpen && panelTab === "cheatsheet") && "text-muted-foreground hover:text-foreground")}
+              className="h-11 px-2 text-sm lg:hidden"
               onMouseDown={keepEditorFocus}
               onClick={() => togglePanel("cheatsheet")}
             >
-              <BookOpen className="size-4" />
-            </IconButton>
+              Examples
+            </Button>
           </div>
         </header>
 
@@ -745,6 +747,7 @@ export function MathPadApp() {
                 <>
                   {editorReadyId === active.id && <QuickStart key={active.id}
                     initiallyOffered={!active.text.trim()}
+                    hasCalculation={snapshot.lines.some((line) => line.result && !line.error && line.result.type !== "error")}
                     hasAnswer={/\b6\s*\*\s*7\s*=>/.test(active.text) && snapshot.lines.some((line) => line.result?.value === 42)}
                     hasEditedAnswer={/\b6\s*\*\s*8\s*=>/.test(active.text) && snapshot.lines.some((line) => line.result?.value === 48)}
                     onInsert={() => {

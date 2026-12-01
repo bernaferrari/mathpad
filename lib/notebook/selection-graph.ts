@@ -5,9 +5,10 @@
  * its value, with the notebook's own point marked — "what if L were
  * different?" answered by a glance.
  */
-import { evaluateExpression, parseExpression, type AstNode, type CustomFunctionDefinition } from "@/lib/calculator"
-import { childBindings, readBinding } from "../math/bindings"
+import { evaluateExpression, graphSampler, parseExpression, type AstNode, type CustomFunctionDefinition } from "@/lib/calculator"
+import { readBinding } from "../math/bindings"
 import { ExecutionBudget } from "../math/limits"
+import { sampleGraphGrid } from "./graph-samples"
 import { spellGreek } from "./greek"
 import type { SelectionGraph } from "./selection-graph-types"
 
@@ -46,7 +47,7 @@ export function sampleSelection(
   variables: Record<string, unknown>,
   functions: Record<string, CustomFunctionDefinition>,
   options: { params?: string[]; variable?: string } = {},
-  budget = new ExecutionBudget(200_000, 250),
+  budget = new ExecutionBudget(200_000),
 ): SelectionGraph | null {
   const expression = spellGreek(rawExpression)
   let ast: AstNode
@@ -88,12 +89,9 @@ export function sampleSelection(
 
   let yUnit: string | undefined
   let unitSeen = false
+  const sample = graphSampler(ast, variable, variables, functions, budget)
   const at = (x: number): number | null => {
-    const input = xUnit ? { val: x, unit: xUnit, __custom_type: "quantity" } : x
-    const scope = childBindings(variables, [variable], [input])
-    const r = evaluateExpression(expression, scope, false, functions, budget)
-    if (r.type === "error") return null
-    const y = scalar(r.value)
+    const y = scalar(sample(xUnit ? { val: x, unit: xUnit, __custom_type: "quantity" } : x))
     if (!y) return null
     if (!unitSeen) {
       unitSeen = true
@@ -102,19 +100,14 @@ export function sampleSelection(
     return y.val
   }
 
-  const points: (number | null)[] = []
-  for (let i = 0; i <= SAMPLES; i++) {
-    const x = i === SAMPLES ? max : min + ((max - min) * i) / SAMPLES
-    points.push(at(x))
-    if (budget.operations > budget.maxOperations || Date.now() - budget.started > budget.maxTimeMs) return null
-  }
+  const currentY = own ? at(own.val) : null
+  const points = sampleGraphGrid(min, max, SAMPLES, at, budget)
   const finite = points.filter((y): y is number => y !== null)
-  if (finite.length < SAMPLES / 4) return null
+  if (!finite.length || finite.length < (points.length - 1) / 4) return null
   // A flat line says the input cancels out: nothing worth drawing.
   const lo = Math.min(...finite)
   const hi = Math.max(...finite)
   if (hi - lo <= 1e-12 * Math.max(1, Math.abs(hi))) return null
-  const currentY = own ? at(own.val) : null
   return {
     expression: rawExpression,
     variable,

@@ -1,4 +1,4 @@
-import {afterEach, expect, it} from "vitest"
+import {afterEach, expect, it, vi} from "vitest"
 import {evaluateExpression as evaluate} from "../lib/calculator"
 import {explainLine} from "../lib/notebook/explain"
 import {formatAnswer, formatValue} from "../lib/notebook/format"
@@ -117,7 +117,10 @@ it("formats Arabic locale answers with digits the calculator can read", () => {
   expect(evaluate(formatValue(1.5)).value).toBe(1.5)
 })
 
-it("evaluates recursion and solver samples without reading unrelated bindings", () => {
+it("evaluates recursion and solver samples without reading unrelated bindings", ({onTestFinished}) => {
+  // Count binding reads and evaluator operations independently of host scheduling.
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now())
+  onTestFinished(() => clock.mockRestore())
   let reads = 0
   const scope = Object.create(null)
   for (let i = 0; i < 2000; i++) Object.defineProperty(scope, `v${i}`, {enumerable: true, get: () => { reads++; return i }})

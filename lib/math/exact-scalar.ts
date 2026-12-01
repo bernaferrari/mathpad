@@ -9,7 +9,7 @@ import {
 } from "./symbolic-scalar"
 import type { CustomFunctionDefinition } from "./types"
 import type { ExecutionBudget } from "./limits"
-import { relativePercentOperand, type AstNode } from "./parser"
+import { builtinCallName, relativePercentOperand, type AstNode } from "./parser"
 
 export type WideInteger = { __custom_type: "wide-integer"; digits: string }
 
@@ -130,7 +130,7 @@ export function exactExpression(
         return operand && exactBinary(node.op, left, operand)
       }
       case "call": {
-        const name = node.name.toLowerCase()
+        const name = builtinCallName(node.name)
         if (name === "if") {
           if (node.args.length < 2 || node.args.length > 3) return
           const condition = visitScalar(node.args[0], depth + 1)
@@ -187,7 +187,7 @@ export function exactExpression(
       case "pipe": {
         const target = node.right
         if (target.type !== "call" && target.type !== "identifier") return
-        const name = target.name.toLowerCase()
+        const name = builtinCallName(target.name)
         if (!EXACT_COLLECTION_FUNCTIONS.has(name)) return
         const left = rationalEntry(visit(node.left, depth + 1))
         if (left === undefined || functions?.lookup(target.name, true)) return

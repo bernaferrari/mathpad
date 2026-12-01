@@ -3,9 +3,10 @@
  * drawn at the end of the line.
  */
 import { ExecutionBudget, ExecutionLimitError } from "../math/limits"
+import { sampleGraphGrid } from "./graph-samples"
 import {captureDependencies} from "../math/dependencies"
 import { assertFiniteValue } from "../math/values"
-import { evaluateExpression, type CustomFunctionDefinition } from "@/lib/calculator"
+import { graphFunctionSampler, type CustomFunctionDefinition } from "@/lib/calculator"
 
 import { SPARK_W as _W, SPARK_H as _H, type Sparkline as _Sparkline } from "./sparkline-types"
 
@@ -53,7 +54,7 @@ export function cachedSparkline(
   catch { return sparkline(name, variables, functions, budget) }
   if (cache.has(key)) return cache.get(key)!
   const spark = sparkline(name, variables, functions, budget)
-  if (budget.operations > budget.maxOperations || Date.now() - budget.started > budget.maxTimeMs) return null
+  if (budget.expired) return spark
   if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value!)
   cache.set(key, spark)
   return spark
@@ -66,15 +67,10 @@ export function sparkline(
   functions: Record<string, CustomFunctionDefinition>,
   budget = new ExecutionBudget(100_000, 200),
 ): Sparkline | null {
-  const ys: (number | null)[] = []
-  for (let i = 0; i <= SAMPLES; i++) {
-    const x = X_MIN + ((X_MAX - X_MIN) * i) / SAMPLES
-    const r = evaluateExpression(`${name}(${x})`, variables as any, false, functions, budget)
-    if (budget.operations > budget.maxOperations || Date.now() - budget.started > budget.maxTimeMs) return null
-    ys.push(typeof r.value === "number" && Number.isFinite(r.value) ? r.value : null)
-  }
+  const sample = graphFunctionSampler(name, variables, functions, budget)
+  const ys = sampleGraphGrid(X_MIN, X_MAX, SAMPLES, sample, budget)
   const finite = ys.filter((y): y is number => y !== null)
-  if (finite.length < SAMPLES / 2) return null
+  if (!finite.length || finite.length < (ys.length - 1) / 2) return null
   // Work in normalized coordinates so finite extremes never overflow the span,
   // and padding a large constant does not round back to that same constant.
   const scale = Math.max(...finite.map(Math.abs)) || 1
@@ -85,7 +81,7 @@ export function sparkline(
     hi += 1
   }
   const pad = 2
-  const sx = (i: number) => (i / SAMPLES) * SPARK_W
+  const sx = (i: number) => (i / (ys.length - 1)) * SPARK_W
   const sy = (y: number) => pad + (1 - (y / scale - lo) / (hi - lo)) * (SPARK_H - pad * 2)
   let path = ""
   let pen = false

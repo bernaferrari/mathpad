@@ -1,7 +1,8 @@
-import {childBindings, readBinding} from "./bindings"
+import {opaqueNumber} from "./numeric-recipe"
+import {applyVariableChange, childBindings, readBinding} from "./bindings"
 import { LinearAlgebra } from "../matrix"
 import {exactQuadraticDiscriminant} from "./polynomial"
-import { tokenize, type AstNode } from "./parser"
+import { builtinCallName, tokenize, type AstNode } from "./parser"
 import { polynomialCoefficients, linearCoefficients } from "./polynomial"
 import { ExecutionBudget, ExecutionLimitError } from "./limits"
 import { assertFiniteValue as checkFinite } from "./values"
@@ -181,8 +182,10 @@ function solveForRoots(
     startTime: Date.now(),
     depth: 0,
   };
+  const name = target;
+  const ctx = { ...baseCtx, variables: childBindings(baseCtx.variables, [], []) };
   const f = (x: number): number => {
-    const ctx = { ...baseCtx, variables: childBindings(baseCtx.variables, [target!], [x]), opsCount: 0 };
+    applyVariableChange(ctx.variables, [name, x, opaqueNumber]);
     const l = evaluateAst(lhs, ctx), r = evaluateAst(rhs, ctx);
     if (isComplex(l) || isComplex(r)) {
       if (isComplex(l) && l.im !== 0 || isComplex(r) && r.im !== 0) return NaN;
@@ -205,8 +208,6 @@ function solveForRoots(
       return NaN;
     }
   };
-  const name = target;
-
   const constant = (node: AstNode): number | null => {
     if (unknownsInNode(node, name)) return null;
     try { const v = evaluateAst(node, baseCtx); return typeof v === "number" && Number.isFinite(v) ? v : null; }
@@ -224,7 +225,7 @@ function solveForRoots(
   if (lhs.type === "call" && lhs.args.length === 1 && rightConstant !== null &&
       lhs.args[0].type === "identifier" && lhs.args[0].name === name &&
       !funcs?.[lhs.name.toLowerCase()] && !funcs?.[lhs.name] && readBinding(vars, lhs.name) === undefined) {
-    const functionName = lhs.name.toLowerCase();
+    const functionName = builtinCallName(lhs.name);
     if ((functionName === "asin" && Math.abs(rightConstant) > Math.PI/2) ||
         (functionName === "acos" && (rightConstant < 0 || rightConstant > Math.PI)) ||
         (functionName === "atan" && Math.abs(rightConstant) >= Math.PI/2) ||
@@ -233,8 +234,8 @@ function solveForRoots(
         (["sin", "cos"].includes(functionName) && Math.abs(rightConstant) > 1))
       throw new Error("No real solutions");
     const inverse: Record<string, (x: number) => number> = {ln: Math.exp, log: (x) => 10 ** x, exp: Math.log, asin: Math.sin, acos: Math.cos, atan: Math.tan, sqrt: (x) => x*x};
-    const invert = inverse[lhs.name.toLowerCase()];
-    if (invert && (lhs.name.toLowerCase() !== "exp" || rightConstant > 0)) {
+    const invert = inverse[functionName];
+    if (invert && (functionName !== "exp" || rightConstant > 0)) {
       const root = invert(rightConstant);
       if (Number.isFinite(root) && Math.abs(safe(root)) <= 1e-10 * Math.max(1, Math.abs(rightConstant)))
         return {roots: [root], name};

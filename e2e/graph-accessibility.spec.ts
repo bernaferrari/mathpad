@@ -1,5 +1,6 @@
 import {expect, test} from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
+import {WORKER_READY} from "../lib/math/types"
 
 test("graph controls work without a pointer and explain the four-function limit", async ({page}, testInfo) => {
   await page.goto("/app#new")
@@ -57,13 +58,16 @@ test("explains when graph sampling returns only part of the range", async ({page
     [{type: "paragraph", content: [{type: "text", text: "f(x) = x"}]}]}))
   const spark = page.getByRole("button", {name: "Open the graph of f"})
   await expect(spark).toBeVisible()
-  await page.evaluate(() => {
+  await page.evaluate(readyMessage => {
     window.Worker = class {
       onmessage: ((event: {data: unknown}) => void) | null = null
-      postMessage() { setTimeout(() => this.onmessage?.({data: [{name: "f", points: [1, 2]}]}), 0) }
+      postMessage(input: unknown) {
+        const data = input === readyMessage ? readyMessage : [{name: "f", points: [1, 2]}]
+        setTimeout(() => this.onmessage?.({data}), 0)
+      }
       terminate() {}
     } as unknown as typeof Worker
-  })
+  }, WORKER_READY)
   await spark.click()
   await expect(page.getByRole("status").filter({hasText: "Only part of this range could be calculated"})).toBeVisible()
 })

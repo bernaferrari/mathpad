@@ -2,7 +2,7 @@ import { readBinding, readMetadata } from "./bindings"
 import type { ExactValue } from "./exact-value"
 import { isWideInteger } from "./exact-scalar"
 import { PrecisionError, type ExecutionBudget } from "./limits"
-import { relativePercentOperand, type AstNode } from "./parser"
+import { builtinCallName, relativePercentOperand, type AstNode } from "./parser"
 import { fromLiteral, projectRational, reduce } from "./rational"
 import { constantBounds, factorBounds } from "./symbolic-bounds"
 import { DecimalIntervals, UnsupportedPrecisionOperation, type DecimalInterval } from "./decimal-interval"
@@ -121,7 +121,7 @@ export function buildNumericRecipe(
         const bound = readBinding(variables, node.name)
         if (parameter || bound !== undefined)
           return operationRecipe("*", parameter ?? recipeFromValue(bound, readMetadata(variables, node.name)), visit(node.args[0], depth + 1))
-        const name = node.name.toLowerCase()
+        const name = builtinCallName(node.name)
         switch (name) {
           case "exp": case "ln": case "sqrt": case "cbrt": case "sin": case "cos": case "abs": {
             const arg = visit(node.args[0], depth + 1)

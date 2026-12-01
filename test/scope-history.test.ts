@@ -1,4 +1,4 @@
-import {describe, expect, it} from "vitest"
+import {describe, expect, it, vi} from "vitest"
 import {ScopeReader, explanationScopes, type ScopeHistory} from "../lib/math/scope-history"
 import {MathEngine} from "../lib/math-engine"
 
@@ -49,7 +49,10 @@ describe("scope history", () => {
     expect(new ScopeReader(history).at(1)?.variables.a).toEqual([3, 4])
   })
 
-  it("stores one binding per assignment in a notebook that exceeded the former accumulated-scope cap", () => {
+  it("stores one binding per assignment in a notebook that exceeded the former accumulated-scope cap", ({onTestFinished}) => {
+    // Exercise the full history even when the test runner is briefly descheduled.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now())
+    onTestFinished(() => clock.mockRestore())
     const lines = Array.from({length: 1500}, (_, i) => `v${i} = ${i}`)
     lines.push("v1499 + v0 =>")
     const {doc, cache} = new MathEngine().process(document(lines))
