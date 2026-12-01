@@ -19,7 +19,7 @@ export const WELCOME: Template = {
   description: "Calculate a total, change a value, and see the work",
   emoji: "👋",
   text: `# Welcome to MathPad
-// Change qty to 5 and watch the total.
+// Change qty to 5, then select the total to see the steps.
 
 price = 12.50 usd
 qty = 4
@@ -64,12 +64,11 @@ grad(x^2 * y + sin(y), x, y) =>
     description: "Peak height, range and flight time of a launched ball",
     emoji: "🏀",
     text: `# Projectile motion
-// A ball is launched at speed v0 and angle deg. Ignore air resistance.
+// A ball is launched at speed v0 and angle theta. Ignore air resistance.
 
-g = 9.81
-v0 = 22
-deg = 40
-theta = deg * pi / 180
+g = 9.81 m/s^2
+v0 = 22 m/s
+theta = 40 deg
 
 vx = v0 * cos(theta)
 vy = v0 * sin(theta)
@@ -79,7 +78,7 @@ peak = vy^2 / (2 * g) =>
 range = v0^2 * sin(2 * theta) / g =>
 flight = 2 * vy / g =>
 
-// Try it: drag deg toward 45 — the range is largest there.`,
+// Try it: drag the angle toward 45° to maximise the range.`,
   },
   {
     id: "grades",

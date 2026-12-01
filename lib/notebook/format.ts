@@ -123,6 +123,10 @@ export function formatValue(value: unknown, unit?: string): string {
   return renderValue(value, unit, {items: 0, characters: 0, work: 0}, 0)
 }
 
+export function formatValueForCopy(value: unknown): string {
+  return renderValue(value, undefined, {items: 0, characters: 0, work: 0, deadline: performance.now() + 1000}, 0)
+}
+
 interface RenderBudget {items: number; characters: number; work: number; deadline?: number}
 
 function tick(budget: RenderBudget) {

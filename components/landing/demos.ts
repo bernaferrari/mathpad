@@ -54,14 +54,14 @@ cost / friends =>`,
     title: "Projectile motion",
     hint: "Drag the launch speed or angle to recompute flight time, range and peak height.",
     source: `# Projectile motion
-v0 = 24
+v0 = 24 m/s
 theta = 38 deg
-g = 9.81
+g = 9.81 m/s^2
 
 flight = 2 * v0 * sin(theta) / g =>
 range = v0 * cos(theta) * flight =>
 peak = (v0 * sin(theta))^2 / (2 * g) =>`,
-    answers: { 5: "3.0124", 6: "56.9715", 7: "11.1278" },
+    answers: { 5: "3.0124 s", 6: "56.9715 m", 7: "11.1278 m" },
   },
   {
     id: "algebra",

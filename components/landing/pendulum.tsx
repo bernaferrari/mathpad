@@ -38,8 +38,8 @@ export function Pendulum({ variables }: { variables: Record<string, unknown> | n
   const arcTo = { x: pivot.x + arcR * Math.sin(rad), y: arcFrom.y }
 
   return (
-    <figure className="np-pendulum pointer-events-none mx-auto w-full max-w-60 select-none">
-      <svg aria-hidden="true" viewBox={`0 0 220 ${Math.round(pivot.y + drawn + bobR + 14)}`} className="w-full overflow-visible">
+    <figure className="np-pendulum pointer-events-none mt-3 grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 border-t border-border/50 pt-1 select-none lg:mx-auto lg:mt-0 lg:block lg:w-full lg:max-w-60 lg:border-0 lg:pt-0">
+      <svg aria-hidden="true" viewBox={`0 0 220 ${Math.round(pivot.y + drawn + bobR + 14)}`} className="h-20 w-full overflow-visible lg:h-auto">
         <defs>
           <radialGradient id={`${id}-bob`} cx="35%" cy="32%" r="75%">
             <stop offset="0%" stopColor="oklch(0.97 0.02 85)" />
@@ -88,7 +88,7 @@ export function Pendulum({ variables }: { variables: Record<string, unknown> | n
         {/* Pivot on top of the string. */}
         <circle cx={pivot.x} cy={pivot.y} r="3.5" fill="var(--paper)" stroke="var(--ink)" strokeOpacity="0.75" strokeWidth="1.25" />
       </svg>
-      <figcaption className="mt-1 text-center text-[12px] leading-snug text-muted-foreground tabular-nums">
+      <figcaption className="text-[12px] leading-snug text-muted-foreground tabular-nums lg:mt-1 lg:text-center">
         {half === null || period === null ? (
           variables === null ? "Calculating swing time…" : "Use a positive length L and time T to see the swing."
         ) : (

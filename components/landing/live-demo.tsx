@@ -99,7 +99,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
     <section aria-label="Interactive example" className="min-w-0">
       <div className="np-app-window overflow-hidden rounded-2xl bg-card shadow-(--demo-shadow)">
         {/* Example notebooks, one strip above the page. */}
-        <div role="tablist" aria-label="Example notebooks" className="flex min-w-0 gap-1 overflow-x-auto border-b border-border/60 px-2 sm:px-5" onKeyDown={tabKeys}>
+        <div role="tablist" aria-label="Example notebooks" className="grid min-w-0 grid-cols-3 border-b border-border/60 px-1 min-[375px]:grid-cols-5 sm:flex sm:gap-1 sm:px-5" onKeyDown={tabKeys}>
           {DEMOS.map((d) => {
             const selected = d.id === activeId
             return (
@@ -113,7 +113,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
                 tabIndex={selected ? 0 : -1}
                 onClick={() => select(d.id)}
                 className={cn(
-                  "min-h-11 shrink-0 border-b-2 px-2.5 text-sm font-medium sm:px-4",
+                  "min-h-11 shrink-0 border-b-2 px-1 text-xs font-medium whitespace-nowrap sm:px-4 sm:text-sm",
                   selected ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -149,9 +149,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
               />
             </div>
             {featured && (
-              <div className="hidden lg:block">
-                <Pendulum variables={pendulumVariables} />
-              </div>
+              <Pendulum variables={pendulumVariables} />
             )}
           </div>
         </div>

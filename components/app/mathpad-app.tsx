@@ -689,16 +689,18 @@ export function MathPadApp() {
               {PANEL_TABS.map(({ id, label, icon: Icon }) => {
                 const on = panelOpen && panelTab === id
                 return (
-                  <IconButton
+                  <Button
                     key={id}
-                    label={on ? `Close ${label.toLowerCase()}` : label}
+                    variant="ghost"
+                    size="sm"
                     aria-pressed={on}
-                    className={cn("size-7 rounded-md", on ? "bg-paper text-foreground shadow-(--elevation-item)" : "text-muted-foreground hover:text-foreground")}
+                    className={cn("press gap-1.5 rounded-md px-2", on ? "bg-paper text-foreground shadow-(--elevation-item)" : "text-muted-foreground hover:text-foreground")}
                     onMouseDown={keepEditorFocus}
                     onClick={() => togglePanel(id)}
                   >
-                    <Icon className="size-4" />
-                  </IconButton>
+                    <Icon className="size-4" aria-hidden />
+                    {label}
+                  </Button>
                 )
               })}
             </div>
@@ -722,6 +724,16 @@ export function MathPadApp() {
             </Button>
           </div>
         </header>
+
+        {library.shareLinkError && (
+          <div className="no-print flex items-center gap-3 border-b border-destructive/30 bg-card px-5 py-3 text-sm">
+            <AlertCircle className="size-4 shrink-0 text-destructive" aria-hidden />
+            <p role="alert" className="flex-1">
+              <strong>Couldn’t open this share link.</strong> Ask the sender for a fresh link or a notebook file.
+            </p>
+            <Button variant="ghost" className="min-h-11" onClick={library.dismissShareLinkError}>Dismiss</Button>
+          </div>
+        )}
 
         {library.saveError && (
           <div role="alert" className="no-print flex flex-wrap items-start gap-3 border-b border-destructive/30 bg-card px-5 py-4 text-sm">

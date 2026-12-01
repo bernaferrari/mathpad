@@ -50,6 +50,16 @@ describe("symbolicSolve", () => {
   })
 })
 
+it("preserves the sign change in the square root of a square", () => {
+  expect(ev("simplify((x^2)^0.5)").value).toBe("abs(x)")
+  expect(ev("simplify(sqrt(x^2))").value).toBe("abs(x)")
+  const derivative = ev("deriv((x^2)^0.5, x)")
+  expect(derivative.type).toBe("string")
+  expect(ev(derivative.value, { x: -3 }).value).toBeCloseTo(-1)
+  expect(ev(derivative.value, { x: 3 }).value).toBeCloseTo(1)
+  expect(ev(derivative.value, { x: 0 }).type).toBe("error")
+})
+
 describe("limit", () => {
   it("evaluates classic indeterminate limits", () => {
     expect(ev("limit(sin(x)/x, x, 0)").value).toBeCloseTo(1, 9)
@@ -73,6 +83,22 @@ describe("limit", () => {
   it("resolves piecewise-type jump functions directionally", () => {
     expect(ev('limit(abs(x)/x, x, 0, "+")').value).toBe(1)
     expect(ev('limit(abs(x)/x, x, 0, "-")').value).toBe(-1)
+  })
+  it("treats a small nonzero numerator over zero as a pole", () => {
+    const args = "(sin(x)+1e-10)/x, x, 0"
+    expect(ev(`limit(${args})`).type).toBe("error")
+    for (const [direction, expected] of [["+", "∞"], ["-", "-∞"]]) {
+      const result = ev(`limit(${args}, "${direction}")`)
+      expect(result.value).toBe(expected)
+      expect(result.steps.map((step: { description: string }) => step.description).join(" ")).not.toContain("Hôpital")
+    }
+  })
+  it("rejects periodic functions sampled at recurring phases at infinity", () => {
+    expect(ev("limit(cos(pi*x), x, infinity)").type).toBe("error")
+    expect(ev("limit(cos(200*pi*x), x, -infinity)").type).toBe("error")
+  })
+  it("keeps small opposing one-sided limits distinct", () => {
+    expect(ev("limit(0.00001*abs(x)/x, x, 0)").type).toBe("error")
   })
   it("records steps", () => {
     const r = ev("limit(sin(x)/x, x, 0)")

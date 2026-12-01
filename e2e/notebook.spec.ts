@@ -390,7 +390,37 @@ test.describe("library", () => {
   })
 })
 
+test("answers open from the keyboard and Values copies the full list", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.insertText("series = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] =>")
+  const answer = page.getByRole("button", { name: /^Answer / })
+  await expect(answer).toBeVisible()
+  expect(await answer.evaluate(el => getComputedStyle(el, "::after").content)).toBe("none")
+  await answer.press("Enter")
+  await expect(answer).toHaveAttribute("aria-expanded", "true")
+  await page.getByRole("button", { name: "Values", exact: true }).click()
+  await page.getByRole("button", { name: "Copy series", exact: true }).press("Enter")
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]")
+})
+
 test.describe("sharing", () => {
+  test("a damaged share link is explained and stays available until dismissed", async ({ page }) => {
+    await page.goto("/app?source=test#nb=broken")
+    const alert = page.getByRole("alert").filter({ hasText: "Couldn’t open this share link." })
+    await expect(alert).toBeVisible()
+    await expect(page).toHaveURL(/\?source=test#nb=broken$/)
+    await expect(page.locator(".np-paper")).toContainText("Welcome to MathPad")
+    await page.reload()
+    await expect(alert).toBeVisible()
+    await page.getByRole("button", { name: "Dismiss", exact: true }).click()
+    await expect(alert).toHaveCount(0)
+    await expect(page).toHaveURL(/\?source=test$/)
+
+    await page.evaluate(() => { location.hash = "nb=" })
+    await expect(alert).toBeVisible()
+    await expect(page.locator(".np-paper")).toContainText("Welcome to MathPad")
+  })
+
   test("a share link gives a classmate their own copy", async ({ page, browser }) => {
     await blankNotebook(page)
     await page.keyboard.type("# Shared homework")

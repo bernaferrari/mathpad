@@ -350,14 +350,6 @@ button.np-answer {
 button.np-answer:not(.np-answer-error)[aria-expanded="true"] .np-answer-value {
   background-color: color-mix(in oklch, var(--highlight) 32%, transparent);
 }
-@media screen {
-  .np-print-root button.np-first-answer[aria-expanded="false"]::after {
-    content: "Show work";
-    margin-inline-start: 0.4rem;
-    color: var(--muted-foreground);
-    font: 0.75rem var(--font-sans);
-  }
-}
 button.np-answer:focus-visible {
   outline: none;
 }
@@ -1534,11 +1526,8 @@ span.np-fn {
     font-size: 1.25em;
   }
 }
-/* Measured against the tallest authored notebook in the redesigned layout
- * (natural content heights, both pointer types): fine pointers peak at 394px
- * (Quick math, desktop); coarse pointers peak at 442px wide, 430px narrow and
- * 514px at 320px. The reservations below cover those with slack for font
- * variance, so no tab ever resizes the sheet. */
+/* Reserve room for the longest demo. Very narrow screens need extra space
+ * for wrapped equations, while authored content can grow past this minimum. */
 @media (pointer: coarse) {
   .np-demo-sheet {
     min-block-size: 28.5rem;
@@ -1550,6 +1539,11 @@ span.np-fn {
   }
 }
 @media (max-width: 420px) {
+  .np-demo-sheet {
+    min-block-size: 29rem;
+  }
+}
+@media (max-width: 374px) {
   .np-demo-sheet {
     min-block-size: 33.5rem;
   }

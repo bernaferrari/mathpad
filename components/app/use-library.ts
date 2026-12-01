@@ -49,6 +49,7 @@ export function useLibrary() {
   const [autosave] = useState(() => new NotebookAutosave())
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [shareLinkError, setShareLinkError] = useState(false)
   const [bootRevision, setBootRevision] = useState(0)
   const reportError = useCallback((error: unknown) => {
     setSaveError(error instanceof Error ? error.message : "Your notebook couldn't be saved. Download your edits and retry.")
@@ -119,6 +120,8 @@ export function useLibrary() {
         const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
         const shared = await readSharedFromHash(window.location.hash)
         if (cancelled) return
+        const invalidShare = hash.has("nb") && !shared
+        setShareLinkError(invalidShare)
         let id: string | null = null
         if (shared) {
           const text = remapNotebookImages([shared], new Map(), referencedImageIds([shared]))[0].text
@@ -126,12 +129,12 @@ export function useLibrary() {
           toast.success(`“${shared.title}” was added to your notebooks`)
         }
         const template = templateById(hash.get("template") ?? "")
-        if (!id && template) {
+        if (!invalidShare && !id && template) {
           id = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) }).id
-        } else if (!id && hash.has("new")) {
+        } else if (!invalidShare && !id && hash.has("new")) {
           id = blankNotebook().id
         }
-        if (window.location.hash) history.replaceState(null, "", window.location.pathname)
+        if (!invalidShare && window.location.hash) history.replaceState(null, "", window.location.pathname + window.location.search)
         const all = listNotebooks()
         id ??= getActiveNotebookId()
         if (!id || !all.some((n) => n.id === id)) id = all[0]?.id ?? null
@@ -162,10 +165,14 @@ export function useLibrary() {
       const request = ++revision
       if (!flush()) return
       try {
-        const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
-        const shared = await readSharedFromHash(window.location.hash)
+        const fragment = window.location.hash
+        const hash = new URLSearchParams(fragment.slice(1))
+        const shared = await readSharedFromHash(fragment)
         // Decompression yields to the editor; preserve any edits made while waiting.
-        if (request !== revision || !flush()) return
+        if (request !== revision || fragment !== window.location.hash || !flush()) return
+        const invalidShare = hash.has("nb") && !shared
+        setShareLinkError(invalidShare)
+        if (invalidShare) return
         const template = templateById(hash.get("template") ?? "")
         let nb: { id: string } | null = null
         if (shared) {
@@ -178,7 +185,7 @@ export function useLibrary() {
           nb = blankNotebook()
         }
         if (!nb) return
-        history.replaceState(null, "", window.location.pathname)
+        history.replaceState(null, "", window.location.pathname + window.location.search)
         setNotebooks(listNotebooks())
         setActiveNotebookId(nb.id)
         setActiveId(nb.id)
@@ -411,5 +418,10 @@ export function useLibrary() {
     else setBootRevision((n) => n + 1)
   }, [flush])
 
-  return { ready, getSnapshot, editorRevision, notebooks, saving, saveError, retrySave, active, open, create, rename, duplicate, renameFolder, moveToFolder, remove, saveText, flush, external, reload }
+  const dismissShareLinkError = () => {
+    history.replaceState(null, "", window.location.pathname + window.location.search)
+    setShareLinkError(false)
+  }
+
+  return { ready, getSnapshot, editorRevision, notebooks, saving, saveError, shareLinkError, dismissShareLinkError, retrySave, active, open, create, rename, duplicate, renameFolder, moveToFolder, remove, saveText, flush, external, reload }
 }

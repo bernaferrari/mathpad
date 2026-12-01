@@ -242,7 +242,6 @@ function build(
   const changes = changeSeed ? new Map<number, string>() : prev.changes
   const inputPart = changeSeed ? `Input: ${changeSeed.token.before} → ${changeSeed.token.after}` : null
   let index = 0
-  let firstAnswer = true
 
   doc.forEach((node, pos) => {
     const lineIndex = index++
@@ -379,8 +378,6 @@ function build(
         }
       }
     }
-    const showWorkHint = firstAnswer && result.type !== "dataframe"
-    firstAnswer = false
     const isOpen = prev.showAll || open.has(pos)
     // Exact wide integers only survive in the text form — keep it for those.
     const answerMath = result.notice || result.exactIntegers || result.exactInteger !== undefined ? null : typesetAnswer(result.value, shown, {
@@ -391,7 +388,6 @@ function build(
     decorations.push(
       Decoration.widget(end, (view, getPos) => {
         const answer = answerEl(shown, pos, isOpen, result.type === "dataframe", answerMath)
-        if (showWorkHint) answer.classList.add("np-first-answer")
         registerSourcePosition(answer, () => {
           const at = getPos()
           if (at === undefined) return undefined
@@ -401,7 +397,7 @@ function build(
         return answer
       }, {
         side: 1,
-        key: `r:${shown}:${isOpen}:${showWorkHint}`,
+        key: `r:${shown}:${isOpen}`,
         ignoreSelection: true,
         sourceAnswer: shown,
       }),

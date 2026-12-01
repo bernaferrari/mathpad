@@ -225,21 +225,23 @@ function simplifyOnce(node: AstNode): AstNode {
         return bin("/", l, r);
       }
       if (op === "^") {
+        const exponent = r.type === "number" ? r.value : null;
         // (-base)^k: even powers drop the sign, odd powers hoist it out.
-        if (l.type === "unary" && l.op === "-" && isNum(r) && Number.isInteger(r.value)) {
-          const inner = bin("^", l.expr, r);
-          const simplifiedInner = simplifyOnce(inner);
-          return r.value % 2 === 0 ? simplifiedInner : un("-", simplifiedInner);
+        if (l.type === "unary" && l.op === "-" && exponent !== null && Number.isInteger(exponent)) {
+          const simplifiedInner = simplifyOnce(bin("^", l.expr, r));
+          return exponent % 2 === 0 ? simplifiedInner : un("-", simplifiedInner);
         }
         // 0^positive is 0, but 0^(-1) and 0^x are undefined/indeterminate — leave them.
-        if (isNum(l, 0) && r.type === "number" && r.value > 0) return num(0);
-        if (isNum(r, 0)) return num(1);
-        if (isNum(r, 1)) return l;
+        if (isNum(l, 0) && exponent !== null && exponent > 0) return num(0);
+        if (exponent === 0) return num(1);
+        if (exponent === 1) return l;
         if (isNum(l, 1)) return num(1);
-        // (x^a)^b -> x^(a*b)
-        if (l.type === "binary" && l.op === "^" && l.right.type === "number" && isNum(r)) {
-          const innerExp = (l.right as { type: "number"; value: number }).value;
-          return simplifyOnce(bin("^", l.left, num(innerExp * (r as { type: "number"; value: number }).value)));
+        if (l.type === "binary" && l.op === "^" && isNum(l.right) && exponent !== null) {
+          // Symbolic variables are real. A square root of a square is the magnitude.
+          if (l.right.value === 2 && exponent === 0.5) return simplifyOnce(call("abs", [l.left]));
+          // A fractional outer power can change the branch. Preserve the grouping.
+          if (Number.isInteger(exponent) && exponent > 0)
+            return simplifyOnce(bin("^", l.left, num(l.right.value * exponent)));
         }
         return bin("^", l, r);
       }
@@ -262,6 +264,9 @@ function simplifyOnce(node: AstNode): AstNode {
     case "call": {
       const args = node.args.map(simplifyOnce);
       const name = node.name.toLowerCase();
+      const arg = args[0];
+      if (name === "sqrt" && args.length === 1 && arg.type === "binary" && arg.op === "^" && isNum(arg.right, 2))
+        return simplifyOnce(call("abs", [arg.left]));
       if (args.length === 1 && isNum(args[0])) {
         // trig/log/exp identities at exact values
         const x = args[0].value;
@@ -884,7 +889,7 @@ function print(node: AstNode, parentPrec: number): string {
     case "binary": {
       if (node.op === "*") out = printProduct(node);
       else if (node.op === "/") out = printQuotient(node);
-      else if (node.op === "^") out = `${print(node.left, my)}^${print(node.right, my + 1)}`;
+      else if (node.op === "^") out = `${print(node.left, my + 1)}^${print(node.right, my + 1)}`;
       else out = `${print(node.left, my)} ${node.op} ${print(node.right, my + (node.op === "-" ? 1 : 0))}`;
       break;
     }
@@ -1355,36 +1360,31 @@ export function limitSymbolic(
       steps.push({ expr: v, note: "Numerator grows faster than denominator" });
       return { value: v, steps };
     }
-    // numerical convergence probe
-    const probes = [1e3, 1e5, 1e7, 1e9].map((m) => m * sign);
-    const vals = probes.map((p) => safeEval(evalNumeric, node, p));
-    const finite = vals.filter((v) => Number.isFinite(v)) as number[];
-    if (finite.length >= 2) {
-      const last = finite[finite.length - 1];
-      if (finite.slice(-2).every((v) => Math.abs(v - last) < 1e-5)) {
+    // Cross-check each magnitude at several offsets so periodic expressions
+    // cannot appear constant merely because the main probes share a phase.
+    const groups = [1e3, 1e5, 1e7, 1e9].map((magnitude) =>
+      [magnitude, magnitude + Math.SQRT2, magnitude * Math.sqrt(3)]
+        .map((probe) => safeEval(evalNumeric, node, sign * probe)));
+    const samples = groups.flat();
+    const last = samples.at(-1)!;
+    if (samples.every(Number.isFinite)) {
+      if (groups.slice(-2).flat().every((v) => Math.abs(v - last) < 1e-5)) {
         const snapped = snapRational(last);
-        const value = snapped && Math.abs(last - snapped.p / snapped.q) < 1e-9 ? snapped.p / snapped.q : Number(last.toPrecision(10));
+        const value = snapped ? snapped.p / snapped.q : Number(last.toPrecision(10));
         steps.push({ expr: formatNumber(value), note: "Numerical convergence" });
         return { value, steps };
       }
-      if (finite.length >= 3) {
-        const tail = finite.slice(-3);
-        if (Math.abs(tail[2]) > Math.abs(tail[1]) && Math.abs(tail[1]) > Math.abs(tail[0]) && Math.abs(tail[2]) > 1e4) {
-          const v = tail[2] > 0 ? "∞" : "-∞";
-          steps.push({ expr: v, note: "Diverges" });
-          return { value: v, steps };
-        }
-      }
-      // slow divergence: steady same-sign monotonic growth (ln x etc.)
-      if (finite.length >= 4) {
-        const tail4 = finite.slice(-4);
-        const sameSign = tail4.every((v) => v > 0) || tail4.every((v) => v < 0);
-        const growing = tail4.every((v, i) => i === 0 || Math.abs(v) > Math.abs(tail4[i - 1]) + 1);
-        if (sameSign && growing && Math.abs(last) > 10) {
-          const v = last > 0 ? "∞" : "-∞";
-          steps.push({ expr: v, note: "Diverges" });
-          return { value: v, steps };
-        }
+      const sameSign = samples.every((v) => Math.sign(v) === Math.sign(last));
+      const ranges = groups.map((group) => {
+        const magnitudes = group.map(Math.abs);
+        return { min: Math.min(...magnitudes), max: Math.max(...magnitudes) };
+      });
+      const grows = (count: number, margin: number) => ranges.slice(-count).every((range, index, tail) =>
+        index === 0 || range.min > tail[index - 1].max + margin);
+      if (sameSign && ((Math.abs(last) > 1e4 && grows(3, 0)) || (Math.abs(last) > 10 && grows(4, 1)))) {
+        const value = last > 0 ? "∞" : "-∞";
+        steps.push({ expr: value, note: "Diverges numerically" });
+        return { value, steps };
       }
     }
     throw new Error(`Couldn't evaluate the limit at ${point}`);
@@ -1408,8 +1408,9 @@ export function limitSymbolic(
     let numN: AstNode = node.left, denN: AstNode = node.right;
     const n0 = safeEval(evalNumeric, numN, point);
     const d0 = safeEval(evalNumeric, denN, point);
-    const zeroZero = nearZero(n0) && nearZero(d0);
-    const infInf = !Number.isFinite(n0) && !Number.isFinite(d0);
+    const zeroZero = n0 === 0 && d0 === 0;
+    const isInfinity = (value: number) => Math.abs(value) === Infinity;
+    const infInf = isInfinity(n0) && isInfinity(d0);
     if (zeroZero) {
       // algebraic cancellation: factor out (x - point) from both if polynomial
       const simplified = simplifyAst(node);
@@ -1423,31 +1424,26 @@ export function limitSymbolic(
           return { value: retry, steps };
         }
       }
-      // factor cancellation on polynomials
-      const P = polynomialDense(expandAst(numN), variable);
-      const Q = polynomialDense(expandAst(denN), variable);
-      if (P && Q && P.length > 1 && Q.length > 1) {
-        const pn = evalDense(P, point), qn = evalDense(Q, point);
-        if (nearZero(pn) && nearZero(qn)) {
-          // divide both by (x - point) once and retry via L'Hôpital path (same effect)
-        }
-      }
     }
     if (zeroZero || infInf) {
       try {
         let curN = numN, curD = denN;
+        let form = zeroZero ? "0/0" : "∞/∞";
+        const ruleSteps: SymbolicStep[] = [];
         for (let round = 0; round < 4; round++) {
           curN = differentiateAst(curN, variable);
           curD = differentiateAst(curD, variable);
-          steps.push({ expr: `${fmt(curN)} / ${fmt(curD)}`, note: `L'Hôpital's rule (${zeroZero ? "0/0" : "∞/∞"})` });
+          ruleSteps.push({ expr: `${fmt(curN)} / ${fmt(curD)}`, note: `L'Hôpital's rule (${form})` });
           const vn = safeEval(evalNumeric, curN, point);
           const vd = safeEval(evalNumeric, curD, point);
-          if (Number.isFinite(vn) && Number.isFinite(vd) && !nearZero(vd)) {
+          if (Number.isFinite(vn) && Number.isFinite(vd) && vd !== 0 && Number.isFinite(vn / vd)) {
             const val = vn / vd;
-            steps.push({ expr: formatNumber(val), note: "Direct substitution" });
+            steps.push(...ruleSteps, { expr: formatNumber(val), note: "Direct substitution" });
             return { value: val, steps };
           }
-          if (!(nearZero(vn) && nearZero(vd))) break;
+          if (vn === 0 && vd === 0) form = "0/0";
+          else if (isInfinity(vn) && isInfinity(vd)) form = "∞/∞";
+          else break;
         }
       } catch { /* not differentiable symbolically (e.g. abs) — fall back to numerical probing */ }
     }
@@ -1469,7 +1465,7 @@ export function limitSymbolic(
   }
 
   // numerical fallback
-  const hs = [1e-3, 1e-5, 1e-7, 1e-9, 1e-11];
+  const hs = [1e-3, 1e-5, 1e-7, 1e-9, 1e-11, 1e-13, 1e-15].filter((h) => point + h !== point && point - h !== point);
   const converge = (side: -1 | 1): number | string | null => {
     const vals = hs.map((h) => safeEval(evalNumeric, node, point + side * h));
     const finite = vals.filter((v) => Number.isFinite(v)) as number[];
@@ -1490,7 +1486,8 @@ export function limitSymbolic(
     // divergence check: magnitudes growing
     if (finite.length >= 3) {
       const tail = finite.slice(-3).map(Math.abs);
-      if (tail[2] > tail[1] * 5 && tail[1] > tail[0] * 5) {
+      const sameSign = finite.slice(-3).every((v) => Math.sign(v) === Math.sign(finite.at(-1)!));
+      if (sameSign && tail[2] > tail[1] * 5 && tail[1] > tail[0] * 5) {
         const s = finite[finite.length - 1] >= 0 ? "∞" : "-∞";
         return s;
       }
@@ -1517,7 +1514,7 @@ export function limitSymbolic(
     return { value: pick, steps };
   }
   if (!dir) {
-    if (typeof leftL === "number" && typeof rightL === "number" && Math.abs(leftL - rightL) < 1e-4) {
+    if (typeof leftL === "number" && typeof rightL === "number" && Math.abs(leftL - rightL) <= 1e-7 * Math.max(Math.abs(leftL), Math.abs(rightL))) {
       steps.push({ expr: formatNumber(rightL), note: "Approach from both sides" });
       return { value: rightL, steps };
     }
@@ -1530,10 +1527,6 @@ export function limitSymbolic(
   throw new Error("Couldn't evaluate the limit");
 }
 
-function nearZero(x: number): boolean {
-  return Number.isFinite(x) && Math.abs(x) < 1e-9;
-}
-
 function safeEval(evalNumeric: (ast: AstNode, x: number) => number, ast: AstNode, x: number): number {
   try {
     const v = evalNumeric(ast, x);
@@ -1541,11 +1534,4 @@ function safeEval(evalNumeric: (ast: AstNode, x: number) => number, ast: AstNode
   } catch {
     return NaN;
   }
-}
-
-function evalDense(coeffs: number[], x: number): number {
-  // dense ascending? polynomialDense returns [a0, a1, ...] — verify ordering
-  let acc = 0;
-  for (let k = coeffs.length - 1; k >= 0; k--) acc = acc * x + coeffs[k];
-  return acc;
 }

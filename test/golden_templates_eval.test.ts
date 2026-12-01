@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { MathEngine } from "../lib/math-engine"
-import { TEMPLATES, WELCOME } from "../lib/notebook/templates"
+import { TEMPLATES, WELCOME, templateById } from "../lib/notebook/templates"
 import { CHEATSHEET } from "../lib/notebook/cheatsheet"
 import { formatResult } from "../lib/notebook/format"
 import { fencedLines } from "../lib/notebook/diagrams"
@@ -72,6 +72,15 @@ describe("templates — known answers", () => {
     const r = run(WELCOME.text)
     expect(answer(r, "total =")).toBe("50.00 USD")
     expect(answer(run(WELCOME.text.replace("qty = 4", "qty = 5")), "total =")).toBe("62.50 USD")
+  })
+
+  it("projectile motion reports height, range and time with units", () => {
+    const projectile = templateById("projectile")
+    expect(projectile).toBeDefined()
+    const results = run(projectile!.text)
+    expect(answer(results, "peak =")).toBe("10.1925 m")
+    expect(answer(results, "range =")).toBe("48.5879 m")
+    expect(answer(results, "flight =")).toBe("2.883 s")
   })
 
   it("budget", () => {

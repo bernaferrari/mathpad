@@ -37,7 +37,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { getNumberStyle, type DecimalPreference } from "@/lib/notebook/locale"
+import type { DecimalPreference } from "@/lib/notebook/locale"
 import { IconButton } from "./icon-button"
 import { Logo } from "./logo"
 
@@ -386,9 +386,9 @@ export function Sidebar({
             </span>
             <span className="min-w-0">
               <span className="block truncate text-xs font-medium text-foreground">
-                {backup.saveError ? "Changes not saved" : backup.saving ? "Saving…" : "Notebook backups"}
+                {backup.saveError ? "Changes not saved" : backup.saving ? "Saving…" : <><span className="sr-only">Notebook backups</span><span aria-hidden>Backups</span></>}
               </span>
-              <span className="block truncate text-[11px] text-muted-foreground">
+              <span className="block whitespace-normal text-[11px] leading-tight text-muted-foreground">
                 {backup.lastBackup
                   ? `Backed up ${formatDistanceToNowStrict(new Date(backup.lastBackup), { addSuffix: true })}`
                   : "Not backed up yet"}
@@ -415,17 +415,16 @@ export function Sidebar({
               <Button
                 variant="outline"
                 size="sm"
-                className="press h-7 shrink-0 bg-paper/70 px-2 font-mono text-xs text-muted-foreground hover:bg-paper hover:text-foreground"
-                title="Decimal mark"
-                aria-label={`${getNumberStyle().decimal === "," ? "3,5" : "3.5"} — decimal mark`}
+                className="press h-7 shrink-0 bg-paper/70 px-2 text-[11px] text-muted-foreground hover:bg-paper hover:text-foreground"
+                aria-label="Number format (decimal mark)"
               />
             }
           >
-            {getNumberStyle().decimal === "," ? "3,5" : "3.5"}
+            Number format
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" side="top" className="w-56">
             <DropdownMenuGroup>
-              <DropdownMenuLabel>Decimal mark</DropdownMenuLabel>
+              <DropdownMenuLabel>Number format</DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuRadioGroup
               value={decimalPref}

@@ -5,7 +5,7 @@ import { BookOpen, Check, Copy, LineChart, Variable, X } from "lucide-react"
 import { toast } from "sonner"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
 import type { PlotPayload } from "@/lib/notebook/plot-types"
-import { formatValue } from "@/lib/notebook/format"
+import { formatValue, formatValueForCopy } from "@/lib/notebook/format"
 import { MathName } from "./math-name"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { IconButton } from "./icon-button"
@@ -165,7 +165,7 @@ function Values({
                   </span>
                   <ValueText value={value} />
                 </button>
-                <CopyValue name={name} text={formatValue(value)} />
+                <CopyValue name={name} value={value} />
               </li>
             ))}
           </ul>
@@ -210,14 +210,21 @@ function Values({
   )
 }
 
-function CopyValue({ name, text }: { name: string; text: string }) {
+function CopyValue({ name, value }: { name: string; value: unknown }) {
   const [copied, setCopied] = useState(false)
   return (
     <button
       type="button"
       aria-label={`Copy ${name}`}
-      title={`Copy ${text}`}
+      title={`Copy ${name}`}
       onClick={async () => {
+        let text: string
+        try {
+          text = formatValueForCopy(value)
+        } catch (error) {
+          toast.error("Couldn’t copy this value", { description: error instanceof Error ? error.message : undefined })
+          return
+        }
         try {
           await navigator.clipboard.writeText(text)
           setCopied(true)
