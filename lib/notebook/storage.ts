@@ -1,4 +1,5 @@
 import {convertSource, getNumberStyle, type DecimalMark} from "./locale"
+import { fencedLines } from "./diagrams"
 import { MAX_NOTEBOOK_CHARACTERS } from "../math/limits"
 import {
   broadcastNotebookChange,
@@ -31,6 +32,12 @@ export interface Notebook {
   folder?: string
   /** Immutable revision used to detect concurrent edits. */
   revision?: string
+  /**
+   * A name someone explicitly chose for a notebook whose text has no heading —
+   * provenance the resolver trusts even when the name happens to match the
+   * first line. Absent on legacy records, which keep the read-only heuristic.
+   */
+  explicitTitle?: string
 }
 
 export const LIBRARY_KEY = "mathpad.notebooks"
@@ -46,6 +53,7 @@ export class NotebookStorageError extends Error {
 export function isNotebook(value: unknown): value is Notebook {
   if (!value || typeof value !== "object") return false
   const n = value as Record<string, unknown>
+  if ("explicitTitle" in n && typeof n.explicitTitle !== "string") return false
   return typeof n.id === "string" && n.id.trim().length > 0 &&
     typeof n.title === "string" && typeof n.text === "string" &&
     typeof n.updatedAt === "string" && Number.isFinite(Date.parse(n.updatedAt)) &&
@@ -505,55 +513,113 @@ function appendHead(id: string, parent: string | null, notebook: Notebook | null
   return prepared.record
 }
 
+export const UNTITLED_NOTEBOOK = "Untitled notebook"
+
 /**
- * A notebook is named by its first `# ` heading, or else its first line
- * (`// ` stripped). Empty notebooks have no name.
+ * The first real heading in a notebook — `# ` or `## ` on a nonempty line,
+ * never inside a diagram fence. Index, exact marker (indent + hashes) and
+ * body, or null when the notebook has none.
+ */
+export function firstNotebookHeading(text: string): { index: number; marker: string; body: string } | null {
+  const lines = text.split("\n")
+  const fenced = fencedLines(lines)
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced.has(i)) continue
+    const m = lines[i].match(/^(\s*#{1,2}\s+)(\S.*)$/)
+    if (m) return { index: i, marker: m[1], body: m[2] }
+  }
+  return null
+}
+
+const capTitle = (name: string) => (name.length > 48 ? `${name.slice(0, 47)}…` : name)
+
+/**
+ * A notebook is named by its first heading — nothing else. A formula or a
+ * comment is content, never a title.
  */
 export function titleFromText(text: string): string | null {
+  const heading = firstNotebookHeading(text)
+  if (!heading) return null
+  const name = heading.body.trim()
+  return name ? capTitle(name) : null
+}
+
+/** The pre-quiet-titles algorithm, for recognizing legacy auto-generated names. */
+function legacyTitleFromText(text: string): string | null {
   const first = text.split("\n").find((l) => l.trim() !== "")?.trim()
   if (!first) return null
   const name = first.replace(/^#{1,2}\s+/, "").replace(/^\/\/\s*/, "").trim()
-  return name ? (name.length > 48 ? `${name.slice(0, 47)}…` : name) : null
+  return name ? capTitle(name) : null
 }
 
 /**
- * Rename a notebook by rewriting what names it: its first `# ` heading, or a
- * new heading on top when it has none (names always come from the text).
+ * Is a stored title the notebook's own, or just the echo of its first line?
+ * Echoes — the old auto-generated formula titles, a title equal to the heading
+ * it was drawn from, empty — are free to follow the text again; anything else
+ * is a name someone chose and survives edits of the text.
+ */
+function independentTitle(previous?: Pick<Notebook, "text" | "title">): string | null {
+  if (!previous) return null
+  const title = previous.title.trim()
+  if (!title || title === "Untitled" || title === UNTITLED_NOTEBOOK) return null
+  // The title exactly matches what the text itself yields — never independent.
+  if (titleFromText(previous.text) === title) return null
+  // Legacy echo: exactly what the old first-line algorithm produced.
+  if (legacyTitleFromText(previous.text) === title) return null
+  return previous.title
+}
+
+/**
+ * The one resolver every surface uses: the heading in the text, else a title
+ * someone explicitly chose, else the untitled sentinel — never a formula.
+ */
+export function notebookTitle(text: string, previous?: Pick<Notebook, "text" | "title" | "explicitTitle">): string {
+  return titleFromText(text) ?? (previous?.explicitTitle?.trim() || null) ?? independentTitle(previous) ?? UNTITLED_NOTEBOOK
+}
+
+/**
+ * Rename a notebook by rewriting what names it: its first heading in place —
+ * level, indent and everything around it preserved — or a new heading on top
+ * when it has none (names always come from the text).
  */
 export function retitleText(text: string, title: string): string {
   const name = title.trim().replace(/\s+/g, " ")
   if (!name) return text
   const lines = text.split("\n")
-  const first = lines.findIndex((l) => l.trim() !== "")
-  if (first !== -1) {
-    const heading = lines[first].match(/^(\s*#{1,2}\s+)/)
-    if (heading) {
-      lines[first] = `${heading[1]}${name}`
-      return lines.join("\n")
-    }
+  const heading = firstNotebookHeading(text)
+  if (heading) {
+    lines[heading.index] = `${heading.marker}${name}`
+    return lines.join("\n")
   }
   return text.trim() === "" ? `# ${name}\n` : `# ${name}\n${text}`
 }
 
 export function listNotebooks(): Notebook[] {
   return readAll()
-    .map((n) => ({ ...n, text: convertSource(n.text, n.decimal, getNumberStyle().decimal), decimal: getNumberStyle().decimal, title: titleFromText(n.text) ?? n.title }))
+    .map((n) => ({ ...n, text: convertSource(n.text, n.decimal, getNumberStyle().decimal), decimal: getNumberStyle().decimal, title: notebookTitle(n.text, n) }))
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
 }
 
 export function getNotebook(id: string): Notebook | undefined {
-  return readAll().find((n) => n.id === id)
+  const n = readAll().find((n) => n.id === id)
+  return n ? { ...n, title: notebookTitle(n.text, n) } : undefined
 }
 
 export function createNotebook(input: { title: string; text: string; folder?: string }): Notebook {
   const folder = input.folder?.trim() || undefined
+  const raw = input.title.trim()
+  const title = !raw || raw === "Untitled" ? UNTITLED_NOTEBOOK : raw
+  // A chosen name the text itself doesn't yield is provenance: it survives
+  // edits, imports and even a first line that happens to read the same.
+  const chosen = title !== UNTITLED_NOTEBOOK && titleFromText(input.text) !== title ? title : undefined
   const notebook: Notebook = {
     id: uid(),
-    title: input.title.trim() || "Untitled",
+    title,
     text: input.text,
     decimal: getNumberStyle().decimal,
     updatedAt: new Date().toISOString(),
     ...(folder ? { folder } : {}),
+    ...(chosen ? { explicitTitle: chosen } : {}),
   }
   readAll() // Validate existing data before writing.
   notebook.revision = appendHead(notebook.id, null, notebook).revision
@@ -576,7 +642,7 @@ export function updateNotebook(
   const next: Notebook = {
     ...here, ...patch, id: targetId,
     ...(patch.text !== undefined ? {decimal: getNumberStyle().decimal} : {}),
-    title: (patch.title ?? here.title).trim() || "Untitled",
+    title: (patch.title ?? here.title).trim() || UNTITLED_NOTEBOOK,
     updatedAt: new Date().toISOString(),
   }
   if (nextFolder) next.folder = nextFolder

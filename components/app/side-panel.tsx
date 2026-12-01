@@ -6,7 +6,7 @@ import { toast } from "sonner"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
 import type { PlotPayload } from "@/lib/notebook/plot-types"
 import { formatValue } from "@/lib/notebook/format"
-import { prettyName } from "@/lib/notebook/greek"
+import { MathName } from "./math-name"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { IconButton } from "./icon-button"
 import { ExampleBrowser } from "./example-browser"
@@ -152,8 +152,8 @@ function Values({
                   title={`Jump to ${name}`}
                   className="flex w-full items-baseline justify-between gap-4 py-2.5 pl-3.5 pr-10 text-left font-mono text-[13.5px] transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
                 >
-                  <span className="truncate font-semibold text-[color:var(--var-ink)]">{prettyName(name)}</span>
-                  <span className="min-w-0 text-right text-foreground tabular-nums [overflow-wrap:anywhere]">{formatValue(value)}</span>
+                  <MathName name={name} className="truncate" />
+                  <span className="min-w-0 text-right font-sans text-[13.5px] font-medium text-foreground tabular-nums [overflow-wrap:anywhere]">{formatValue(value)}</span>
                 </button>
                 <CopyValue name={name} text={formatValue(value)} />
               </li>
@@ -181,7 +181,7 @@ function Values({
                   title={`Jump to ${f.name}`}
                   className="block w-full px-3.5 py-2.5 text-left font-mono text-[13.5px] text-foreground transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none [overflow-wrap:anywhere]"
                 >
-                  <span className="font-semibold text-[color:var(--fn-ink)]">{f.name}</span>({f.params.join(", ")}) = {f.body}
+                  <MathName name={f.name} params={f.params} /> <span className="text-muted-foreground">=</span> {f.body}
                 </button>
               </li>
             ))}

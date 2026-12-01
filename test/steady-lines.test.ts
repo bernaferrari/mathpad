@@ -27,6 +27,7 @@ describe("line height comes from the notation, not from the caret", () => {
     expect(cls("a = b * c")).toBe("np-line-math")
     expect(cls("a = b / c")).toBe("np-line-math np-line-frac")
     expect(cls("a = (b * c)^2 / (2 * x)")).toContain("np-line-tall")
-    expect(cls("a = b / (c / x)")).toContain("np-line-tall")
+    // A division inside a division is inline now — one bar, one ordinary row.
+    expect(cls("a = b / (c / x)")).toBe("np-line-math np-line-frac")
   })
 })

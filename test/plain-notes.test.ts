@@ -27,3 +27,35 @@ describe("plain-language notebook lines", () => {
     expect(result.results.get(5)?.type).not.toBe("error")
   })
 })
+
+describe("interpolation in prose keeps the line a note at every keystroke", () => {
+  const full = "thanks for your ${range} seconds"
+  const start = "thanks for your"
+  // Every successive prefix while typing the sentence — the kind may never
+  // flicker to math mid-interpolation.
+  const prefixes: string[] = []
+  for (let i = start.length; i <= full.length; i++) prefixes.push(full.slice(0, i))
+  it.each(prefixes)("prefix stays a note: %s", (text) => expect(lineKind(text)).toBe("note"))
+
+  it.each([
+    "thanks for your ${range} seconds.",
+    "thanks for your ${range} seconds!",
+    "${range} m",
+    "- Range: ${unknown} in m",
+    "it's ${range} s",
+    "${range}",
+    "measured ${a} and ${b} here",
+  ])("interpolation prose is a note: %s", (text) => expect(lineKind(text)).toBe("note"))
+
+  it.each([
+    "$5 in eur",
+    "price = $",
+    "$5 + $10 =>",
+    "5 + 3 # costs ${range}",
+    'x = "total: ${range}"',
+    'solve("x = ${y}", "x")',
+    "distance in miles",
+    "what is 2+2 =>",
+    "5 km in miles =>",
+  ])("never a note: %s", (text) => expect(lineKind(text)).toBe("math"))
+})

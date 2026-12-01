@@ -251,6 +251,15 @@ export const CATALOG: Suggestion[] = [
     aliases: ["definite", "bounds"],
     snippet: "integrate(${1:x}, ${2:x}, ${3:0}, ${4:1})",
   },
+  {
+    kind: "structure",
+    label: "summation",
+    detail: "Sum a term from a lower to an upper limit",
+    glyph: "∑",
+    category: "Structure",
+    aliases: ["sigma", "bounded sum"],
+    snippet: "sum(${1:i}, ${2:i}, ${3:1}, ${4:4})",
+  },
   // Money (approximate rates)
   unit("usd", "US dollars · money", "100 usd in eur", ["dollar", "dollars", "money"], "$", "Currency"),
   unit("eur", "Euros · money", "50 eur in usd", ["euro", "euros", "money"], "€", "Currency"),

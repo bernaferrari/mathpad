@@ -63,20 +63,14 @@ export default function LandingPage() {
       <main id="main" tabIndex={-1} className="scroll-mt-16">
         {/* Hero: the claim, then the app itself */}
         <section className="np-sheet-fade relative overflow-hidden">
-          <div className="mx-auto max-w-6xl px-5 pb-16 pt-12 sm:pb-24 sm:pt-20">
+          <div className="mx-auto max-w-6xl px-5 pb-16 pt-8 sm:pb-24 sm:pt-12">
             <div className="grid items-end gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
               <h1 className="text-balance font-display text-[clamp(2.75rem,7vw,5.25rem)] font-semibold leading-[0.98] tracking-[-0.025em] text-foreground">
                 Math that <span className="highlight-stroke">shows its work</span>.
               </h1>
               <div className="min-w-0 lg:pb-2">
                 <p className="max-w-[42ch] text-pretty text-[17px] leading-relaxed text-muted-foreground sm:text-lg">
-                  A notebook where calculations live next to your notes.{" "}
-                  <span className="whitespace-nowrap">
-                    Type{" "}
-                    <code className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[0.88em] text-foreground">=&gt;</code>{" "}
-                    for the answer,
-                  </span>{" "}
-                  then open it to see every step.
+                  Write a calculation beside your notes. Change a number to see the new answer, or open the answer to see the work.
                 </p>
                 <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
                   <Link
@@ -91,7 +85,7 @@ export default function LandingPage() {
               </div>
             </div>
 
-            <div className="mt-12 sm:mt-16">
+            <div className="mt-7 sm:mt-9">
               <LiveDemo previews={renderPreviews()} />
             </div>
           </div>

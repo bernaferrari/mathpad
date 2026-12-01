@@ -7,7 +7,8 @@
  * 3,5) and remember where they are, so they stay draggable when typeset.
  * Anything it can't render faithfully returns null — the line stays as typed.
  */
-import { parseExpression, type AstNode } from "../math/parse"
+import { parseExpression, type AstNode, type SourceCalls, type SourceGroups } from "../math/parse"
+import { mentionsIdentifier } from "../math/parser"
 import { isUnitName } from "../math/units"
 import { codeMask } from "../math/source"
 import { answerArrowIndex } from "./lines"
@@ -79,8 +80,8 @@ function sourceSpacedOp(fallback: string, sym: string, extra: string, line: stri
   return `${SPACE.repeat(before)}<mo lspace="0" rspace="0"${extra}>${sym}</mo>${SPACE.repeat(after)}`
 }
 /** Function-call brackets stay text-sized; grouping brackets may stretch. */
-const open = `<mo stretchy="false">(</mo>`
-const close = `<mo stretchy="false">)</mo>`
+const open = (attrs = "") => `<mo stretchy="false"${attrs}>(</mo>`
+const close = (attrs = "") => `<mo stretchy="false"${attrs}>)</mo>`
 const paren = (o: Out, min: number) => (o.prec < min ? `<mo>(</mo>${o.ml}<mo>)</mo>` : o.ml)
 
 function symbolClass(name: string, ctx: TypesetContext, role?: "var" | "fn"): string {
@@ -149,9 +150,12 @@ class SourceCursor {
     const rest = this.masked.slice(this.pos)
     const m = rest.match(/^[\s)\],;]*/)
     const start = this.pos + (m?.[0].length ?? 0)
-    if (this.masked.startsWith(op, start)) {
-      this.pos = start + op.length
-      return [this.base + start, this.base + this.pos]
+    // ÷ is the same operator as / to the parser — accept either spelling.
+    for (const spelling of op === "/" ? ["/", "÷"] : [op]) {
+      if (this.masked.startsWith(spelling, start)) {
+        this.pos = start + spelling.length
+        return [this.base + start, this.base + this.pos]
+      }
     }
     return null
   }
@@ -175,6 +179,12 @@ class Emitter {
     private cursor?: SourceCursor,
     /** The whole source line, when spans refer to it (editor typesetting). */
     private line?: string,
+    /** Typed grouping parentheses, in expression offsets — rendered as real fences. */
+    private groups?: SourceGroups,
+    /** Translate group offsets to line offsets exactly once. */
+    private groupOffset = 0,
+    /** Written call ranges (name through closing parenthesis), expression offsets. */
+    private calls?: SourceCalls,
   ) {}
 
   private op(kind: "bin" | "rel", sym: string, span: Span | null | undefined): string {
@@ -196,7 +206,28 @@ class Emitter {
     return node.type === "identifier" && !this.ctx.variables.has(node.name) && isUnitName(node.name)
   }
 
-  emit(node: AstNode): Out {
+  /**
+   * Public entry: wraps the node in its typed grouping parentheses, if any.
+   * The fences are real source-mapped glyphs (click targets, caret anchors),
+   * inner-to-outer for nested groups, and the result is atomic so precedence
+   * logic never adds a second pair around them.
+   */
+  emit(node: AstNode, inlineDivision = false): Out {
+    const rawPairs = this.groups?.get(node)
+    if (!rawPairs?.length) return this.emitNode(node, inlineDivision)
+    // Parser completion order is the invariant: inner-to-outer.
+    this.cursor?.advanceTo(this.groupOffset + rawPairs[0].open + 1)
+    let ml = this.emitNode(node, inlineDivision).ml
+    for (const pair of rawPairs) {
+      const openAt = pair.open + this.groupOffset
+      const closeAt = pair.close + this.groupOffset
+      ml = `<mrow class="np-group"><mo fence="true" form="prefix" symmetric="false"${spanAttr(this.ctx, [openAt, openAt + 1])}>(</mo>${ml}<mo fence="true" form="postfix" symmetric="false"${spanAttr(this.ctx, [closeAt, closeAt + 1])}>)</mo></mrow>`
+    }
+    this.cursor?.advanceTo(this.groupOffset + rawPairs[rawPairs.length - 1].close + 1)
+    return { ml, prec: P.atom }
+  }
+
+  private emitNode(node: AstNode, inlineDivision: boolean): Out {
     switch (node.type) {
       case "number":
         return this.number(node.value)
@@ -235,7 +266,7 @@ class Emitter {
         return { ml: parts.join(""), prec: P.cmp }
       }
       case "binary":
-        return this.binary(node)
+        return this.binary(node, inlineDivision)
       case "convert": {
         const inner = this.emit(node.expr)
         const kwSpan = this.cursor?.nextIdent(node.keyword)
@@ -246,7 +277,7 @@ class Emitter {
         }
       }
       case "call":
-        return this.call(node.name, node.args)
+        return this.call(node)
       case "array": {
         const rows = node.elements
         if (rows.length > 0 && rows.every((r) => r.type === "array" && r.elements.length === (rows[0] as any).elements.length)) {
@@ -263,12 +294,19 @@ class Emitter {
     }
   }
 
-  binary(node: Extract<AstNode, { type: "binary" }>): Out {
+  binary(node: Extract<AstNode, { type: "binary" }>, inlineDivision = false): Out {
     const { op } = node
     if (op === "/") {
-      const left = this.emit(node.left)
+      const left = this.emit(node.left, true)
       const opSpan = this.cursor?.nextOp("/")
-      const right = this.emit(node.right)
+      const right = this.emit(node.right, true)
+      // A division directly inside another division stays inline: one bar is
+      // one bar — `14.50/55/2` reads `14.50 ÷ 55` over `2`, never a double stack.
+      if (inlineDivision) {
+        // The inline ÷ always gets its deliberate air, even typed tight — a
+        // squeezed `14.50÷55` numerator would read as one long number.
+        return { ml: `${paren(left, P.mul)}${bin("÷", spanAttr(this.ctx, opSpan))}${paren(right, P.mul + 1)}`, prec: P.mul }
+      }
       return { ml: `<mfrac${spanAttr(this.ctx, opSpan)}>${mrow(left.ml)}${mrow(right.ml)}</mfrac>`, prec: P.frac }
     }
     if (op === "^") {
@@ -304,13 +342,32 @@ class Emitter {
     return { ml: `${paren(left, prec)}${mo}${paren(right, prec + 1)}`, prec }
   }
 
-  call(name: string, args: AstNode[]): Out {
+  call(node: Extract<AstNode, { type: "call" }>): Out {
+    const { name, args } = node
     const lower = name.toLowerCase()
-    const nameSpan = this.cursor?.nextIdent(name)
+    // The written call range when the parser recorded one. Only a complete
+    // call (through its closing parenthesis) is the selectable structure;
+    // shorthand `sqrt x` and Unicode `√x` contribute just their name span —
+    // never a whole that would swallow neighbouring source.
+    const range = this.calls?.get(node)
+    const whole: Span | undefined = range?.end !== undefined
+      ? [this.groupOffset + range.start, this.groupOffset + range.end]
+      : undefined
+    let nameSpan: Span | null | undefined
+    if (range) {
+      nameSpan = [this.groupOffset + range.start, this.groupOffset + range.nameEnd]
+      this.cursor?.advanceTo(this.groupOffset + range.nameEnd)
+    } else {
+      nameSpan = this.cursor?.nextIdent(name)
+    }
     const a = (i: number) => this.emit(args[i])
-    if (lower === "sqrt" && args.length === 1) return { ml: `<msqrt${spanAttr(this.ctx, nameSpan)}>${a(0).ml}</msqrt>`, prec: P.atom }
-    if (lower === "cbrt" && args.length === 1) return { ml: `<mroot${spanAttr(this.ctx, nameSpan)}>${mrow(a(0).ml)}<mn>3</mn></mroot>`, prec: P.atom }
-    if (lower === "nthroot" && args.length === 2) return { ml: `<mroot${spanAttr(this.ctx, nameSpan)}>${mrow(a(0).ml)}${mrow(a(1).ml)}</mroot>`, prec: P.atom }
+    // Custom user functions never take the specialized structure shapes.
+    const custom = this.ctx.functions?.has(name) || this.ctx.functions?.has(lower)
+    if (!custom) {
+      if (lower === "sqrt" && args.length === 1) return { ml: `<msqrt${spanAttr(this.ctx, whole)}><mrow>${a(0).ml}</mrow></msqrt>`, prec: P.atom }
+      if (lower === "cbrt" && args.length === 1) return { ml: `<mroot${spanAttr(this.ctx, whole)}>${mrow(a(0).ml)}<mn>3</mn></mroot>`, prec: P.atom }
+      if (lower === "nthroot" && args.length === 2) return { ml: `<mroot${spanAttr(this.ctx, whole)}>${mrow(a(0).ml)}${mrow(a(1).ml)}</mroot>`, prec: P.atom }
+    }
     // Paired delimiters as real fences: grouped, a little air inside, and no
     // stretching to the height of a neighbouring fraction.
     const fence = (open: string, close: string, inner: string) =>
@@ -320,13 +377,16 @@ class Emitter {
     if (lower === "norm" && args.length === 2) return { ml: `<msub>${fence("‖", "‖", a(0).ml)}<mrow>${a(1).ml}</mrow></msub>`, prec: P.atom }
     if (lower === "floor" && args.length === 1) return { ml: fence("⌊", "⌋", a(0).ml), prec: P.atom }
     if (lower === "ceil" && args.length === 1) return { ml: fence("⌈", "⌉", a(0).ml), prec: P.atom }
-    // sum(expr, i, a, b) / prod(expr, i, a, b): emit in source order so data-np-k stays aligned
-    if ((lower === "sum" || lower === "prod") && args.length === 4 && args[1].type === "identifier") {
+    // sum(expr, i, a, b) / prod(expr, i, a, b): emit in source order so data-np-k stays aligned.
+    // A defined second-argument variable only reads as sigma/pi when the body
+    // mentions it — exactly the evaluator's own ambiguity rule.
+    if (!custom && (lower === "sum" || lower === "prod") && args.length === 4 && args[1].type === "identifier" &&
+        (!this.ctx.variables.has(args[1].name) || mentionsIdentifier(args[0], args[1].name))) {
       const e = a(0), v = a(1), lo = a(2), hi = a(3)
       const sym = lower === "sum" ? "∑" : "∏"
       return {
-        ml: `<munderover><mo largeop="true">${sym}</mo><mrow>${v.ml}<mo>=</mo>${lo.ml}</mrow><mrow>${hi.ml}</mrow></munderover><mrow>${e.ml}</mrow>`,
-        prec: P.mul,
+        ml: `<mrow class="np-series"${spanAttr(this.ctx, whole)}><munderover><mo largeop="true">${sym}</mo><mrow>${v.ml}<mo>=</mo><mrow>${lo.ml}</mrow></mrow><mrow>${hi.ml}</mrow></munderover><mrow>${paren(e, P.mul + 1)}</mrow></mrow>`,
+        prec: P.add,
       }
     }
     if (lower === "integrate") {
@@ -395,13 +455,24 @@ class Emitter {
       const eq = equationML(args[0].value, this.ctx)
       if (eq) {
         const rest = args.slice(1).map((x) => `<mo>,</mo>${this.emit(x).ml}`).join("")
-        return { ml: `<mi${spanAttr(this.ctx, nameSpan)}>solve</mi><mo>&#x2061;</mo>${open}<mrow${spanAttr(this.ctx, strSpan)}>${eq}</mrow>${rest}${close}`, prec: P.atom }
+        return { ml: `<mi${spanAttr(this.ctx, nameSpan)}>solve</mi><mo>&#x2061;</mo>${open()}<mrow${spanAttr(this.ctx, strSpan)}>${eq}</mrow>${rest}${close()}`, prec: P.atom }
       }
     }
     const sep = this.ctx.decimal === "," ? ";" : ","
     const inside = args.map((x) => this.emit(x).ml).join(`<mo separator="true">${sep}</mo>`)
     const fnRole = this.ctx.functions?.has(name) || this.ctx.functions?.has(name.toLowerCase()) ? "fn" : undefined
-    return { ml: `${nameML(name, this.ctx, false, fnRole, nameSpan)}<mo>&#x2061;</mo>${open}${inside}${close}`, prec: P.atom }
+    // The written parentheses of an ordinary call carry their exact spans, so
+    // the caret can enter and leave the argument list without dropping the
+    // projection. Verified against the real characters — nothing synthesized.
+    let openAttr = ""
+    let closeAttr = ""
+    if (whole && range && range.end !== undefined && this.line) {
+      const openAt = this.line.indexOf("(", this.groupOffset + range.nameEnd)
+      const closeAt = this.groupOffset + range.end - 1
+      if (openAt >= 0 && openAt < closeAt && this.line[openAt] === "(") openAttr = spanAttr(this.ctx, [openAt, openAt + 1])
+      if (this.line[closeAt] === ")") closeAttr = spanAttr(this.ctx, [closeAt, closeAt + 1])
+    }
+    return { ml: `${nameML(name, this.ctx, false, fnRole, nameSpan)}<mo>&#x2061;</mo>${open(openAttr)}${inside}${close(closeAttr)}`, prec: P.atom }
   }
 }
 
@@ -480,7 +551,7 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
     })
     const eqPos = paramsStart + params.length + closeP.length
     const eqSpan: Span = [eqPos, eqPos + 1]
-    lhs = `${nameML(name, ctx, false, "fn", [nameStart, nameStart + name.length])}<mo>&#x2061;</mo>${open}${paramML.join("<mo>,</mo>")}${close}${sourceSpacedOp(rel("=", spanAttr(ctx, eqSpan)), "=", spanAttr(ctx, eqSpan), ctx.styleSymbols ? input : undefined, eqSpan)}`
+    lhs = `${nameML(name, ctx, false, "fn", [nameStart, nameStart + name.length])}<mo>&#x2061;</mo>${open()}${paramML.join("<mo>,</mo>")}${close()}${sourceSpacedOp(rel("=", spanAttr(ctx, eqSpan)), "=", spanAttr(ctx, eqSpan), ctx.styleSymbols ? input : undefined, eqSpan)}`
     exprOffset = input.length - body.length
     exprText = body
   } else if (assign) {
@@ -494,8 +565,14 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
   }
 
   let ast: AstNode
+  // Typed grouping is tracked only where it is rendered: the editor's own
+  // typesetting (both active and inactive) and the server-rendered demo, all
+  // of which carry source spans. Prose/export typesetting keeps precedence
+  // brackets, so it needs no parse metadata at all.
+  const groups = ctx.styleSymbols && exprText.includes("(") ? (new WeakMap() as SourceGroups) : undefined
+  const calls = ctx.styleSymbols ? (new WeakMap() as SourceCalls) : undefined
   try {
-    ast = parseExpression(delocalize(exprText, ctx.decimal))
+    ast = parseExpression(delocalize(exprText, ctx.decimal), groups, calls)
   } catch {
     return null
   }
@@ -503,7 +580,7 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
   const numbersOk = numbers.length === countNumbers(ast)
   const cursor = ctx.styleSymbols ? new SourceCursor(exprText, exprOffset) : undefined
   try {
-    const out = new Emitter(ctx, numbers, numbersOk, cursor, cursor ? input : undefined).emit(ast)
+    const out = new Emitter(ctx, numbers, numbersOk, cursor, cursor ? input : undefined, groups, exprOffset, calls).emit(ast)
     return { mathml: lhs + out.ml, replaces: input.length, numbers: numbersOk ? numbers : [] }
   } catch (e) {
     if (e instanceof Unsupported) return null

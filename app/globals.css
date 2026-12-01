@@ -322,36 +322,28 @@ button.np-answer {
 .np-answer-value {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
+  font-weight: 550;
   /* Shorter than the 32px line so an answer never makes its line taller. */
   line-height: 24px;
-  color: var(--highlight-ink);
-  padding: 2px 8px;
-  border-radius: 5px;
-  --np-answer-bg: var(--highlight);
-  background:
-    linear-gradient(100deg, transparent 0 1.5%, var(--np-answer-bg) 3% 97%, transparent 98.5%)
-    no-repeat center / 100% 100%;
-  transition: --np-answer-bg 160ms ease;
-}
-@property --np-answer-bg {
-  syntax: "<color>";
-  inherits: false;
-  initial-value: transparent;
+  color: var(--ink);
+  padding: 2px 4px;
+  border-radius: 3px;
+  /* A small ruled underline, not a badge. */
+  background: linear-gradient(var(--highlight), var(--highlight)) no-repeat center bottom 2px / calc(100% - 6px) 2px;
 }
 @media (hover: hover) and (pointer: fine) {
-  button.np-answer:hover .np-answer-value {
-    --np-answer-bg: color-mix(in oklch, var(--highlight) 82%, var(--highlight-ink));
+  button.np-answer:not(.np-answer-error):hover .np-answer-value {
+    background-color: color-mix(in oklch, var(--highlight) 32%, transparent);
   }
 }
-button.np-answer[aria-expanded="true"] .np-answer-value {
-  --np-answer-bg: color-mix(in oklch, var(--highlight) 82%, var(--highlight-ink));
+button.np-answer:not(.np-answer-error)[aria-expanded="true"] .np-answer-value {
+  background-color: color-mix(in oklch, var(--highlight) 32%, transparent);
 }
 button.np-answer:focus-visible {
   outline: none;
 }
 button.np-answer:focus-visible .np-answer-value {
-  outline: 2px solid color-mix(in oklch, var(--highlight-ink) 45%, transparent);
+  outline: 2px solid var(--ink-soft);
   outline-offset: 2px;
 }
 .np-answer-error .np-answer-value {
@@ -638,11 +630,7 @@ button.np-answer:focus-visible .np-answer-value {
   font-size: 0.84em;
 }
 .np-typeset mfrac mfrac > * {
-  font-size: 0.9em;
-}
-/* Inside a fraction the dotted underline would touch the fraction bar. */
-.np-typeset mfrac mn.np-num {
-  text-underline-offset: 2px;
+  font-size: max(0.9em, calc(var(--np-font-size, 16px) * 0.875));
 }
 /* Keep fraction lines steady (0px vertical shift) between typeset notation and plain-text editing */
 .np-editor .np-paper p.np-line-frac {
@@ -660,9 +648,22 @@ button.np-answer:focus-visible .np-answer-value {
   text-underline-offset: 4px;
   cursor: ew-resize;
 }
-.np-typeset mn.np-num:hover {
-  background: color-mix(in oklch, var(--num-ink) 12%, transparent);
-  border-radius: 3px;
+/* Inside a fraction digits quiet down — the dotted scrub affordance would
+ * touch the bar; it returns only on deliberate hover. */
+.np-typeset mfrac mn.np-num,
+.np-active-notation mfrac mn {
+  color: color-mix(in oklch, var(--ink) 80%, var(--num-ink));
+  text-decoration: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .np-typeset mn.np-num:hover {
+    background: color-mix(in oklch, var(--num-ink) 12%, transparent);
+    border-radius: 3px;
+  }
+  .np-typeset mfrac mn.np-num:hover {
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+  }
 }
 .np-typeset .np-var {
   color: var(--var-ink);
@@ -701,6 +702,10 @@ button.np-answer:focus-visible .np-answer-value {
   position: absolute;
   display: none;
 }
+.ProseMirror-focused .np-active-notation .np-matched-fence {
+  background-color: color-mix(in oklch, var(--ink) 10%, transparent);
+}
+
 /* The projection's drawn caret — a steady rule, no flashing. Only shown while
  * the editor actually has focus. */
 .np-notation-caret {
@@ -1339,26 +1344,51 @@ button.np-answer:focus-visible .np-answer-value {
  * zoom and expanded work still grow it naturally.
  */
 .np-demo-sheet {
-  min-block-size: 24rem;
+  min-block-size: 25.5rem;
 }
-/* Measured against the tallest authored notebook at every width: below the
- * sidebar layout the editor runs narrow enough that the longest demo reaches
- * 24rem exactly, so the sheet reserves more; at phone widths wrapping pushes
- * it further. Coarse pointers keep the spec'd extra room. */
+
+/* The featured pendulum notebook reads a touch larger on desktop — the phone
+ * keeps the editor's own size. The answer line stands out as the result, the
+ * source and its work stay real text. */
+@media (min-width: 1024px) {
+  [data-example="pendulum"] .np-paper {
+    --np-font-size: 18px;
+  }
+  [data-example="pendulum"] .np-paper p:has(.np-answer) {
+    font-size: 1.25em;
+  }
+}
+/* Measured against the tallest authored notebook in the redesigned layout
+ * (natural content heights, both pointer types): fine pointers peak at 394px
+ * (Quick math, desktop); coarse pointers peak at 442px wide, 430px narrow and
+ * 514px at 320px. The reservations below cover those with slack for font
+ * variance, so no tab ever resizes the sheet. */
 @media (pointer: coarse) {
   .np-demo-sheet {
-    /* Coarse-pointer rendering measures 426px for the tallest authored demo
-     * (Pizza) even at desktop widths — 27rem leaves slack for font variance. */
-    min-block-size: 27rem;
+    min-block-size: 28.5rem;
   }
 }
 @media (max-width: 767.98px) {
   .np-demo-sheet {
-    min-block-size: 26.5rem;
+    min-block-size: 28rem;
   }
 }
 @media (max-width: 420px) {
   .np-demo-sheet {
-    min-block-size: 32rem;
+    min-block-size: 33.5rem;
   }
+}
+
+/* The quiet "what changed" line atop opened work — text only, no chrome. */
+.np-work-change {
+  display: block;
+  font-size: 0.8125em;
+  color: var(--ink-soft);
+  margin-bottom: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A pending recalculation must never show a comparison from before the edit. */
+.np-paper[aria-busy="true"] .np-work-change {
+  display: none;
 }

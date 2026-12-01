@@ -5,6 +5,7 @@ import { notebookToMarkdown } from "@/lib/notebook/export"
 import { formatAnswer } from "@/lib/notebook/format"
 import { lineToLatex, notebookToLatex } from "@/lib/notebook/latex"
 import { lineKind, type LineOutcome } from "@/lib/notebook/lines"
+import { DEMOS } from "@/components/landing/demos"
 import { typesetLine } from "@/lib/notebook/mathml"
 import { isNotebook } from "@/lib/notebook/storage"
 import { CATALOG, userSuggestions } from "@/lib/notebook/suggestions"
@@ -154,6 +155,23 @@ describe("Landing LiveDemo preview numbers match engine output", () => {
     const spread = evaluateExpression("stdev(trials)", { trials })
     expect(formatAnswer("avg = mean(trials)", avg)).toBe("9.81")
     expect(formatAnswer("spread = stdev(trials)", spread)).toBe("0.0228")
+  })
+
+  it("matches the pendulum fixture's authored answer, from the fixture itself", () => {
+    const pendulum = DEMOS.find((d) => d.id === "pendulum")!
+    const lines = pendulum.source.split("\n")
+    // Evaluate the fixture's own assignment lines in order — no second copy.
+    const rhs = (line: string) => line.replace(/^\s*[A-Za-z_]\w*\s*=\s*/, "").replace(/\s*=>.*$/, "")
+    const scope: Record<string, unknown> = {}
+    scope.L = evaluateExpression(rhs(lines[3]), scope).value
+    scope.g = evaluateExpression(rhs(lines[4]), scope).value
+    const answerLine = lines[6]
+    const result = evaluateExpression(rhs(answerLine), scope)
+    const shown = formatAnswer(answerLine.replace(/\s*=>.*$/, ""), result)
+    expect(shown).toBe("2.0061 s")
+    expect(pendulum.answers[6]).toBe(shown)
+    // The instruction stays a plain note: no decoy number inputs above the real length.
+    expect(lineKind(lines[1])).toBe("note")
   })
 })
 

@@ -5,7 +5,7 @@ import { AlertCircle, AlertTriangle, BookOpen, Command, Copy, Download, Eye, Fil
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import { buildShareUrl } from "@/lib/notebook/share"
-import { readRecoveryData, titleFromText } from "@/lib/notebook/storage"
+import { UNTITLED_NOTEBOOK, readRecoveryData, titleFromText } from "@/lib/notebook/storage"
 import { lineKind, parseImageLine, type LineOutcome } from "@/lib/notebook/lines"
 import {
   applyDecimalPreference,
@@ -297,7 +297,7 @@ export function MathPadApp() {
   }, [])
 
   const newNotebook = () => {
-    library.create({ title: "Untitled", text: "" })
+    library.create({ title: UNTITLED_NOTEBOOK, text: "" })
     setNavOpen(false)
   }
 
@@ -550,7 +550,7 @@ export function MathPadApp() {
                   name="title"
                   aria-label="Notebook name"
                   autoFocus
-                  defaultValue={active.title === "Untitled" ? "" : active.title}
+                  defaultValue={active.title === UNTITLED_NOTEBOOK ? "" : active.title}
                   placeholder="Name this notebook"
                   onFocus={(e) => {
                     // A fresh focus means a new editing gesture — a stale cancel
@@ -579,7 +579,7 @@ export function MathPadApp() {
                     title="Rename notebook"
                     className={cn(
                       "-ml-1.5 inline-flex min-h-11 min-w-11 max-w-full items-center truncate rounded-md px-1.5 py-1 text-left font-semibold tracking-[-0.01em] transition-colors hover:bg-accent/70 sm:min-h-0 sm:min-w-0",
-                      active?.title === "Untitled" ? "text-muted-foreground" : "text-foreground",
+                      active?.title === UNTITLED_NOTEBOOK ? "text-muted-foreground" : "text-foreground",
                     )}
                   >
                     {active?.title ?? "MathPad"}

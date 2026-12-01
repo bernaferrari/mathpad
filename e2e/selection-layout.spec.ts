@@ -208,13 +208,39 @@ test("real keyboard traversal of the fraction line never moves its answer", asyn
   await expect(page.locator(".np-paper > p").nth(LINE.each).locator(".np-active-notation mfrac")).toBeVisible()
   const before = await measureGeometry(page)
 
-  // Real keys this time: all the way across the line and back.
+  // Real keys this time: all the way across the line and back. The elided
+  // slash is a one-key bridge now, so the caret reaches the exact source end
+  // in fewer presses than characters — stop there, never into the next line.
   const length = "each = slices / friends =>".length
+  const caretInLine = () => page.evaluate((lineIndex) => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    const line = ed.state.doc.child(lineIndex)
+    let start = 1
+    ed.state.doc.forEach((_n: any, pos: number, index: number) => { if (index === lineIndex) start = pos + 1 })
+    return { caret: ed.state.selection.from - start, len: line.textContent.length, line: ed.state.selection.$from.index(0) }
+  }, LINE.each)
   for (let step = 0; step < length; step++) {
+    const at = await caretInLine()
+    if (at.caret >= at.len) break
     await page.keyboard.press("ArrowRight")
+    // Native caret moves reach ProseMirror's state on selectionchange, not
+    // synchronously with the keypress — wait for this press to land.
+    await expect.poll(async () => (await caretInLine()).caret).not.toBe(at.caret)
     expect(await page.locator(".np-paper > p").nth(LINE.each).locator(".np-active-notation mfrac").count()).toBe(1)
   }
-  for (let step = 0; step < length; step++) await page.keyboard.press("ArrowLeft")
+  // The exact end of the source, in the same line — never past it.
+  const endState = await caretInLine()
+  expect(endState.caret).toBe(length)
+  expect(endState.line).toBe(LINE.each)
+  for (let step = 0; step < length; step++) {
+    const at = await caretInLine()
+    if (at.caret <= 0) break
+    await page.keyboard.press("ArrowLeft")
+    await expect.poll(async () => (await caretInLine()).caret).not.toBe(at.caret)
+  }
+  const startState = await caretInLine()
+  expect(startState.caret).toBe(0)
+  expect(startState.line).toBe(LINE.each)
   const after = await measureGeometry(page)
   for (const d of drift(before.rows, after.rows)) expect(d).toBeLessThanOrEqual(0.25)
   for (const d of drift(before.answers, after.answers)) expect(d).toBeLessThanOrEqual(0.25)
@@ -362,8 +388,8 @@ test("demo tabs keep the window, hints and following section in place at every w
       const panel = document.getElementById("demo-panel")!.getBoundingClientRect()
       const win = document.querySelector(".np-app-window")!.getBoundingClientRect()
       const how = document.getElementById("how")?.getBoundingClientRect()
-      // The hint area: whatever sits directly after the window.
-      const hint = document.querySelector(".np-app-window")!.nextElementSibling?.getBoundingClientRect()
+      // The hint area: the shared grid inside the window footer.
+      const hint = document.querySelector("[data-demo-hint]")?.getBoundingClientRect()
       return {
         panel: { y: panel.top + scrollY, h: panel.height },
         win: { y: win.top + scrollY, h: win.height },
@@ -385,6 +411,7 @@ test("demo tabs keep the window, hints and following section in place at every w
       const dp = Math.max(Math.abs(now.panel.y - initial.panel.y), Math.abs(now.panel.h - initial.panel.h))
       const dw = Math.max(Math.abs(now.win.y - initial.win.y), Math.abs(now.win.h - initial.win.h))
       const dh = now.howY !== null && initial.howY !== null ? Math.abs(now.howY - initial.howY) : 0
+      expect(now.hintY, "the demo hint grid is measurable").not.toBeNull()
       const dhint = now.hintY !== null && initial.hintY !== null ? Math.abs(now.hintY - initial.hintY) : 0
       expect(dp, `panel moved ${dp}px on tab ${i} (${label}) at width ${width}`).toBeLessThanOrEqual(0.25)
       expect(dw, `window moved ${dw}px on tab ${i} (${label}) at width ${width}`).toBeLessThanOrEqual(0.25)
@@ -405,7 +432,7 @@ test("demo tabs keep the window, hints and following section in place at every w
     ed.commands.focus()
     ed.commands.setTextSelection(ed.state.doc.content.size)
   })
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 16; i++) {
     await page.keyboard.press("Enter")
     await page.keyboard.type(`extra${i} = ${i + 2} * 3`)
   }
@@ -453,4 +480,66 @@ test("cold handoff: the static preview and the live demo occupy the same geometr
   early!.rows.forEach((y, i) => {
     expect(Math.abs(y - live.rows[i]), `row ${i} moved in the static→live handoff`).toBeLessThanOrEqual(0.25)
   })
+})
+
+test("deep fractions stay compact and the innermost digit edits exactly", async ({ page }) => {
+  await page.goto("/app#new")
+  const editor = page.locator(".np-paper[contenteditable]")
+  await expect(editor).toBeVisible()
+  const source = [
+    "ratio = 1 + 1/(1 + 1/(1 + 1/(1 + 1/2))) =>",
+    "total = sum((i/2 * (3/4) - i/3 * (2/4)), i, 1, 4) =>",
+  ].join("\n")
+  await editor.evaluate((el, text) => {
+    const doc = {
+      type: "doc",
+      content: text.split("\n").map((line) => ({
+        type: "paragraph",
+        ...(line ? { content: [{ type: "text", text: line }] } : {}),
+      })),
+    }
+    ;(el as any).editor.chain().command(({ tr }: any) => { tr.setMeta("addToHistory", false); return true }).setContent(doc).run()
+  }, source)
+  await expect(page.locator(".np-answer-value").nth(0)).toHaveText("1.625", { timeout: 10000 })
+  await expect(page.locator(".np-answer-value").nth(1)).toHaveText("2.0833", { timeout: 10000 })
+  await page.evaluate(() => document.fonts.ready)
+
+  // Both formulas typeset as real stacked fractions — four bars each.
+  expect(await page.locator(".np-paper > p").nth(0).locator(".np-typeset mfrac").count()).toBe(4)
+  expect(await page.locator(".np-paper > p").nth(1).locator(".np-typeset mfrac").count()).toBe(4)
+
+  // The deep digit floor holds: no denominator glyph below 13.9px, and the
+  // whole four-deep math stays within 100px of height.
+  const metrics = await page.evaluate(() => {
+    const line = [...document.querySelectorAll(".np-paper > p")][0]
+    const math = line.querySelector(".np-typeset math")!
+    const nums = [...math.querySelectorAll("mn")].map((mn) => parseFloat(getComputedStyle(mn).fontSize))
+    return { minFont: Math.min(...nums), height: math.getBoundingClientRect().height }
+  })
+  expect(metrics.minFont).toBeGreaterThanOrEqual(13.9)
+  expect(metrics.height).toBeLessThanOrEqual(100)
+
+  // Edit the innermost 2: select exactly that digit and type over it — only
+  // it changes in the source, and the answer follows.
+  await page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    ed.commands.focus()
+    const text = ed.state.doc.child(0).textContent
+    const at = text.lastIndexOf("1/2") + 2 // the innermost digit itself
+    const start = ed.state.doc.resolve(1).before(1) + 1
+    ed.commands.setTextSelection({ from: start + at, to: start + at + 1 })
+  })
+  // The digit is really selected — focus and the projection's paint are in
+  // place before the keystroke, never a race against the evaluation settle.
+  await expect(page.locator(".np-paper > p").nth(0).locator(".np-notation-selected")).toBeVisible()
+  await page.keyboard.type("3")
+  const src = await page.evaluate(() => (document.querySelector(".np-paper") as any).editor.state.doc.child(0).textContent)
+  expect(src).toBe("ratio = 1 + 1/(1 + 1/(1 + 1/(1 + 1/3))) =>")
+  await expect(page.locator(".np-answer-value").nth(0)).toHaveText("1.6364", { timeout: 10000 })
+
+  // Narrow viewport: nothing spills horizontally.
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.waitForTimeout(300)
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(overflow).toBeLessThanOrEqual(1)
 })

@@ -23,7 +23,7 @@ import { literalAffineSlope } from "./polynomial";
 import { simplifyAst, expandAst, factorAst, formatSymbolicAst, differentiateAst, differentiateWithSteps, integrateWithSteps, symbolicSolve, taylorAst, limitSymbolic, type SymbolicStep } from "./symbolic-algebra";
 import { ExecutionBudget, ExecutionLimitError, PrecisionError } from "./limits";
 import { assertFiniteValue as checkFinite, compareValues } from "./values";
-import { parseExpression as parseMathExpression, relativePercentOperand, tokenize, type AstNode } from "./parser";
+import { mentionsIdentifier, parseExpression as parseMathExpression, relativePercentOperand, tokenize, type AstNode } from "./parser";
 export type { AstNode } from "./parser";
 
 import { createSolver, findEquationSign } from "./solver";
@@ -231,14 +231,6 @@ function resolveSymbolicAst(arg: AstNode, ctx: ExecutionContext, boundVars: Set<
 }
 
 /** Callable from an unevaluated argument: f, sin, "x^2", x^2, sin(x). */
-function mentionsIdentifier(node: AstNode, name: string): boolean {
-  if (node.type === "identifier") return node.name === name;
-  return Object.values(node).some((value) =>
-    Array.isArray(value)
-      ? value.some((child) => child && typeof child === "object" && mentionsIdentifier(child as AstNode, name))
-      : !!value && typeof value === "object" && mentionsIdentifier(value as AstNode, name));
-}
-
 function callableFromAst(node: AstNode, ctx: ExecutionContext, where: string): RealFn {
   if (node.type === "identifier") {
     const userVal = numericProjection(readBinding(ctx.variables, node.name));
@@ -1452,4 +1444,3 @@ export function parseFunctionHeader(
   const m = text.match(/^([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=\s*$/);
   return m && !Object.hasOwn(FUNCTIONS, m[1].toLowerCase()) ? { name: m[1], params: parseParamList(m[2]) } : null;
 }
-

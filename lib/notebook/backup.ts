@@ -49,6 +49,9 @@ export function backupNotebook(value: unknown): Notebook | null {
     decimal: value.decimal,
     updatedAt: new Date(value.updatedAt).toISOString(),
     ...(folder ? { folder } : {}),
+    // Explicit naming provenance round-trips: an imported notebook keeps the
+    // name someone chose even when its text has no heading.
+    ...(typeof value.explicitTitle === "string" ? { explicitTitle: value.explicitTitle } : {}),
   }
 }
 

@@ -23,6 +23,7 @@ import { workToLatex } from "@/lib/notebook/latex"
 import { typesetInto } from "@/lib/notebook/typeset"
 import { typesetStep, type TypesetContext } from "@/lib/notebook/mathml"
 import { answerArrowIndex, isPictureLine, lineKind, type LineOutcome, type NotebookSnapshot } from "@/lib/notebook/lines"
+import type { EvaluationResult } from "@/lib/math/types"
 import { delocalize, getNumberStyle, type DecimalMark } from "@/lib/notebook/locale"
 import { scrubbedNumber } from "@/lib/notebook/scrub"
 import { notebookView } from "./notebook-view-mode"
@@ -57,11 +58,25 @@ export function evaluatedSnapshot(view: EditorView): Promise<EvaluatedSnapshot> 
   })
 }
 
+/** Evidence of one plain numeric edit, kept until the recalculated answers settle. */
+interface InputEditEvidence {
+  /** Line index of the edited textblock. */
+  index: number
+  /** The line as it was before the edit. */
+  beforeLine: string
+  /** The settled evaluation the edit started from. */
+  beforeSnapshot: EvaluatedSnapshot
+}
+
 interface PluginState {
   decorations: DecorationSet
   cache: ScopeHistory | null
   evaluation?: NotebookEvaluation
   snapshot?: EvaluatedSnapshot
+  /** The last simple numeric input edit awaiting its settled comparison. */
+  inputEdit?: InputEditEvidence
+  /** Quiet "what changed" lines per line index, derived once results settle. */
+  changes?: Map<number, string>
   /** Previous results remain visible but cannot be used while recalculating. */
   pendingCalculation?: boolean
   /** A numeric drag uses a bounded sampling cadence. */
@@ -75,7 +90,7 @@ interface PluginState {
   showAll: boolean
 }
 
-type WorkMeta = {evaluation: NotebookEvaluation} | { toggle: number } | { showAll: boolean } | { refresh: true } | {scrub: true}
+type WorkMeta = {evaluation: NotebookEvaluation} | { toggle: number } | { showAll: boolean } | { refresh: true } | {scrub: true; origin?: InputEditEvidence}
 
 export const mathPluginKey = new PluginKey<PluginState>("mathpad")
 
@@ -123,11 +138,78 @@ export function setShowAllWork(view: EditorView, showAll: boolean): boolean {
   return previous
 }
 
+/**
+ * Evidence of a provably simple edit: one textblock, same document shape, no
+ * structural change. Anything else — a paste across lines, an undo span, a
+ * notebook replacement — yields no evidence at all.
+ */
+function simpleLineEdit(before: PMNode, after: PMNode): { index: number; beforeLine: string } | null {
+  if (before.childCount !== after.childCount) return null
+  const start = before.content.findDiffStart(after.content)
+  if (start === null || start === undefined) return null
+  const endBefore = before.content.findDiffEnd(after.content)
+  if (!endBefore) return null
+  const a = before.resolve(Math.min(start, before.content.size))
+  const b = before.resolve(Math.min(endBefore.a, before.content.size))
+  // The whole diff must sit inside one shared textblock — nothing structural.
+  if (a.depth < 1 || !a.sameParent(b) || !a.parent.isTextblock) return null
+  const index = a.index(0)
+  if (endBefore.a > a.before(1) + a.parent.nodeSize) return null
+  return { index, beforeLine: a.parent.textContent }
+}
+
+/**
+ * Exactly one differing numeric literal between two versions of a line, found
+ * by enumerating the complete real tokens of each — never a character diff,
+ * never a digit glued inside an identifier, and equally at home with an
+ * appended digit (`2` → `20`) as with a replacement.
+ */
+function differingNumber(beforeLine: string, afterLine: string, decimal: DecimalMark): { before: string; after: string } | null {
+  if (beforeLine === afterLine) return null
+  if (lineKind(beforeLine) !== "math" || lineKind(afterLine) !== "math") return null
+  const beforeArrow = answerArrowIndex(beforeLine)
+  const afterArrow = answerArrowIndex(afterLine)
+  const numberRe = new RegExp(NUMBER_RE[decimal].source, "g")
+  const tokens = (line: string) =>
+    [...codeMask(line).matchAll(new RegExp(numberRe.source, "g"))].map((m) => ({ start: m.index!, end: m.index! + m[0].length, text: m[0] }))
+  const beforeTokens = tokens(beforeLine)
+  const afterTokens = tokens(afterLine)
+  if (!beforeTokens.length || beforeTokens.length !== afterTokens.length) return null
+  // Pairwise by position in the token stream: exactly one pair may differ.
+  let differing = -1
+  for (let i = 0; i < beforeTokens.length; i++) {
+    if (beforeTokens[i].text === afterTokens[i].text) continue
+    if (differing !== -1) return null
+    differing = i
+  }
+  if (differing === -1) return null
+  const bt = beforeTokens[differing]
+  const at = afterTokens[differing]
+  // Input only: the token lives in the math itself, never past the answer arrow.
+  if (beforeArrow !== -1 && bt.end > beforeArrow) return null
+  if (afterArrow !== -1 && at.end > afterArrow) return null
+  // The raw source apart from this one token is identical.
+  if (beforeLine.slice(0, bt.start) !== afterLine.slice(0, at.start)) return null
+  if (beforeLine.slice(bt.end) !== afterLine.slice(at.end)) return null
+  return { before: bt.text, after: at.text }
+}
+
+const comparableNumber = (result: EvaluationResult | undefined): boolean =>
+  Boolean(result && typeof result.value === "number" && Number.isFinite(result.value as number) && result.type !== "error")
+
+interface ChangeSeed {
+  edit: InputEditEvidence
+  /** Token computed once from the before/after edited line. */
+  token: { before: string; after: string }
+  beforeLines: string[]
+}
+
 function build(
   doc: PMNode,
-  prev: Pick<PluginState, "cache" | "open" | "showAll" | "pendingCalculation">,
+  prev: Pick<PluginState, "cache" | "open" | "showAll" | "pendingCalculation" | "inputEdit" | "changes">,
   options: MathOptions,
   evaluation?: NotebookEvaluation,
+  changeSeed?: ChangeSeed,
 ): PluginState {
   const allLines = docLines(doc)
   const fenced = fencedLines(allLines)
@@ -143,6 +225,10 @@ function build(
   const decorations: Decoration[] = []
   const lines: LineOutcome[] = []
   const open = new Set(prev.open)
+  // One document pass answers "what changed?": the comparison for each line is
+  // derived where its own fresh answer is already in hand, never re-scanned.
+  const changes = changeSeed ? new Map<number, string>() : prev.changes
+  const inputPart = changeSeed ? `Input: ${changeSeed.token.before} → ${changeSeed.token.after}` : null
   let index = 0
 
   doc.forEach((node, pos) => {
@@ -248,6 +334,22 @@ function build(
     if (arrow === -1 || !result) return
     outcome.result = result
     const shown = formatAnswer(input, result)
+    if (changeSeed && changes && inputPart && lineIndex >= changeSeed.edit.index) {
+      const beforeInput = changeSeed.beforeLines[lineIndex]
+      // Downstream lines only describe answers whose own source is untouched.
+      if (beforeInput !== undefined && (lineIndex === changeSeed.edit.index || beforeInput === text)) {
+        const beforeOutcome = changeSeed.edit.beforeSnapshot.lines[lineIndex]
+        if (comparableNumber(beforeOutcome?.result) && comparableNumber(result)) {
+          const beforeArrow = answerArrowIndex(beforeInput)
+          const beforeShown = beforeArrow === -1 ? null : formatAnswer(beforeInput.slice(0, beforeArrow), beforeOutcome!.result!)
+          // Only an answer that observably changed is worth a quiet line — an
+          // unchanged answer is no answer to "what changed?".
+          if (beforeShown !== null && beforeShown !== shown) {
+            changes.set(lineIndex, `${inputPart} · Answer: ${beforeShown} → ${shown}`)
+          }
+        }
+      }
+    }
     const isOpen = prev.showAll || open.has(pos)
     decorations.push(
       Decoration.widget(end, (view, getPos) => {
@@ -292,18 +394,21 @@ function build(
       const scope = workScopes.at(lineIndex - 1)
       const work = explainLine(delocalize(text), scope?.variables ?? {}, scope?.functions ?? {}, result)
       if (work) {
+        // The quiet "what changed" line only ever describes the settled
+        // evaluation it was derived from — never a pending placeholder.
+        const change = prev.pendingCalculation ? undefined : changes?.get(lineIndex)
         decorations.push(
           Decoration.widget(end, () => {
             const element = workEl(work, shown, {
               decimal: getNumberStyle().decimal,
               variables: new Set(Object.keys(processed.variables)),
               functions: new Set(Object.keys(processed.functions)),
-            })
+            }, change)
             if (prev.pendingCalculation) element.classList.add("np-work-static")
             return element
           }, {
             side: 2,
-            key: `w:${shown}:${JSON.stringify(work)}`,
+            key: `w:${shown}:${JSON.stringify(work)}:${change ?? ""}`,
             ignoreSelection: true,
           }),
         )
@@ -331,6 +436,8 @@ function build(
     functions: processed.functions,
     open: [...open],
     showAll: prev.showAll,
+    inputEdit: prev.inputEdit,
+    changes,
   }
 }
 
@@ -641,10 +748,16 @@ function replaceWord(view: EditorView, pos: number | undefined, from: string, to
   view.focus()
 }
 
-function workEl(work: Work, answer: string, notation: Omit<TypesetContext, "styleSymbols">) {
+function workEl(work: Work, answer: string, notation: Omit<TypesetContext, "styleSymbols">, change?: string) {
   const el = document.createElement("span")
   el.className = "np-work"
   el.contentEditable = "false"
+  if (change) {
+    const whatChanged = document.createElement("span")
+    whatChanged.className = "np-work-change"
+    whatChanged.textContent = change
+    el.appendChild(whatChanged)
+  }
   work.steps.forEach((step, i) => {
     const row = document.createElement("span")
     row.className = "np-work-row"
@@ -703,6 +816,15 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
   // Typeset numbers carry their source position; plain ones are found in the DOM.
   const from = sourcePosition(target) ?? view.posAtDOM(target, 0)
   if (from < 0) return false
+  // The comparison baseline for the whole gesture: the settled state right
+  // now, captured once — intermediate drag snapshots never become the origin.
+  const gestureOrigin = (() => {
+    const state = mathPluginKey.getState(view.state)
+    if (!state?.snapshot || state.pendingCalculation || state.decimal !== getNumberStyle().decimal) return undefined
+    const resolved = view.state.doc.resolve(Math.min(from, view.state.doc.content.size))
+    if (resolved.depth < 1 || !resolved.parent.isTextblock) return undefined
+    return { index: resolved.index(0), beforeLine: resolved.parent.textContent, beforeSnapshot: state.snapshot } satisfies InputEditEvidence
+  })()
 
   const startX = event.clientX
   const startY = event.clientY
@@ -719,7 +841,7 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
     dragging = true
     const text = scrubbedNumber(original, dx, { altKey: e.altKey, shiftKey: e.shiftKey }, getNumberStyle().decimal)
     if (text === view.state.doc.textBetween(from, from + length)) return
-    view.dispatch(view.state.tr.insertText(text, from, from + length).setMeta(mathPluginKey, {scrub: true} satisfies WorkMeta))
+    view.dispatch(view.state.tr.insertText(text, from, from + length).setMeta(mathPluginKey, {scrub: true, origin: gestureOrigin} satisfies WorkMeta))
     length = text.length
   }
 
@@ -980,8 +1102,37 @@ export const MathExtension = Extension.create<MathOptions>({
                   decorations = source.decorations.add(tr.doc, widgets)
                 }
               }
+              // Evidence of one plain numeric line edit, tied to the last
+              // settled snapshot. The snapshot lifecycle is the proof: it is
+              // cleared by every document change, so its presence here means it
+              // describes exactly tr.before — no per-keystroke text comparison.
+              let inputEdit: InputEditEvidence | undefined
+              if (scrub) {
+                // A drag repeats its gesture origin on every move — the baseline
+                // is the settled state the drag started from, never an
+                // intermediate snapshot of the drag itself.
+                inputEdit = meta && "origin" in meta ? meta.origin : undefined
+              } else {
+                // A raw step spanning the whole document — setContent, a notebook
+                // switch, replace-all — is never a simple line edit.
+                const wholeDoc = tr.steps.some((step) => {
+                  const from = (step as { from?: number }).from
+                  const to = (step as { to?: number }).to
+                  return from !== undefined && to !== undefined && from <= 1 && to >= tr.before.content.size - 1 && tr.before.content.size > 2
+                })
+                const line = wholeDoc ? null : simpleLineEdit(tr.before, tr.doc)
+                if (line) {
+                  if (prev.pendingCalculation) {
+                    // Mid-pending keystrokes: only continued typing on the same
+                    // line keeps the original baseline.
+                    inputEdit = prev.inputEdit?.index === line.index ? prev.inputEdit : undefined
+                  } else if (prev.snapshot && prev.decimal === getNumberStyle().decimal) {
+                    inputEdit = { index: line.index, beforeLine: line.beforeLine, beforeSnapshot: prev.snapshot }
+                  }
+                }
+              }
               return {...prev, open, decorations, evaluation: undefined, snapshot: undefined,
-                pendingCalculation: true, pendingScrub: scrub}
+                pendingCalculation: true, pendingScrub: scrub, inputEdit, changes: undefined}
             }
             if (meta && "toggle" in meta) {
               open = open.includes(meta.toggle)
@@ -990,7 +1141,8 @@ export const MathExtension = Extension.create<MathOptions>({
             }
             if (prev.pendingCalculation && meta && !("evaluation" in meta)) {
               if ("showAll" in meta) return {...prev, showAll: meta.showAll}
-              if ("refresh" in meta) return {...prev, decimal: getNumberStyle().decimal}
+              // A grammar change invalidates every comparison, even mid-pending.
+              if ("refresh" in meta) return {...prev, decimal: getNumberStyle().decimal, inputEdit: undefined, changes: undefined}
               return {...prev, open}
             }
             // { refresh } just rebuilds: answers re-format in the new style.
@@ -998,7 +1150,25 @@ export const MathExtension = Extension.create<MathOptions>({
               showAll = meta.showAll
             }
             const evaluation = meta && "evaluation" in meta ? meta.evaluation : tr.docChanged || prev.decimal !== getNumberStyle().decimal ? undefined : prev.evaluation
-            return build(tr.doc, { cache: prev.cache, open, showAll, pendingCalculation: prev.pendingCalculation }, options, evaluation)
+            // One settled evaluation answers the pending question: what changed?
+            // The token is derived once here; the per-line comparisons happen in
+            // build's single document pass below.
+            let inputEdit = prev.inputEdit
+            let changes = prev.changes
+            if (prev.decimal !== getNumberStyle().decimal) { inputEdit = undefined; changes = undefined }
+            let seed: ChangeSeed | undefined
+            if (meta && "evaluation" in meta && inputEdit && evaluation) {
+              const afterLine = docLines(tr.doc)[inputEdit.index]
+              const token = afterLine !== undefined && inputEdit.beforeSnapshot.decimal === getNumberStyle().decimal
+                ? differingNumber(inputEdit.beforeLine, afterLine, getNumberStyle().decimal)
+                : null
+              if (token) {
+                seed = { edit: inputEdit, token, beforeLines: inputEdit.beforeSnapshot.text.split("\n") }
+              }
+              inputEdit = undefined
+              if (!seed) changes = undefined
+            }
+            return build(tr.doc, { cache: prev.cache, open, showAll, pendingCalculation: !evaluation && prev.pendingCalculation, inputEdit, changes }, options, evaluation, seed)
           },
         },
         view(view) {
@@ -1108,7 +1278,10 @@ export const MathExtension = Extension.create<MathOptions>({
                 if (from >= at && to <= end) return false
               }
               if (startScrub(view, num, event)) {
-                if (event.pointerType !== "touch") event.preventDefault()
+                // The release selects this number. A compatibility mousedown
+                // on the newly rendered math would collapse that selection.
+                // Native vertical scrolling is controlled by touch-action.
+                event.preventDefault()
                 return true
               }
               return false

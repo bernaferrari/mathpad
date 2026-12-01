@@ -5,6 +5,9 @@ async function blankNotebook(page: Page) {
   await page.locator(".np-paper").click()
 }
 const line = (page: Page, n: number) => page.locator(".np-paper > p").nth(n)
+/** The line's exact source text — authoritative document bytes, never the projection. */
+const lineSource = (page: Page, n: number) =>
+  page.evaluate((i) => (document.querySelector(".np-paper") as any).editor.state.doc.child(i).textContent, n)
 const popup = (page: Page) => page.locator(".np-suggest")
 
 test("lines you aren't editing read as notation; clicking one edits it", async ({ page }) => {
@@ -302,19 +305,70 @@ test("plain text mode, undo, and copy stay authoritative over the projection", a
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("1/2")
 })
 
-test("a selection across operands shows real source and replaces exactly", async ({ page }) => {
+test("a selection across a whole fraction marks it as one object and replaces exactly", async ({ page }) => {
   await blankNotebook(page)
   await page.keyboard.type("2/3")
   await expect(line(page, 0).locator(".np-typeset.np-active-notation")).toBeVisible()
-  // Shift+arrows select the whole formula: the projection cannot draw a
-  // cross-token selection, so the line edits as honest plain source.
+  // Shift+arrows select the whole formula: numerator, slash and denominator
+  // are all covered — the fraction marks as one selected object.
   await page.keyboard.press("Home")
   await page.keyboard.press("Shift+End")
-  await expect(line(page, 0).locator(".np-typeset.np-active-notation")).toHaveCount(0)
+  const proj = line(page, 0).locator(".np-typeset.np-active-notation")
+  await expect(proj).toBeVisible()
+  await expect(proj.locator("mfrac")).toBeVisible()
+  await expect.poll(() => proj.locator("mfrac.np-notation-selected").count()).toBe(1)
   expect(await docText(page)).toBe("2/3")
   // Typing replaces exactly the selected characters.
   await page.keyboard.type("5")
   expect(await docText(page)).toBe("5")
+})
+
+test("selecting tokens inside a group keeps the notation and wraps them exactly", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("18/(4 + 2) =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("3", { timeout: 10000 })
+  // Keyboard-select exactly `4 + 2` backwards/forwards with shift.
+  await page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    ed.commands.focus()
+    const text = ed.state.doc.child(0).textContent
+    const a = text.indexOf("4 + 2")
+    const start = ed.state.doc.resolve(1).before(1) + 1
+    ed.commands.setTextSelection({ from: start + a, to: start + a + 5 })
+  })
+  const proj = line(page, 0).locator(".np-typeset.np-active-notation")
+  await expect(proj).toBeVisible()
+  // Every covered token is marked — nothing dropped to source.
+  expect(await proj.locator(".np-notation-selected").count()).toBe(3)
+  // Wrapping the selection in parens edits exactly those characters.
+  await page.keyboard.type("(")
+  expect(await lineSource(page, 0)).toBe("18/((4 + 2)) =>")
+  await page.keyboard.press("ControlOrMeta+z")
+  expect(await lineSource(page, 0)).toBe("18/(4 + 2) =>")
+})
+
+test("a partial selection across two numbers paints exactly its characters", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("18/(12 + 34) =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("0.3913", { timeout: 10000 })
+  // Caret just before the 4 of 34, then Shift+Left five times selects `2 + 3`
+  // — the tail of 12, the whole plus, the head of 34.
+  await page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    ed.commands.focus()
+    const text = ed.state.doc.child(0).textContent
+    const start = ed.state.doc.resolve(1).before(1) + 1
+    ed.commands.setTextSelection(start + text.indexOf("34") + 1)
+  })
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Shift+ArrowLeft")
+  const proj = line(page, 0).locator(".np-typeset.np-active-notation")
+  await expect(proj).toBeVisible()
+  // Two partial highlights — one per number — plus the whole plus sign.
+  expect(await proj.locator(".np-notation-selink:visible").count()).toBe(2)
+  expect(await proj.locator("mn.np-notation-selected").count()).toBe(0)
+  // Replacing exactly the selection: 12 + 34 loses `2 + 3` and gains 9.
+  await page.keyboard.type("9")
+  expect(await lineSource(page, 0)).toBe("18/(194) =>")
 })
 
 test("selecting one whole token keeps a visual selection in the structure", async ({ page }) => {
@@ -382,4 +436,529 @@ test("the caret at the end of a parenthesized formula is drawn at the math's tra
   expect(Math.abs(c!.x - (m!.x + m!.width))).toBeLessThan(6)
   expect(proj.locator("math .np-notation-caret")).toHaveCount(0)
   expect(await docText(page)).toBe("sqrt(9)")
+})
+
+test("the caret just inside an opening bracket belongs to the operand, not the fence", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("(12/34)")
+  // Just after the opener: the drawn caret sits over the numerator's first
+  // number — where the next digit would land — not on the tall fence.
+  await page.evaluate(() => (document.querySelector(".np-paper") as any).editor.commands.setTextSelection(2))
+  const proj = line(page, 0).locator(".np-typeset.np-active-notation")
+  await expect(proj).toBeVisible()
+  await expectCaretOver(proj.locator("mfrac mn").first(), line(page, 0))
+  // Down lands at the very start of the denominator (PM position 5) and the
+  // digit inserts exactly there.
+  await page.keyboard.press("ArrowDown")
+  expect(await page.evaluate(() => (document.querySelector(".np-paper") as any).editor.state.selection.from)).toBe(5)
+  await page.keyboard.type("9")
+  expect(await docText(page)).toBe("(12/934)")
+})
+
+test("typed parentheses wrap, close and divide inline in the live notation", async ({ page }) => {
+  await blankNotebook(page)
+  // "(" on a blank line pairs immediately and the empty slot is visible.
+  await page.keyboard.type("(")
+  await expect(page.locator(".np-active-notation .np-notation-hole")).toBeVisible()
+  expect(await lineSource(page, 0)).toBe("()")
+
+  // Typing through the pair: the closer steps over, the division stacks once.
+  await page.keyboard.type("8/4)")
+  await page.keyboard.type("/2 =>")
+  expect(await lineSource(page, 0)).toBe("(8/4)/2 =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("1", { timeout: 10000 })
+  await page.keyboard.press("Escape")
+  await page.keyboard.press("Enter")
+  const rendered = line(page, 0)
+  expect(await rendered.locator("mfrac").count()).toBe(1)
+  // One fraction: numerator carries the grouped inline division, denominator the 2.
+  // MathML nodes have no innerText — textContent carries the same glyphs here.
+  const numText = await rendered.locator("mfrac > mrow").first().evaluate((el) => el.textContent ?? "")
+  expect(numText.replace(/\s/g, "")).toContain("(8÷4)")
+  expect(await rendered.locator(".np-group").count()).toBe(1)
+})
+
+test("a group in the denominator keeps its parentheses and evaluates exactly", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("8/(4/2) =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("4", { timeout: 10000 })
+  await page.keyboard.press("Escape")
+  await page.keyboard.press("Enter")
+  const rendered = line(page, 0)
+  expect(await rendered.locator("mfrac").count()).toBe(1)
+  const rows = rendered.locator("mfrac > mrow")
+  expect((await rows.nth(0).evaluate((el) => el.textContent ?? "")).trim()).toBe("8")
+  expect((await rows.nth(1).evaluate((el) => el.textContent ?? "")).replace(/\s/g, "")).toContain("(4÷2)")
+})
+
+test("edits before and after the closing bracket land inside and outside the group", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("(4/2)")
+  // Caret is right after the stepped-over closer — outside the group.
+  await page.keyboard.type("+1")
+  expect(await lineSource(page, 0)).toBe("(4/2)+1")
+  // Three steps left put the caret exactly before the closer: the next digit
+  // lands inside the group in the source, not after it.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft")
+  await page.keyboard.type("3")
+  expect(await lineSource(page, 0)).toBe("(4/23)+1")
+  // Exactly after the closer again: outside.
+  await page.keyboard.press("ArrowRight")
+  await page.keyboard.type("0")
+  expect(await lineSource(page, 0)).toBe("(4/23)0+1")
+})
+
+test("selecting part of a calculation and typing ( wraps it in one undo step", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("8/4/2 =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("1", { timeout: 10000 })
+  // Select exactly the `4/2` characters (line offsets 2..5).
+  await page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    const start = ed.state.doc.resolve(1).before(1) + 1
+    ed.commands.setTextSelection({ from: start + 2, to: start + 5 })
+  })
+  await page.keyboard.type("(")
+  expect(await lineSource(page, 0)).toBe("8/(4/2) =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("4", { timeout: 10000 })
+  // One undo removes exactly the wrap — not the typing before it.
+  await page.keyboard.press("ControlOrMeta+z")
+  expect(await lineSource(page, 0)).toBe("8/4/2 =>")
+})
+
+test("parentheses inside quoted text and prose never pair or step over", async ({ page }) => {
+  await blankNotebook(page)
+  // Typed straight through: inside the unterminated string the ( is literal,
+  // with no closer added.
+  await page.keyboard.type('y = "abc(')
+  expect(await lineSource(page, 0)).toBe('y = "abc(')
+  // A plain note line: no pairing either.
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("a note about things")
+  await page.keyboard.type("(")
+  expect(await lineSource(page, 1)).toBe("a note about things(")
+})
+
+test("backspace inside a quoted pair deletes only the literal bracket", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type('y = "()"')
+  // The ( inside the quotes never paired — these are two literal characters.
+  // Step between them and backspace once: only the opener is deleted.
+  await page.keyboard.press("ArrowLeft")
+  await page.keyboard.press("ArrowLeft")
+  await page.keyboard.press("Backspace")
+  expect(await lineSource(page, 0)).toBe('y = ")"')
+})
+
+test("a composition suppresses pairing until it ends", async ({ page }) => {
+  await blankNotebook(page)
+  const result = await page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    ed.commands.focus()
+    const view = ed.view
+    view.dom.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }))
+    const event = new KeyboardEvent("keydown", { key: "(", isComposing: true, cancelable: true, bubbles: true })
+    view.dom.dispatchEvent(event)
+    return { prevented: event.defaultPrevented, text: ed.state.doc.textBetween(0, ed.state.doc.content.size) }
+  })
+  // Not handled, not prevented, nothing inserted — the composition owns the input.
+  expect(result.prevented).toBe(false)
+  expect(result.text).toBe("")
+  await page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    ed.view.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }))
+  })
+  await page.keyboard.type("(")
+  expect(await lineSource(page, 0)).toBe("()")
+})
+
+test("the matched pair paints only beside its fences, never in the source", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("(4/2)+1")
+  const matched = () => page.locator(".np-active-notation .np-matched-fence").count()
+  // Caret ends the line — far from the brackets: nothing lights up.
+  expect(await matched()).toBe(0)
+  const docText = await page.evaluate(() => (document.querySelector(".np-paper") as any).editor.getText())
+  expect(docText).not.toContain("np-matched-fence")
+  // Walk leftwards: beside the closer the pair appears, exactly two fences.
+  for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowLeft")
+  await expect.poll(matched).toBe(2)
+  // Deeper inside the group, away from either fence: gone again.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft")
+  await expect.poll(matched).toBe(0)
+})
+
+test("a real drag across tokens selects in the projection, over 24 characters or unsafe ranges fall back", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("12 + 34")
+  await expect(line(page, 0).locator(".np-typeset.np-active-notation")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await page.keyboard.press("Enter")
+  // Real pointer drag across the inactive notation: starts inactive, keeps
+  // dragging through the live projection successor.
+  // Start on the + operator: numbers own scrubbing, other ink owns selection.
+  const plus = line(page, 0).locator(".np-typeset mo", { hasText: "+" }).first()
+  const whole = line(page, 0).locator(".np-typeset").first()
+  const a = await plus.boundingBox()
+  const b = await whole.boundingBox()
+  await page.mouse.move(a!.x + a!.width / 2, a!.y + a!.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(b!.x + b!.width - 4, a!.y + a!.height / 2, { steps: 6 })
+  await page.mouse.up()
+  const sel = await page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    return ed.state.doc.textBetween(ed.state.selection.from, ed.state.selection.to)
+  })
+  expect(sel.length).toBeGreaterThan(3)
+  expect(sel).toContain("+")
+
+  // Over 24 characters: still projects — length is not the constraint.
+  await blankNotebook(page)
+  await page.keyboard.type("111 + 222 + 333 + 444 + 555")
+  await expect(line(page, 0).locator(".np-typeset.np-active-notation")).toBeVisible()
+  await page.keyboard.press("Home")
+  await page.keyboard.press("Shift+End")
+  await expect(line(page, 0).locator(".np-typeset.np-active-notation")).toBeVisible()
+  await expect.poll(() => line(page, 0).locator(".np-notation-selected").count()).toBeGreaterThan(4)
+
+  // Across the answer arrow: falls back to honest source, which stays intact.
+  await blankNotebook(page)
+  await page.keyboard.type("1 + 1 =>")
+  await page.keyboard.press("Home")
+  await page.keyboard.press("Shift+End")
+  await expect(line(page, 0).locator(".np-typeset.np-active-notation")).toHaveCount(0)
+  expect(await docText(page)).toBe("1 + 1 =>")
+})
+
+test("selecting /3 inside a fraction falls back instead of painting a misleading digit", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("x = 2/3")
+  await expect(line(page, 0).locator(".np-typeset.np-active-notation")).toBeVisible()
+  // Select exactly the slash and the denominator digit.
+  await page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    ed.commands.setTextSelection({ from: 6, to: 8 }) // "/3" in "x = 2/3"
+  })
+  await page.waitForTimeout(150)
+  // No digit-only highlight may suggest the operator is safe.
+  expect(await line(page, 0).locator(".np-notation-selected").count()).toBe(0)
+  expect(await line(page, 0).locator(".np-notation-selink").count()).toBe(0)
+  // Replacing the selection edits exactly the selected source.
+  await page.keyboard.type("*5")
+  expect(await docText(page)).toBe("x = 2*5")
+})
+
+test("the interior of a grouped sum still typesets its selection", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("18/(4 + 2) =>")
+  await expect(line(page, 0).locator(".np-typeset.np-active-notation")).toBeVisible()
+  await page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    ed.commands.setTextSelection({ from: 5, to: 10 }) // "4 + 2"
+  })
+  await expect.poll(() => line(page, 0).locator(".np-notation-selected").count()).toBeGreaterThan(2)
+})
+
+test("nested structures: radical geometry bounds the inside, double-click selects the whole call", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("sqrt(sum(i/2 + 1, i, 1, 4) + sqrt(9) + 24) + 7 =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("13", { timeout: 10000 })
+  await expect(line(page, 0).locator(".np-typeset.np-active-notation")).toBeVisible()
+  // The outer radical's box contains the last inside term (24) and excludes the outer 7.
+  const boxes = await page.evaluate(() => {
+    const proj = document.querySelector(".np-active-notation")!
+    const radical = proj.querySelector("msqrt")!
+    const r = radical.getBoundingClientRect()
+    const inside = [...proj.querySelectorAll("mn")].find((el) => el.textContent === "24")!.getBoundingClientRect()
+    const outside = [...proj.querySelectorAll("mn")].find((el) => el.textContent === "7")!.getBoundingClientRect()
+    return {
+      inside: inside.left >= r.left - 1 && inside.right <= r.right + 1,
+      outsideBeyond: outside.left >= r.right - 1,
+    }
+  })
+  expect(boxes.inside).toBe(true)
+  expect(boxes.outsideBeyond).toBe(true)
+
+  // A real double-click on the ∑ glyph selects exactly the written call.
+  const sign = line(page, 0).locator(".np-series > munderover > mo[largeop]").first()
+  await sign.dblclick()
+  const selected = await page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    return ed.state.doc.textBetween(ed.state.selection.from, ed.state.selection.to)
+  })
+  expect(selected).toBe("sum(i/2 + 1, i, 1, 4)")
+  // The fully covered series marks as one selected object and stays typeset.
+  await expect(line(page, 0).locator(".np-series.np-notation-selected").first()).toBeVisible()
+  // Replacing and undoing touches exactly the call's source.
+  await page.keyboard.type("9")
+  expect(await docText(page)).toBe("sqrt(9 + sqrt(9) + 24) + 7 =>")
+  await page.keyboard.press("ControlOrMeta+z")
+  expect(await docText(page)).toBe("sqrt(sum(i/2 + 1, i, 1, 4) + sqrt(9) + 24) + 7 =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("13", { timeout: 10000 })
+})
+
+test("radical index taps edit the index, not the whole root", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("nthroot(16, 4) =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("2", { timeout: 10000 })
+  // A real double-click on the index digit selects it — replacing changes the
+  // exponent only, never the whole root.
+  const indexDigit = line(page, 0).locator(".np-active-notation mroot mn", { hasText: "4" }).first()
+  await indexDigit.dblclick()
+  await page.keyboard.type("2")
+  expect(await lineSource(page, 0)).toBe("nthroot(16, 2) =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("4", { timeout: 10000 })
+})
+
+test("double-clicking the radical hook selects exactly the written root", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.insertText("sqrt(16) + 1 =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("5", { timeout: 10000 })
+  const boxes = await page.evaluate(() => {
+    const radical = document.querySelector(".np-active-notation msqrt")!
+    const inner = radical.querySelector(":scope > mrow")!
+    const r = radical.getBoundingClientRect()
+    const i = inner.getBoundingClientRect()
+    return { rx: r.x, ry: r.y, rh: r.height, ix: i.x }
+  })
+  // Halfway between the radical's left edge and the radicand's start: the hook.
+  await page.mouse.dblclick((boxes.rx + boxes.ix) / 2, boxes.ry + boxes.rh / 2)
+  await expect.poll(() => page.evaluate(() => {
+    const { doc, selection } = (document.querySelector(".np-paper") as any).editor.state
+    return doc.textBetween(selection.from, selection.to)
+  })).toBe("sqrt(16)")
+  await expect(line(page, 0).locator("msqrt.np-notation-selected").first()).toBeVisible()
+  await page.keyboard.type("4")
+  expect(await lineSource(page, 0)).toBe("4 + 1 =>")
+  await page.keyboard.press("ControlOrMeta+z")
+  expect(await lineSource(page, 0)).toBe("sqrt(16) + 1 =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("5", { timeout: 10000 })
+})
+
+test("sum limits vertical navigation reaches bounds and body without trapping keys", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("sum(i/2, i, 1, 4) =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("5", { timeout: 10000 })
+  // Start just after the body's i (text index 4 → PM 6 after it).
+  await page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    ed.commands.setTextSelection(6)
+    ed.commands.focus()
+  })
+  const caretAt = () => page.evaluate(() => (document.querySelector(".np-paper") as any).editor.state.selection.from)
+  // Down from the numerator lands in the denominator (the 2).
+  await page.keyboard.press("ArrowDown")
+  await expect.poll(caretAt).toBe("sum(i/2, i, 1, 4) =>".indexOf("2") + 2)
+  // Down again reaches the lower limit (the 1).
+  await page.keyboard.press("ArrowDown")
+  await expect.poll(caretAt).toBe("sum(i/2, i, 1, 4) =>".indexOf("1") + 2)
+  // Up returns to the body; up again reaches the upper limit (the 4).
+  await page.keyboard.press("ArrowUp")
+  await expect.poll(caretAt).toBe("sum(i/2, i, 1, 4) =>".indexOf("i") + 2)
+  await page.keyboard.press("ArrowUp")
+  await expect.poll(caretAt).toBe("sum(i/2, i, 1, 4) =>".indexOf("4") + 2)
+  // Shift-select the limit digit and replace it — exact source, exact result.
+  await page.keyboard.press("Shift+ArrowLeft")
+  await expect.poll(() => page.evaluate(() => {
+    const { doc, selection } = (document.querySelector(".np-paper") as any).editor.state
+    return doc.textBetween(selection.from, selection.to)
+  })).toBe("4")
+  await page.keyboard.type("5")
+  expect(await docText(page)).toBe("sum(i/2, i, 1, 5) =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("7.5", { timeout: 10000 })
+})
+
+test("summation completion inserts the structure and edits evaluate", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("summation")
+  await expect(popup(page)).toBeVisible()
+  await page.keyboard.press("Tab")
+  await expect.poll(async () => (await docText(page)).includes("sum(")).toBe(true)
+  // Fill each slot by typing, Tab between them, Tab past the end to exit.
+  await page.keyboard.type("k^2")
+  await page.keyboard.press("Tab")
+  await page.keyboard.type("k")
+  await page.keyboard.press("Tab")
+  await page.keyboard.type("2")
+  await page.keyboard.press("Tab")
+  await page.keyboard.type("3")
+  await page.keyboard.press("Tab")
+  await page.keyboard.type(" + 1 =>")
+  expect(await docText(page)).toBe("sum(k^2, k, 2, 3) + 1 =>")
+  await expect(line(page, 0).locator(".np-answer-value")).toHaveText("14", { timeout: 10000 })
+})
+
+test("horizontal arrows cross the fraction bridge and swap selected operands", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("1/2 =>")
+  await expect(line(page, 0).locator(".np-active-notation mfrac")).toBeVisible()
+  // A real double-click on the denominator digit selects exactly it.
+  const den = line(page, 0).locator(".np-active-notation mfrac > :nth-child(2) mn").first()
+  await den.dblclick()
+  const selectionText = () => page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    return ed.state.doc.textBetween(ed.state.selection.from, ed.state.selection.to)
+  })
+  await expect.poll(selectionText).toBe("2")
+  // Left swaps the selection to the numerator; Right back to the denominator.
+  await page.keyboard.press("ArrowLeft")
+  await expect.poll(selectionText).toBe("1")
+  await page.keyboard.press("ArrowRight")
+  await expect.poll(selectionText).toBe("2")
+  // Left again, then typing replaces only the numerator.
+  await page.keyboard.press("ArrowLeft")
+  await expect.poll(selectionText).toBe("1")
+  await page.keyboard.type("3")
+  expect(await lineSource(page, 0)).toBe("3/2 =>")
+  await page.keyboard.press("ControlOrMeta+z")
+  expect(await lineSource(page, 0)).toBe("1/2 =>")
+})
+
+test("horizontal arrows do not jump out of a parenthesized numerator", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("(1 + 2) / 3 =>")
+  await expect(line(page, 0).locator(".np-active-notation mfrac")).toBeVisible()
+  // Select the denominator by double-clicking it.
+  const den = line(page, 0).locator(".np-active-notation mfrac > :nth-child(2) mn").first()
+  await den.dblclick()
+  const selectionText = () => page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    return ed.state.doc.textBetween(ed.state.selection.from, ed.state.selection.to)
+  })
+  await expect.poll(selectionText).toBe("3")
+  // The numerator's adjacent leaf is fenced inside parentheses: Left must not
+  // select the 2 across the ')'. The selection collapses to its left edge.
+  await page.keyboard.press("ArrowLeft")
+  await expect.poll(selectionText).toBe("")
+  const caretInLine = () => page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    return ed.state.selection.from - ed.state.selection.$from.start(1)
+  })
+  await expect.poll(caretInLine).toBe(10) // just before the 3
+  expect(await lineSource(page, 0)).toBe("(1 + 2) / 3 =>")
+})
+
+test("horizontal arrows cross a spaced fraction bridge in one key", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("12   /   34 =>")
+  await expect(line(page, 0).locator(".np-active-notation mfrac")).toBeVisible()
+  // Click just before the 3: the caret lands at the denominator's leading edge.
+  const den = line(page, 0).locator(".np-active-notation mfrac > :nth-child(2) mn").first()
+  const box = await den.boundingBox()
+  await page.mouse.click(box!.x + 1, box!.y + box!.height / 2)
+  const caretInLine = () => page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    return ed.state.selection.from - ed.state.selection.$from.start(1)
+  })
+  await expect.poll(caretInLine).toBe(9)
+  // Left crosses bridge and whitespace in one key: just after the 12.
+  await page.keyboard.press("ArrowLeft")
+  await expect.poll(caretInLine).toBe(2)
+  // Right crosses back: just before the 34.
+  await page.keyboard.press("ArrowRight")
+  await expect.poll(caretInLine).toBe(9)
+  // Typing there edits exactly that position.
+  await page.keyboard.type("5")
+  expect(await lineSource(page, 0)).toBe("12   /   534 =>")
+})
+
+test("horizontal arrows cross a spaced power bridge in one key", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("12   ^   3 =>")
+  await expect(line(page, 0).locator(".np-active-notation msup")).toBeVisible()
+  const exp = line(page, 0).locator(".np-active-notation msup > :nth-child(2) mn").first()
+  const box = await exp.boundingBox()
+  await page.mouse.click(box!.x + 1, box!.y + box!.height / 2)
+  const caretInLine = () => page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    return ed.state.selection.from - ed.state.selection.$from.start(1)
+  })
+  await expect.poll(caretInLine).toBe(9)
+  await page.keyboard.press("ArrowLeft")
+  await expect.poll(caretInLine).toBe(2)
+  await page.keyboard.press("ArrowRight")
+  await expect.poll(caretInLine).toBe(9)
+  // Both operand digits keep their ordinary interior boundaries.
+  await page.keyboard.press("ArrowRight")
+  await expect.poll(caretInLine).toBe(10)
+})
+
+test("theta is one hop: clicks land on edges and arrows traverse the spelling", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("theta = 0.5\n")
+  await page.keyboard.type("y = sin(theta) =>")
+  await expect(line(page, 1).locator(".np-active-notation")).toBeVisible()
+  // The written parens are mapped in the projection.
+  await expect(line(page, 1).locator('.np-active-notation mo[stretchy="false"][data-slot-from]')).toHaveCount(2)
+  // Click right of center on the rendered θ — the caret lands on an edge,
+  // never inside the five hidden letters (line offsets 8..13 in `y = sin(theta) =>`).
+  expect(await lineSource(page, 1)).toBe("y = sin(theta) =>")
+  const theta = line(page, 1).locator('.np-active-notation mi').filter({ hasText: "θ" }).first()
+  await expect(theta).toBeVisible()
+  // The projection re-typesets when the evaluation lands; wait for a frame
+  // where the glyph is actually measurable rather than mid-replacement.
+  let box: Awaited<ReturnType<typeof theta.boundingBox>> = null
+  await expect.poll(async () => {
+    box = await theta.boundingBox()
+    return box != null
+  }).toBe(true)
+  await page.mouse.click(box!.x + box!.width * 0.8, box!.y + box!.height / 2)
+  const caretInLine = () => page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    return ed.state.selection.from - ed.state.selection.$from.start(1)
+  })
+  await expect.poll(caretInLine).toBe(13)
+  // Left traverses the whole spelling in one key, Right traverses back.
+  await page.keyboard.press("ArrowLeft")
+  await expect.poll(caretInLine).toBe(8)
+  await page.keyboard.press("ArrowRight")
+  await expect.poll(caretInLine).toBe(13)
+  // The projection — and its parentheses — survive the whole trip.
+  await expect(line(page, 1).locator(".np-active-notation")).toBeVisible()
+  expect(await lineSource(page, 1)).toBe("y = sin(theta) =>")
+})
+
+test("a projected digit moves before a pending repaint", async ({ page }) => {
+  await blankNotebook(page)
+  await page.keyboard.type("12/34")
+  // The mfrac projects while evaluation repaints are still in flight — do not
+  // wait for a painted caret or any answer.
+  await expect(line(page, 0).locator(".np-active-notation mfrac")).toBeVisible()
+  // Observe the keydown itself: the horizontal move must already be committed
+  // synchronously, not depend on the browser's later selectionchange.
+  await page.evaluate(() => {
+    ;(window as any).__npArrowOffsets = null
+    document.addEventListener("keydown", (e) => {
+      if ((e as KeyboardEvent).key !== "ArrowLeft") return
+      const ed = (document.querySelector(".np-paper") as any).editor
+      ;(window as any).__npArrowOffsets = [(e as KeyboardEvent).defaultPrevented, ed.state.selection.$from.parentOffset]
+    }, { once: true })
+  })
+  await page.keyboard.press("ArrowLeft")
+  expect(await page.evaluate(() => (window as any).__npArrowOffsets)).toEqual([true, 4])
+  // Typing lands exactly where the committed caret put it: inside the 34.
+  await page.keyboard.type("9")
+  expect(await lineSource(page, 0)).toBe("12/394")
+})
+
+test("source mode arrows move character by character with no jumps", async ({ page }) => {
+  await page.addInitScript(() => {
+    try { localStorage.setItem("mathpad.typeset", "off") } catch {}
+  })
+  await blankNotebook(page)
+  await page.keyboard.type("12   /   34")
+  await expect(line(page, 0)).toContainText("12   /   34")
+  await expect(line(page, 0).locator(".np-active-notation")).toHaveCount(0)
+  const caretInLine = () => page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    return ed.state.selection.from - ed.state.selection.$from.start(1)
+  })
+  // Caret starts after the last digit; every step left crosses exactly one
+  // character, whitespace and operator included — no bridge jumps without a
+  // projection.
+  await expect.poll(caretInLine).toBe(11)
+  for (let at = 10; at >= 0; at--) {
+    await page.keyboard.press("ArrowLeft")
+    await expect.poll(caretInLine).toBe(at)
+  }
 })

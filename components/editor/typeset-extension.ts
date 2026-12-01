@@ -1,4 +1,5 @@
 import { Extension } from "@tiptap/core"
+import { closeHistory } from "@tiptap/pm/history"
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
 import type { Node as PMNode } from "@tiptap/pm/model"
@@ -9,7 +10,8 @@ import { answerArrowIndex, lineKind, findInlineMath } from "@/lib/notebook/lines
 import { getNumberStyle } from "@/lib/notebook/locale"
 import { lineClass, typesetLine, typesetInlineMath, type TypesetLine } from "@/lib/notebook/mathml"
 import { registerSourcePosition } from "./source-position"
-import { activeNotation, clickOffsetInProjection, positionActiveInk, verticalSlotTarget } from "./active-notation"
+import { tokenOffset } from "@/lib/notebook/token-offset"
+import { activeNotation, callSymbolHit, clickOffsetInProjection, horizontalSlotTarget, isMappedLeaf, positionActiveInk, verticalSlotTarget } from "./active-notation"
 import { docLines, mathPluginKey } from "./math-extension"
 import { notebookView } from "./notebook-view-mode"
 
@@ -64,18 +66,20 @@ function clickOffsetInTypeset(
   e: MouseEvent,
   t: TypesetLine,
 ): { from: number; to: number } {
+  const symbol = callSymbolHit(span, e)
+  if (symbol) return symbol
   const hit = (e.target as Element | null)?.closest("[data-np-src], [data-np-k]")
   const hitSpan = hit ? parseSpan(hit, t) : null
-  if (hit && hitSpan && !hit.querySelector("[data-np-src], [data-np-k]")) {
+  if (hit && hitSpan && isMappedLeaf(hit, "[data-np-src], [data-np-k]")) {
     if (e.detail >= 2) return { from: hitSpan[0], to: hitSpan[1] }
     const rect = hit.getBoundingClientRect()
     const ratio = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0.5
-    const pos = Math.round(hitSpan[0] + ratio * (hitSpan[1] - hitSpan[0]))
+    const pos = tokenOffset(hit, hitSpan[0], hitSpan[1], ratio)
     return { from: pos, to: pos }
   }
 
   const leaves = [...span.querySelectorAll("[data-np-src], [data-np-k]")].filter(
-    (el) => !el.querySelector("[data-np-src], [data-np-k]"),
+    (el) => isMappedLeaf(el, "[data-np-src], [data-np-k]"),
   )
   let best: { el: Element; span: [number, number]; rect: DOMRect; dist: number } | null = null
   for (const el of leaves) {
@@ -94,7 +98,7 @@ function clickOffsetInTypeset(
     if (e.clientX <= rect.left) return { from: s[0], to: s[0] }
     if (e.clientX >= rect.right) return { from: s[1], to: s[1] }
     const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5
-    const pos = Math.round(s[0] + ratio * (s[1] - s[0]))
+    const pos = tokenOffset(best.el, s[0], s[1], ratio)
     return { from: pos, to: pos }
   }
 
@@ -119,18 +123,16 @@ function widget(view: EditorView, t: TypesetLine, getPos: () => number | undefin
       return at === undefined ? undefined : at + number.start
     })
   }
+  // Scrubbing owns drags that start on a number: no selection there. This must
+  // register before the selection binding — same-target listeners run in order.
   span.addEventListener("mousedown", (e) => {
-    if ((e.target as Element).closest("[data-np-num]")) return // dragging is handled by the math plugin
+    if (!(e.target as Element).closest("[data-np-num]")) return
+    e.stopImmediatePropagation()
     e.preventDefault()
-    const at = getPos()
-    if (at === undefined) return
-    const { from, to } = clickOffsetInTypeset(span, e, t)
-    const max = view.state.doc.content.size
-    const selFrom = Math.min(at + from, max)
-    const selTo = Math.min(at + to, max)
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, selFrom, selTo)))
-    view.focus()
   })
+  // The same click-and-drag binding as the active projection — after the first
+  // dispatch this line projects, and the drag maps against its live successor.
+  bindActiveNotation(view, getPos, span, (el, e) => clickOffsetInTypeset(el, e, t))
   return span
 }
 
@@ -139,7 +141,12 @@ function widget(view: EditorView, t: TypesetLine, getPos: () => number | undefin
  * caret at that source character (double-click selects the token) — the user
  * edits the visual structure while every input lands in the plain source.
  */
-function bindActiveNotation(view: EditorView, getPos: () => number | undefined, element: HTMLSpanElement) {
+function bindActiveNotation(
+  view: EditorView,
+  getPos: () => number | undefined,
+  element: HTMLSpanElement,
+  hit: (el: HTMLElement, e: MouseEvent) => { from: number; to: number } = clickOffsetInProjection,
+) {
   element.addEventListener("mousedown", (e) => {
     // Touch scrolling must stay free; only primary mouse pointers place carets here.
     if (e.button !== 0) return
@@ -147,14 +154,16 @@ function bindActiveNotation(view: EditorView, getPos: () => number | undefined, 
     const at = getPos()
     if (at === undefined) return
     const max = () => view.state.doc.content.size
-    const { from, to } = clickOffsetInProjection(element, e)
+    const { from, to } = hit(element, e)
     // Shift extends the existing selection instead of starting a new one.
     const anchor = e.shiftKey ? view.state.selection.anchor : Math.min(at + from, max())
     const head = Math.min(at + to, max())
     // Captured BEFORE the dispatch: placing the caret redraws the projection,
     // which replaces this element in place — closest() on it afterwards is null.
     const paragraph = element.closest("p")
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, head)))
+    const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, head))
+    // Replacing a deliberately selected token should not undo the preceding paste.
+    view.dispatch(e.detail >= 2 && anchor !== head ? closeHistory(tr) : tr)
     view.focus()
 
     // Dragging selects a range across operands: the anchor stays where the
@@ -379,8 +388,10 @@ function decorationsForLine(
   const relFrom0 = selFrom - start
   const relTo0 = selTo - start
   if (onCaretLine && !ctx.composing) {
+    // Any selection inside the replaced source may project — length is not
+    // the constraint, faithful paint is (activeNotation falls back honestly).
     const simpleSelection =
-      state.selection.empty || (t !== null && relFrom0 >= 0 && relTo0 <= t.replaces && relTo0 - relFrom0 <= 24)
+      state.selection.empty || (t !== null && relFrom0 >= 0 && relTo0 <= t.replaces)
     if (simpleSelection) {
       const live = activeNotation(text, relFrom0, relTo0, (src) => cachedTypeset(src, variables, functions))
       if (live) {
@@ -775,24 +786,45 @@ export const TypesetExtension = Extension.create({
           },
         },
         handleKeyDown(view, event) {
-          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return false
+          const vertical = event.key === "ArrowUp" || event.key === "ArrowDown"
+          const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight"
+          if (!vertical && !horizontal) return false
           if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false
-          // Never steal the suggestion popup's keys: it lives in a portal, but
-          // this editor owns it while aria-controls points at the list.
-          if (view.dom.getAttribute("aria-controls")) return false
+          // Never steal the suggestion popup's vertical keys: it lives in a
+          // portal, but this editor owns it while aria-controls points at the
+          // list. Horizontal arrows are not the popup's.
+          if (vertical && view.dom.getAttribute("aria-controls")) return false
           if (event.isComposing || view.composing) return false
-          const projection = view.dom.querySelector<HTMLElement>(".np-active-notation")
-          if (!projection) return false
           const { selection, doc } = view.state
-          if (!selection.empty) return false
           const $pos = selection.$from
-          if ($pos.depth < 1) return false
+          if ($pos.depth < 1 || !$pos.sameParent(selection.$to)) return false
+          // The projection of the selection's own paragraph — never another line's.
+          const node = view.nodeDOM($pos.before(1))
+          const projection = node instanceof Element ? node.querySelector<HTMLElement>(".np-active-notation") : null
+          if (!projection) return false
           const lineStart = $pos.start(1)
-          const caret = selection.from - lineStart
-          const target = verticalSlotTarget(projection, caret, event.key === "ArrowUp" ? "up" : "down")
-          if (target === null) return false
-          const at = Math.min(lineStart + target, doc.content.size)
-          view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, at)).scrollIntoView())
+          if (vertical) {
+            if (!selection.empty) return false
+            const caret = selection.from - lineStart
+            const target = verticalSlotTarget(projection, caret, event.key === "ArrowUp" ? "up" : "down")
+            if (target === null) return false
+            const at = Math.min(lineStart + target, doc.content.size)
+            view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, at)).scrollIntoView())
+            return true
+          }
+          const target = horizontalSlotTarget(
+            projection,
+            $pos.parent.textContent,
+            selection.from - lineStart,
+            selection.to - lineStart,
+            event.key === "ArrowLeft" ? -1 : 1,
+          )
+          if (!target) return false
+          view.dispatch(
+            view.state.tr
+              .setSelection(TextSelection.create(doc, lineStart + target.from, lineStart + target.to))
+              .scrollIntoView(),
+          )
           return true
         },
       },

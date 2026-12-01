@@ -6,6 +6,9 @@ participant sessions have been conducted or reported. Browser checks and agent
 walkthroughs verify workflows and reveal usability concerns; they do not establish
 that first-time human users understand the product.
 
+For the paired MathPad/Corca study, use [Can someone edit the fraction they see?](./EDITOR-COMPARISON.md).
+It covers reading, replacing a nested denominator, grouping terms, and undoing the edit in each editor.
+
 ## Audience and setup
 
 Recruit five people who have never used MathPad: three students or people who

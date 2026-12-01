@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import {
+import { UNTITLED_NOTEBOOK,
   createNotebook,
   deleteNotebook,
   getActiveNotebookId,
@@ -11,6 +11,7 @@ import {
   retitleText,
   setActiveNotebookId,
   titleFromText,
+  notebookTitle,
   updateNotebook,
   LIBRARY_KEY,
   type Notebook,
@@ -73,7 +74,7 @@ export function useLibrary() {
     } catch (error) {
       setSaving(false)
       const draft = autosave.pending
-      if (draft) setNotebooks((all) => all.map(nb => nb.id === draft.id ? {...nb, text: draft.text, title: titleFromText(draft.text) ?? "Untitled"} : nb))
+      if (draft) setNotebooks((all) => all.map(nb => nb.id === draft.id ? {...nb, text: draft.text, title: notebookTitle(draft.text, draft.base ?? { text: nb.text, title: nb.title })} : nb))
       reportError(error)
       return false
     }
@@ -118,7 +119,7 @@ export function useLibrary() {
         if (!id && template) {
           id = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) }).id
         } else if (!id && hash.has("new")) {
-          id = createNotebook({ title: "Untitled", text: "" }).id
+          id = createNotebook({ title: UNTITLED_NOTEBOOK, text: "" }).id
         }
         if (window.location.hash) history.replaceState(null, "", window.location.pathname)
         const all = listNotebooks()
@@ -164,7 +165,7 @@ export function useLibrary() {
         } else if (template) {
           nb = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) })
         } else if (hash.has("new")) {
-          nb = createNotebook({ title: "Untitled", text: "" })
+          nb = createNotebook({ title: UNTITLED_NOTEBOOK, text: "" })
         }
         if (!nb) return
         history.replaceState(null, "", window.location.pathname)
@@ -246,7 +247,10 @@ export function useLibrary() {
     (text: string) => {
       if (!activeId) return
       setExternal(null)
-      autosave.queue(activeId, text, notebooksRef.current.find((n) => n.id === activeId)?.revision)
+      {
+        const base = notebooksRef.current.find((n) => n.id === activeId)
+        autosave.queue(activeId, text, base?.revision, base ? { text: base.text, title: base.title } : undefined)
+      }
       setSaving(true)
       if (timer.current) clearTimeout(timer.current)
       timer.current = setTimeout(flush, SAVE_DELAY_MS)
@@ -275,7 +279,7 @@ export function useLibrary() {
         // show the pending renamed text, or subsequent edits would apply on
         // top of the pre-rename text and silently drop the new title.
         if (text !== body) {
-          autosave.queue(id, text, nb.revision)
+          autosave.queue(id, text, nb.revision, { text: nb.text, title: nb.title })
           flush()
         }
         return text
@@ -356,7 +360,7 @@ export function useLibrary() {
         deleteNotebook(id)
         let rest = listNotebooks()
         if (rest.length === 0) {
-          createNotebook({ title: "Untitled", text: "" })
+          createNotebook({ title: UNTITLED_NOTEBOOK, text: "" })
           rest = listNotebooks()
         }
         setNotebooks(rest)

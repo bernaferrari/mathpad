@@ -145,9 +145,18 @@ describe("storage", () => {
     const s = await import("../lib/notebook/storage")
     const nb = s.createNotebook({ title: "Untitled", text: "" })
     expect(s.titleFromText("# Chem lab\nx = 1")).toBe("Chem lab")
-    expect(s.titleFromText("x = 1")).toBe("x = 1")
-    expect(s.titleFromText("\n// Lab 2 notes\nx = 1")).toBe("Lab 2 notes")
+    // Quiet titles: a formula or a comment is content, never a name.
+    expect(s.titleFromText("x = 1")).toBeNull()
+    expect(s.titleFromText("\n// Lab 2 notes\nx = 1")).toBeNull()
     expect(s.titleFromText("   ")).toBeNull()
+    // The first heading after math still names the notebook.
+    expect(s.titleFromText("x = 1\n# Chem lab")).toBe("Chem lab")
+    expect(s.notebookTitle("x = 1")).toBe(s.UNTITLED_NOTEBOOK)
+    expect(s.notebookTitle("x = 1", { text: "x = 1", title: "x = 1" })).toBe(s.UNTITLED_NOTEBOOK)
+    // A legacy echo of the old first-line algorithm clears when the heading goes.
+    expect(s.notebookTitle("x = 2", { text: "x = 1", title: "x = 1" })).toBe(s.UNTITLED_NOTEBOOK)
+    // An independent name survives edits of the text.
+    expect(s.notebookTitle("x = 2", { text: "x = 1", title: "Lab notes" })).toBe("Lab notes")
     s.updateNotebook(nb.id, { text: "# Chem lab", title: "Chem lab" })
     expect(s.getNotebook(nb.id)?.title).toBe("Chem lab")
     s.deleteNotebook(nb.id)

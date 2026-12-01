@@ -1,7 +1,9 @@
 import { Extension } from "@tiptap/core"
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state"
 import type { EditorView } from "@tiptap/pm/view"
+import { closeHistory } from "@tiptap/pm/history"
 import { answerArrowIndex, lineKind } from "@/lib/notebook/lines"
+import { codeMask } from "@/lib/math/source"
 import { getNumberStyle } from "@/lib/notebook/locale"
 import { expectsUnit, searchSuggestions, userSuggestions, type Suggestion } from "@/lib/notebook/suggestions"
 import { fencedLines } from "@/lib/notebook/diagrams"
@@ -140,27 +142,85 @@ export function acceptSuggestion(view: EditorView, index?: number) {
   return true
 }
 
-function stepOverParen(view: EditorView) {
-  const { from } = view.state.selection
-  const next = view.state.doc.textBetween(from, Math.min(from + 1, view.state.doc.content.size))
-  if (next !== ")") return false
-  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from + 1)))
+/** Is this line offset in real code — not inside a quote, escape or comment? */
+function inCode(line: string, offset: number): boolean {
+  // The marker survives the mask exactly when it lands in code; inside an
+  // unterminated string or a comment it is masked away with its surroundings.
+  return codeMask(line.slice(0, offset) + "@").endsWith("@")
+}
+
+/**
+ * Is this range a place where parenthesis editing applies? One textblock, a
+ * math or blank line, in real code (never a quote, escape, comment or
+ * diagram), before the answer arrow, outside any composition. Insert,
+ * step-over and pair-delete all share this gate.
+ */
+function parenContext(view: EditorView, from: number, to: number): { line: string; offset: number } | null {
+  const { state } = view
+  if (view.composing || from < 0 || to < from || to > state.doc.content.size) return null
+  const $from = state.doc.resolve(from)
+  if ($from.depth < 1) return null
+  const $to = state.doc.resolve(to)
+  if (!$from.sameParent($to)) return null
+  const line = $from.parent.textContent
+  const kind = lineKind(line)
+  if (kind !== "math" && kind !== "blank") return null
+  if (fencedLines(docLines(state.doc)).has($from.index(0))) return null
+  const offset = $from.parentOffset
+  const offsetTo = offset + (to - from)
+  // Parentheses belong to the calculation, not its answer.
+  const arrow = answerArrowIndex(line)
+  if (arrow !== -1 && offsetTo > arrow) return null
+  if (!inCode(line, offset) || (offsetTo !== offset && !inCode(line, offsetTo))) return null
+  return { line, offset }
+}
+
+/**
+ * Wrap a selection in one history step of its own — a single undo reverts
+ * exactly the wrap, never the typing that came before it. The caret lands just
+ * after the closing parenthesis so writing continues outside the group.
+ */
+function wrapSelection(view: EditorView, from: number, to: number, opening: string): boolean {
+  const tr = closeHistory(view.state.tr.insertText(")", to, to).insertText(opening, from, from))
+  tr.setSelection(TextSelection.create(tr.doc, to + opening.length + 1))
+  view.dispatch(tr)
   return true
 }
 
-/** Type "(" → "()" with the caret inside, when nothing follows the caret but space or a closer. */
-function autoClose(view: EditorView, at: number) {
-  const $pos = view.state.doc.resolve(at)
-  const line = $pos.parent.textContent
-  if (lineKind(line) !== "math") return false
-  const after = line.slice($pos.parentOffset)
-  if (after && !/^[\s),\];]/.test(after)) return false
-  const before = line.slice(0, $pos.parentOffset)
-  if ((before.match(/"/g)?.length ?? 0) % 2 === 1) return false // inside "text"
-  const tr = view.state.tr.insertText("()", at, at)
-  tr.setSelection(TextSelection.create(tr.doc, at + 1))
-  view.dispatch(tr)
-  return true
+/** Wrap the selection as a square root: `9 + 16` becomes `sqrt(9 + 16)`. */
+export function wrapSquareRoot(view: EditorView, from: number, to: number): boolean {
+  if (from === to || !parenContext(view, from, to)) return false
+  return wrapSelection(view, from, to, "sqrt(")
+}
+
+/** Keyboard and toolbar share wrapping, pairing and stepping over an existing closer. */
+export function handleMathParen(view: EditorView, from: number, to: number, text: string): boolean {
+  if (text !== "(" && text !== ")") return false
+  const ctx = parenContext(view, from, to)
+  if (!ctx) return false
+  const { state } = view
+  const offFrom = ctx.offset
+
+  if (text === "(") {
+    if (from !== to) {
+      return wrapSelection(view, from, to, "(")
+    }
+    // Auto-close when nothing but space or a closer follows — or the line is blank.
+    const after = ctx.line.slice(offFrom)
+    if (after && !/^[\s),\];]/.test(after)) return false
+    const tr = view.state.tr.insertText("()", from, from)
+    tr.setSelection(TextSelection.create(tr.doc, from + 1))
+    view.dispatch(tr)
+    return true
+  }
+  // ")" — step over the closer that is already there, without an undo step.
+  if (from === to && state.doc.textBetween(from, Math.min(from + 1, state.doc.content.size)) === ")") {
+    const tr = state.tr.setSelection(TextSelection.create(state.doc, from + 1))
+    tr.setMeta("addToHistory", false)
+    view.dispatch(tr)
+    return true
+  }
+  return false
 }
 
 /**
@@ -189,6 +249,7 @@ function deletePair(view: EditorView) {
   const { from } = selection
   if (from < 1 || from + 1 > doc.content.size) return false
   if (doc.textBetween(from - 1, from + 1) !== "()") return false
+  if (!parenContext(view, from, from)) return false
   view.dispatch(view.state.tr.delete(from - 1, from + 1))
   return true
 }
@@ -272,13 +333,18 @@ export const SuggestExtension = Extension.create<Options>({
           // before a ")" steps over it.
           handleTextInput(view, from, to, text) {
             if (view.composing) return false
-            if (text === ")" && from === to) return stepOverParen(view)
-            if (text === "(" && from === to) return autoClose(view, from)
+            if (text === "(" || text === ")") return handleMathParen(view, from, to, text)
+            // A selected range under √ becomes a real square root; anything
+            // else keeps the native Unicode input.
+            if (text === "√" && from !== to) return wrapSquareRoot(view, from, to)
             return false
           },
           handleKeyDown(view, event) {
             if (event.isComposing || view.composing) return false
-            if (event.key === ")" && view.state.selection.empty && stepOverParen(view)) return true
+            if ((event.key === "(" || event.key === ")") && !event.metaKey && !event.ctrlKey && !event.altKey) {
+              const { from, to } = view.state.selection
+              if (handleMathParen(view, from, to, event.key)) return true
+            }
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
               return answerLine(view)
             }

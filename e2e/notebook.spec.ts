@@ -41,7 +41,7 @@ test.describe("landing page", () => {
     await page.setViewportSize({width: 320, height: 720})
     await page.goto("/")
     const demo = page.getByRole("region", {name: "Interactive example"})
-    await expect(demo.locator(".np-answer-value")).toHaveText(["24", "4.8", "43.5", "8.7"])
+    await expect(demo.locator(".np-answer-value")).toHaveText(["2.0061 s"])
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
     await page.getByRole("link", {name: "Open MathPad", exact: true}).first().click()
     const editor = page.getByRole("textbox", {name: "Notebook", exact: true})
@@ -54,6 +54,7 @@ test.describe("landing page", () => {
     await page.emulateMedia({ reducedMotion: "reduce" })
     await page.goto("/")
     const demo = page.getByRole("region", { name: "Interactive example" })
+    await demo.getByRole("tab", { name: "Quick math" }).click()
     const notebook = demo.getByRole("textbox", { name: "Notebook" })
     await expect(notebook).toBeVisible()
     const pizzas = notebook.locator("p").nth(1).locator("[data-np-num]:visible")
@@ -77,6 +78,47 @@ test.describe("landing page", () => {
 
     await demo.getByRole("button", { name: "Reset", exact: true }).click()
     await expect(notebook.locator(".np-answer-value")).toHaveText(["24", "4.8", "43.5", "8.7"])
+  })
+
+  test("the pendulum demo answers live, edits exactly, opens its work, and resets", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await page.goto("/")
+    const demo = page.getByRole("region", { name: "Interactive example" })
+    // Pendulum is the primary default: no tab click required.
+    await expect(demo.getByRole("tab", { name: "Pendulum" })).toHaveAttribute("aria-selected", "true")
+    const notebook = demo.getByRole("textbox", { name: "Notebook" })
+    await expect(notebook).toBeVisible()
+    await expect(notebook.locator(".np-answer-value")).toHaveText(["2.0061 s"])
+
+    // The period is a root of a fraction: the live notation carries both.
+    const math = notebook.locator("p").nth(6)
+    await expect(math.locator("msqrt")).toBeVisible()
+    await expect(math.locator("mfrac")).toBeVisible()
+
+    // Click the 1 on L's line — not the first number in the notebook — and edit it.
+    const length = notebook.locator("p").nth(3)
+    const one = length.locator("[data-np-num]:visible").first()
+    await expect(one).toHaveText("1")
+    await one.click()
+    await page.keyboard.type("4")
+    await expect(notebook.locator(".np-answer-value")).toHaveText(["4.0121 s"])
+
+    // Open the answer: the expanded work carries the value just edited.
+    await notebook.getByRole("button", { name: /Answer 4\.0121/ }).click()
+    const work = notebook.locator(".np-work")
+    await expect(work).toBeVisible()
+    await expect(work).toContainText("4")
+
+    // Drafts survive tab switches both ways.
+    await demo.getByRole("tab", { name: "Algebra" }).click()
+    await expect(demo.getByRole("tab", { name: "Algebra" })).toHaveAttribute("aria-selected", "true")
+    await demo.getByRole("tab", { name: "Pendulum" }).click()
+    await expect(notebook.locator(".np-answer-value")).toHaveText(["4.0121 s"])
+    await expect(notebook.locator("p").nth(3)).toContainText("L = 4 m")
+
+    await demo.getByRole("button", { name: "Reset", exact: true }).click()
+    await expect(notebook.locator(".np-answer-value")).toHaveText(["2.0061 s"])
+    await expect(notebook.locator("p").nth(3)).toContainText("L = 1 m")
   })
 
   test("the first drag changes a number while the static preview is still on screen", async ({ page }) => {
@@ -154,6 +196,7 @@ test.describe("landing page", () => {
   test("a photo pasted into the live demo opens in MathPad and survives a reload", async ({ page }) => {
     await page.goto("/")
     const demo = page.getByRole("region", { name: "Interactive example" })
+    await demo.getByRole("tab", { name: "Quick math" }).click()
     const notebook = demo.getByRole("textbox", { name: "Notebook" })
     await expect(notebook).toBeVisible()
     const png = readFileSync("e2e/fixtures/triangle.png").toString("base64")
@@ -393,4 +436,74 @@ test("a mistyped link lands on a friendly page", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn’t in the notebook")
   await page.getByRole("link", { name: "Open MathPad" }).click()
   await expect(page).toHaveURL(/\/app$/)
+})
+
+test("cold preview click on the denominator selects exactly that digit", async ({ page }) => {
+  // Freeze the idle handoff: the preview is still static when the click lands.
+  await page.addInitScript(() => {
+    ;(window as any).requestIdleCallback = () => 0
+    ;(window as any).cancelIdleCallback = () => {}
+  })
+  await page.goto("/")
+  const demo = page.getByRole("region", { name: "Interactive example" })
+  await demo.getByRole("tab", { name: "Physics" }).click()
+  const sheet = demo.locator(".np-paper")
+  await expect(sheet).toBeVisible()
+  await expect(sheet).not.toHaveAttribute("contenteditable", /.*/)
+  // The denominator 2 of the peak line — distinct from the exponent 2 above it.
+  const peakLine = sheet.locator("p").filter({ hasText: "peak" })
+  const denominator = peakLine.locator("mfrac > :nth-child(2) .np-num").first()
+  await expect(denominator).toHaveText("2")
+  await denominator.click()
+  // The live editor takes over with exactly that digit selected — the second
+  // 2 in the source, never the first.
+  const live = demo.locator(".np-paper[contenteditable]")
+  await expect(live).toBeVisible({ timeout: 15000 })
+  const selected = await page.evaluate(() => {
+    const ed = document.querySelector(".np-app-window .np-paper[contenteditable]") as any
+    const state = ed.editor.state
+    return {
+      text: state.doc.textBetween(state.selection.from, state.selection.to),
+      offset: state.selection.$from.parentOffset,
+      line: state.doc.textBetween(0, state.doc.content.size, "\n", "\n").split("\n")
+        .find((l: string) => l.startsWith("peak")),
+    }
+  })
+  expect(selected.text).toBe("2")
+  expect(selected.offset).toBe(selected.line!.lastIndexOf("2"))
+  await page.keyboard.type("3")
+  await expect.poll(() => page.evaluate(() => {
+    const ed = document.querySelector(".np-app-window .np-paper[contenteditable]") as any
+    return ed.editor.state.doc.textBetween(0, ed.editor.state.doc.content.size, "\n", "\n")
+  })).toContain("peak = (v0 * sin(theta))^2 / (3 * g) =>")
+})
+
+test("cold preview click on theta lands on a spelling edge", async ({ page }) => {
+  await page.addInitScript(() => {
+    ;(window as any).requestIdleCallback = () => 0
+    ;(window as any).cancelIdleCallback = () => {}
+  })
+  await page.goto("/")
+  const demo = page.getByRole("region", { name: "Interactive example" })
+  await demo.getByRole("tab", { name: "Physics" }).click()
+  const sheet = demo.locator(".np-paper")
+  await expect(sheet).toBeVisible()
+  await expect(sheet).not.toHaveAttribute("contenteditable", /.*/)
+  // θ inside sin(theta) on the peak line, clicked right of center.
+  const peakLine = sheet.locator("p").filter({ hasText: "peak" })
+  const theta = peakLine.locator("mi").filter({ hasText: "θ" }).first()
+  await expect(theta).toBeVisible()
+  const box = await theta.boundingBox()
+  await page.mouse.click(box!.x + box!.width * 0.8, box!.y + box!.height / 2)
+  const live = demo.locator(".np-paper[contenteditable]")
+  await expect(live).toBeVisible({ timeout: 15000 })
+  const landed = await page.evaluate(() => {
+    const ed = document.querySelector(".np-app-window .np-paper[contenteditable]") as any
+    const state = ed.editor.state
+    const line = state.doc.textBetween(0, state.doc.content.size, "\n", "\n").split("\n")
+      .find((l: string) => l.startsWith("peak"))!
+    return { offset: state.selection.$from.parentOffset, start: line.indexOf("theta"), end: line.indexOf("theta") + 5 }
+  })
+  // Right of center: the far edge of the spelling — never inside it.
+  expect(landed.offset).toBe(landed.end)
 })

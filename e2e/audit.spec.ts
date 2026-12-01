@@ -47,7 +47,7 @@ test("concurrent tabs preserve both versions and empty notebooks", async ({page,
   const other = await context.newPage()
   await other.goto("/app")
   await expect(other.locator(".np-paper[contenteditable]")).toBeVisible()
-  await expect(other.getByRole("navigation", {name: "Notebooks"}).getByText("Untitled", {exact: true})).toHaveCount(1)
+  await expect(other.getByRole("navigation", {name: "Notebooks"}).getByText("Untitled notebook", {exact: true})).toHaveCount(1)
   await Promise.all([setText(page, "# Tab one\n1 + 1 =>"), setText(other, "# Tab two\n2 + 2 =>")])
   await saved(page)
   await saved(other)

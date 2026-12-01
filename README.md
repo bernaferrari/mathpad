@@ -23,8 +23,12 @@ three rules:
 1. **Paper first.** A notebook is just lines: `# headings`, `// notes`, `x = 5`,
    `x * 2 =>`. No cells, no syntax to set up. What you'd write on paper works.
 2. **Answers show their work.** Every answer unfolds into the formula, the
-   formula with the numbers plugged in, and the result. Printing a notebook
-   prints the working, so it can be handed in.
+   formula with the numbers plugged in, and the result — after you change a
+   number, the work opens with a quiet note of what changed (`Input: 2 → 3 ·
+   Answer: 8 → 12`), kept only in memory for that editing session. Printing a
+   notebook prints the working, so it can be handed in. A notebook takes its
+   name from its first `# heading`; without one it stays an Untitled notebook,
+   never echoing a formula.
 3. **Make errors understandable.** Unsupported operations and undefined names
    give a useful explanation (`“accel” isn’t defined yet — give it a value on a
    line above`). Units are checked; `5 km + 3 kg` reports an error. Numerical
@@ -44,8 +48,13 @@ answer that depends on it move.
   the caret lives inside the fraction or exponent you're typing, Arrow Up/Down
   move between numerator and denominator, and clicking a symbol reopens it in
   place. The plain text source stays authoritative underneath — anything that
-  can't be projected (long expressions, selections across tokens, IME input)
-  simply edits as source
+  can't be projected faithfully (long expressions, selections covering
+  syntax that has no visible glyph, IME input) simply edits as source —
+  while a selection across ordinary tokens and whole fractions highlights
+  exactly what it covers. Select part of a calculation and type `(` to wrap it
+  in parentheses — one undo removes exactly the wrap; typing `)` onto an
+  existing bracket steps over it, and nested divisions like `14.50/55/2` read
+  as one fraction with `14.50 ÷ 55` on top instead of a double stack
 - Source view: the whole notebook exactly as typed — markdown markers, diagram
   source, image links and all — with a compact plain answer next to each
   expression. The calculation, number dragging and syntax ink stay live, and
@@ -94,6 +103,8 @@ See [docs/LANGUAGE.md](./docs/LANGUAGE.md) for syntax and supported operations.
 The [usability study](./docs/USABILITY-TEST.md) includes tasks, scoring, and
 an observation worksheet. Agent walkthroughs are recorded separately from
 human participant evidence.
+The [MathPad/Corca editing study](./docs/EDITOR-COMPARISON.md) uses the same
+four-division expression in both editors. No participant results have been collected.
 
 ## Develop
 

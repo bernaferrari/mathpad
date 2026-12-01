@@ -13,6 +13,26 @@ test.describe("on a phone", () => {
     await expect(page.locator(".np-answer-value")).toHaveText("42")
   })
 
+  test("opening work after a numeric edit shows what changed", async ({ page }) => {
+    await page.goto("/app#new")
+    await page.locator(".np-paper").tap()
+    await page.keyboard.type("qty = 2")
+    await page.keyboard.press("Enter")
+    await page.keyboard.type("qty * 4")
+    await page.getByRole("button", { name: "Show answer" }).tap()
+    await expect(page.locator(".np-answer-value").first()).toHaveText("8")
+    // Replace 2 with 3, then open the work — it says what changed.
+    await page.evaluate(() => {
+      const ed = (document.querySelector(".np-paper") as any).editor
+      ed.commands.setTextSelection({ from: 7, to: 8 })
+      ed.commands.focus()
+    })
+    await page.keyboard.type("3")
+    await expect(page.locator(".np-answer-value").first()).toHaveText("12", { timeout: 10000 })
+    await page.locator("[data-np-answer]").first().tap()
+    await expect(page.locator(".np-work .np-work-change").first()).toHaveText("Input: 2 → 3 · Answer: 8 → 12", { timeout: 10000 })
+  })
+
   test("√ key inserts sqrt() with the caret inside", async ({ page }) => {
     await page.goto("/app#new")
     await page.locator(".np-paper").tap()
@@ -22,6 +42,27 @@ test.describe("on a phone", () => {
     await page.getByRole("button", { name: "Show answer" }).tap()
     await expect(page.locator(".np-paper > p").first()).toContainText("sqrt(49) =>")
     await expect(page.locator(".np-answer-value")).toHaveText("7")
+  })
+
+
+  test("phone bracket keys pair and step over in a denominator", async ({ page }) => {
+    await page.goto("/app#new")
+    await page.locator(".np-paper").tap()
+    await page.keyboard.type("8")
+    await page.getByRole("button", { name: "Divide" }).tap()
+    await page.getByRole("button", { name: "Open bracket" }).tap()
+    // The open bracket paired itself on the spot.
+    await expect.poll(() => page.evaluate(() => (document.querySelector(".np-paper") as any).editor.state.doc.child(0).textContent)).toContain("()")
+    await page.keyboard.type("4")
+    await page.getByRole("button", { name: "Divide" }).tap()
+    await page.keyboard.type("2")
+    // Close bracket steps over the closer that is already there — no duplicate.
+    await page.getByRole("button", { name: "Close bracket" }).tap()
+    await page.getByRole("button", { name: "Show answer" }).tap()
+    const text = await page.evaluate(() => (document.querySelector(".np-paper") as any).editor.state.doc.child(0).textContent)
+    expect(text.replace(/ /g, "")).toContain("8/(4/2)")
+    expect((text.match(/\)/g) ?? []).length).toBe(1)
+    await expect(page.locator(".np-answer-value").first()).toHaveText("4", { timeout: 10000 })
   })
 
   test("fractions stay structured while editing on a phone", async ({ page }) => {
@@ -100,6 +141,24 @@ test.describe("on a phone", () => {
     await page.goto("/")
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow).toBeLessThanOrEqual(0)
+  })
+
+  test("landing pendulum edits by tapping the length, opens the work, no overflow", async ({ page }) => {
+    await page.goto("/")
+    const win = page.locator(".np-app-window")
+    const notebook = win.getByRole("textbox", { name: "Notebook" })
+    await expect(notebook).toBeVisible()
+    await expect(notebook.locator(".np-answer-value")).toHaveText(["2.0061 s"])
+    // The 1 m on L's line, tapped while the line is inactive, selects the number.
+    const one = notebook.locator("p").nth(3).locator("[data-np-num]:visible").first()
+    await expect(one).toHaveText("1")
+    await one.tap()
+    await page.keyboard.type("4")
+    await expect(notebook.locator(".np-answer-value")).toHaveText(["4.0121 s"])
+    await notebook.getByRole("button", { name: /Answer 4\.0121/ }).tap()
+    await expect(notebook.locator(".np-work")).toBeVisible()
+    await expect(notebook.locator(".np-work")).toContainText("4")
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
   })
 })
 
@@ -239,4 +298,77 @@ test("search and rename inputs never zoom the page", async ({page}) => {
   const rename = page.getByRole("textbox", {name: "Notebook name"})
   await expect(rename).toBeVisible()
   expect(await rename.evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
+})
+
+test.describe("radical structures", () => {
+  test("selecting a sum and tapping Square root wraps it exactly, one undo restores", async ({ page }) => {
+    await page.goto("/app#new")
+    await page.locator(".np-paper").tap()
+    await page.keyboard.type("9 + 16")
+    await page.evaluate(() => {
+      const ed = (document.querySelector(".np-paper") as any).editor
+      ed.commands.setTextSelection({ from: 1, to: 7 })
+      ed.commands.focus()
+    })
+    await page.getByRole("button", { name: "Square root" }).tap()
+    const text = await page.evaluate(() => (document.querySelector(".np-paper") as any).editor.state.doc.textContent)
+    expect(text).toBe("sqrt(9 + 16)")
+    await page.keyboard.press("ControlOrMeta+z")
+    const restored = await page.evaluate(() => (document.querySelector(".np-paper") as any).editor.state.doc.textContent)
+    expect(restored).toBe("9 + 16")
+  })
+
+  test("a long radical keeps its geometry and edits exact tokens beyond the viewport", async ({ page }) => {
+    await page.goto("/app#new")
+    await page.locator(".np-paper").tap()
+    const input = "x = sqrt(" + Array(25).fill("1").concat("24").join(" + ") + ") + 7 =>"
+    await page.keyboard.insertText(input)
+    await expect(page.locator(".np-answer-value").first()).toHaveText("14", { timeout: 10000 })
+    // The radical is wider than the viewport and its box contains 24, not 7.
+    const geo = await page.evaluate(() => {
+      const proj = document.querySelector(".np-active-notation")!
+      const radical = proj.querySelector("msqrt")!
+      const r = radical.getBoundingClientRect()
+      const inside = [...proj.querySelectorAll("mn")].find((el) => el.textContent === "24")!.getBoundingClientRect()
+      const outside = [...proj.querySelectorAll("mn")].find((el) => el.textContent === "7")!.getBoundingClientRect()
+      return {
+        wide: r.width > window.innerWidth,
+        inside: inside.left >= r.left - 1 && inside.right <= r.right + 1,
+        outsideBeyond: outside.left >= r.right - 1,
+      }
+    })
+    expect(geo.wide).toBe(true)
+    expect(geo.inside).toBe(true)
+    expect(geo.outsideBeyond).toBe(true)
+    // The page itself never grows horizontal overflow.
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)
+    expect(overflow).toBe(false)
+    // Bring the last inside term onscreen, tap near its right side, type a digit:
+    // exactly that token changes.
+    const term = page.locator(".np-active-notation mn", { hasText: "24" }).first()
+    await term.scrollIntoViewIfNeeded()
+    const box = await term.boundingBox()
+    await page.touchscreen.tap(box!.x + box!.width * 0.8, box!.y + box!.height / 2)
+    await page.keyboard.type("0")
+    const source = await page.evaluate(() => (document.querySelector(".np-paper") as any).editor.state.doc.textContent)
+    expect(source).toBe(input.replace("24)", "240)"))
+  })
+
+  test("tapping an inactive upper limit replaces exactly that bound", async ({ page }) => {
+    await page.goto("/app#new")
+    await page.locator(".np-paper").tap()
+    await page.keyboard.insertText("x = sqrt(sum(i, i, 1, 3) + 3) =>")
+    await expect(page.locator(".np-answer-value").first()).toHaveText("3", { timeout: 10000 })
+    // The caret is already at the line end from insertText — Enter leaves the
+    // line, which then typesets inertly, and a tap on the upper limit 3 selects
+    // exactly that token.
+    await page.keyboard.press("Enter")
+    const upper = page.locator(".np-paper > p").first().locator(".np-typeset:not(.np-active-notation) munderover > :last-child mn")
+    await upper.scrollIntoViewIfNeeded()
+    await upper.tap()
+    await page.keyboard.type("2")
+    const source = await page.evaluate(() => (document.querySelector(".np-paper") as any).editor.state.doc.child(0).textContent)
+    expect(source).toBe("x = sqrt(sum(i, i, 1, 2) + 3) =>")
+    await expect(page.locator(".np-answer-value").first()).toHaveText("2.4495", { timeout: 10000 })
+  })
 })

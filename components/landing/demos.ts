@@ -2,15 +2,13 @@ import type { DecimalMark } from "@/lib/notebook/locale"
 
 /* Landing-page demo notebooks. Data only: the client bundle imports this. */
 
-export type DemoId = "quick" | "physics" | "algebra" | "stats"
+export type DemoId = "pendulum" | "quick" | "physics" | "algebra" | "stats"
 
 export interface Demo {
   id: DemoId
   label: string
   /** The notebook's name (its `# ` heading). */
   title: string
-  /** The Values panel before the live editor reports its own. */
-  values: { name: string; value: string; fn?: boolean }[]
   hint: string
   source: string
   /** What the engine answers on each `=>` line, by line index. */
@@ -21,14 +19,24 @@ export interface Demo {
 
 export const DEMOS: Demo[] = [
   {
+    id: "pendulum",
+    label: "Pendulum",
+    title: "How long is one swing?",
+    hint: "For small swings, T is the time for one full trip out and back.",
+    source: `# How long is one swing?
+Try a four-metre string and see how the swing time changes.
+
+L = 1 m
+g = 9.81 m/s^2
+
+T = 2 * pi * sqrt(L / g) =>`,
+    answers: { 6: "2.0061 s" },
+  },
+  {
     id: "quick",
     label: "Quick math",
     title: "Pizza night",
-    values: [
-      { name: "pizzas", value: "3" }, { name: "slices", value: "24" }, { name: "friends", value: "5" },
-      { name: "each", value: "4.8" }, { name: "price", value: "14.5" }, { name: "cost", value: "43.5" },
-    ],
-    hint: "Click any line to edit it, drag a number on another line, or click an answer to see the work.",
+    hint: "Change the pizza count to 6, then open the cost per friend.",
     source: `# Pizza night
 pizzas = 3
 slices = pizzas * 8 =>
@@ -44,10 +52,6 @@ cost / friends =>`,
     id: "physics",
     label: "Physics",
     title: "Projectile motion",
-    values: [
-      { name: "v0", value: "24" }, { name: "theta", value: "38 deg" }, { name: "g", value: "9.81" },
-      { name: "flight", value: "3.0124" }, { name: "range", value: "56.9715" }, { name: "peak", value: "11.1278" },
-    ],
     hint: "Drag the launch speed or angle to recompute flight time, range and peak height.",
     source: `# Projectile motion
 v0 = 24
@@ -63,8 +67,7 @@ peak = (v0 * sin(theta))^2 / (2 * g) =>`,
     id: "algebra",
     label: "Algebra",
     title: "Solving & calculus",
-    values: [{ name: "f(x)", value: "x^2 - 5x + 6", fn: true }],
-    hint: "Define a function, find its roots, then differentiate and integrate it.",
+    hint: "Change the 4 in deriv(f, 4) to another point and compare the slope.",
     source: `# Solving & calculus
 f(x) = x^2 - 5x + 6
 f(4) =>
@@ -78,10 +81,6 @@ integrate(f, 0, 3) =>`,
     id: "stats",
     label: "Lab stats",
     title: "Pendulum lab",
-    values: [
-      { name: "trials", value: "[9.78, 9.84, 9.81, 9.79, 9.83]" }, { name: "avg", value: "9.81" },
-      { name: "spread", value: "0.0228" }, { name: "err", value: "0.102" },
-    ],
     hint: "Paste trial data, compute the spread, and quote values in your notes with ${avg}.",
     source: `# Pendulum lab
 trials = [9.78, 9.84, 9.81, 9.79, 9.83]

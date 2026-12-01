@@ -15,16 +15,26 @@
  * falls back to plain source editing, where the native caret is honest.
  */
 import type { TypesetLine } from "@/lib/notebook/mathml"
+import { isCompactGlyph, tokenOffset } from "@/lib/notebook/token-offset"
 
 export type RenderLine = (source: string) => TypesetLine | null
 
 /** Elements that make a line worth projecting — editable structured math. */
-const STRUCTURED = /<(mfrac|msup|msub|msqrt|mroot|mtable|msubsup|munderover|munder|mover)\b/
+const STRUCTURED = /<(mfrac|msup|msub|msqrt|mroot|mtable|msubsup|munderover|munder|mover)\b|class="np-group"/
 
 /** Parses as a plain identifier, collides with nothing a student types. */
 const SENTINEL = "qqnpqq"
 
 const MAX_LINE = 4096
+
+/** Structures whose normalized range covers the whole written call — selectable as one object. */
+const CALL_STRUCTURE = "msqrt,mroot,mrow.np-series"
+
+/** A paintable token leaf: nothing mapped inside it, and never a call structure itself. */
+export const isMappedLeaf = (el: Element, selector: string) =>
+  !el.matches(CALL_STRUCTURE) && !el.querySelector(selector)
+const isSlotLeaf = (el: Element) => isMappedLeaf(el, "[data-slot-from]")
+
 const MATH_NS = "http://www.w3.org/1998/Math/MathML"
 
 export interface ActiveProjection {
@@ -49,7 +59,8 @@ export interface InkAnchor {
 
 export interface ActiveInk {
   caret?: InkAnchor
-  selection?: InkAnchor
+  /** One anchor per painted partial range — never one box across operands. */
+  selection?: InkAnchor[]
 }
 
 const inkByWidget = new WeakMap<Element, ActiveInk>()
@@ -69,6 +80,11 @@ export function positionActiveInk(widget: HTMLElement) {
   if (wrect.width === 0 && wrect.height === 0) return
 
   const tokenRect = (el: Element): DOMRect | null => {
+    // A stretched fence is taller than its lone glyph's text range — measure the box.
+    if (el.localName === "mo" && el.getAttribute("fence") === "true") {
+      const rect = el.getBoundingClientRect()
+      if (rect.width > 0 || rect.height > 0) return rect
+    }
     const text = el.firstChild
     if (text && text.nodeType === Node.TEXT_NODE && el.childNodes.length === 1) {
       const range = document.createRange()
@@ -115,29 +131,30 @@ export function positionActiveInk(widget: HTMLElement) {
     }
   }
 
-  const selEl = widget.querySelector<HTMLElement>(".np-notation-selink")
-  if (selEl) {
-    if (ink.selection) {
-      const full = tokenRect(ink.selection.el)
-      const text = ink.selection.el.firstChild
-      if (full && text && text.nodeType === Node.TEXT_NODE) {
-        const len = (text.textContent ?? "").length
-        const range = document.createRange()
-        range.setStart(text, Math.max(0, Math.min(len, ink.selection.from)))
-        range.setEnd(text, Math.max(0, Math.min(len, ink.selection.to)))
-        const rect = range.getBoundingClientRect()
-        selEl.style.left = `${rect.left - wrect.left}px`
-        selEl.style.top = `${full.top - wrect.top}px`
-        selEl.style.width = `${Math.max(1, rect.width)}px`
-        selEl.style.height = `${full.height}px`
-        selEl.style.display = "block"
-      } else {
-        selEl.style.display = "none"
-      }
+  const selEls = [...widget.querySelectorAll<HTMLElement>(".np-notation-selink")]
+  selEls.forEach((selEl, i) => {
+    const anchor = ink.selection?.[i]
+    if (!anchor) {
+      selEl.style.display = "none"
+      return
+    }
+    const full = tokenRect(anchor.el)
+    const text = anchor.el.firstChild
+    if (full && text && text.nodeType === Node.TEXT_NODE) {
+      const len = (text.textContent ?? "").length
+      const range = document.createRange()
+      range.setStart(text, Math.max(0, Math.min(len, anchor.from)))
+      range.setEnd(text, Math.max(0, Math.min(len, anchor.to)))
+      const rect = range.getBoundingClientRect()
+      selEl.style.left = `${rect.left - wrect.left}px`
+      selEl.style.top = `${full.top - wrect.top}px`
+      selEl.style.width = `${Math.max(1, rect.width)}px`
+      selEl.style.height = `${full.height}px`
+      selEl.style.display = "block"
     } else {
       selEl.style.display = "none"
     }
-  }
+  })
 }
 
 interface SlotLeaf {
@@ -233,6 +250,20 @@ function elidedOperatorCaret(
     if (anchor && (!best || distance < best.distance)) best = { anchor, distance }
   }
   return best?.anchor ?? null
+}
+
+/**
+ * Which overlapping leaf owns the caret at a shared boundary. The leaf ending
+ * there usually wins — except an opening fence: at `(|12/34` the next digit
+ * lands in the numerator, so the leaf starting there is the honest anchor.
+ */
+function caretLeaf<T extends SlotLeaf>(candidates: T[], caret: number): T | undefined {
+  const end = candidates.find((l) => l.to === caret)
+  const start = candidates.find((l) => l.from === caret)
+  return (
+    candidates.find((l) => l.from < caret && caret < l.to) ??
+    (end?.el.matches('mo[fence="true"][form="prefix"]') && start ? start : end ?? start)
+  )
 }
 
 /**
@@ -334,7 +365,7 @@ export function activeNotation(text: string, from: number, to: number, render: R
 
   // Only true leaves (no mapped descendants) are click/edit targets: an mfrac
   // or msup carries its operator's span and is a container, never a leaf.
-  const isLeaf = (el: Element) => !el.querySelector("[data-slot-from]")
+  const isLeaf = isSlotLeaf
 
   // The caret and partial selections never enter the math: they are drawn by
   // an absolutely positioned overlay (positionActiveInk) anchored to the real
@@ -342,17 +373,29 @@ export function activeNotation(text: string, from: number, to: number, render: R
   // travel. Only the empty slot's hole stays in flow — it represents missing
   // content, not the caret.
   const ink: ActiveInk = {}
-  element.appendChild((() => {
-    const overlay = document.createElement("span")
-    overlay.className = "np-notation-ink"
-    overlay.setAttribute("aria-hidden", "true")
-    const sel = document.createElement("span")
-    sel.className = "np-notation-selink"
-    const caretEl = document.createElement("span")
-    caretEl.className = "np-notation-caret"
-    overlay.append(sel, caretEl)
-    return overlay
-  })())
+
+  // Beside a typed bracket its pair lights up — paint only, the same width.
+  if (collapsed) {
+    let bestGroup: Element | null = null
+    for (const group of math.querySelectorAll(".np-group")) {
+      const first = group.firstElementChild
+      const last = group.lastElementChild
+      if (!first || !last || first === last) continue
+      const spans = [first, last].map((el) => [
+        Number((el as HTMLElement).dataset.slotFrom),
+        Number((el as HTMLElement).dataset.slotTo),
+      ])
+      if (spans.some(([a, b]) => !Number.isFinite(a) || !Number.isFinite(b))) continue
+      const touches = spans.some(([a, b]) => caret === a || caret === b)
+      if (!touches) continue
+      // The innermost matching group wins — its fences are closest to the caret.
+      if (!bestGroup || bestGroup.contains(group)) bestGroup = group
+    }
+    if (bestGroup) {
+      bestGroup.firstElementChild?.classList.add("np-matched-fence")
+      bestGroup.lastElementChild?.classList.add("np-matched-fence")
+    }
+  }
 
   if (collapsed) {
     if (slot && caret === slot.pos) {
@@ -365,12 +408,7 @@ export function activeNotation(text: string, from: number, to: number, render: R
       // the visible native caret in the suffix is the honest one.
     } else {
       const containing = leaves.filter((l) => isLeaf(l.el) && caret >= l.from && caret <= l.to)
-      // At a shared boundary prefer the leaf ending there, then the one
-      // starting there — never an arbitrary side.
-      const leaf =
-        containing.find((l) => caret > l.from && caret < l.to) ??
-        containing.find((l) => caret === l.to) ??
-        containing.find((l) => caret === l.from)
+      const leaf = caretLeaf(containing, caret)
       if (leaf) {
         const simple = leafTextIsSimple(leaf.el) && leaf.to - leaf.from === (leaf.el.textContent ?? "").length
         const interior = caret > leaf.from && caret < leaf.to
@@ -379,6 +417,12 @@ export function activeNotation(text: string, from: number, to: number, render: R
             ? { el: leaf.el, from: caret - leaf.from, to: caret - leaf.from }
             : { el: leaf.el, from: 0, to: 0, edge: caret === leaf.from ? "start" : "end" }
         }
+      }
+      if (!ink.caret) {
+        // Exactly at the start or end of a mapped structured call — a radical
+        // or series — the caret anchors to that structure's own edge.
+        const edge = leaves.find((l) => (caret === l.from || caret === l.to) && l.el.matches(CALL_STRUCTURE))
+        if (edge) ink.caret = { el: edge.el, from: 0, to: 0, edge: caret === edge.from ? "start" : "end" }
       }
       if (!ink.caret) {
         // Positions around an elided `/` or `^` belong to the operand beside
@@ -394,31 +438,103 @@ export function activeNotation(text: string, from: number, to: number, render: R
       if (!ink.caret) return null
     }
   } else {
-    // A selection is only honest when it is exactly one token, or an exact
-    // character subrange of a token whose visible text is its source. A caret
-    // range crossing tokens or the suffix boundary selects plain source.
+    // A selection is honest when everything it covers is painted: whole tokens
+    // mark their glyph, partial tokens paint exactly the covered characters,
+    // and a fully covered fraction or power marks as one object. Anything else
+    // — a gap of unpainted syntax, the suffix boundary, a lone operator —
+    // selects plain source, where the native highlight never lies.
     if (to > realReplaces && from < realReplaces) return null
-    const leaf = leaves.find((l) => isLeaf(l.el) && from >= l.from && to <= l.to)
-    if (!leaf) {
-      if (from >= realReplaces) {
-        // Entirely inside the raw suffix: the native selection shows there.
-      } else {
-        return null
-      }
+    if (from >= realReplaces) {
+      // Entirely inside the raw suffix: the native selection shows there.
     } else {
-      const wholeToken = from === leaf.from && to === leaf.to
-      const simple = leafTextIsSimple(leaf.el) && leaf.to - leaf.from === (leaf.el.textContent ?? "").length
-      if (wholeToken) {
-        leaf.el.setAttribute("class", `${leaf.el.getAttribute("class") ?? ""} np-notation-selected`.trim())
-      } else if (simple) {
-        // The overlay highlights exactly the selected characters; the token
-        // itself stays one intact node, so its kerning never changes.
-        ink.selection = { el: leaf.el, from: from - leaf.from, to: to - leaf.from }
-      } else {
+      // Coverage is marked ONLY by what will actually be painted: whole
+      // leaves, partial simple leaves, and the mapped spans genuinely owned by
+      // a fully selected fraction/power subtree. A selected character of real
+      // syntax with no paint over it is invisible ink — the projection must
+      // not hide its deletion, so unpainted structural spans never count.
+      const containers = leaves.filter((l) => l.el.matches(CALL_STRUCTURE) ||
+        (/^(mfrac|msup)$/i.test(l.el.localName) && !isLeaf(l.el)))
+      const containerCovered = (c: SlotLeaf) => {
+        if (!(c.from >= from && c.to <= to)) return false
+        if (c.el.matches(CALL_STRUCTURE)) return true // Its span is the whole written call.
+        const inner = leaves.filter((l) => l.el !== c.el && c.el.contains(l.el))
+        return inner.length > 0 && inner.every((l) => l.from >= from && l.to <= to)
+      }
+      const markedContainers = containers.filter(containerCovered)
+      // Outermost first: a nested covered container is part of its parent.
+      const topContainers = markedContainers.filter((c) => !markedContainers.some((o) => o !== c && o.el.contains(c.el)))
+      const inMarkedContainer = (l: SlotLeaf) => topContainers.some((c) => c.el.contains(l.el))
+      // Only an operator alone inside a structure is never a selection.
+      if (topContainers.length === 0) {
+        const structural = leaves.filter((l) => !isLeaf(l.el) && l.from < to && l.to > from)
+        const anyLeafPainted = leaves.some((l) => isLeaf(l.el) && l.from < to && l.to > from)
+        if (structural.length > 0 && !anyLeafPainted) return null
+      }
+
+      const coverage = new Uint8Array(to - from)
+      const anchors: InkAnchor[] = []
+      for (const c of topContainers) {
+        c.el.setAttribute("class", `${c.el.getAttribute("class") ?? ""} np-notation-selected`.trim())
+        // The container paints as one object: its own operator span and every
+        // mapped span inside it are genuinely owned coverage.
+        for (const owned of [c, ...leaves.filter((l) => l.el !== c.el && c.el.contains(l.el))]) {
+          for (let pos = Math.max(owned.from, from); pos < Math.min(owned.to, to); pos++) coverage[pos - from] = 1
+        }
+      }
+      for (const l of leaves) {
+        if (!isLeaf(l.el) || inMarkedContainer(l)) continue
+        const a = Math.max(from, l.from)
+        const b = Math.min(to, l.to)
+        if (a >= b) continue
+        const wholeToken = a === l.from && b === l.to
+        const simple = leafTextIsSimple(l.el) && l.to - l.from === (l.el.textContent ?? "").length
+        if (wholeToken) {
+          l.el.setAttribute("class", `${l.el.getAttribute("class") ?? ""} np-notation-selected`.trim())
+          for (let pos = a; pos < b; pos++) coverage[pos - from] = 1
+        } else if (simple) {
+          // The overlay highlights exactly the selected characters; the token
+          // itself stays one intact node, so its kerning never changes.
+          anchors.push({ el: l.el, from: a - l.from, to: b - l.from })
+          for (let pos = a; pos < b; pos++) coverage[pos - from] = 1
+        }
+        // A partial complex leaf cannot be represented: it neither paints nor
+        // marks coverage — the scan below then falls back honestly.
+      }
+      for (let pos = from; pos < to; pos++) {
+        if (coverage[pos - from]) continue
+        // Interior whitespace between painted spans is fine, but unmapped
+        // leading/trailing whitespace is invisible source — never hide it.
+        if (!/\s/.test(text[pos])) return null
+        const paintBefore = coverage.subarray(0, pos - from).some(Boolean)
+        const paintAfter = coverage.subarray(pos - from + 1).some(Boolean)
+        if (!(paintBefore && paintAfter)) return null
+      }
+      if (topContainers.length === 0 && anchors.length === 0 &&
+          !leaves.some((l) => isLeaf(l.el) && l.el.classList.contains("np-notation-selected"))) {
+        // Nothing painted at all — the honest selection is the native one.
         return null
       }
+      if (anchors.length) ink.selection = anchors
     }
   }
+
+  // The overlay is allocated once the paint count is known: one highlight
+  // element per partial range, so nothing ever boxes across operands.
+  element.appendChild((() => {
+    const overlay = document.createElement("span")
+    overlay.className = "np-notation-ink"
+    overlay.setAttribute("aria-hidden", "true")
+    const count = ink.selection?.length ?? 0
+    for (let i = 0; i < count; i++) {
+      const sel = document.createElement("span")
+      sel.className = "np-notation-selink"
+      overlay.appendChild(sel)
+    }
+    const caretEl = document.createElement("span")
+    caretEl.className = "np-notation-caret"
+    overlay.appendChild(caretEl)
+    return overlay
+  })())
 
   inkByWidget.set(element, ink)
     return { element, replaces: realReplaces, mathml: t.mathml }
@@ -435,13 +551,75 @@ function leavesOf(span: HTMLElement): { el: Element; from: number; to: number; l
     const from = Number(el.dataset.slotFrom)
     const to = Number(el.dataset.slotTo)
     if (!Number.isFinite(from) || !Number.isFinite(to)) continue
-    out.push({ el, from, to, leaf: !el.querySelector("[data-slot-from]") })
+    out.push({ el, from, to, leaf: isSlotLeaf(el) })
   }
   return out
 }
 
+/**
+ * Horizontal arrows across what the projection hides: one key crosses a
+ * compact glyph's spelling or the elided `/`/`÷`/`^` bridge (whitespace
+ * included), and swaps an exactly selected operand leaf for its bridge
+ * neighbour. Everything else keeps its native behavior.
+ */
+export function horizontalSlotTarget(
+  span: HTMLElement,
+  text: string,
+  from: number,
+  to: number,
+  direction: -1 | 1,
+): { from: number; to: number } | null {
+  const entries = leavesOf(span)
+
+  if (from === to) {
+    for (const l of entries) {
+      if (!isCompactGlyph(l.el, l.from, l.to)) continue
+      if (direction === 1 && from >= l.from && from < l.to) return { from: l.to, to: l.to }
+      if (direction === -1 && from > l.from && from <= l.to) return { from: l.from, to: l.from }
+    }
+    // Commit movement inside a projected token before an evaluation repaint
+    // can overwrite the browser's still-pending selectionchange.
+    const next = from + direction
+    const lo = Math.min(from, next), hi = Math.max(from, next)
+    const token = entries.find((l) => l.leaf && l.from <= lo && hi <= l.to && l.el.matches("mi,mn"))
+    if (token) {
+      const value = token.el.textContent ?? ""
+      if (/^[A-Za-z0-9_.,]+$/.test(value) && value === text.slice(token.from, token.to)) return { from: next, to: next }
+    }
+  }
+
+  for (const structure of entries) {
+    if (structure.el.localName !== "mfrac" && structure.el.localName !== "msup") continue
+    const opText = text.slice(structure.from, structure.to)
+    const op = structure.el.localName === "mfrac" ? opText === "/" || opText === "÷" : opText === "^"
+    if (!op) continue
+    let left = structure.from
+    let right = structure.to
+    while (left > 0 && /\s/.test(text[left - 1])) left--
+    while (right < text.length && /\s/.test(text[right])) right++
+
+    if (from === to) {
+      if (direction === -1 && left < from && from <= right) return { from: left, to: left }
+      if (direction === 1 && left <= from && from < right) return { from: right, to: right }
+      continue
+    }
+
+    if (direction === -1 ? from !== right : to !== left) continue
+    const [lhs, rhs] = structure.el.children
+    if (!lhs || !rhs) continue
+    const operand = (l: (typeof entries)[number]) => l.leaf && l.el.matches("mi,mn")
+    const before = entries.find((l) => l.to === left && operand(l) && lhs.contains(l.el))
+    const after = entries.find((l) => l.from === right && operand(l) && rhs.contains(l.el))
+    const [source, target] = direction === -1 ? [after, before] : [before, after]
+    if (source?.from === from && source.to === to && target) return { from: target.from, to: target.to }
+  }
+  return null
+}
+
 /** Map pointer coordinates inside the projection to a source character range. */
 export function clickOffsetInProjection(span: HTMLElement, e: MouseEvent): Hit {
+  const symbol = callSymbolHit(span, e)
+  if (symbol) return symbol
   const leaves = leavesOf(span).filter((l) => l.leaf)
   const hit = (e.target as Element | null)?.closest<HTMLElement>("[data-slot-from]")
   const hitEntry = hit ? leaves.find((l) => l.el === hit) ?? null : null
@@ -449,7 +627,7 @@ export function clickOffsetInProjection(span: HTMLElement, e: MouseEvent): Hit {
     if (e.detail >= 2) return { from: hitEntry.from, to: hitEntry.to }
     const rect = hit!.getBoundingClientRect()
     const ratio = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0.5
-    const pos = Math.round(hitEntry.from + ratio * (hitEntry.to - hitEntry.from))
+    const pos = tokenOffset(hit!, hitEntry.from, hitEntry.to, ratio)
     return { from: pos, to: pos }
   }
   let best: { entry: (typeof leaves)[number]; rect: DOMRect; dist: number } | null = null
@@ -467,33 +645,50 @@ export function clickOffsetInProjection(span: HTMLElement, e: MouseEvent): Hit {
     if (e.clientX <= rect.left) return { from: entry.from, to: entry.from }
     if (e.clientX >= rect.right) return { from: entry.to, to: entry.to }
     const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5
-    const pos = Math.round(entry.from + ratio * (entry.to - entry.from))
+    const pos = tokenOffset(entry.el, entry.from, entry.to, ratio)
     return { from: pos, to: pos }
   }
   return { from: 0, to: 0 }
 }
 
 /**
- * Vertical keyboard navigation inside the projection. Starting from the true
- * leaf the caret sits in, walk up through the projection nearest-first: the
- * innermost fraction, power, subscript or matrix cell with a neighbour in the
- * requested direction wins. Returns null when no structured neighbour exists —
- * native editor navigation takes over.
+ * Pointer hit on a structure's own symbol: the ∑/∏ largeop of a series, or the
+ * radical hook. Never an inner operand, never the authored or synthetic index,
+ * never the overbar right of the hook, never outside the span — those keep
+ * their ordinary mapping.
  */
+export function callSymbolHit(span: HTMLElement, e: MouseEvent): Hit | null {
+  const target = e.target
+  if (!(target instanceof Element) || !span.contains(target)) return null
+  let call: Element | null = null
+  if (target.matches(".np-series > munderover > mo[largeop]")) call = target.closest(".np-series")
+  else if (target.matches("msqrt,mroot") && target.firstElementChild &&
+      e.clientX < target.firstElementChild.getBoundingClientRect().left) call = target
+  if (!call) return null
+
+  const raw = call.getAttribute("data-np-src")?.split(":") ??
+    [call.getAttribute("data-slot-from"), call.getAttribute("data-slot-to")]
+  if (raw.length !== 2 || raw.some((v) => v === null)) return null
+  const [from, to] = raw.map(Number)
+  return Number.isInteger(from) && Number.isInteger(to) && from >= 0 && from < to
+    ? { from, to: e.detail >= 2 ? to : from } : null
+}
+
+/** The innermost structure with a vertical neighbour wins; otherwise leave the key to the editor. */
 export function verticalSlotTarget(span: HTMLElement, caret: number, direction: "up" | "down"): number | null {
   const entries = leavesOf(span)
   const candidates = entries.filter((l) => l.leaf && caret >= l.from && caret <= l.to)
-  const source =
-    candidates.find((l) => caret > l.from && caret < l.to) ??
-    candidates.find((l) => caret === l.to) ??
-    candidates.find((l) => caret === l.from)
+  const source = caretLeaf(candidates, caret)
   if (!source) return null
 
   // The first leaf inside the destination root — column position within the
   // source leaf is preserved, clamped by the destination length. Column zero
   // is a real position: the first character stays the first character.
   const placeIn = (root: Element): number | null => {
-    const target = entries.find((l) => l.leaf && (l.el === root || root.contains(l.el)))
+    const inside = entries.filter((l) => l.leaf && (l.el === root || root.contains(l.el)))
+    // Land inside a real operand, not before a grouping fence.
+    const isFence = (el: Element) => el.localName === "mo" && el.getAttribute("fence") === "true"
+    const target = inside.find((l) => !isFence(l.el)) ?? inside[0]
     if (!target) return null
     return target.from + Math.min(Math.max(0, caret - source.from), Math.max(0, target.to - target.from))
   }
@@ -541,6 +736,39 @@ export function verticalSlotTarget(span: HTMLElement, caret: number, direction: 
         }
         if (direction === "up" && p === sub) {
           const at = placeIn(base)
+          if (at !== null) return at
+        }
+      }
+    }
+    // Series: the body sits right of the limits; upper above, lower below.
+    // At `par` the immediate child is the limits or the body — never a
+    // lower/upper descendant — so membership decides by containment.
+    if (par.matches("mrow.np-series")) {
+      const [limits, body] = [...par.children] as (Element | undefined)[]
+      const lower = limits?.children[1]
+      const upper = limits?.children[2]
+      const target = p === body
+        ? (direction === "up" ? upper : lower?.lastElementChild)
+        : (direction === "up" && lower?.contains(source.el)) || (direction === "down" && upper?.contains(source.el))
+          ? body
+          : null
+      if (target) {
+        const at = placeIn(target)
+        if (at !== null) return at
+      }
+    }
+    // Radical with an authored index: radicand up to the index, index down
+    // into the radicand. A synthetic index (cbrt's generated 3) has no source
+    // target — placeIn falls through honestly.
+    if (par.localName === "mroot") {
+      const [radicand, index] = [...par.children] as (Element | undefined)[]
+      if (radicand && index) {
+        if (direction === "up" && radicand.contains(p)) {
+          const at = placeIn(index)
+          if (at !== null) return at
+        }
+        if (direction === "down" && index.contains(p)) {
+          const at = placeIn(radicand)
           if (at !== null) return at
         }
       }

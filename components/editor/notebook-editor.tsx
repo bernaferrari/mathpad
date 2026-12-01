@@ -15,7 +15,7 @@ import { TypesetExtension } from "./typeset-extension"
 import { NotebookViewExtension, notebookView, setNotebookView, type NotebookViewMode } from "./notebook-view-mode"
 import { LatexPasteExtension } from "./latex-paste-extension"
 import { MathExtension, evaluatedSnapshot, mathPluginKey, type EvaluatedSnapshot, refreshMath, setShowAllWork, type NotebookSnapshot } from "./math-extension"
-import { SuggestExtension, acceptSuggestion, answerLine, suggestPluginKey, type SuggestView } from "./suggest-extension"
+import { SuggestExtension, acceptSuggestion, answerLine, handleMathParen, suggestPluginKey, wrapSquareRoot, type SuggestView } from "./suggest-extension"
 import { SuggestPopup } from "./suggest-popup"
 
 export function textToDoc(text: string): JSONContent {
@@ -60,7 +60,7 @@ export interface NotebookEditorHandle {
   /** Jump to where a variable or function is defined. */
   focusSymbol: (name: string) => void
   /** Focus a specific line (0-based), optionally selecting a token or unfolding its work. */
-  focusLine: (lineIndex: number, opts?: { offset?: number; selectText?: string; toggleWork?: boolean }) => void
+  focusLine: (lineIndex: number, opts?: { offset?: number; selectLength?: number; toggleWork?: boolean }) => void
   /** Current line index and raw text under the caret (for Copy line as LaTeX). */
   currentLine: () => { index: number; text: string } | null
   getText: () => string
@@ -243,15 +243,9 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
             return
           }
           const lineStart = targetPos + 1
-          let from = lineStart + Math.max(0, Math.min(opts?.offset ?? targetText.length, targetText.length))
-          let to = from
-          if (opts?.selectText) {
-            const idx = targetText.indexOf(opts.selectText)
-            if (idx >= 0) {
-              from = lineStart + idx
-              to = from + opts.selectText.length
-            }
-          }
+          const offset = Math.max(0, Math.min(opts?.offset ?? targetText.length, targetText.length))
+          const from = lineStart + offset
+          const to = from + Math.min(Math.max(0, opts?.selectLength ?? 0), targetText.length - offset)
           editor.commands.focus()
           editor.commands.setTextSelection({ from, to })
         },
@@ -266,9 +260,29 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         },
         insertText: (text: string, caretOffset = 0) => {
           if (!editor) return
-          // A closing bracket typed onto an existing one steps over it instead
-          // of duplicating — the math keys insert `sqrt()` with the caret inside.
-          if (/^[)\]}]$/.test(text) && editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.from + 1) === text) {
+          // Parentheses share the keyboard's editing: wrap, auto-close, step over.
+          if (text === "(" || text === ")") {
+            if (handleMathParen(editor.view, editor.state.selection.from, editor.state.selection.to, text)) {
+              editor.view.focus()
+              return
+            }
+            // A tap mid-composition must not inject a literal into it.
+            if (editor.view.composing) return
+          }
+          // A selected range under the toolbar √ wraps as a real square root;
+          // an ineligible selection keeps its text rather than vanishing into
+          // an empty sqrt().
+          if (text === "sqrt()" && !editor.state.selection.empty) {
+            if (wrapSquareRoot(editor.view, editor.state.selection.from, editor.state.selection.to)) {
+              editor.view.focus()
+            }
+            return
+          }
+          // `]` and `}` typed onto an existing closer step over it instead of
+          // duplicating — the math keys insert bracketed snippets like `[1, 2]`.
+          if (/^[\]}]$/.test(text) && editor.state.selection.empty &&
+              editor.state.selection.from + 1 <= editor.state.doc.content.size &&
+              editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.from + 1) === text) {
             editor.chain().focus().setTextSelection(editor.state.selection.from + 1).run()
             return
           }

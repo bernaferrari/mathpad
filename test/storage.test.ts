@@ -190,3 +190,51 @@ it("saved number grammar survives reopening in another locale", async () => {
     expect(getNotebook(notebook.id)?.decimal).toBe(".")
   } finally { setNumberStyle({locale: "en-US", decimal: "."}) }
 })
+
+describe("quiet title provenance", () => {
+  it("an explicit name identical to the first line survives save and reload", async () => {
+    const s = await import("../lib/notebook/storage")
+    // A named import whose text has no heading: provenance is explicit.
+    const nb = s.createNotebook({ title: "Lab notes", text: "Lab notes\nx = 1" })
+    expect(nb.explicitTitle).toBe("Lab notes")
+    // Even though the first line reads the same, the name is trusted.
+    expect(s.notebookTitle("Lab notes\nx = 1", nb)).toBe("Lab notes")
+    s.updateNotebook(nb.id, { text: "Lab notes\nx = 2", title: "Lab notes" })
+    expect(s.getNotebook(nb.id)?.title).toBe("Lab notes")
+    expect(s.listNotebooks().find((n) => n.id === nb.id)?.title).toBe("Lab notes")
+    s.deleteNotebook(nb.id)
+  })
+  it("legacy records without provenance still clear first-line echoes", async () => {
+    const s = await import("../lib/notebook/storage")
+    expect(s.notebookTitle("x = 1", { text: "x = 1", title: "x = 1" })).toBe(s.UNTITLED_NOTEBOOK)
+    // The old sentinel is never an independent title either.
+    expect(s.notebookTitle("x = 1", { text: "", title: "Untitled" })).toBe(s.UNTITLED_NOTEBOOK)
+    expect(s.notebookTitle("x = 1", { text: "", title: s.UNTITLED_NOTEBOOK })).toBe(s.UNTITLED_NOTEBOOK)
+  })
+  it("a temporary heading does not overwrite the explicit fallback", async () => {
+    const s = await import("../lib/notebook/storage")
+    const nb = s.createNotebook({ title: "Lab notes", text: "x = 1" })
+    // While a heading exists it names the notebook…
+    expect(s.notebookTitle("# Draft\nx = 1", nb)).toBe("Draft")
+    // …but deleting it falls back to the chosen name, not the sentinel.
+    expect(s.notebookTitle("x = 1", nb)).toBe("Lab notes")
+    s.deleteNotebook(nb.id)
+  })
+  it("headingless blanks and heading-derived templates carry no explicit metadata", async () => {
+    const s = await import("../lib/notebook/storage")
+    const blank = s.createNotebook({ title: s.UNTITLED_NOTEBOOK, text: "" })
+    expect(blank.explicitTitle).toBeUndefined()
+    const templ = s.createNotebook({ title: "Chem lab", text: "# Chem lab\nx = 1" })
+    expect(templ.explicitTitle).toBeUndefined()
+    s.deleteNotebook(blank.id)
+    s.deleteNotebook(templ.id)
+  })
+  it("backup roundtrip preserves explicit naming provenance", async () => {
+    const { backupNotebook } = await import("../lib/notebook/backup")
+    const s = await import("../lib/notebook/storage")
+    const nb = s.createNotebook({ title: "Lab notes", text: "x = 1" })
+    const roundtripped = backupNotebook(JSON.parse(JSON.stringify(nb)))
+    expect(roundtripped?.explicitTitle).toBe("Lab notes")
+    s.deleteNotebook(nb.id)
+  })
+})

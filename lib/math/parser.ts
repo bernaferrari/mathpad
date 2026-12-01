@@ -45,6 +45,14 @@ export type AstNode =
   | { type: "index"; object: AstNode; index: AstNode }
   | { type: "invocation"; callee: AstNode; args: AstNode[] };
 
+/**
+ * Where the source grouped an expression in typed parentheses — parse-time
+ * metadata for typesetting only, keyed by the node the group wraps. Never
+ * part of the AST itself, so evaluation, simplification and JSON are unchanged.
+ */
+export type SourceGroups = WeakMap<AstNode, {open: number; close: number}[]>;
+export type SourceCalls = WeakMap<AstNode, {start: number; nameEnd: number; end?: number}>;
+
 function isPercentExpression(node: AstNode): boolean {
   return (node.type === "postfix" && node.op === "%") ||
     (node.type === "binary" && (node.op === "+" || node.op === "-") &&
@@ -343,7 +351,15 @@ export function conversionUnitString(tokens: readonly Token[], start: number, co
   return out;
 }
 
-export function parseExpression(input: string, expressionUnit: (name: string, afterNumber: boolean) => string | null): AstNode {
+export function mentionsIdentifier(node: AstNode, name: string): boolean {
+  if (node.type === "identifier") return node.name === name;
+  return Object.values(node).some((value) =>
+    Array.isArray(value)
+      ? value.some((child) => child && typeof child === "object" && mentionsIdentifier(child as AstNode, name))
+      : !!value && typeof value === "object" && mentionsIdentifier(value as AstNode, name));
+}
+
+export function parseExpression(input: string, expressionUnit: (name: string, afterNumber: boolean) => string | null, groups?: SourceGroups, calls?: SourceCalls): AstNode {
   const tokens = tokenize(input);
   let idx = 0;
   const curr = () => tokens[idx] || { type: "eof" as TokenType };
@@ -406,14 +422,22 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
         };
       } else if (!curr().newline && consume("lparen")) {
         node = { type: "call", name, args: parseArgs("rparen", `closing parenthesis ) for ${name}(`) };
+        if (calls) calls.set(node, {start: t.start, nameEnd: t.start + name.length, end: tokens[idx - 1].start + 1});
       } else if (PAPER_FUNCTIONS.has(name.toLowerCase()) && curr().spaced &&
                  ["number", "identifier"].includes(curr().type) && !curr().newline) {
         node = {type: "call", name, args: [binary(3, unary(), true)]};
+        if (calls) calls.set(node, {start: t.start, nameEnd: t.start + name.length});
       } else node = { type: "identifier", name };
     } else if (consume("lparen")) {
       node = pipe();
-      expect("rparen", "closing parenthesis )");
+      const closer = expect("rparen", "closing parenthesis )");
       if (node.type === "comparison") node = {type: "unary", op: "+", expr: node};
+      if (groups) {
+        // Nested groups complete inside-out, so the array is inner-to-outer.
+        const pairs = groups.get(node) ?? [];
+        pairs.push({open: t.start, close: closer.start});
+        groups.set(node, pairs);
+      }
     } else if (consume("lbracket")) {
       node = { type: "array", elements: parseArgs("rbracket", "closing bracket ]") };
     } else if (consume("lbrace")) {
@@ -476,10 +500,15 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
   // Unary +/- bind looser than ^ so that -2^2 = -(2^2) = -4.
   const unary = (): AstNode => {
     if (curr().type === "operator" && ["+", "-", "!", "not", "√"].includes(curr().value!)) {
-      const raw = next().value!;
+      const token = next();
+      const raw = token.value!;
       const op = raw === "not" ? "!" : raw;
       const operand = unary();
-      if (op === "√") return { type: "call", name: "sqrt", args: [binary(precedence("^")!, operand)] };
+      if (op === "√") {
+        const node: AstNode = { type: "call", name: "sqrt", args: [binary(precedence("^")!, operand)] };
+        if (calls) calls.set(node, {start: token.start, nameEnd: token.start + 1});
+        return node;
+      }
       return {
         type: "unary",
         op,
@@ -523,7 +552,11 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
       if (!o.implicit) next();
       let right = unary();
       if (right.type === "identifier" && ((o.implicit && (expressionUnit(right.name, true) || left.type === "number" || left.type === "identifier" || left.type === "call" || endsWithUnit(left))) || ((o.op === "/" || o.op === "*") && endsWithUnit(left) && expressionUnit(right.name, true)))) {
-        right = { ...right, unit: true };
+        {
+          const pairs = groups?.get(right);
+          right = { ...right, unit: true };
+          if (pairs) groups?.set(right, pairs);
+        }
         // A rate suffix belongs to the quantity even on the right of * or /.
         if (o.implicit && expressionUnit(right.name, true) && curr().value === "/" && peek(1).type === "identifier" &&
             expressionUnit(peek(1).value!, true) && !["lparen", "dot", "lbracket"].includes(peek(2).type) && peek(2).value !== "^") {
@@ -581,4 +614,3 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
   }
   return ast;
 }
-

@@ -1,4 +1,5 @@
 import type { CustomFunctionDefinition, EvaluationResult } from "@/lib/calculator"
+import { codeMask } from "@/lib/math/source"
 import { isUnitName } from "@/lib/math/units"
 
 export type LineKind = "blank" | "heading" | "subheading" | "note" | "image" | "math"
@@ -27,6 +28,11 @@ export function lineKind(text: string): LineKind {
   // more words (including before a single `=`) is an unmarked note. Keep
   // conversion and natural-language math forms on the calculation path.
   if (answerArrowIndex(t) !== -1) return "math"
+  if (t.includes("${")) {
+    // Apostrophes inside words are not opening string delimiters.
+    const masked = codeMask(t.replace(/(?<=\p{L})'(?=\p{L})/gu, "’"))
+    if (masked.includes("${")) return "note"
+  }
   // Prose sentences carrying `$...$` inline math stay notes; a line that is
   // only math (even `$`-wrapped) stays on the calculation path.
   const inlineMath = findInlineMath(t)
@@ -35,12 +41,12 @@ export function lineKind(text: string): LineKind {
     for (const span of [...inlineMath].reverse()) stripped = stripped.slice(0, span.from) + " " + stripped.slice(span.to)
     if (/\p{L}/u.test(stripped.replace(/[\s.,;:!?()'"]/g, ""))) return "note"
   }
-  const unbulleted = t.replace(/^[-*]\s+(?=\p{L})/u, "")
+  const unbulleted = t.replace(/\s+\$$/u, "").replace(/^[-*]\s+(?=\p{L})/u, "")
   const equal = unbulleted.indexOf("=")
   const phrase = (equal < 0 ? unbulleted.replace(/[.!?]$/u, "") : unbulleted.slice(0, equal)).trim()
   const words = phrase.toLowerCase().split(/\s+/u)
   const isNoteToken = (word: string) =>
-    /^[\p{L}][\p{L}'’\-]*[,:;]?$/u.test(word) || /^\$\{[a-z_]\w*\}[.,:;!?]?$/i.test(word)
+    /^[\p{L}][\p{L}'’\-]*[,:;]?$/u.test(word)
   if ((equal < 0 || (unbulleted[equal + 1] !== "=" && unbulleted[equal + 1] !== ">")) &&
       words.length >= 2 && words.every(isNoteToken)) {
     const plainWords = words.map((w) => w.replace(/[.,:;!?]+$/, ""))

@@ -22,7 +22,7 @@ import {
   X,
 } from "lucide-react"
 import { ThemeToggle } from "@/components/landing/theme-toggle"
-import type { Notebook } from "@/lib/notebook/storage"
+import { UNTITLED_NOTEBOOK, type Notebook } from "@/lib/notebook/storage"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -217,7 +217,7 @@ export function Sidebar({
             <MoreHorizontal className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuItem onClick={() => setDraft({ kind: "rename", notebookId: n.id, value: n.title === "Untitled" ? "" : n.title })}>
+            <DropdownMenuItem onClick={() => setDraft({ kind: "rename", notebookId: n.id, value: n.title === UNTITLED_NOTEBOOK ? "" : n.title })}>
               <Pencil className="size-4" />
               Rename…
             </DropdownMenuItem>

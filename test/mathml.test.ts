@@ -88,3 +88,158 @@ describe("second-audit mathml fixes", () => {
     expect(two).toContain("‖")
   })
 })
+
+describe("typed grouping and inline division in the editor", () => {
+  const editorCtx = { decimal: "." as const, variables: new Set<string>(["price", "x", "a"]), styleSymbols: true }
+  const eml = (line: string, c = editorCtx) => typesetLine(line, c)?.mathml ?? null
+
+  it("14.50/55/2 is one fraction with an inline mapped division on top", () => {
+    const out = eml("price = 14.50/55/2")!
+    expect(out.match(/<mfrac/g)?.length).toBe(1)
+    expect(out).toContain("÷")
+    // The inline ÷ is the first slash (offset 13); the bar is the second (16).
+    expect(out).toContain('<mo lspace="0.22em" rspace="0.22em" data-np-src="13:14">÷</mo>')
+    expect(out).toContain('<mfrac data-np-src="16:17">')
+    // numerator holds 14.50 ÷ 55, denominator the plain 2
+    const [, num, den] = out.match(/<mfrac[^>]*><mrow>(.*?)<\/mrow><mrow>(.*?)<\/mrow><\/mfrac>/s) ?? []
+    expect(num).toContain("14.50")
+    expect(num).toContain("÷")
+    expect(num).toContain("55")
+    expect(den.trim()).toBe('<mn data-np-k="2">2</mn>')
+  })
+
+  it("14.50/(55/2) keeps both typed parentheses at their exact source indices", () => {
+    const line = "price = 14.50/(55/2)"
+    const out = eml(line)!
+    expect(out.match(/<mfrac/g)?.length).toBe(1)
+    const open = line.indexOf("(")
+    const close = line.indexOf(")")
+    expect(out).toContain(`<mo fence="true" form="prefix" symmetric="false" data-np-src="${open}:${open + 1}">(</mo>`)
+    expect(out).toContain(`<mo fence="true" form="postfix" symmetric="false" data-np-src="${close}:${close + 1}">)</mo>`)
+    // The group is the denominator — the numerator is the bare 14.50.
+    const [, num, den] = out.match(/<mfrac[^>]*><mrow>(.*?)<\/mrow><mrow>(.*?)<\/mrow><\/mfrac>/s) ?? []
+    expect(num.trim()).toBe('<mn data-np-k="0">14.50</mn>')
+    expect(den).toContain('class="np-group"')
+    expect(den).toContain("÷")
+  })
+
+  it("((x)) renders both pairs nested inside-out", () => {
+    const out = eml("x = ((x))")!
+    expect(out.match(/class="np-group"/g)?.length).toBe(2)
+    expect(out).toContain('data-np-src="4:5">(</mo>')
+    expect(out).toContain('data-np-src="5:6">(</mo>')
+    expect(out).toContain('data-np-src="7:8">)</mo>')
+    expect(out).toContain('data-np-src="8:9">)</mo>')
+  })
+
+  it("sqrt((x)) keeps the radical and the true inner group", () => {
+    const out = eml("x = sqrt((x))")!
+    expect(out).toContain("<msqrt")
+    expect(out.match(/class="np-group"/g)?.length).toBe(1)
+    expect(out).toContain('data-np-src="9:10">(</mo>')
+  })
+
+  it("comma decimals keep their literal text inside groups", () => {
+    const c = { decimal: "," as const, variables: new Set<string>(["preco"]), styleSymbols: true }
+    const out = typesetLine("preco = 12,5/(2,5 * 2)", c)!.mathml
+    expect(out).toContain("12,5")
+    expect(out).toContain("2,5")
+    expect(out).toContain('class="np-group"')
+  })
+
+  it("repeated tokens each map to their own source span", () => {
+    const line = "x = (a + a) * (a + a)"
+    const out = eml(line)!
+    const spans = [...out.matchAll(/<mi class="np-var" data-np-name="a" data-np-src="(\d+):(\d+)">a<\/mi>/g)].map((m) => m[1])
+    expect(spans).toEqual(["5", "9", "15", "19"])
+  })
+
+  it("2*(3+4) shows exactly one pair of fences", () => {
+    const out = eml("x = 2*(3+4)")!
+    expect(out.match(/<mo[ >][^>]*>\(<\/mo>/g)?.length ?? 0).toBeLessThanOrEqual(1)
+    expect((out.match(/fence="true" form="prefix"/g) ?? []).length).toBe(1)
+    expect((out.match(/fence="true" form="postfix"/g) ?? []).length).toBe(1)
+    expect(out).not.toContain("<mo>(</mo>")
+  })
+
+  it("grouping brackets typed in prose math keep precedence rendering outside the editor", () => {
+    // Without styleSymbols there is no group metadata — brackets stay precedence-driven.
+    const plain = typesetLine("x = 2*(3+4)", { decimal: "." as const, variables: new Set<string>(["x"]) })!.mathml
+    expect(plain).not.toContain("np-group")
+    expect(plain).toContain("<mo>(</mo>")
+  })
+})
+
+describe("nested roots and series structure", () => {
+  const editorCtx = { styleSymbols: true, decimal: "." as const, variables: new Set<string>(), functions: new Set<string>() }
+  it("a written sqrt covers its whole call as one span; the radicand is inside", () => {
+    const t = typesetLine("sqrt(9) + 1", editorCtx)!
+    expect(t.mathml).toContain("msqrt")
+    // The whole call `sqrt(9)` — offsets 0..7 — is the radical's own span.
+    expect(t.mathml).toMatch(/<msqrt data-np-src="0:7">/)
+    // The radicand is wrapped in a measurable mrow; the digit keeps its own span.
+    expect(t.mathml).toContain("<mrow><mn data-np-k=")
+  })
+  it("series markup wraps limits and body with one mapped np-series row", () => {
+    const t = typesetLine("sum(i/2 + 1, i, 1, 4)", editorCtx)!
+    expect(t.mathml).toContain('class="np-series"')
+    expect(t.mathml).toContain("munderover")
+    expect(t.mathml).toContain("∑")
+    expect(t.mathml).toMatch(/np-series" data-np-src="0:21"/)
+    // Multiplication-level precedence: additive bodies are parenthesized.
+    expect(t.mathml).toContain("<mo>(</mo>")
+  })
+  it("an authored grouped summand is not double-wrapped", () => {
+    const t = typesetLine("sum((i + 1), i, 1, 4)", editorCtx)!
+    // The authored group fences exist exactly once around the summand.
+    const opens = t.mathml.match(/<mo fence="true" form="prefix"/g) ?? []
+    expect(opens.length).toBe(1)
+    expect(t.mathml).not.toContain("<mo>(</mo>")
+  })
+  it("a single-argument sum(list) stays an ordinary call", () => {
+    const t = typesetLine("sum(xs)", { ...editorCtx, variables: new Set(["xs"]) })!
+    expect(t.mathml).not.toContain("np-series")
+    expect(t.mathml).not.toContain("munderover")
+  })
+  it("a defined index variable without body mention stays generic", () => {
+    // `i` defined but the body never mentions it: no sigma shape.
+    const t = typesetLine("sum(2, i, 1, 4)", { ...editorCtx, variables: new Set(["i"]) })
+    expect(t?.mathml ?? "").not.toContain("np-series")
+    // …but the same call with the body using i is a series even then.
+    const u = typesetLine("sum(i, i, 1, 4)", { ...editorCtx, variables: new Set(["i"]) })
+    expect(u?.mathml).toContain("np-series")
+  })
+  it("a custom sum function never takes the sigma shape", () => {
+    const t = typesetLine("sum(i, i, 1, 4)", { ...editorCtx, functions: new Set(["sum"]) })
+    expect(t?.mathml ?? "").not.toContain("np-series")
+  })
+  it("nthroot spans the whole written call; cbrt keeps its synthetic index", () => {
+    const t = typesetLine("nthroot(27, 3)", editorCtx)!
+    expect(t.mathml).toMatch(/<mroot data-np-src="0:14">/)
+    const c = typesetLine("cbrt(8)", editorCtx)!
+    expect(c.mathml).toContain("mroot")
+    expect(c.mathml).toContain("<mn>3</mn>")
+  })
+  it("nested explicit calls keep exact offsets with a left-hand side", () => {
+    const t = typesetLine("x = sqrt(sum(i, i, 1, 4) + 1)", editorCtx)!
+    expect(t.mathml).toContain('class="np-series"')
+    expect(t.mathml).toMatch(/np-series" data-np-src="9:24"/)
+  })
+})
+
+describe("unicode and shorthand roots never steal later names", () => {
+  const editorCtx = { styleSymbols: true, decimal: "." as const, variables: new Set<string>(), functions: new Set<string>() }
+  it("both x identifiers in √x + sqrt(x) map their own exact spans", () => {
+    const t = typesetLine("√x + sqrt(x)", editorCtx)!
+    // First x at index 1, second x at index 10.
+    expect(t.mathml).toContain('data-np-src="1:2"')
+    expect(t.mathml).toContain('data-np-src="10:11"')
+    expect(t.mathml).toMatch(/<msqrt data-np-src="5:12">/)
+  })
+  it("shorthand sqrt x has no whole-call span", () => {
+    const t = typesetLine("sqrt x", editorCtx)!
+    expect(t.mathml).toContain("msqrt")
+    expect(t.mathml).not.toMatch(/<msqrt data-np-src="0:6">/)
+    expect(t.mathml).not.toMatch(/<msqrt data-np-src="0:4">/)
+  })
+})

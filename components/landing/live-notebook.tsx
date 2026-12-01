@@ -7,6 +7,7 @@ import type { NotebookSnapshot } from "@/lib/notebook/lines"
 import { applyDecimalPreference, delocalize, localizeSource, readDecimalPreference, type DecimalMark } from "@/lib/notebook/locale"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { scrubbedNumber } from "@/lib/notebook/scrub"
+import { tokenOffset } from "@/lib/notebook/token-offset"
 import type { PreviewLine } from "./demos"
 
 export const loadEditor = () => import("@/components/editor/notebook-editor")
@@ -18,7 +19,7 @@ const FunctionGraph = dynamic(() => import("@/components/app/function-graph").th
 interface ClickIntent {
   lineIndex: number
   offset?: number
-  selectText?: string
+  selectLength?: number
   toggleWork?: boolean
 }
 
@@ -31,7 +32,7 @@ function offsetInPreviewLine(target: HTMLElement | null, e: MouseEvent): number 
   if (!token || !span || span.length !== 2 || !span.every(Number.isFinite)) return undefined
   const rect = token.getBoundingClientRect()
   const ratio = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 1
-  return Math.round(span[0] + ratio * (span[1] - span[0]))
+  return tokenOffset(token, span[0], span[1], ratio)
 }
 
 interface ScrubCommit {
@@ -71,7 +72,10 @@ function PreviewLines({ lines, decimal, onInteract, onScrubStart, onScrubCommit,
     if (lineIndex < 0) return onInteract({ lineIndex: Math.max(0, paragraphs.length - 1) })
     if (target?.closest(".np-answer")) return onInteract({ lineIndex, toggleWork: true })
     const num = target?.closest<HTMLElement>(".np-num")
-    if (num?.textContent) return onInteract({ lineIndex, selectText: num.textContent })
+    if (num?.textContent) {
+      const off = Number(num.dataset.npOff)
+      if (Number.isFinite(off)) return onInteract({ lineIndex, offset: off, selectLength: num.textContent.length })
+    }
     onInteract({ lineIndex, offset: offsetInPreviewLine(target, e) })
   }
 
@@ -314,9 +318,7 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
     const intent = pendingIntent.current
     pendingIntent.current = null
     if (intent) {
-      requestAnimationFrame(() =>
-        editor.current?.focusLine(intent.lineIndex, { offset: intent.offset, selectText: intent.selectText, toggleWork: intent.toggleWork }),
-      )
+      requestAnimationFrame(() => editor.current?.focusLine(intent.lineIndex, intent))
     }
   }
 
@@ -346,8 +348,11 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
           lines={previews[decimal]}
           decimal={decimal}
           onInteract={(intent) => {
-            pendingIntent.current = intent
-            setStarted(true)
+            if (ready) requestAnimationFrame(() => editor.current?.focusLine(intent.lineIndex, intent))
+            else {
+              pendingIntent.current = intent
+              setStarted(true)
+            }
           }}
           onScrubStart={() => setScrubbing(true)}
           onScrubEnd={() => setScrubbing(false)}
