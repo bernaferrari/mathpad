@@ -8,13 +8,17 @@ import { applyDecimalPreference, delocalize, localizeSource, readDecimalPreferen
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { scrubbedNumber } from "@/lib/notebook/scrub"
 import { tokenOffset } from "@/lib/notebook/token-offset"
+import { GraphSkeleton } from "@/components/app/graph-frame"
 import type { PreviewLine } from "./demos"
 
 export const loadEditor = () => import("@/components/editor/notebook-editor")
 const NotebookEditor = dynamic(() => loadEditor().then((m) => m.NotebookEditor), { ssr: false })
-// The graph is heavy and only ever needed on demand: its chunk loads when a
-// spark is first opened, never with the landing bundle.
-const FunctionGraph = dynamic(() => import("@/components/app/function-graph").then((m) => m.FunctionGraph), { ssr: false })
+// The graph is heavy and only ever needed on demand: never in the landing
+// bundle. Its chunk is fetched once the editor wakes up (sparks only exist
+// then), and if it still isn't there on open, the fallback is the graph's own
+// frame — so the dialog never changes size between loading and drawing.
+const loadGraph = () => import("@/components/app/function-graph")
+const FunctionGraph = dynamic(() => loadGraph().then((m) => m.FunctionGraph), { ssr: false, loading: () => <GraphSkeleton /> })
 
 interface ClickIntent {
   lineIndex: number
@@ -95,7 +99,7 @@ function PreviewLines({ lines, decimal, onInteract, onScrubStart, onScrubCommit,
     if (lineIndex < 0) return
     const offset = Number(num.dataset.npOff)
     const original = num.textContent ?? ""
-    if (!Number.isFinite(offset) || !Number.isFinite(Number.parseFloat(original.replace(",", ".")))) return
+    if (!Number.isFinite(offset) || !Number.isFinite(Number(original.replaceAll("_", "").replace(",", ".")))) return
 
     // Freeze the preview→editor swap from the moment the pointer is on a
     // number: even a gesture that never becomes a drag must not lose its
@@ -267,6 +271,9 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
   useEffect(() => {
     if (draftDiffers && !started) setStarted(true)
   }, [draftDiffers, started])
+  useEffect(() => {
+    if (ready) void loadGraph()
+  }, [ready])
 
   // Go live when near the viewport, after the page has settled.
   useEffect(() => {

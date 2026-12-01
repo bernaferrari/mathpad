@@ -35,7 +35,9 @@ export function formatNumber(n: number, useGrouping = true): string {
     }
     return null
   }
-  if (Number.isSafeInteger(v)) return distinguishInteger(v) ?? formatDecimal(v, 0, 0, useGrouping)
+  // v already agrees with n to 12 significant digits: anything finer is float
+  // noise (inv([[1,2],[3,4]]) gives −1.9999999999999996), never a distinct value.
+  if (Number.isSafeInteger(v)) return formatDecimal(v, 0, 0, useGrouping)
   if (abs !== 0 && (abs >= 1e15 || abs < 1e-6)) {
     const [mantissa, exp] = v.toExponential(6).split("e")
     const m = formatDecimal(Number(mantissa))

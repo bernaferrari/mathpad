@@ -27,6 +27,16 @@ import { templateById, WELCOME } from "@/lib/notebook/templates"
 const SAVE_DELAY_MS = 400
 
 /** Notebook library state with debounced autosave to localStorage. */
+/**
+ * For `#new` links: a fresh blank notebook — or the blank one already
+ * waiting, so reopening the link never leaves a trail of empty rows. The
+ * New notebook button always makes a new one.
+ */
+function blankNotebook(): { id: string } {
+  const waiting = listNotebooks().find((n) => !n.text.trim() && n.title === UNTITLED_NOTEBOOK && !n.folder)
+  return waiting ?? createNotebook({ title: UNTITLED_NOTEBOOK, text: "" })
+}
+
 export function useLibrary() {
   const [notebooks, setNotebooks] = useState<Notebook[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -119,7 +129,7 @@ export function useLibrary() {
         if (!id && template) {
           id = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) }).id
         } else if (!id && hash.has("new")) {
-          id = createNotebook({ title: UNTITLED_NOTEBOOK, text: "" }).id
+          id = blankNotebook().id
         }
         if (window.location.hash) history.replaceState(null, "", window.location.pathname)
         const all = listNotebooks()
@@ -165,7 +175,7 @@ export function useLibrary() {
         } else if (template) {
           nb = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) })
         } else if (hash.has("new")) {
-          nb = createNotebook({ title: UNTITLED_NOTEBOOK, text: "" })
+          nb = blankNotebook()
         }
         if (!nb) return
         history.replaceState(null, "", window.location.pathname)

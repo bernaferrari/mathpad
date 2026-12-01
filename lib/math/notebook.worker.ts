@@ -7,6 +7,8 @@ import { findFences, interpolate, type Interpolated } from "../notebook/diagrams
 import { delocalize, type DecimalMark } from "../notebook/locale"
 import { cachedSparkline, type Sparkline } from "../notebook/sparkline"
 import { explanationScopes, ScopeReader, type ScopeHistory } from "./scope-history"
+import { sampleSelection } from "../notebook/selection-graph"
+import type { SelectionGraphRequest } from "../notebook/selection-graph-types"
 
 export interface NotebookRequest {
   kind: "notebook"
@@ -42,8 +44,31 @@ let graphCache: {
   engineCache: MathEngineCache
 } | undefined
 
-self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest>) => {
+/** Selections on the same notebook reuse one evaluation. */
+let selectionCache: {source: string; engineCache: MathEngineCache} | undefined
+
+function notebookDoc(source: string) {
+  const paragraphs = source.split("\n")
+  return {textContent: source, descendants(visit: (n: any, pos: number) => void) {
+    let pos = 0
+    for (const text of paragraphs) { visit({type: {name: "paragraph"}, textContent: text}, pos); pos += text.length + 2 }
+  }}
+}
+
+self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest | SelectionGraphRequest>) => {
   const request = event.data
+  if (request.kind === "selection") {
+    let engineCache = selectionCache?.source === request.source ? selectionCache.engineCache : undefined
+    if (!engineCache) {
+      engineCache = new MathEngine().process(notebookDoc(request.source), selectionCache?.engineCache).cache
+      selectionCache = {source: request.source, engineCache}
+    }
+    const scope = new ScopeReader(engineCache.scopes).at(request.line - 1)
+    self.postMessage(scope ? sampleSelection(request.expression, scope.variables, scope.functions, {
+      params: request.params, variable: request.variable,
+    }) : null)
+    return
+  }
   if (request.kind === "graph") {
     const budget = new ExecutionBudget()
     let variables = request.variables

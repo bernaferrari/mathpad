@@ -46,7 +46,8 @@ test("single-line LaTeX paste stays inline", async ({ page }) => {
 test("symbolic calculus answers and step-by-step work cards", async ({ page }) => {
   await blankNotebook(page)
   await page.keyboard.type("deriv(sin(3x), x) =>")
-  await expect(page.locator(".np-answer-value").first()).toContainText("3cos(3x)", { timeout: 15000 })
+  // Symbolic answers are typeset; their label keeps the text form.
+  await expect(page.locator("[data-np-answer]").first()).toHaveAttribute("aria-label", /3cos\(3x\)/, { timeout: 15000 })
   // unfold the work
   await page.locator("[data-np-answer]").first().click()
   await expect(page.locator(".np-work").first()).toContainText("Chain rule")
@@ -59,11 +60,11 @@ test("symbolic calculus answers and step-by-step work cards", async ({ page }) =
 
   await page.keyboard.press("Enter")
   await page.keyboard.type("taylor(sin(x), x, 0, 5) =>")
-  await expect(page.locator(".np-answer-value").nth(2)).toContainText("x - x^3 / 6 + x^5 / 120", { timeout: 15000 })
+  await expect(page.locator("[data-np-answer]").nth(2)).toHaveAttribute("aria-label", /x - x\^3 \/ 6 \+ x\^5 \/ 120/, { timeout: 15000 })
 
   await page.keyboard.press("Enter")
   await page.keyboard.type("solve(v = u + a * t, t) =>")
-  await expect(page.locator(".np-answer-value").nth(3)).toContainText("(v - u) / a", { timeout: 15000 })
+  await expect(page.locator("[data-np-answer]").nth(3)).toHaveAttribute("aria-label", /\(v - u\) \/ a/, { timeout: 15000 })
 })
 
 test("tab-navigable snippet autocomplete fills a taylor template", async ({ page }) => {
@@ -89,7 +90,7 @@ test("tab-navigable snippet autocomplete fills a taylor template", async ({ page
   await expect(editor).toContainText("taylor(cos(x), x, 0, 4)")
   await page.keyboard.press("End")
   await page.keyboard.type(" =>")
-  await expect(page.locator(".np-answer-value").first()).toContainText("1 - x^2 / 2 + x^4 / 24", { timeout: 15000 })
+  await expect(page.locator("[data-np-answer]").first()).toHaveAttribute("aria-label", /1 - x\^2 \/ 2 \+ x\^4 \/ 24/, { timeout: 15000 })
 })
 
 test("plot-only notebooks render the graph panel and unquoted solve typesets with work", async ({ page }) => {

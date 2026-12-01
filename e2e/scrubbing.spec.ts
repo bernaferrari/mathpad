@@ -64,11 +64,38 @@ for (const notation of ["on", "off"]) test(`scrubbing keeps answers and expanded
   await expect(answer).toContainText("49")
   await expect(editor).not.toHaveAttribute("aria-busy", "true")
   if (rendered) {
-    await expect(page.locator(".np-work")).toContainText("7 × 7")
+    await expect(page.locator(".np-work")).toContainText(/7\s*×\s*7/)
     await expect(page.locator(".np-work")).not.toHaveAttribute("inert", "")
     await expect(page.locator(".np-work")).toHaveCSS("animation-name", "none")
   } else {
     await expect(page.locator(".np-work")).toHaveCount(0)
   }
   await page.screenshot({path: testInfo.outputPath("scrubbing.png")})
+})
+
+test("double-clicking a grouped literal selects and restores its whole spelling", async ({page}) => {
+  await page.goto("/app#new")
+  const editor = page.locator(".np-paper[contenteditable]")
+  await expect(editor).toBeVisible()
+  await editor.evaluate(el => (el as any).editor.commands.setContent({
+    type: "doc", content: ["x = 1_000 * 2 =>"].map(text => ({
+      type: "paragraph", content: [{type: "text", text}],
+    })),
+  }))
+  await expect(page.locator(".np-answer-value")).toHaveText("2,000")
+  // Activate the line, then the projected number renders its exact grouped
+  // spelling as one token.
+  await page.locator(".np-paper > p").first().click()
+  const token = page.locator(".np-active-notation mn").filter({hasText: "1_000"}).first()
+  await expect(token).toBeVisible()
+  // A real double-click selects the whole literal — underscores included.
+  await token.dblclick()
+  await expect(page.locator(".np-notation-selected")).toHaveText("1_000")
+  await page.keyboard.type("5")
+  const source = () => page.evaluate(() => (document.querySelector(".np-paper") as any).editor.state.doc.textContent)
+  expect(await source()).toBe("x = 5 * 2 =>")
+  await expect(page.locator(".np-answer-value")).toHaveText("10")
+  await page.keyboard.press("ControlOrMeta+z")
+  expect(await source()).toBe("x = 1_000 * 2 =>")
+  await expect(page.locator(".np-answer-value")).toHaveText("2,000")
 })

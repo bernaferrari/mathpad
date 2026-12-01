@@ -14,6 +14,7 @@ export function MathName({ name, params, className }: { name: string; params?: s
       const source = params ? `${name}(${params.join(", ")})` : name
       return typesetLine(source, {
         decimal: ".",
+        styleSymbols: true,
         variables: new Set(params ? params : [name]),
         functions: params ? new Set([name]) : undefined,
       })?.mathml
@@ -22,6 +23,6 @@ export function MathName({ name, params, className }: { name: string; params?: s
     }
   }, [name, params])
   if (!mathml) return <span className={className}>{params ? `${name}(${params.join(", ")})` : prettyName(name)}</span>
-  const ink = params ? "text-[color:var(--fn-ink)]" : "text-[color:var(--var-ink)]"
-  return <span className={`np-typeset np-math-name ${ink} ${className ?? ""}`} dangerouslySetInnerHTML={{ __html: `<math>${mathml}</math>` }} />
+  // Symbols carry their own hue chips, exactly as on the page.
+  return <span className={`np-typeset np-math-name ${className ?? ""}`} dangerouslySetInnerHTML={{ __html: `<math>${mathml}</math>` }} />
 }

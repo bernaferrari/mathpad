@@ -36,3 +36,23 @@ export function findGreek(text: string): [number, number, string][] {
   }
   return out
 }
+
+const GLYPH_NAMES: Record<string, string> = Object.fromEntries(
+  Object.entries(GREEK).filter(([name]) => name !== "pi").map(([name, glyph]) => [glyph, name]),
+)
+GLYPH_NAMES["ϕ"] = "phi"
+GLYPH_NAMES["ϑ"] = "theta"
+const GLYPH_RE = new RegExp(`[${Object.keys(GLYPH_NAMES).join("")}]`, "g")
+
+/**
+ * `θ = 35 deg` → `theta = 35 deg`: a typed or pasted Greek letter names the
+ * same value as its spelling. Text in quotes is left alone, and `Ω` right
+ * after a number stays the ohm unit.
+ */
+export function spellGreek(expr: string): string {
+  if (!/[\u0370-\u03ff]/.test(expr)) return expr
+  return mapCode(expr, (code) =>
+    code.replace(GLYPH_RE, (glyph, offset: number) =>
+      glyph === "Ω" && /\d\s*$/.test(code.slice(0, offset)) ? glyph : GLYPH_NAMES[glyph]),
+  )
+}

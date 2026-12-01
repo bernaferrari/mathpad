@@ -42,9 +42,43 @@ describe("typesetting lines", () => {
     expect(ml("f(x) = x^2 + 1")).toMatch(/^<mi>f<\/mi><mo>&#x2061;<\/mo><mo stretchy="false">\(<\/mo><mi>x<\/mi><mo stretchy="false">\)<\/mo><mo lspace="0.3em" rspace="0.3em">=<\/mo>/)
     expect(ml("0.1 + 0.2 == 0.3 =>")).toContain('rspace="0.3em">=</mo>')
     expect(ml("x != 3")).toContain(">≠</mo>")
-    expect(ml("A = [[1, 2], [3, 4]]")).toContain("<mtable><mtr><mtd>")
+    expect(ml("A = [[1, 2], [3, 4]]")).toContain('<mtable class="np-matrix"><mtr><mtd>')
+    expect(ml("A = [1, 2; 3, 4]")).toContain('<mtable class="np-matrix"><mtr><mtd>')
     expect(ml('solve("2x + 3 = 11") =>')).toContain("<mi>solve</mi>")
     expect(ml('solve("2x + 3 = 11") =>')).toContain('rspace="0.3em">=</mo>')
+  })
+
+  it("exact literal spans: grouping underscores, leading dot, duplicates, currency", () => {
+    const ed = { ...ctx, styleSymbols: true }
+    // Grouped digits keep their exact spelling and offsets — draggable as written.
+    expect(typesetLine("1_000/2 =>", ed)!.numbers).toEqual([{ start: 0, text: "1_000" }, { start: 6, text: "2" }])
+    expect(typesetLine("1_000/2 =>", ed)!.mathml).toContain('<mn data-np-k="0">1_000</mn>')
+    expect(typesetLine("sqrt(10_000) =>", ed)!.numbers).toEqual([{ start: 5, text: "10_000" }])
+    // A leading-dot literal is one number with its exact spelling.
+    expect(typesetLine(".5 + .25 =>", ed)!.numbers).toEqual([{ start: 0, text: ".5" }, { start: 5, text: ".25" }])
+    // Duplicate literals are distinct nodes at their own positions.
+    expect(typesetLine("x = 2 + 2 =>", ed)!.numbers).toEqual([{ start: 4, text: "2" }, { start: 8, text: "2" }])
+    // Currency amounts are real source numbers too.
+    expect(typesetLine("$5 + $2 =>", ed)!.numbers).toEqual([{ start: 1, text: "5" }, { start: 6, text: "2" }])
+  })
+
+  it("comma-mode grouped decimals keep their exact spelling", () => {
+    const c = { decimal: "," as const, variables: new Set<string>(), styleSymbols: true }
+    expect(typesetLine("preco = 1_000,50 =>", c)!.numbers).toEqual([{ start: 8, text: "1_000,50" }])
+    expect(typesetLine("preco = 1_000,50 =>", c)!.mathml).toContain('<mn data-np-k="0">1_000,50</mn>')
+  })
+
+  it("synthetic and non-literal digits carry no editing handle", () => {
+    const ed = { ...ctx, styleSymbols: true }
+    // The typed exponent is draggable; the Unicode ² synthesized power is not.
+    const t = typesetLine("x^2 + y² =>", ed)!
+    expect(t.numbers).toEqual([{ start: 2, text: "2" }])
+    expect(t.mathml).toContain("<mn>2</mn>")
+    // Digits inside quoted strings and identifier subscripts are not numbers.
+    expect(typesetLine('solve("x = 2", "x") =>', ed)!.numbers).toEqual([])
+    const sub = typesetLine("x2 = 5 =>", ed)!
+    expect(sub.numbers).toEqual([{ start: 5, text: "5" }])
+    expect(sub.mathml).not.toContain('<mn data-np-k="1">')
   })
 
   it("numbers keep their text and position, so they stay draggable", () => {
@@ -57,7 +91,14 @@ describe("typesetting lines", () => {
   })
 
   it("leaves lines it can't render faithfully as typed", () => {
-    for (const line of ["x += 1", "obj.key", "v[0]", "data | sum", "(1 + 2", "price = "]) expect(ml(line), line).toBeNull()
+    for (const line of ["x += 1", "obj.key", "v[0]", "data | sum", "(1 + 2"]) expect(ml(line), line).toBeNull()
+  })
+
+  it("keeps a line drawn while its answer arrow is half typed", () => {
+    // `price =` and `(2x+4)/(x-3) =` are on their way to `=>`: no drop to raw source.
+    expect(ml("price = ")).toContain('class="np-pending-eq"')
+    expect(ml("(2*x+4)/(x-3) =")).toContain("<mfrac")
+    expect(ml("a == ")).toBeNull()
   })
 
   it("escapes text so notebook content can't become markup", () => {
@@ -114,8 +155,9 @@ describe("typed grouping and inline division in the editor", () => {
     expect(out.match(/<mfrac/g)?.length).toBe(1)
     const open = line.indexOf("(")
     const close = line.indexOf(")")
-    expect(out).toContain(`<mo fence="true" form="prefix" symmetric="false" data-np-src="${open}:${open + 1}">(</mo>`)
-    expect(out).toContain(`<mo fence="true" form="postfix" symmetric="false" data-np-src="${close}:${close + 1}">)</mo>`)
+    // A whole denominator's brackets keep their source anchors but are not drawn.
+    expect(out).toContain(`<mo fence="true" form="prefix" symmetric="false" class="np-quiet-fence" data-np-src="${open}:${open + 1}">(</mo>`)
+    expect(out).toContain(`<mo fence="true" form="postfix" symmetric="false" class="np-quiet-fence" data-np-src="${close}:${close + 1}">)</mo>`)
     // The group is the denominator — the numerator is the bare 14.50.
     const [, num, den] = out.match(/<mfrac[^>]*><mrow>(.*?)<\/mrow><mrow>(.*?)<\/mrow><\/mfrac>/s) ?? []
     expect(num.trim()).toBe('<mn data-np-k="0">14.50</mn>')
@@ -150,7 +192,7 @@ describe("typed grouping and inline division in the editor", () => {
   it("repeated tokens each map to their own source span", () => {
     const line = "x = (a + a) * (a + a)"
     const out = eml(line)!
-    const spans = [...out.matchAll(/<mi class="np-var" data-np-name="a" data-np-src="(\d+):(\d+)">a<\/mi>/g)].map((m) => m[1])
+    const spans = [...out.matchAll(/<mi class="np-var" data-np-name="a" style="--np-h:\d+" data-np-src="(\d+):(\d+)">a<\/mi>/g)].map((m) => m[1])
     expect(spans).toEqual(["5", "9", "15", "19"])
   })
 
@@ -243,3 +285,50 @@ describe("unicode and shorthand roots never steal later names", () => {
     expect(t.mathml).not.toMatch(/<msqrt data-np-src="0:4">/)
   })
 })
+
+describe("units, currency and implicit products read like paper", () => {
+  const paper = { decimal: "." as const, variables: new Set<string>(["g", "v", "price", "theta"]), styleSymbols: true }
+  const ml = (line: string) => typesetLine(line, paper)?.mathml ?? null
+  const eml = ml
+  it("keeps a compound unit on the line after its number", () => {
+    const out = ml("g = 9.81 m/s^2")!
+    expect(out).not.toContain("<mfrac")
+    expect(out).not.toContain("×")
+    expect(out).toContain("<msup")
+  })
+  it("writes a rate without a multiplication sign", () => {
+    expect(ml("v = 20 m/s")).not.toContain("×")
+  })
+  it("puts a typed dollar sign before the amount", () => {
+    const out = ml("price = $12.50")!
+    expect(out.indexOf("$")).toBeLessThan(out.indexOf("12.50"))
+  })
+  it("draws no × where none was typed", () => {
+    expect(eml("t = 2 v sin(theta) / g")).not.toContain("×")
+    expect(eml("t = 2 * v")).toContain("×")
+  })
+  it("reads a pasted Greek letter as its name", () => {
+    expect(ml("θ = 35 deg")).toContain("θ")
+  })
+})
+
+describe("symbol identity and notes", () => {
+  const ctx = { decimal: "." as const, variables: new Set<string>(["v", "theta"]), styleSymbols: true }
+  it("gives a symbol the same hue at its definition and its uses", () => {
+    const def = typesetLine("v = 20 m/s", ctx)!.mathml
+    const use = typesetLine("t = 2 v", ctx)!.mathml
+    const hue = def.match(/data-np-name="v" style="(--np-h:\d+)"/)?.[1]
+    expect(hue).toBeTruthy()
+    expect(use).toContain(`data-np-name="v" style="${hue}"`)
+  })
+  it("defines theta when the glyph is typed", () => {
+    expect(typesetLine("θ = 35 deg", ctx)!.mathml).toContain('data-np-name="theta"')
+  })
+  it("chips a function's parameters in its body", () => {
+    expect(typesetLine("f(x) = sqrt(2x + 4)", ctx)!.mathml).toContain('data-np-name="x"')
+  })
+  it("keeps a definition's comment on the page", () => {
+    expect(typesetLine("v = 20 m/s // launch speed", ctx)!.mathml).toContain('<mtext class="np-line-note">launch speed</mtext>')
+  })
+})
+

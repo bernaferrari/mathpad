@@ -116,7 +116,7 @@ describe("structured MathML", () => {
 
   it("renders piecewise as a table", () => {
     const out = typesetLine("piecewise(0, x == 0, 1/x, x > 0, -1) =>", ctx)!
-    expect(out.mathml).toContain("<mtable>")
+    expect(out.mathml).toContain(`<mtable class="np-cases-table">`)
     expect(out.mathml).toContain("otherwise")
   })
 

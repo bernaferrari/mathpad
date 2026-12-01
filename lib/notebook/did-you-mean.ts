@@ -24,7 +24,9 @@ export function editDistance(a: string, b: string): number {
 /** The best candidate within a typo's reach, or null. Case slips count as close. */
 export function closestName(name: string, candidates: Iterable<string>): string | null {
   // Short words need to be closer: "mass" is not a typo of "max".
-  const limit = name.length <= 4 ? 1 : name.length <= 7 ? 2 : 3
+  // One- and two-letter names are whole symbols, not misspellings: `s` was
+  // never a typo of `v`. Only a case slip (`a` for `A`) counts there.
+  const limit = name.length <= 2 ? 0.5 : name.length <= 4 ? 1 : name.length <= 7 ? 2 : 3
   let best: string | null = null
   let bestScore = Infinity
   for (const c of candidates) {

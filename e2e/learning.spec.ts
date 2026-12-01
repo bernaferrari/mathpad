@@ -23,8 +23,8 @@ test("a typo gets 'Did you mean…?' and a one-click fix", async ({ page }) => {
   await page.keyboard.press("Enter")
   await page.keyboard.type("sped * 2 =>")
   await page.keyboard.press("Escape")
-  await expect(line(page, 1)).toContainText("Did you mean speed?")
-  await line(page, 1).getByRole("button", { name: "Use speed" }).click()
+  // The fix is the suggestion: one button, no second "Did you mean" line.
+  await line(page, 1).getByRole("button", { name: "Use speed?" }).click()
   await expect(line(page, 1)).toContainText("speed * 2 =>")
   await expect(line(page, 1).locator(".np-answer-value")).toHaveText("24")
 })
@@ -133,7 +133,9 @@ test("comparisons answer true/false and matrices show their values", async ({ pa
   await page.keyboard.type("matmul(inv(A), b) =>")
   await page.keyboard.press("Escape")
   await expect(line(page, 0).locator(".np-answer-value")).toHaveText("true")
-  await expect(line(page, 3).locator(".np-answer-value")).toHaveText("[1, 1]ᵀ")
+  // A matrix answer is drawn as a matrix; its label keeps the text form.
+  await expect(line(page, 3).locator("[data-np-answer]")).toHaveAttribute("aria-label", /\[1, 1\]ᵀ/)
+  await expect(line(page, 3).locator(".np-answer-value mtable")).toHaveCount(1)
 })
 
 test("graph ignores horizontal wheel input and samples continuously on the same worker", async ({page}) => {

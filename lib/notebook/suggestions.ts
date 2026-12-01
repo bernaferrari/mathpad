@@ -28,6 +28,8 @@ export interface Suggestion {
   snippet?: string
   /** Functions insert `name()` with the caret inside. */
   call?: boolean
+  /** A notebook function's parameter names, shown as `f(x)`. */
+  params?: string[]
 }
 
 const fn = (
@@ -285,7 +287,7 @@ const EXAMPLE_RESULTS: Record<string, string> = {
   "log": "3",
   "sin": "0.5",
   "cos": "0.5",
-  "tan": "0.9999999999999999",
+  "tan": "1",
   "asin": "1.5708",
   "acos": "1.5708",
   "atan": "0.7854",
@@ -424,7 +426,8 @@ export function userSuggestions(
     out.push({
       kind: "your-function",
       label: f.name,
-      detail: `${f.name}(${f.params.join(", ")}) = ${f.body}`,
+      detail: f.body ? `= ${f.body}` : "Defined above",
+      params: f.params,
       glyph: `${f.name.slice(0, 1)}(x)`,
       category: "Function",
       call: true,

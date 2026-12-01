@@ -27,6 +27,9 @@ const SENTINEL = "qqnpqq"
 
 const MAX_LINE = 4096
 
+/** Structures that light up as one object while the caret is inside them. */
+const STRUCTURE_FOCUS = "msqrt, mroot, mfrac, msup, msubsup, munderover, mrow.np-series, mtable"
+
 /** Structures whose normalized range covers the whole written call — selectable as one object. */
 const CALL_STRUCTURE = "msqrt,mroot,mrow.np-series"
 
@@ -515,6 +518,16 @@ export function activeNotation(text: string, from: number, to: number, render: R
         return null
       }
       if (anchors.length) ink.selection = anchors
+    }
+  }
+
+  // Structure focus: the innermost fraction, radical, power or series that
+  // holds the caret lights up as one object. A caret on a structure's own
+  // outer edge is outside it, so nothing lights up there.
+  if (collapsed && ink.caret && !(ink.caret.edge && ink.caret.el.matches(CALL_STRUCTURE))) {
+    const focus = ink.caret.el.closest(STRUCTURE_FOCUS)
+    if (focus && focus !== math && math.contains(focus)) {
+      focus.setAttribute("class", `${focus.getAttribute("class") ?? ""} np-struct-focus`.trim())
     }
   }
 

@@ -1,3 +1,4 @@
+import { hueStyle } from "../lib/notebook/symbol-hue"
 import { describe, expect, it } from "vitest"
 import { evaluateExpression } from "@/lib/calculator"
 import { backupNotebook } from "@/lib/notebook/backup"
@@ -104,9 +105,9 @@ describe("MathML symbol ink styling", () => {
       functions: new Set(["f"]),
       styleSymbols: true,
     })
-    expect(line?.mathml).toContain('<mi class="np-var" data-np-name="y" data-np-src="0:1">y</mi>')
-    expect(line?.mathml).toContain('<mi class="np-fn" data-np-name="f" data-np-src="4:5">f</mi>')
-    expect(line?.mathml).toContain('<mi class="np-var" data-np-name="x" data-np-src="6:7">x</mi>')
+    expect(line?.mathml).toContain(`<mi class="np-var" data-np-name="y" style="${hueStyle("y")}" data-np-src="0:1">y</mi>`)
+    expect(line?.mathml).toContain(`<mi class="np-fn" data-np-name="f" style="${hueStyle("f")}" data-np-src="4:5">f</mi>`)
+    expect(line?.mathml).toContain(`<mi class="np-var" data-np-name="x" style="${hueStyle("x")}" data-np-src="6:7">x</mi>`)
     expect(line?.mathml).toContain('class="np-tunit" data-np-src="13:15">km</mi>')
 
     const frac = typesetLine("each = slices / friends =>", {

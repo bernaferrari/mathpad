@@ -103,11 +103,13 @@ test.describe("landing page", () => {
     await page.keyboard.type("4")
     await expect(notebook.locator(".np-answer-value")).toHaveText(["4.0121 s"])
 
-    // Open the answer: the expanded work carries the value just edited.
+    // Open the answer: the expanded work carries the value just edited, and
+    // says quietly what changed — input and answer, units included.
     await notebook.getByRole("button", { name: /Answer 4\.0121/ }).click()
     const work = notebook.locator(".np-work")
     await expect(work).toBeVisible()
     await expect(work).toContainText("4")
+    await expect(work.locator(".np-work-change")).toHaveText("Input: 1 → 4 · Answer: 2.0061 s → 4.0121 s")
 
     // Drafts survive tab switches both ways.
     await demo.getByRole("tab", { name: "Algebra" }).click()
@@ -295,7 +297,11 @@ test.describe("writing math", () => {
     await page.keyboard.type("force = mass * 2 =>")
     await page.keyboard.press("Escape")
     await expect(line(page, 0)).toContainText("“mass” isn’t defined yet")
-    await expect(line(page, 0)).toContainText("Give it a value on a line above")
+    // A missing name is one click away from defined: `mass = 1` lands above, its 1 selected.
+    await line(page, 0).getByRole("button", { name: "Define mass" }).click()
+    await expect(line(page, 0)).toContainText("mass = 1")
+    await page.keyboard.type("5")
+    await expect(line(page, 1).locator(".np-answer-value")).toHaveText("10")
   })
 
   test("Greek names show as symbols", async ({ page }) => {
@@ -333,7 +339,7 @@ test.describe("keyboard", () => {
     await page.keyboard.type("a * 7 =>")
     await page.keyboard.press("Escape")
     await page.keyboard.press("ControlOrMeta+Enter")
-    await expect(page.locator(".np-work")).toContainText("6 × 7")
+    await expect(page.locator(".np-work")).toContainText(/6\s*×\s*7/)
     await page.keyboard.press("ControlOrMeta+Enter")
     await expect(page.locator(".np-work")).toHaveCount(0)
     // It didn't split the line

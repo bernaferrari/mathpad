@@ -14,6 +14,7 @@ type TokenType =
   | "lbrace"
   | "rbrace"
   | "comma"
+  | "semicolon"
   | "colon"
   | "pipe"
   | "dot"
@@ -23,6 +24,8 @@ interface Token {
   type: TokenType;
   value?: string;
   num?: number;
+  /** End of a real source number's spelling, exponent included — never set on synthesized tokens. */
+  numberEnd?: number;
   /** A line break before the token cannot imply multiplication. */
   newline?: boolean;
   /** whitespace immediately before this token */
@@ -52,6 +55,8 @@ export type AstNode =
  */
 export type SourceGroups = WeakMap<AstNode, {open: number; close: number}[]>;
 export type SourceCalls = WeakMap<AstNode, {start: number; nameEnd: number; end?: number}>;
+/** Exact source span of each real numeric literal, keyed by its AST node — parse-time metadata for typesetting only. */
+export type SourceNumbers = WeakMap<AstNode, {start: number; end: number}>;
 
 function isPercentExpression(node: AstNode): boolean {
   return (node.type === "postfix" && node.op === "%") ||
@@ -66,7 +71,21 @@ export function relativePercentOperand(node: Extract<AstNode, { type: "binary" }
     return node.right.expr;
 }
 
+/** Spelled-out names students reach for, as the built-in they mean. */
+const CALL_ALIASES: Record<string, string> = {
+  derivative: "deriv", differentiate: "deriv", integral: "integrate", antiderivative: "integrate",
+  average: "mean", squareroot: "sqrt", cases: "piecewise", arcsin: "asin", arccos: "acos", arctan: "atan",
+};
+
 const PAPER_FUNCTIONS = new Set(["sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "ln", "log", "sqrt", "cbrt", "exp", "abs"]);
+
+/** Typed or pasted Greek letters name the same value as their spelled form: `θ` is `theta`. */
+const GREEK_NAMES: Record<string, string> = {
+  α: "alpha", β: "beta", γ: "gamma", δ: "delta", ε: "epsilon", ζ: "zeta", η: "eta", θ: "theta",
+  ι: "iota", κ: "kappa", λ: "lambda", μ: "mu", ν: "nu", ξ: "xi", ρ: "rho", σ: "sigma", τ: "tau",
+  υ: "upsilon", φ: "phi", ϕ: "phi", χ: "chi", ψ: "psi", ω: "omega", ϑ: "theta",
+  Γ: "Gamma", Δ: "Delta", Θ: "Theta", Λ: "Lambda", Ξ: "Xi", Σ: "Sigma", Φ: "Phi", Ψ: "Psi", Ω: "Omega",
+};
 
 const OPERATOR_ALIASES: Record<string, string> = {
   "·": "*",
@@ -154,7 +173,7 @@ export function tokenize(input: string): Token[] {
       }
       const num = parseFloat(v);
       if (!Number.isFinite(num)) throw new Error(`The number ${v} is too large (overflow)`);
-      push({ type: "number", num, value: v });
+      push({ type: "number", num, value: v, numberEnd: i });
       continue;
     }
     if (ch === ".") {
@@ -162,10 +181,10 @@ export function tokenize(input: string): Token[] {
       i++;
       continue;
     }
-    if ("()[]{}|:,".includes(ch)) {
+    if ("()[]{}|:,;".includes(ch)) {
       const types: Record<string, TokenType> = {
         "(": "lparen", ")": "rparen", "[": "lbracket", "]": "rbracket",
-        "{": "lbrace", "}": "rbrace", "|": "pipe", ":": "colon", ",": "comma",
+        "{": "lbrace", "}": "rbrace", "|": "pipe", ":": "colon", ",": "comma", ";": "semicolon",
       };
       push({ type: types[ch], value: ch });
       i++;
@@ -232,6 +251,19 @@ export function tokenize(input: string): Token[] {
       i++;
       continue;
     }
+    if (ch === "Ω" && last()?.type === "number") {
+      push({ type: "identifier", value: "Ω" }); // 5 Ω — the ohm
+      i++;
+      continue;
+    }
+    if (Object.hasOwn(GREEK_NAMES, ch)) {
+      // `θ`, `θ2`, `θ_0`: the glyph spells its name, any suffix stays.
+      let v = GREEK_NAMES[ch];
+      i++;
+      while (i < input.length && /[a-zA-Z0-9_]/.test(input[i])) v += input[i++];
+      push({ type: "identifier", value: v });
+      continue;
+    }
     if (/[a-zA-Z_]/.test(ch)) {
       let v = "";
       while (i < input.length && /[a-zA-Z0-9_]/.test(input[i])) v += input[i++];
@@ -251,7 +283,7 @@ export function tokenize(input: string): Token[] {
 }
 
 const CONVERSION_WORDS = new Set(["in", "to", "as"]);
-const TERMINATORS = new Set<TokenType>(["eof", "rparen", "rbracket", "rbrace", "comma", "pipe"]);
+const TERMINATORS = new Set<TokenType>(["eof", "rparen", "rbracket", "rbrace", "comma", "semicolon", "pipe"]);
 
 function precedence(op: string): number | null {
   switch (op) {
@@ -359,8 +391,15 @@ export function mentionsIdentifier(node: AstNode, name: string): boolean {
       : !!value && typeof value === "object" && mentionsIdentifier(value as AstNode, name));
 }
 
-export function parseExpression(input: string, expressionUnit: (name: string, afterNumber: boolean) => string | null, groups?: SourceGroups, calls?: SourceCalls): AstNode {
+export function parseExpression(input: string, expressionUnit: (name: string, afterNumber: boolean) => string | null, groups?: SourceGroups, calls?: SourceCalls, numbers?: SourceNumbers): AstNode {
   const tokens = tokenize(input);
+  // The exact literal node for a real source number: same AST shape as before,
+  // plus the parse-time span metadata typesetting uses for draggable digits.
+  const numericNode = (token: Token, keepLiteral = true): AstNode => {
+    const node: AstNode = {type: 'number', value: token.num!, ...(keepLiteral ? {literal: token.value} : {})};
+    if (token.numberEnd !== undefined) numbers?.set(node, {start: token.start, end: token.numberEnd});
+    return node;
+  };
   let idx = 0;
   const curr = () => tokens[idx] || { type: "eof" as TokenType };
   const peek = (k: number) => tokens[idx + k] || { type: "eof" as TokenType };
@@ -404,8 +443,7 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
     const t = curr();
     let node: AstNode;
     if (t.type === "number") {
-      next();
-      node = { type: "number", value: t.num!, literal: t.value };
+      node = numericNode(next());
     } else if (t.type === "string") {
       next();
       node = { type: "string", value: t.value! };
@@ -413,15 +451,14 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
       const name = next().value!;
       if ("$€£".includes(name) && curr().type === "number") {
         // $5 → 5 usd
-        const amount = next().num!;
         node = {
           type: "binary",
           op: "*",
-          left: { type: "number", value: amount },
+          left: numericNode(next(), false),
           right: { type: "identifier", name, unit: true },
         };
       } else if (!curr().newline && consume("lparen")) {
-        node = { type: "call", name, args: parseArgs("rparen", `closing parenthesis ) for ${name}(`) };
+        node = { type: "call", name: CALL_ALIASES[name.toLowerCase()] ?? name, args: parseArgs("rparen", `closing parenthesis ) for ${name}(`) };
         if (calls) calls.set(node, {start: t.start, nameEnd: t.start + name.length, end: tokens[idx - 1].start + 1});
       } else if (PAPER_FUNCTIONS.has(name.toLowerCase()) && curr().spaced &&
                  ["number", "identifier"].includes(curr().type) && !curr().newline) {
@@ -439,7 +476,28 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
         groups.set(node, pairs);
       }
     } else if (consume("lbracket")) {
-      node = { type: "array", elements: parseArgs("rbracket", "closing bracket ]") };
+      // `[1, 2; 3, 4]`: semicolons separate matrix rows.
+      const rows: AstNode[][] = [];
+      let row: AstNode[] = [];
+      if (curr().type !== "rbracket") {
+        while (true) {
+          row.push(pipe());
+          if (consume("comma")) continue;
+          if (consume("semicolon")) {
+            rows.push(row);
+            row = [];
+            if (curr().type === "rbracket") break; // trailing `;`
+            continue;
+          }
+          break;
+        }
+      }
+      expect("rbracket", "closing bracket ]");
+      if (rows.length) {
+        if (row.length) rows.push(row);
+        if (rows.some((r) => r.length !== rows[0].length)) throw new Error("Every matrix row needs the same number of entries");
+        node = { type: "array", elements: rows.map((elements) => ({ type: "array", elements })) };
+      } else node = { type: "array", elements: row };
     } else if (consume("lbrace")) {
       const props: { key: string; value: AstNode }[] = [];
       if (!match("rbrace"))
@@ -542,7 +600,34 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
 
   const endsWithUnit = (n: AstNode): boolean =>
     (n.type === "identifier" && !!n.unit) ||
-    (n.type === "binary" && n.op === "*" && endsWithUnit(n.right));
+    (n.type === "binary" && (n.op === "*" || n.op === "/") && endsWithUnit(n.right)) ||
+    (n.type === "binary" && n.op === "^" && endsWithUnit(n.left));
+
+  /** An integer power right after a unit: `s^2`, `m^-1`. */
+  const unitPower = (base: AstNode): AstNode => {
+    if (!(curr().type === "operator" && curr().value === "^")) return base;
+    const neg = peek(1).type === "operator" && peek(1).value === "-";
+    const exponent = peek(neg ? 2 : 1);
+    if (exponent.type !== "number" || !Number.isInteger(exponent.num)) return base;
+    const after = peek(neg ? 3 : 2);
+    if (["lparen", "dot", "lbracket", "identifier", "number"].includes(after.type) && !after.spaced) return base;
+    next();
+    if (neg) next();
+    next();
+    const power = numericNode(exponent);
+    return { type: "binary", op: "^", left: base, right: neg ? { type: "unary", op: "-", expr: power } : power };
+  };
+  const unitTail = (unit: AstNode): AstNode => {
+    let out = unitPower(unit);
+    while (curr().type === "operator" && (curr().value === "/" || curr().value === "*") && !curr().spaced &&
+           peek(1).type === "identifier" && !peek(1).spaced && expressionUnit(peek(1).value!, true) &&
+           !["lparen", "dot", "lbracket"].includes(peek(2).type)) {
+      const op = next().value!;
+      const name = next().value!;
+      out = { type: "binary", op, left: out, right: unitPower({ type: "identifier", name, unit: true }) };
+    }
+    return out;
+  };
 
   const binary = (lev: number, left: AstNode, implicitOnly = false): AstNode => {
     while (true) {
@@ -557,12 +642,9 @@ export function parseExpression(input: string, expressionUnit: (name: string, af
           right = { ...right, unit: true };
           if (pairs) groups?.set(right, pairs);
         }
-        // A rate suffix belongs to the quantity even on the right of * or /.
-        if (o.implicit && expressionUnit(right.name, true) && curr().value === "/" && peek(1).type === "identifier" &&
-            expressionUnit(peek(1).value!, true) && !["lparen", "dot", "lbracket"].includes(peek(2).type) && peek(2).value !== "^") {
-          next();
-          right = {type: "binary", op: "/", left: right, right: {type: "identifier", name: next().value!, unit: true}};
-        }
+        // A compound unit belongs to the quantity even across * and /:
+        // `9.81 m/s^2` is 9.81 × (m/s²), `5 kg*m/s^2` likewise.
+        if (o.implicit && expressionUnit(right.name, true)) right = unitTail(right);
       }
       // ^ is right-associative: 2^3^2 = 2^(3^2)
       while (true) {

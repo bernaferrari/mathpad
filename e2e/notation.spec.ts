@@ -92,7 +92,7 @@ test("number replacement and answer expansion follow their source after an earli
   const answer = page.locator(".np-answer-value")
   await expect(answer).toHaveText("10")
   await answer.click()
-  await expect(page.locator(".np-work")).toContainText("5 × 2")
+  await expect(page.locator(".np-work")).toContainText(/5\s*×\s*2/)
 })
 
 /**

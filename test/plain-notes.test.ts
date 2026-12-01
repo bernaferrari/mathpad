@@ -45,6 +45,11 @@ describe("interpolation in prose keeps the line a note at every keystroke", () =
     "it's ${range} s",
     "${range}",
     "measured ${a} and ${b} here",
+    "They said \"${range}\" seconds",
+    "here's the students' ${range} result",
+    "the students’ ${range} result",
+    "The students' range is ${range} s",
+    "The students’ range is ${range} s",
   ])("interpolation prose is a note: %s", (text) => expect(lineKind(text)).toBe("note"))
 
   it.each([
@@ -53,6 +58,7 @@ describe("interpolation in prose keeps the line a note at every keystroke", () =
     "$5 + $10 =>",
     "5 + 3 # costs ${range}",
     'x = "total: ${range}"',
+    "x = 'total: ${range}'",
     'solve("x = ${y}", "x")',
     "distance in miles",
     "what is 2+2 =>",

@@ -7,6 +7,7 @@ import Paragraph from "@tiptap/extension-paragraph"
 import Text from "@tiptap/extension-text"
 import { Placeholder, UndoRedo } from "@tiptap/extensions"
 import type { JSONContent } from "@tiptap/core"
+import { TextSelection } from "@tiptap/pm/state"
 import { DependencyExtension, focusSymbol, setHighlightedSymbol } from "./dependency-extension"
 import { DiagramExtension } from "./diagram-extension"
 import { GreekExtension } from "./greek-extension"
@@ -17,6 +18,42 @@ import { LatexPasteExtension } from "./latex-paste-extension"
 import { MathExtension, evaluatedSnapshot, mathPluginKey, type EvaluatedSnapshot, refreshMath, setShowAllWork, type NotebookSnapshot } from "./math-extension"
 import { SuggestExtension, acceptSuggestion, answerLine, handleMathParen, suggestPluginKey, wrapSquareRoot, type SuggestView } from "./suggest-extension"
 import { SuggestPopup } from "./suggest-popup"
+import { SelectionGraphCard, type SelectionGraphAnchor } from "./selection-graph-card"
+import { selectionExpression } from "@/lib/notebook/selection-graph-types"
+import { delocalize } from "@/lib/notebook/locale"
+
+/** What a one-line selection would graph, and where to put the card. */
+function selectionAnchor(editor: Editor): SelectionGraphAnchor | null {
+  const { selection } = editor.state
+  if (selection.empty || !(selection instanceof TextSelection)) return null
+  const { $from, $to } = selection
+  if ($from.depth < 1 || $from.parent !== $to.parent) return null
+  const text = $from.parent.textContent
+  const picked = selectionExpression(text, $from.parentOffset, $to.parentOffset)
+  if (!picked) return null
+  const dom = editor.view.nodeDOM($from.before(1))
+  if (!(dom instanceof HTMLElement)) return null
+  const box = dom.getBoundingClientRect()
+  let left = box.left
+  try {
+    left = Math.max(box.left, editor.view.coordsAtPos(selection.from).left - 12)
+  } catch { /* keep the line's edge */ }
+  // Name the answer when the whole right-hand side is selected: "T as L changes".
+  const whole = selectionExpression(text, 0, text.length)
+  const output = whole?.expression === picked.expression ? text.match(/^\s*([A-Za-z_\u0370-\u03FF][\w\u0370-\u03FF]*)/)?.[1] : undefined
+  return {
+    request: {
+      source: delocalize(docToText(editor)),
+      line: $from.index(0),
+      expression: delocalize(picked.expression),
+      ...(picked.params ? { params: picked.params } : {}),
+    },
+    ...(output ? { output } : {}),
+    top: box.top,
+    bottom: box.bottom,
+    left,
+  }
+}
 
 export function textToDoc(text: string): JSONContent {
   return {
@@ -60,7 +97,7 @@ export interface NotebookEditorHandle {
   /** Jump to where a variable or function is defined. */
   focusSymbol: (name: string) => void
   /** Focus a specific line (0-based), optionally selecting a token or unfolding its work. */
-  focusLine: (lineIndex: number, opts?: { offset?: number; selectLength?: number; toggleWork?: boolean }) => void
+  focusLine: (lineIndex: number, opts?: { offset?: number; selectLength?: number; toggleWork?: boolean; flash?: boolean }) => void
   /** Current line index and raw text under the caret (for Copy line as LaTeX). */
   currentLine: () => { index: number; text: string } | null
   getText: () => string
@@ -88,10 +125,12 @@ interface Props {
   onCaretLine?: (index: number) => void
   /** View mode at editor creation; afterwards only setViewMode changes it. */
   initialViewMode?: NotebookViewMode
+  /** Selecting an expression shows its graph (on by default). */
+  selectionGraphs?: boolean
 }
 
 export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
-  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, onReady, compact = false, onOpenGraph, onCaretLine, initialViewMode }, ref) {
+  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, onReady, compact = false, onOpenGraph, onCaretLine, initialViewMode, selectionGraphs = true }, ref) {
     // Callbacks change every render; the editor reads them through refs.
     const onReadyRef = useRef(onReady)
     onReadyRef.current = onReady
@@ -110,6 +149,24 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
     // document's lifetime and never re-applied per keystroke.
     const initialMode = useRef<NotebookViewMode>(initialViewMode ?? "rendered")
     const [suggest, setSuggest] = useState<SuggestView | null>(null)
+    const [selectionGraph, setSelectionGraph] = useState<SelectionGraphAnchor | null>(null)
+    const selectionGraphsRef = useRef(selectionGraphs)
+    selectionGraphsRef.current = selectionGraphs
+    const selectionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    const pointerHeld = useRef(false)
+    // Wait for the selection to settle — after the drag ends, a beat after
+    // the last Shift+arrow — so the card never flickers along with it.
+    const scheduleSelectionGraph = useRef((editor: Editor | null) => {
+      clearTimeout(selectionTimer.current)
+      if (!editor || !selectionGraphsRef.current || editor.state.selection.empty) {
+        setSelectionGraph(null)
+        return
+      }
+      selectionTimer.current = setTimeout(() => {
+        if (pointerHeld.current || editor.isDestroyed) return
+        setSelectionGraph(selectionAnchor(editor))
+      }, 260)
+    }).current
     // Timestamp of the last editor interaction, so caret-follow scrolls can be told
     // apart from deliberate scrolling. Tracked on window capture because the click or
     // keystroke that opens the popup happens before it exists.
@@ -176,8 +233,19 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
       extensions,
       content: initialContent,
       editorProps,
-      onUpdate: ({ editor }) => onChangeRef.current(docToText(editor)),
-      onSelectionUpdate: ({ editor }) => {
+      onUpdate: ({ editor }) => {
+        onChangeRef.current(docToText(editor))
+        clearTimeout(selectionTimer.current)
+        setSelectionGraph(null)
+      },
+      onBlur: () => {
+        // Switching windows keeps the selection, so it keeps its graph too.
+        if (!document.hasFocus()) return
+        clearTimeout(selectionTimer.current)
+        setSelectionGraph(null)
+      },
+      onSelectionUpdate: ({ editor, transaction }) => {
+        if (!transaction.docChanged) scheduleSelectionGraph(editor)
         const line = editor.state.selection.$head.index(0)
         if (line === caretLine.current) return
         caretLine.current = line
@@ -248,6 +316,17 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
           const to = from + Math.min(Math.max(0, opts?.selectLength ?? 0), targetText.length - offset)
           editor.commands.focus()
           editor.commands.setTextSelection({ from, to })
+          if (opts?.flash) {
+            // A brief tint says "this line" — even when it was already on screen.
+            const dom = view.nodeDOM(targetPos)
+            if (dom instanceof HTMLElement) {
+              dom.scrollIntoView({ block: "nearest", behavior: "smooth" })
+              dom.classList.remove("np-line-flash")
+              void dom.offsetWidth
+              dom.classList.add("np-line-flash")
+              setTimeout(() => dom.classList.remove("np-line-flash"), 1200)
+            }
+          }
         },
         currentLine: () => {
           if (!editor) return null
@@ -352,9 +431,45 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
       }
     }, [suggest, editor])
 
+    // Drag-selecting: show the card once the button comes up, not mid-drag.
+    useEffect(() => {
+      if (!editor) return
+      const dom = editor.view.dom
+      const down = () => { pointerHeld.current = true }
+      const up = () => {
+        if (!pointerHeld.current) return
+        pointerHeld.current = false
+        scheduleSelectionGraph(editor)
+      }
+      dom.addEventListener("pointerdown", down)
+      window.addEventListener("pointerup", up)
+      window.addEventListener("pointercancel", up)
+      return () => {
+        dom.removeEventListener("pointerdown", down)
+        window.removeEventListener("pointerup", up)
+        window.removeEventListener("pointercancel", up)
+        clearTimeout(selectionTimer.current)
+      }
+    }, [editor, scheduleSelectionGraph])
+
+    // The card sits in viewport space: it leaves when the page moves under it.
+    useEffect(() => {
+      if (!selectionGraph) return
+      const hide = () => setSelectionGraph(null)
+      window.addEventListener("scroll", hide, true)
+      window.addEventListener("resize", hide)
+      return () => {
+        window.removeEventListener("scroll", hide, true)
+        window.removeEventListener("resize", hide)
+      }
+    }, [selectionGraph])
+
     return (
       <>
         <EditorContent editor={editor} className="np-editor" />
+        {editor && selectionGraph && !suggest && (
+          <SelectionGraphCard anchor={selectionGraph} onClose={() => setSelectionGraph(null)} />
+        )}
         {editor && suggest && (
           <SuggestPopup
             view={suggest}

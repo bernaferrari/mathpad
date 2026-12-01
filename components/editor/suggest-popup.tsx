@@ -1,6 +1,6 @@
 "use client"
 
-import { useLayoutEffect, useRef, useState, type PointerEvent } from "react"
+import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { prettyName } from "@/lib/notebook/greek"
 import type { SuggestionKind } from "@/lib/notebook/suggestions"
@@ -34,6 +34,14 @@ function Name({ label, query }: { label: string; query: string }) {
   return <span className="font-semibold">{shown}</span>
 }
 
+function Key({ children }: { children: ReactNode }) {
+  return (
+    <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-border/80 bg-background/60 px-1 font-sans text-[10.5px] font-medium text-foreground/80 shadow-[0_1px_0_var(--border)]">
+      {children}
+    </kbd>
+  )
+}
+
 export function SuggestPopup({
   view,
   onPick,
@@ -57,6 +65,24 @@ export function SuggestPopup({
   }
   const selected = view.items[view.index]
   const answer = selected?.exampleResult ?? null
+  const context = selected?.example && answer ? (
+    <span className="font-mono">
+      {selected.example} <span className="opacity-60">→</span>{" "}
+      <span className="font-semibold text-foreground">{answer}</span>
+    </span>
+  ) : selected?.kind === "variable" || selected?.kind === "your-function" ? (
+    "From your notebook"
+  ) : null
+  // Say what the key will actually do. A whole word only gains its brackets
+  // (Enter starts a new line there), so the hint names Tab and the brackets.
+  const whole = selected?.label === view.query
+  const hint = !selected
+    ? null
+    : whole
+      ? selected.call || selected.snippet
+        ? { key: "Tab", label: selected.snippet ? "Fill in template" : "Add brackets" }
+        : null
+      : { key: "↵", label: "Complete" }
 
   // Flip above the word when there isn't room below.
   useLayoutEffect(() => {
@@ -113,7 +139,7 @@ export function SuggestPopup({
               </span>
               <span className="shrink-0 font-mono text-[13.5px]">
                 <Name label={s.label} query={view.query} />
-                {s.call && <span className="opacity-50">()</span>}
+                {s.call && <span className="opacity-50">({s.params?.join(", ") ?? ""})</span>}
               </span>
               <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">{s.detail}</span>
               {s.category && (
@@ -121,29 +147,32 @@ export function SuggestPopup({
                   {s.category}
                 </span>
               )}
-              <kbd
-                aria-hidden
-                className="hidden shrink-0 rounded bg-muted/60 px-1 py-0.5 font-mono text-[10px] text-muted-foreground/80 sm:inline"
-              >
-                {PICK_KEY}{i + 1}
-              </kbd>
+              {view.items.length > 1 && i < 9 && (
+                <kbd
+                  aria-hidden
+                  className={cn(
+                    "hidden shrink-0 rounded px-1 py-0.5 font-mono text-[10px] text-muted-foreground/70 sm:inline",
+                    active ? "bg-background/70" : "bg-muted/50",
+                  )}
+                >
+                  {PICK_KEY}{i + 1}
+                </kbd>
+              )}
             </li>
           )
         })}
       </ul>
-      <div className="flex items-center justify-between gap-3 border-t bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-        {selected?.example && answer ? (
-          <span className="min-w-0 truncate font-mono">
-            {selected.example} <span className="opacity-60">→</span>{" "}
-            <span className="font-semibold text-foreground">{answer}</span>
-          </span>
-        ) : (
-          <span>{selected?.kind === "variable" || selected?.kind === "your-function" ? "Defined in this notebook" : ""}</span>
-        )}
-        <span className="hidden shrink-0 sm:inline">
-          <kbd className="font-sans">{selected?.label === view.query ? "tab" : "↵"}</kbd> insert · <kbd className="font-sans">esc</kbd> close
-        </span>
-      </div>
+      {(context || hint) && (
+        <div className="flex items-center justify-between gap-3 border-t bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          <span className="min-w-0 truncate">{context}</span>
+          {hint && (
+            <span className="hidden shrink-0 items-center gap-1.5 sm:inline-flex">
+              <Key>{hint.key}</Key>
+              {hint.label}
+            </span>
+          )}
+        </div>
+      )}
     </div>,
     document.body,
   )

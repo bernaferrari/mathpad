@@ -10,6 +10,16 @@ describe("scrubbedNumber", () => {
     expect(scrubbedNumber("7", 3, plain, ".")).toBe("8") // rounds half up per 6px step
     expect(scrubbedNumber("7", 2, plain, ".")).toBe("7")
   })
+  it("scrubs grouped literals from their complete spelling", () => {
+    expect(scrubbedNumber("1_000", 6, plain, ".")).toBe("1001")
+    expect(scrubbedNumber("1_000", -6, plain, ".")).toBe("999")
+  })
+  it("returning to the origin preserves the exact typed spelling", () => {
+    expect(scrubbedNumber("1_000", 0, plain, ".")).toBe("1_000")
+    expect(scrubbedNumber("1_000", 2, plain, ".")).toBe("1_000") // sub-step motion rounds to zero steps
+    expect(scrubbedNumber("7", 2, plain, ".")).toBe("7")
+  })
+
   it("keeps huge integers exact through BigInt math", () => {
     expect(scrubbedNumber("9007199254740993", 6, plain, ".")).toBe("9007199254740994")
     expect(scrubbedNumber("123456789012345678901234567890", -6, plain, ".")).toBe("123456789012345678901234567889")

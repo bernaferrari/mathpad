@@ -57,7 +57,11 @@ it.each([
   const roots = Array.isArray(result.value) ? result.value : [result.value]
   expect(roots).toHaveLength(expected.length)
   roots.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 9))
-  expect(formatAnswer("", result)).toContain("may miss other roots")
+  // A degree-n polynomial with n distinct roots found is complete; anything
+  // else from a numerical search keeps the caveat.
+  const complete = ["x^3 - 3x + 1 = 0", "(x-2000)*(x-3000)*(x-1) = 0", "(x - 0.005)(x - 0.007)(x-5) = 0"].includes(equation)
+  if (complete) expect(formatAnswer("", result)).not.toContain("may miss other roots")
+  else expect(formatAnswer("", result)).toContain("may miss other roots")
 })
 
 it("verifies a guessed root and rejects poles, jumps and nonnumeric equations", () => {

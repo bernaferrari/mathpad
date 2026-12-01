@@ -56,7 +56,7 @@ export function QuickStart({
               hasEditedAnswer ? (
                 "Your answer follows your changes. Keep writing, or explore an example for what you want to calculate next."
               ) : (
-                "Select the underlined 7 and type 8 to update the answer. Select the answer to see the work."
+                "Type 8 to replace the selected 7. Select the answer to see the work."
               )
             ) : (
               <>

@@ -15,13 +15,18 @@ export function scrubbedNumber(
   modifiers: { altKey: boolean; shiftKey: boolean },
   decimal: DecimalMark,
 ): string {
-  const initial = Number.parseFloat(original.replace(",", "."))
+  // The complete typed spelling with its digit grouping removed is the value;
+  // the underscores themselves are never significant.
+  const literal = original.replaceAll("_", "")
+  const initial = Number.parseFloat(literal.replace(",", "."))
   if (!Number.isFinite(initial)) return original
   const mark: DecimalMark = original.includes(",") ? "," : original.includes(".") ? "." : decimal
-  const decimals = original.split(/[.,]/)[1]?.length ?? 0
+  const decimals = literal.split(/[.,]/)[1]?.length ?? 0
   const baseStep = decimals === 0 ? 1 : 10 ** -Math.min(decimals, 1)
-  const whole = /^\d{1,309}$/.test(original) ? BigInt(original) : undefined
+  const whole = /^\d{1,309}$/.test(literal) ? BigInt(literal) : undefined
   const steps = Math.round(dx / 6)
+  // Back at the origin the original spelling survives untouched.
+  if (steps === 0) return original
   let nextText: string
   if (whole !== undefined) {
     const scale = modifiers.altKey ? 10n : 1n

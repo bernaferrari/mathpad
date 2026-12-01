@@ -13,6 +13,7 @@ import { ScopeReader, type ScopeHistory, type ScopeChange } from "./math/scope-h
 import { applyVariableChange, copyBindings, ownMetadata, type VariableChange } from "./math/bindings"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { answerArrowIndex, isPictureLine, lineKind } from "@/lib/notebook/lines"
+import { spellGreek } from "@/lib/notebook/greek"
 
 export interface MathEngineOptions {
   showSteps: boolean
@@ -74,7 +75,7 @@ function humanError(error: unknown): string {
 function analyzeDocument(doc: MathDocument): { items: WorkItem[] } {
   const lines: { text: string; pos: number }[] = []
   doc.descendants((node, pos) => {
-    if (node.type.name === "paragraph") lines.push({ text: node.textContent.trim(), pos })
+    if (node.type.name === "paragraph") lines.push({ text: spellGreek(node.textContent.trim()), pos })
   })
   const fenced = fencedLines(lines.map((line) => line.text))
   let current: { item: WorkItem; name: string; params: string[]; body: string[] } | null = null

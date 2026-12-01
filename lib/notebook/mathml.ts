@@ -7,9 +7,11 @@
  * 3,5) and remember where they are, so they stay draggable when typeset.
  * Anything it can't render faithfully returns null — the line stays as typed.
  */
-import { parseExpression, type AstNode, type SourceCalls, type SourceGroups } from "../math/parse"
+import { parseExpression, type AstNode, type SourceCalls, type SourceGroups, type SourceNumbers } from "../math/parse"
 import { mentionsIdentifier } from "../math/parser"
 import { isUnitName } from "../math/units"
+import { hueStyle } from "./symbol-hue"
+import { trailingComment } from "./symbol-notes"
 import { codeMask } from "../math/source"
 import { answerArrowIndex } from "./lines"
 import { GREEK } from "./greek"
@@ -67,17 +69,12 @@ const bin = (sym: string, extra = "") => `<mo lspace="0.22em" rspace="0.22em"${e
 const rel = (sym: string, extra = "") => `<mo lspace="0.3em" rspace="0.3em"${extra}>${sym}</mo>`
 
 /*
- * In the editor, an operator is spaced exactly as it was typed: each space
- * around it becomes a real space in the same font, and the operator itself
- * gets none of MathML's own spacing. Moving the caret onto a line (which
- * shows its text) then shifts nothing on it, whatever math font is installed.
+ * Operators are spaced like typeset math, never like the keystrokes: `w*h`
+ * and `w * h` read the same. The caret's line is drawn as notation too, so
+ * nothing needs the typed spaces to stay put while editing.
  */
-const SPACE = "<mtext>&#xA0;</mtext>"
-function sourceSpacedOp(fallback: string, sym: string, extra: string, line: string | undefined, span: Span | null | undefined): string {
-  if (line === undefined || !span) return fallback
-  const before = line.slice(0, span[0]).match(/ *$/)![0].length
-  const after = line.slice(span[1]).match(/^ */)![0].length
-  return `${SPACE.repeat(before)}<mo lspace="0" rspace="0"${extra}>${sym}</mo>${SPACE.repeat(after)}`
+function sourceSpacedOp(fallback: string, _sym: string, _extra: string, _line: string | undefined, _span: Span | null | undefined): string {
+  return fallback
 }
 /** Function-call brackets stay text-sized; grouping brackets may stretch. */
 const open = (attrs = "") => `<mo stretchy="false"${attrs}>(</mo>`
@@ -103,7 +100,7 @@ function nameML(
   if (asUnit) return `<mi mathvariant="normal" class="np-tunit"${src}>${esc(name)}</mi>`
   const cls = symbolClass(name, ctx, role)
   // Dependency tracing finds symbols by name; a subscript's base is not the symbol itself.
-  const attr = (cls ? ` class="${cls}"${nested ? "" : ` data-np-name="${esc(name)}"`}` : "") + src
+  const attr = (cls ? ` class="${cls}"${nested ? "" : ` data-np-name="${esc(name)}" style="${hueStyle(name)}"`}` : "") + src
   const greek = Object.hasOwn(GREEK, name) ? GREEK[name] : Object.hasOwn(CONSTANTS, name) ? CONSTANTS[name] : undefined
   if (greek) return `<mi${attr}>${greek}</mi>`
   // v0, x_1, theta_2 → subscripts. Base and subscript carry their own precise
@@ -138,7 +135,9 @@ class SourceCursor {
   }
 
   nextIdent(name: string): Span | null {
-    const re = new RegExp(`\\b${escRe(name)}\\b`, "g")
+    // `theta` may be written as its glyph: either spelling is the token.
+    const glyph = Object.hasOwn(GREEK, name) ? GREEK[name] : ""
+    const re = new RegExp(`\\b${escRe(name)}\\b${glyph ? `|${glyph}` : ""}`, "g")
     re.lastIndex = this.pos
     const m = re.exec(this.masked)
     if (!m) return null
@@ -150,8 +149,8 @@ class SourceCursor {
     const rest = this.masked.slice(this.pos)
     const m = rest.match(/^[\s)\],;]*/)
     const start = this.pos + (m?.[0].length ?? 0)
-    // ÷ is the same operator as / to the parser — accept either spelling.
-    for (const spelling of op === "/" ? ["/", "÷"] : [op]) {
+    // ÷ is the same operator as / to the parser (× and · as *) — accept any spelling.
+    for (const spelling of op === "/" ? ["/", "÷"] : op === "*" ? ["*", "×", "·"] : [op]) {
       if (this.masked.startsWith(spelling, start)) {
         this.pos = start + spelling.length
         return [this.base + start, this.base + this.pos]
@@ -171,11 +170,10 @@ class SourceCursor {
 }
 
 class Emitter {
-  k = 0
   constructor(
     private ctx: TypesetContext,
+    /** Draggable numbers collected while emitting, in emission order. */
     private numbers: TypesetNumber[],
-    private numbersOk: boolean,
     private cursor?: SourceCursor,
     /** The whole source line, when spans refer to it (editor typesetting). */
     private line?: string,
@@ -185,6 +183,8 @@ class Emitter {
     private groupOffset = 0,
     /** Written call ranges (name through closing parenthesis), expression offsets. */
     private calls?: SourceCalls,
+    /** Exact source span of each real numeric literal, by AST node. */
+    private spans?: SourceNumbers,
   ) {}
 
   private op(kind: "bin" | "rel", sym: string, span: Span | null | undefined): string {
@@ -192,18 +192,37 @@ class Emitter {
     return sourceSpacedOp(kind === "bin" ? bin(sym, extra) : rel(sym, extra), sym, extra, this.line, span)
   }
 
-  number(value: number): Out {
-    const i = this.k++
-    const src = this.numbers[i]
-    if (this.numbersOk && src) {
-      this.cursor?.advanceTo(src.start + src.text.length)
-      return { ml: `<mn data-np-k="${i}">${esc(src.text)}</mn>`, prec: P.atom }
+  number(node: Extract<AstNode, { type: "number" }>): Out {
+    const span = this.spans?.get(node)
+    if (span && this.line) {
+      const start = this.groupOffset + span.start
+      const end = this.groupOffset + span.end
+      const text = this.line.slice(start, end)
+      const k = this.numbers.push({ start, text }) - 1
+      this.cursor?.advanceTo(end)
+      return { ml: `<mn data-np-k="${k}">${esc(text)}</mn>`, prec: P.atom }
     }
-    return { ml: `<mn>${esc(String(value))}</mn>`, prec: P.atom }
+    // Synthesized digits (x², unit powers) have no source to drag to.
+    return { ml: `<mn>${esc(String(node.value))}</mn>`, prec: P.atom }
   }
 
   isUnit(node: AstNode) {
     return node.type === "identifier" && !this.ctx.variables.has(node.name) && isUnitName(node.name)
+  }
+
+  /** `m`, `m/s`, `s^2`, `kg*m/s^2` — a unit and nothing else. */
+  isUnitExpr(node: AstNode): boolean {
+    if (node.type === "identifier") return this.isUnit(node) || (!!node.unit && !this.ctx.variables.has(node.name))
+    if (node.type === "binary") {
+      if (node.op === "^") return this.isUnitExpr(node.left) && (node.right.type === "number" || (node.right.type === "unary" && node.right.expr.type === "number"))
+      if (node.op === "*" || node.op === "/") return this.isUnitExpr(node.left) && this.isUnitExpr(node.right)
+    }
+    return false
+  }
+
+  /** `9.81 m`, `2 × 3 kg`: a quantity whose last factor is a unit. */
+  endsWithUnit(node: AstNode): boolean {
+    return node.type === "binary" && node.op === "*" && this.isUnitExpr(node.right)
   }
 
   /**
@@ -212,17 +231,21 @@ class Emitter {
    * inner-to-outer for nested groups, and the result is atomic so precedence
    * logic never adds a second pair around them.
    */
-  emit(node: AstNode, inlineDivision = false): Out {
+  emit(node: AstNode, inlineDivision = false, quietOuter = false): Out {
     const rawPairs = this.groups?.get(node)
     if (!rawPairs?.length) return this.emitNode(node, inlineDivision)
     // Parser completion order is the invariant: inner-to-outer.
     this.cursor?.advanceTo(this.groupOffset + rawPairs[0].open + 1)
     let ml = this.emitNode(node, inlineDivision).ml
-    for (const pair of rawPairs) {
+    rawPairs.forEach((pair, i) => {
       const openAt = pair.open + this.groupOffset
       const closeAt = pair.close + this.groupOffset
-      ml = `<mrow class="np-group"><mo fence="true" form="prefix" symmetric="false"${spanAttr(this.ctx, [openAt, openAt + 1])}>(</mo>${ml}<mo fence="true" form="postfix" symmetric="false"${spanAttr(this.ctx, [closeAt, closeAt + 1])}>)</mo></mrow>`
-    }
+      // A typed group that is a whole numerator or denominator: the fraction
+      // bar already groups it, so its brackets stay in the source (and keep
+      // their caret anchors) but are not drawn.
+      const quiet = quietOuter && i === rawPairs.length - 1 ? ` class="np-quiet-fence"` : ""
+      ml = `<mrow class="np-group"><mo fence="true" form="prefix" symmetric="false"${quiet}${spanAttr(this.ctx, [openAt, openAt + 1])}>(</mo>${ml}<mo fence="true" form="postfix" symmetric="false"${quiet}${spanAttr(this.ctx, [closeAt, closeAt + 1])}>)</mo></mrow>`
+    })
     this.cursor?.advanceTo(this.groupOffset + rawPairs[rawPairs.length - 1].close + 1)
     return { ml, prec: P.atom }
   }
@@ -230,7 +253,7 @@ class Emitter {
   private emitNode(node: AstNode, inlineDivision: boolean): Out {
     switch (node.type) {
       case "number":
-        return this.number(node.value)
+        return this.number(node)
       case "identifier": {
         const span = this.cursor?.nextIdent(node.name)
         return { ml: nameML(node.name, this.ctx, this.isUnit(node), undefined, span), prec: P.atom }
@@ -284,7 +307,7 @@ class Emitter {
           const table = rows
             .map((r) => `<mtr>${(r as any).elements.map((c: AstNode) => `<mtd>${this.emit(c).ml}</mtd>`).join("")}</mtr>`)
             .join("")
-          return { ml: `<mrow><mo>[</mo><mtable>${table}</mtable><mo>]</mo></mrow>`, prec: P.atom }
+          return { ml: `<mrow><mo fence="true" stretchy="true">[</mo><mtable class="np-matrix">${table}</mtable><mo fence="true" stretchy="true">]</mo></mrow>`, prec: P.atom }
         }
         const sep = this.ctx.decimal === "," ? ";" : ","
         return { ml: `<mo>[</mo>${rows.map((e) => this.emit(e).ml).join(`<mo separator="true">${sep}</mo>`)}<mo>]</mo>`, prec: P.atom }
@@ -297,9 +320,17 @@ class Emitter {
   binary(node: Extract<AstNode, { type: "binary" }>, inlineDivision = false): Out {
     const { op } = node
     if (op === "/") {
-      const left = this.emit(node.left, true)
+      // A unit rate stays on the line: 9.81 m/s², never a stacked fraction.
+      if (this.isUnitExpr(node.right) && (this.isUnitExpr(node.left) || this.endsWithUnit(node.left))) {
+        const left = this.emit(node.left)
+        const opSpan = this.cursor?.nextOp("/")
+        const right = this.emit(node.right)
+        return { ml: `${paren(left, P.mul)}<mo lspace="0" rspace="0"${spanAttr(this.ctx, opSpan)}>/</mo>${paren(right, P.pow)}`, prec: P.mul }
+      }
+      const quiet = !inlineDivision
+      const left = this.emit(node.left, true, quiet)
       const opSpan = this.cursor?.nextOp("/")
-      const right = this.emit(node.right, true)
+      const right = this.emit(node.right, true, quiet)
       // A division directly inside another division stays inline: one bar is
       // one bar — `14.50/55/2` reads `14.50 ÷ 55` over `2`, never a double stack.
       if (inlineDivision) {
@@ -312,12 +343,20 @@ class Emitter {
     if (op === "^") {
       const base = this.emit(node.left)
       const opSpan = this.cursor?.nextOp("^")
-      const exp = this.emit(node.right)
+      // A whole exponent's brackets are grouping only: the raised position
+      // already shows it — x^(n+1) draws as x with n+1 above.
+      const exp = this.emit(node.right, false, true)
       return { ml: `<msup${spanAttr(this.ctx, opSpan)}>${mrow(paren(base, P.atom))}${mrow(exp.ml)}</msup>`, prec: P.pow }
     }
     if (op === "*") {
+      // $12.50: a currency sign written first is drawn first.
+      if (node.left.type === "number" && node.left.literal === undefined && node.right.type === "identifier" &&
+          "$€£".includes(node.right.name)) {
+        const amount = this.emit(node.left)
+        return { ml: `<mi mathvariant="normal" class="np-tunit">${esc(node.right.name)}</mi>${amount.ml}`, prec: P.atom }
+      }
       const left = this.emit(node.left)
-      const isUnit = this.isUnit(node.right)
+      const isUnit = this.isUnit(node.right) || (this.isUnitExpr(node.right) && node.right.type !== "identifier")
       const implicit =
         node.left.type === "number" &&
         ((node.right.type === "identifier" && (node.right as any).unit) || node.right.type === "call")
@@ -327,6 +366,12 @@ class Emitter {
       if (isUnit) return { ml: `${paren(left, P.mul)}<mspace width="0.2em"/>${right.ml}`, prec: P.mul }
       // 2x, 3(a + b): implicit multiplication, as written
       if (implicit) return { ml: `${left.ml}<mo>&#x2062;</mo>${paren(right, P.pow)}`, prec: P.mul }
+      // `2 v sin(θ)`: no × was typed, so none is drawn — a thin space keeps
+      // a function name apart from what it multiplies.
+      if (this.cursor && !opSpan && node.right.type !== "number") {
+        const gap = node.right.type === "call" || node.left.type === "call" ? `<mspace width="0.17em"/>` : ""
+        return { ml: `${paren(left, P.mul)}<mo>&#x2062;</mo>${gap}${paren(right, P.pow)}`, prec: P.mul }
+      }
       return { ml: `${paren(left, P.mul)}${this.op("bin", "×", opSpan)}${paren(right, P.neg)}`, prec: P.mul }
     }
     const symbol = OPS[op]
@@ -399,8 +444,12 @@ class Emitter {
       }
       if (args.length === 3) {
         const f = a(0), lo = a(1), hi = a(2)
+        // integrate(f, 0, 3): the function by name is f(x) under the sign.
+        const body = args[0].type === "identifier" && !this.ctx.variables.has(args[0].name)
+          ? `${f.ml}<mo>&#x2061;</mo><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo>`
+          : f.ml
         return {
-          ml: `<msubsup><mo largeop="true">∫</mo><mrow>${lo.ml}</mrow><mrow>${hi.ml}</mrow></msubsup><mrow>${f.ml}</mrow><mspace width="0.18em"/><mi>d</mi><mi>x</mi>`,
+          ml: `<msubsup><mo largeop="true">∫</mo><mrow>${lo.ml}</mrow><mrow>${hi.ml}</mrow></msubsup><mrow>${body}</mrow><mspace width="0.18em"/><mi>d</mi><mi>x</mi>`,
           prec: P.mul,
         }
       }
@@ -432,6 +481,16 @@ class Emitter {
       const e = a(0)
       return { ml: `<mo>∇</mo><mo>(</mo>${e.ml}<mo>)</mo>`, prec: P.mul }
     }
+    // deriv(f, 4): the slope of a named function at a point — f′(4).
+    if ((lower === "deriv" || lower === "diff") && args.length === 2 && args[0].type === "identifier" &&
+        !this.ctx.variables.has(args[0].name) &&
+        (args[1].type !== "identifier" || this.ctx.variables.has(args[1].name))) {
+      const f = a(0), at = a(1)
+      return {
+        ml: `<msup>${mrow(f.ml)}<mo>′</mo></msup><mo>&#x2061;</mo><mo stretchy="false">(</mo>${at.ml}<mo stretchy="false">)</mo>`,
+        prec: P.atom,
+      }
+    }
     if ((lower === "deriv" || lower === "diff") && args.length === 2 && args[1].type === "identifier") {
       const e = a(0), v = a(1)
       return {
@@ -444,10 +503,10 @@ class Emitter {
       const rows: string[] = []
       const pairs = Math.floor(args.length / 2)
       for (let k = 0; k < pairs; k++)
-        rows.push(`<mtr><mtd>${emitted[2 * k].ml}</mtd><mtd><mtext>if&#x2004;</mtext>${emitted[2 * k + 1].ml}</mtd></mtr>`)
+        rows.push(`<mtr><mtd>${emitted[2 * k].ml}</mtd><mtd><mtext class="np-tkw">if&#x2004;</mtext>${emitted[2 * k + 1].ml}</mtd></mtr>`)
       if (args.length % 2 === 1)
-        rows.push(`<mtr><mtd>${emitted[args.length - 1].ml}</mtd><mtd><mtext>otherwise</mtext></mtd></mtr>`)
-      return { ml: `<mrow><mo>{</mo><mtable>${rows.join("")}</mtable></mrow>`, prec: P.atom }
+        rows.push(`<mtr><mtd>${emitted[args.length - 1].ml}</mtd><mtd><mtext class="np-tkw">otherwise</mtext></mtd></mtr>`)
+      return { ml: `<mrow class="np-cases"><mo fence="true" stretchy="true" form="prefix">{</mo><mtable class="np-cases-table">${rows.join("")}</mtable></mrow>`, prec: P.atom }
     }
     // solve("2x + 3 = 11"): typeset the equation itself
     if (lower === "solve" && args[0]?.type === "string") {
@@ -481,48 +540,14 @@ function equationML(eq: string, ctx: TypesetContext): string | null {
   const parts = eq.split("=")
   if (parts.length !== 2) return null
   try {
-    const sides = parts.map((p) => new Emitter(ctx, [], false).emit(parseExpression(p.trim())).ml)
+    const sides = parts.map((p) => new Emitter(ctx, []).emit(parseExpression(p.trim())).ml)
     return `${sides[0]}${rel("=")}${sides[1]}`
   } catch {
     return null
   }
 }
 
-const NUMBER_RE = {
-  // A letter may follow (2x = 2·x); 6.02e23 is one number.
-  ".": /(?<![\w.])\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\d.])/g,
-  ",": /(?<![\w.,])\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?(?![\d.])/g,
-}
-
-/** Numbers in source order, skipping "quoted" text (solve's equation). */
-function sourceNumbers(input: string, offset: number, decimal: DecimalMark): TypesetNumber[] {
-  const masked = codeMask(input)
-  return [...masked.matchAll(NUMBER_RE[decimal])].map((m) => ({ start: offset + m.index!, text: input.slice(m.index!, m.index! + m[0].length) }))
-}
-
-function countNumbers(node: AstNode): number {
-  switch (node.type) {
-    case "comparison":
-      return node.operands.reduce((n, value) => n + countNumbers(value), 0)
-    case "number":
-      return 1
-    case "binary":
-    case "pipe":
-      return countNumbers(node.left) + countNumbers(node.right)
-    case "unary":
-    case "postfix":
-    case "convert":
-      return countNumbers(node.expr)
-    case "call":
-      return node.args.reduce((n, a) => n + (a.type === "string" ? 0 : countNumbers(a)), 0)
-    case "array":
-      return node.elements.reduce((n, e) => n + countNumbers(e), 0)
-    default:
-      return 0
-  }
-}
-
-const ASSIGN = /^(\s*)([a-zA-Z_]\w*)(\s*)(=|:)(?!=)(\s*)(.+)$/
+const ASSIGN = /^(\s*)([a-zA-Z_\u0370-\u03FF]\w*)(\s*)(=|:)(?!=)(\s*)(.+)$/
 const FN_DEF = /^(\s*)([a-zA-Z_]\w*)(\s*\()([^)]*)(\)\s*)=(?![=>])(\s*)(.+)$/
 
 /** Typeset one notebook line, or null to leave it as typed. */
@@ -531,15 +556,30 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
   const input = (arrow === -1 ? line : line.slice(0, arrow)).replace(/\s+$/, "")
   if (!input.trim() || /(\+=|-=|\*=|\/=)/.test(input)) return null
 
+  // `… =` mid-way to typing `=>`: the formula stays drawn and the "=" shows
+  // as it will once the answer arrives — the line never drops to raw source.
+  if (arrow === -1 && /[^=<>!:]\s*=$/.test(input)) {
+    const eqAt = input.length - 1
+    const head = typesetLine(input.slice(0, eqAt), ctx)
+    if (head) {
+      const eq = `<mo lspace="0.3em" rspace="0" class="np-pending-eq"${spanAttr(ctx, [eqAt, eqAt + 1])}>=</mo>`
+      return { ...head, mathml: head.mathml + eq, replaces: input.length }
+    }
+  }
+
   let lhs = ""
   let exprText = input
   let exprOffset = 0
-  const fn = input.match(FN_DEF)
+  // `solve(f(x) = 0)` looks like a definition but its "parameters" aren't
+  // names: it is an ordinary expression.
+  const fnMatch = input.match(FN_DEF)
+  const fn = fnMatch && fnMatch[4].split(",").map((p) => p.trim()).filter(Boolean).every((p) => /^[a-zA-Z_]\w*$/.test(p)) ? fnMatch : null
   const assign = fn ? null : input.match(ASSIGN)
   if (fn) {
     const [, lead, name, openP, params, closeP, , body] = fn
     const ps = params.split(",").map((p) => p.trim()).filter(Boolean)
-    if (!ps.every((p) => /^[a-zA-Z_]\w*$/.test(p))) return null
+    // A parameter is a symbol of its function: chipped in the header and the body alike.
+    ctx = { ...ctx, variables: new Set([...ctx.variables, ...ps]) }
     const nameStart = lead.length
     const paramsStart = nameStart + name.length + openP.length
     let pCursor = 0
@@ -555,11 +595,13 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
     exprOffset = input.length - body.length
     exprText = body
   } else if (assign) {
-    const [, lead, name, sp1, , , rhs] = assign
+    const [, lead, written, sp1, , , rhs] = assign
+    // `θ = 35 deg` defines `theta`: same symbol, same chip, same colour.
+    const name = written.replace(/^[\u0370-\u03FF]/, (glyph) => GLYPH_NAMES[glyph] ?? glyph)
     const nameStart = lead.length
-    const eqPos = nameStart + name.length + sp1.length
+    const eqPos = nameStart + written.length + sp1.length
     const eqSpan: Span = [eqPos, eqPos + 1]
-    lhs = `${nameML(name, ctx, false, "var", [nameStart, nameStart + name.length])}${sourceSpacedOp(rel("=", spanAttr(ctx, eqSpan)), "=", spanAttr(ctx, eqSpan), ctx.styleSymbols ? input : undefined, eqSpan)}`
+    lhs = `${nameML(name, ctx, false, "var", [nameStart, nameStart + written.length])}${sourceSpacedOp(rel("=", spanAttr(ctx, eqSpan)), "=", spanAttr(ctx, eqSpan), ctx.styleSymbols ? input : undefined, eqSpan)}`
     exprOffset = input.length - rhs.length
     exprText = rhs
   }
@@ -571,17 +613,20 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
   // brackets, so it needs no parse metadata at all.
   const groups = ctx.styleSymbols && exprText.includes("(") ? (new WeakMap() as SourceGroups) : undefined
   const calls = ctx.styleSymbols ? (new WeakMap() as SourceCalls) : undefined
+  const spans: SourceNumbers = new WeakMap()
   try {
-    ast = parseExpression(delocalize(exprText, ctx.decimal), groups, calls)
+    ast = parseExpression(delocalize(exprText, ctx.decimal), groups, calls, spans)
   } catch {
     return null
   }
-  const numbers = sourceNumbers(exprText, exprOffset, ctx.decimal)
-  const numbersOk = numbers.length === countNumbers(ast)
+  const numbers: TypesetNumber[] = []
   const cursor = ctx.styleSymbols ? new SourceCursor(exprText, exprOffset) : undefined
   try {
-    const out = new Emitter(ctx, numbers, numbersOk, cursor, cursor ? input : undefined, groups, exprOffset, calls).emit(ast)
-    return { mathml: lhs + out.ml, replaces: input.length, numbers: numbersOk ? numbers : [] }
+    const out = new Emitter(ctx, numbers, cursor, input, groups, exprOffset, calls, spans).emit(ast)
+    // `v = 20 m/s // launch speed`: the note stays on the page, quietly.
+    const note = ctx.styleSymbols && /\/\/|#/.test(input) ? trailingComment(input) : ""
+    const noteMl = note ? `<mtext class="np-line-note">${esc(note)}</mtext>` : ""
+    return { mathml: lhs + out.ml + noteMl, replaces: input.length, numbers }
   } catch (e) {
     if (e instanceof Unsupported) return null
     throw e
@@ -595,11 +640,11 @@ export function typesetInlineMath(expr: string, ctx: TypesetContext): string | n
   try {
     const equation = trimmed.match(/^(.+?)(?<![<>!=])\s*=\s*(?!=)(.+)$/)
     if (equation) {
-      const left = new Emitter(ctx, [], false).emit(parseExpression(delocalize(equation[1].trim(), ctx.decimal))).ml
-      const right = new Emitter(ctx, [], false).emit(parseExpression(delocalize(equation[2].trim(), ctx.decimal))).ml
+      const left = new Emitter(ctx, []).emit(parseExpression(delocalize(equation[1].trim(), ctx.decimal))).ml
+      const right = new Emitter(ctx, []).emit(parseExpression(delocalize(equation[2].trim(), ctx.decimal))).ml
       return `${left}${rel("=")}${right}`
     }
-    return new Emitter(ctx, [], false).emit(parseExpression(delocalize(trimmed, ctx.decimal))).ml
+    return new Emitter(ctx, []).emit(parseExpression(delocalize(trimmed, ctx.decimal))).ml
   } catch {
     return null
   }
@@ -629,6 +674,33 @@ export function typesetStep(step: string, ctx: Omit<TypesetContext, "styleSymbol
   } catch {
     return null
   }
+}
+
+/**
+ * An answer that is itself notation — a matrix, or a symbolic result like
+ * `2sin(x) * cos(x)` — as MathML; null for plain values, which stay text.
+ * `cell` formats one matrix entry exactly as the text answer would.
+ */
+export function typesetAnswer(
+  value: unknown,
+  shown: string,
+  ctx: Omit<TypesetContext, "styleSymbols">,
+  cell: (entry: unknown) => string,
+): string | null {
+  if (Array.isArray(value) && value.length > 0 && value.length <= 8 && value.every((row) => Array.isArray(row))) {
+    const width = (value[0] as unknown[]).length
+    if (!width || width > 8 || !value.every((row) => (row as unknown[]).length === width)) return null
+    const rows = (value as unknown[][]).map(
+      (row) => `<mtr>${row.map((entry) => `<mtd><mn>${esc(cell(entry))}</mn></mtd>`).join("")}</mtr>`,
+    )
+    return `<mrow><mo fence="true" stretchy="true">[</mo><mtable class="np-matrix">${rows.join("")}</mtable><mo fence="true" stretchy="true">]</mo></mrow>`
+  }
+  if (typeof value === "string" && shown === value && /[a-zA-Z]/.test(value) && /[(^*/+]/.test(value)) {
+    // `x^3 / 3 + C` — an antiderivative keeps its constant. A product of
+    // factors reads as written on paper: `2 sin(x) cos(x)`, no ×.
+    return typesetStep(value.replace(/\s*\*\s*(?=[a-zA-Z(])/g, " "), ctx)
+  }
+  return null
 }
 
 /** Is one fraction inside another (`a / (b / c)` stacked twice)? */

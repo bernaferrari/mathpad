@@ -67,12 +67,12 @@ peak = (v0 * sin(theta))^2 / (2 * g) =>`,
     id: "algebra",
     label: "Algebra",
     title: "Solving & calculus",
-    hint: "Change the 4 in deriv(f, 4) to another point and compare the slope.",
+    hint: "Change the 4 in f′(4) to another point and compare the slope.",
     source: `# Solving & calculus
 f(x) = x^2 - 5x + 6
 f(4) =>
 
-solve("x^2 - 5x + 6 = 0", "x") =>
+solve(f(x) = 0) =>
 deriv(f, 4) =>
 integrate(f, 0, 3) =>`,
     answers: { 2: "2", 4: "[2, 3]", 5: "3", 6: "4.5" },

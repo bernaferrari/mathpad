@@ -14,7 +14,10 @@ describe("did you mean", () => {
     expect(closestName("Speed", ["speed"])).toBe("speed")
     expect(closestName("sqr", ["sqrt", "sin"])).toBe("sqrt")
     expect(closestName("velocity", ["speed", "time"])).toBeNull()
-    expect(closestName("x", ["y"])).toBe("y")
+    // Single letters are symbols, not misspellings — only a case slip counts.
+    expect(closestName("x", ["y"])).toBeNull()
+    expect(closestName("s", ["v"])).toBeNull()
+    expect(closestName("a", ["A"])).toBe("A")
     expect(closestName("mass", ["max", "mean"])).toBeNull()
     expect(closestName("veloctiy", ["velocity"])).toBe("velocity")
     expect(closestName("speed", ["speed"])).toBeNull()

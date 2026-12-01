@@ -25,7 +25,9 @@ test("graph labels and crosshair identify the same sample as the displayed value
   // x=0.04 is nearest to the x=0 sample, whose y is 0.
   await page.mouse.move(box.x + box.width * (10.04 / 20), box.y + box.height / 2)
   await expect(page.getByText("f(0) ≈ 0", {exact: true})).toBeVisible()
-  await expect(graph.locator("line[stroke-dasharray]")).toHaveAttribute("x1", "160")
+  // The graph draws in real pixels: the x = 0 sample sits at the middle of its width.
+  const middle = await graph.evaluate((svg) => String((svg as SVGSVGElement).viewBox.baseVal.width / 2))
+  await expect(graph.locator("line[stroke-dasharray]")).toHaveAttribute("x1", middle)
 })
 
 test("a long notebook prints across pages with readable ink in dark mode", async ({ page }) => {

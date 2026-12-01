@@ -1,4 +1,5 @@
 import { Extension } from "@tiptap/core"
+import { hueStyle } from "@/lib/notebook/symbol-hue"
 import { closeHistory } from "@tiptap/pm/history"
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
@@ -228,6 +229,7 @@ function inlineValueWidget(
 ) {
   const chip = document.createElement("span")
   chip.className = "np-inline-val"
+  chip.setAttribute("style", hueStyle(name))
   chip.contentEditable = "false"
   chip.textContent = formatted
   chip.title = `${name} = ${formatted} · click to edit`
@@ -326,7 +328,7 @@ function decorationsForLine(
       const from = start + m.index!
       const to = from + m[0].length
       if (onCaretLine) {
-        decorations.push(Decoration.inline(from, to, { class: "np-var" }))
+        decorations.push(Decoration.inline(from, to, { class: "np-var", style: hueStyle(name) }))
       } else {
         const formatted = formatValue(rawVars[name])
         decorations.push(Decoration.inline(from, to, { class: "np-raw-hidden" }))
@@ -390,8 +392,12 @@ function decorationsForLine(
   if (onCaretLine && !ctx.composing) {
     // Any selection inside the replaced source may project — length is not
     // the constraint, faithful paint is (activeNotation falls back honestly).
+    // A selection wholly after the formula (double-clicking the answer's "=")
+    // leaves the formula drawn: the row never reflows to source for it.
     const simpleSelection =
-      state.selection.empty || (t !== null && relFrom0 >= 0 && relTo0 <= t.replaces)
+      state.selection.empty ||
+      (t !== null && relFrom0 >= 0 && relTo0 <= t.replaces) ||
+      (t !== null && relFrom0 >= t.replaces && relTo0 <= text.length)
     if (simpleSelection) {
       const live = activeNotation(text, relFrom0, relTo0, (src) => cachedTypeset(src, variables, functions))
       if (live) {
@@ -400,7 +406,7 @@ function decorationsForLine(
         const caretPos = state.selection.empty ? selFrom : -1
         // The arrow occupies the same 2ch box in every state: strictly inside
         // its two characters the source ink shows through with the native
-        // caret; everywhere else the ⇒ glyph covers the identical box.
+        // caret; everywhere else a light "=" covers the identical box.
         if (arrowAt !== -1) {
           const inside = caretPos > start + arrowAt && caretPos < start + arrowAt + 2
           decorations.push(

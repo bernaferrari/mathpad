@@ -29,9 +29,12 @@ export function lineKind(text: string): LineKind {
   // conversion and natural-language math forms on the calculation path.
   if (answerArrowIndex(t) !== -1) return "math"
   if (t.includes("${")) {
-    // Apostrophes inside words are not opening string delimiters.
-    const masked = codeMask(t.replace(/(?<=\p{L})'(?=\p{L})/gu, "’"))
-    if (masked.includes("${")) return "note"
+    // Real interpolation outside strings/comments is a note — and so is a
+    // grammatical prose lead-in to the reference (even inside quotes, like
+    // They said "${range}" seconds), where the words before it are plainly prose.
+    const lead = t.slice(0, t.indexOf("${"))
+    const proseLead = /^(?:[-*]\s+)?(?:\p{L}[\p{L}'’\-]*[.,:;!?]?\s+)+["'“‘]?\s*$/u
+    if (codeMask(t).includes("${") || proseLead.test(lead)) return "note"
   }
   // Prose sentences carrying `$...$` inline math stay notes; a line that is
   // only math (even `$`-wrapped) stays on the calculation path.
@@ -46,7 +49,7 @@ export function lineKind(text: string): LineKind {
   const phrase = (equal < 0 ? unbulleted.replace(/[.!?]$/u, "") : unbulleted.slice(0, equal)).trim()
   const words = phrase.toLowerCase().split(/\s+/u)
   const isNoteToken = (word: string) =>
-    /^[\p{L}][\p{L}'’\-]*[,:;]?$/u.test(word)
+    /^[\p{L}][\p{L}'’\-]*[,:;.!?]?$/u.test(word)
   if ((equal < 0 || (unbulleted[equal + 1] !== "=" && unbulleted[equal + 1] !== ">")) &&
       words.length >= 2 && words.every(isNoteToken)) {
     const plainWords = words.map((w) => w.replace(/[.,:;!?]+$/, ""))
@@ -165,6 +168,12 @@ export function answerArrowIndex(text: string): number {
     else if ("([{".includes(ch)) depth++
     else if (")]}".includes(ch)) depth--
     else if (depth === 0 && ch === "=" && text[i + 1] === ">") return i
+  }
+  // `sqrt(2 =>`: a bracket left open still asks for the answer — the trailing
+  // arrow is unmistakable, and the engine then explains what is missing.
+  if (depth > 0 && !quote) {
+    const trailing = text.match(/=>\s*$/)
+    if (trailing?.index !== undefined) return trailing.index
   }
   return -1
 }

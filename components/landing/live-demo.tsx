@@ -8,27 +8,7 @@ import { holdImageSession } from "@/lib/notebook/image-session"
 import { cn } from "@/lib/utils"
 import { DEMOS, type DemoId, type DemoPreviews } from "./demos"
 import { LiveNotebook, type LiveNotebookHandle } from "./live-notebook"
-
-/** The pendulum, beside its notebook: length, not a scaled simulation. */
-function PendulumDrawing() {
-  return (
-    <svg viewBox="0 0 180 180" aria-hidden className="pointer-events-none mt-2 w-full max-w-52 text-muted-foreground/70">
-      <g fill="none" stroke="currentColor" strokeWidth="1.5">
-        {/* support */}
-        <path d="M58 17h64" strokeWidth="2.5" />
-        {/* dashed vertical reference through the pivot */}
-        <path d="M90 20 V152" strokeDasharray="3 5" strokeWidth="1" opacity="0.55" />
-        {/* the swing arc */}
-        <path d="M44 144 A132 132 0 0 0 136 144" strokeWidth="1" opacity="0.7" />
-        {/* the string, swung out */}
-        <path d="M90 20 L134 144" />
-      </g>
-      <circle cx="90" cy="20" r="2.75" fill="currentColor" />
-      <circle cx="134" cy="144" r="9" fill="currentColor" opacity="0.85" />
-      <text x="122" y="86" fill="currentColor" stroke="none" fontSize="15" fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif">L</text>
-    </svg>
-  )
-}
+import { Pendulum } from "./pendulum"
 
 /**
  * The hero: MathPad itself, in a window. One strip of notebooks, the live
@@ -38,6 +18,8 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
   const notebook = useRef<LiveNotebookHandle>(null)
   const [activeId, setActiveId] = useState<DemoId>("pendulum")
   const [edited, setEdited] = useState(false)
+  // The pendulum drawing reads the live notebook: its L and g drive the swing.
+  const [pendulumText, setPendulumText] = useState(() => DEMOS.find((d) => d.id === "pendulum")?.source ?? "")
   // Each demo's visitor draft survives tab switches; an empty page is a draft too.
   const drafts = useRef<Partial<Record<DemoId, string>>>({})
   const opening = useRef(false)
@@ -150,7 +132,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
           data-example={demo.id}
           className="np-sheet np-demo-sheet px-4 py-6 sm:px-12 sm:py-8"
         >
-          <div className={cn(featured && "lg:mx-auto lg:grid lg:max-w-3xl lg:grid-cols-[minmax(0,1fr)_12rem] lg:items-center lg:gap-10")}>
+          <div className={cn(featured && "lg:mx-auto lg:grid lg:max-w-3xl lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-center lg:gap-10")}>
             <div className="min-w-0">
               <LiveNotebook
                 key={activeId}
@@ -161,13 +143,14 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
                 draft={drafts.current[activeId]}
                 onChange={(text) => {
                   drafts.current[activeId] = text
+                  if (activeId === "pendulum") setPendulumText(text)
                   setEdited(text !== localizeSource(demo.source))
                 }}
               />
             </div>
             {featured && (
               <div className="hidden lg:block">
-                <PendulumDrawing />
+                <Pendulum text={pendulumText} />
               </div>
             )}
           </div>
@@ -190,7 +173,12 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
                 the actions beside it. */}
             <button
               type="button"
-              onClick={() => { delete drafts.current[activeId]; notebook.current?.reset(); setEdited(false) }}
+              onClick={() => {
+                delete drafts.current[activeId]
+                notebook.current?.reset()
+                setEdited(false)
+                if (activeId === "pendulum") setPendulumText(demo.source)
+              }}
               disabled={!edited}
               className={cn(
                 "press inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none",

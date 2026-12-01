@@ -68,41 +68,27 @@ test("explains when graph sampling returns only part of the range", async ({page
   await expect(page.getByRole("status").filter({hasText: "Only part of this range could be calculated"})).toBeVisible()
 })
 
-test("graph features pin and unpin from the keyboard without SVG tab stops", async ({page}, testInfo) => {
+test("graph features pin and unpin from the keyboard without SVG tab stops", async ({page}) => {
   await page.goto("/app#new")
   const editor = page.locator(".np-paper[contenteditable]")
   await expect(editor).toBeVisible()
   await editor.evaluate(el => (el as any).editor.commands.setContent({type: "doc", content:
     [{type: "paragraph", content: [{type: "text", text: "f(x) = x^2 - 4"}]}]}))
   await page.getByRole("button", {name: "Open the graph of f"}).click()
-  const pin = page.getByRole("combobox", {name: "Pinned feature"})
-  await expect(pin).toBeVisible()
+  const points = page.getByRole("group", {name: "Points of interest"})
+  await expect(points).toBeVisible()
   // Sampled exactly on the default [-10, 10] grid: roots at ±2, minimum at 0.
-  await expect(pin.locator("option")).toContainText(["No pinned feature", "Root: (-2, 0)", "Root: (2, 0)", "Min: (0, -4)"])
-  // Every feature is reachable through this one select; the SVG circles are not tab stops.
+  await expect(points.getByRole("button")).toHaveText(["Root(-2, 0)", "Root(2, 0)", "Min(0, -4)"])
+  // Every feature is reachable through these buttons; the SVG circles are not tab stops.
   expect(await page.locator("[role=tabpanel] svg circle[tabindex]").count()).toBe(0)
   const label = "Root: (2, 0)"
   const svg = page.locator("[role=tabpanel] svg").first()
-  if (testInfo.project.use.isMobile) {
-    // Mobile browsers own the picker UI; arrow keys don't drive a closed select there.
-    await pin.selectOption({label})
-  } else {
-    // Native keyboard typeahead: headless Chromium never opens the select
-    // popup for arrow keys, but typing a letter jumps between options and
-    // fires real change events — repeated letters cycle the matches.
-    await pin.focus()
-    await pin.press("r")
-    await pin.press("r")
-    await expect(pin.locator("option:checked")).toHaveText(label)
-  }
-  await expect(svg.getByText(label, {exact: true})).toBeVisible()
-  if (testInfo.project.use.isMobile) {
-    await pin.selectOption("")
-  } else {
-    // Let the typeahead buffer expire, then "n" jumps to No pinned feature.
-    await page.waitForTimeout(1200)
-    await pin.press("n")
-  }
-  await expect(pin.locator("option:checked")).toHaveText("No pinned feature")
-  await expect(svg.getByText(label, {exact: true})).toHaveCount(0)
+  const root = points.getByRole("button").nth(1)
+  await root.focus()
+  await page.keyboard.press("Enter")
+  await expect(root).toHaveAttribute("aria-pressed", "true")
+  await expect(svg.locator("text").filter({hasText: label})).toBeVisible()
+  await page.keyboard.press("Enter")
+  await expect(root).toHaveAttribute("aria-pressed", "false")
+  await expect(svg.locator("text").filter({hasText: label})).toHaveCount(0)
 })

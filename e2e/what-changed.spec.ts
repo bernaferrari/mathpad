@@ -173,3 +173,43 @@ test("a scrubbed number compares the drag's origin with its final value", async 
   await expect(change).toContainText("Input: 2 → ", { timeout: 10000 })
   await expect(change).toContainText("Answer: 8 → ")
 })
+
+test("incompatible dimensions produce no comparison", async ({ page }) => {
+  await blankNotebook(page)
+  // 1 m^qty is a length at qty = 1 and an area at qty = 2 — verified engine
+  // quantities — and a changed dimension is no numeric comparison.
+  await page.keyboard.type("qty = 1")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("1 m^qty =>")
+  await expect(page.locator(".np-answer-value").first()).toHaveText("1 m")
+  await page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    ed.commands.setTextSelection({ from: 7, to: 8 }) // the digit 1 in "qty = 1"
+    ed.commands.focus()
+  })
+  await page.keyboard.type("2")
+  await expect(page.locator(".np-answer-value").first()).toHaveText("1 m²")
+  await page.locator("[data-np-answer]").first().click()
+  await expect(page.locator(".np-work").first()).toBeVisible()
+  await expect(page.locator(".np-work-change")).toHaveCount(0)
+})
+
+test("a converted number compares across the edit", async ({ page }) => {
+  await blankNotebook(page)
+  // `qty m in cm` is a number carrying a unit, not a quantity object — the
+  // comparison must still recognise both sides as lengths.
+  await page.keyboard.type("qty = 1")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("qty m in cm =>")
+  await expect(page.locator(".np-answer-value").first()).toHaveText("100 cm")
+  await page.evaluate(() => {
+    const ed = (document.querySelector(".np-paper") as any).editor
+    ed.commands.setTextSelection({ from: 7, to: 8 })
+    ed.commands.focus()
+  })
+  await page.keyboard.type("2")
+  await expect(page.locator(".np-answer-value").first()).toHaveText("200 cm")
+  await page.locator("[data-np-answer]").first().click()
+  await expect(page.locator(".np-work").first()).toBeVisible()
+  await expect(page.locator(".np-work-change")).toHaveText("Input: 1 → 2 · Answer: 100 cm → 200 cm")
+})

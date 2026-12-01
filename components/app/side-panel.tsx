@@ -11,6 +11,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { IconButton } from "./icon-button"
 import { ExampleBrowser } from "./example-browser"
 import { FunctionGraph } from "./function-graph"
+import { typesetAnswer, typesetStep } from "@/lib/notebook/mathml"
+import { getNumberStyle } from "@/lib/notebook/locale"
 import { SymbolPalette } from "./symbol-palette"
 
 export type PanelTab = "values" | "graph" | "cheatsheet"
@@ -27,6 +29,8 @@ interface Props {
   onClose: () => void
   variables: Record<string, unknown>
   functions: Record<string, CustomFunctionDefinition>
+  /** Descriptions written as comments on definition lines. */
+  notes?: Record<string, string>
   onInsert: (code: string) => void
   onInsertText?: (text: string, caretOffset?: number) => void
   onHighlightSymbol?: (name: string | null) => void
@@ -43,6 +47,7 @@ export function SidePanel({
   onClose,
   variables,
   functions,
+  notes,
   onInsert,
   onInsertText,
   onHighlightSymbol,
@@ -84,6 +89,7 @@ export function SidePanel({
           <Values
             variables={variables}
             functions={functions}
+            notes={notes}
             onHighlight={onHighlightSymbol}
             onFocus={onFocusSymbol}
           />
@@ -109,11 +115,13 @@ export function SidePanel({
 function Values({
   variables,
   functions,
+  notes = {},
   onHighlight,
   onFocus,
 }: {
   variables: Record<string, unknown>
   functions: Record<string, CustomFunctionDefinition>
+  notes?: Record<string, string>
   onHighlight?: (name: string | null) => void
   onFocus?: (name: string) => void
 }) {
@@ -150,10 +158,13 @@ function Values({
                   onBlur={() => onHighlight?.(null)}
                   onClick={() => onFocus?.(name)}
                   title={`Jump to ${name}`}
-                  className="flex w-full items-baseline justify-between gap-4 py-2.5 pl-3.5 pr-10 text-left font-mono text-[13.5px] transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
+                  className="flex w-full items-center justify-between gap-4 py-2.5 pl-3.5 pr-10 text-left text-[13.5px] transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
                 >
-                  <MathName name={name} className="truncate" />
-                  <span className="min-w-0 text-right font-sans text-[13.5px] font-medium text-foreground tabular-nums [overflow-wrap:anywhere]">{formatValue(value)}</span>
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <MathName name={name} className="shrink-0" />
+                    {notes[name] && <span className="truncate text-[12.5px] text-muted-foreground">{notes[name]}</span>}
+                  </span>
+                  <ValueText value={value} />
                 </button>
                 <CopyValue name={name} text={formatValue(value)} />
               </li>
@@ -181,7 +192,10 @@ function Values({
                   title={`Jump to ${f.name}`}
                   className="block w-full px-3.5 py-2.5 text-left font-mono text-[13.5px] text-foreground transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none [overflow-wrap:anywhere]"
                 >
-                  <MathName name={f.name} params={f.params} /> <span className="text-muted-foreground">=</span> {f.body}
+                  <FunctionText name={f.name} params={f.params} body={f.body} />
+                  {(notes[f.name] ?? notes[f.name.toLowerCase()]) && (
+                    <span className="mt-0.5 block truncate font-sans text-[12.5px] text-muted-foreground">{notes[f.name] ?? notes[f.name.toLowerCase()]}</span>
+                  )}
                 </button>
               </li>
             ))}
@@ -189,7 +203,9 @@ function Values({
         </section>
       )}
       <p className="px-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
-        Hover to highlight references · click to jump to the definition · copy a value to paste it anywhere.
+        <span className="pointer-coarse:hidden">Hover a name to see where it’s used · click to jump to it.</span>
+        <span className="hidden pointer-coarse:inline">Tap a name to jump to where it’s defined.</span>{" "}
+        Describe a value with a comment on its line: <code className="font-mono">v = 20 m/s // launch speed</code>.
       </p>
     </div>
   )
@@ -217,3 +233,34 @@ function CopyValue({ name, text }: { name: string; text: string }) {
     </button>
   )
 }
+
+/** A value as the notebook shows it: matrices as matrices, the rest as text. */
+function ValueText({ value }: { value: unknown }) {
+  const text = formatValue(value)
+  const matrix = typesetAnswer(value, text, { decimal: getNumberStyle().decimal, variables: new Set(), functions: new Set() }, (entry) => formatValue(entry))
+  if (matrix && Array.isArray(value)) {
+    return (
+      <span
+        aria-label={text}
+        className="np-answer-math min-w-0 text-right text-foreground"
+        dangerouslySetInnerHTML={{ __html: `<math>${matrix}</math>` }}
+      />
+    )
+  }
+  return <span className="min-w-0 text-right font-sans text-[13.5px] font-medium text-foreground tabular-nums [overflow-wrap:anywhere]">{text}</span>
+}
+
+/** `f(x) = x² − 5x + 6` in the notebook's notation, or its source when it can't be drawn. */
+function FunctionText({ name, params, body }: { name: string; params: string[]; body: string }) {
+  const source = `${name}(${params.join(", ")}) = ${body}`
+  const ml = body.includes("\n") ? null : typesetStep(source, { decimal: getNumberStyle().decimal, variables: new Set(), functions: new Set([name]) })
+  if (!ml) {
+    return (
+      <>
+        <MathName name={name} params={params} /> <span className="text-muted-foreground">=</span> {body}
+      </>
+    )
+  }
+  return <span aria-label={source} className="np-typeset np-answer-math !p-0 font-sans" dangerouslySetInnerHTML={{ __html: `<math>${ml}</math>` }} />
+}
+

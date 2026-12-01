@@ -74,6 +74,30 @@ function unknownsInNode(node: AstNode, target: string): boolean {
   });
 }
 
+/** Degree of `node` as a polynomial in `name`, or null when it isn't one. */
+function polynomialDegree(node: AstNode, name: string): number | null {
+  switch (node.type) {
+    case "number": return 0;
+    case "identifier": return node.name === name ? 1 : 0;
+    case "unary": return node.op === "-" || node.op === "+" ? polynomialDegree(node.expr, name) : null;
+    case "binary": {
+      const left = polynomialDegree(node.left, name);
+      if (left === null) return null;
+      if (node.op === "^") {
+        if (node.right.type !== "number" || !Number.isInteger(node.right.value) || node.right.value < 0) return left === 0 && !unknownsInNode(node.right, name) ? 0 : null;
+        return left * node.right.value;
+      }
+      const right = polynomialDegree(node.right, name);
+      if (right === null) return null;
+      if (node.op === "+" || node.op === "-") return Math.max(left, right);
+      if (node.op === "*") return left + right;
+      if (node.op === "/") return right === 0 ? left : null;
+      return null;
+    }
+    default: return unknownsInNode(node, name) ? null : 0;
+  }
+}
+
 function cleanRoot(r: number): number {
   const rounded = Math.round(r);
   if (rounded !== 0 && Math.abs(r - rounded) < 1e-12 * Math.abs(r)) return rounded;
@@ -116,7 +140,38 @@ function solveForRoots(
       throw new Error(`Can only solve for one unknown (found ${unknowns.join(", ")})`);
     target = unknowns[0];
   }
-  const lhs = parseExpression(lhsSrc), rhs = parseExpression(rhsSrc);
+  // `solve(f(x) = 0)` with `f(x) = x^2 - 5x + 6` defined above: solve the
+  // body itself, so the exact polynomial path applies.
+  const inline = (node: AstNode, depth = 0): AstNode => {
+    if (depth > 8) return node;
+    if (node.type === "call") {
+      const fn = funcs?.[node.name] ?? funcs?.[node.name.toLowerCase()];
+      const args = node.args.map((arg) => inline(arg, depth + 1));
+      if (fn && Array.isArray(fn.params) && fn.params.length === args.length && typeof fn.body === "string" && !fn.body.includes("\n")) {
+        try {
+          const params: string[] = fn.params;
+          const substitute = (n: AstNode): AstNode => {
+            if (n.type === "identifier") {
+              const at = params.indexOf(n.name);
+              return at >= 0 ? args[at] : n;
+            }
+            const copy: any = { ...n };
+            for (const [key, value] of Object.entries(n)) {
+              if (Array.isArray(value)) copy[key] = value.map((v) => (v && typeof v === "object" ? substitute(v as AstNode) : v));
+              else if (value && typeof value === "object") copy[key] = substitute(value as AstNode);
+            }
+            return copy;
+          };
+          return inline(substitute(parseExpression(fn.body)), depth + 1);
+        } catch { /* keep the call */ }
+      }
+      return { ...node, args };
+    }
+    if (node.type === "binary") return { ...node, left: inline(node.left, depth + 1), right: inline(node.right, depth + 1) };
+    if (node.type === "unary") return { ...node, expr: inline(node.expr, depth + 1) };
+    return node;
+  };
+  const lhs = inline(parseExpression(lhsSrc)), rhs = inline(parseExpression(rhsSrc));
   const baseCtx: ExecutionContext = {
     variables: vars ?? Object.create(null),
     customFunctions: funcs,
@@ -430,6 +485,9 @@ function solveForRoots(
     roots.sort((p, q2) => Math.abs(p - guess) - Math.abs(q2 - guess));
     roots = [roots[0]];
   }
+  // A degree-n polynomial has at most n roots: finding n distinct ones is complete.
+  const degree = polynomialDegree({ type: "binary", op: "-", left: lhs, right: rhs }, name);
+  if (degree !== null && guess === undefined && roots.length === degree) return { roots, name };
   return { roots, name, numerical: true };
 }
 

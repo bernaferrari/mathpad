@@ -1,7 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
-import { AlertCircle, AlertTriangle, BookOpen, Command, Copy, Download, Eye, FileCode2, FileText, ImagePlus, LineChart, Link2, Menu, MoreHorizontal, PanelRight, Printer, Sigma, Variable, type LucideIcon } from "lucide-react"
+import { useCallback, useMemo, useEffect, useRef, useState } from "react"
+import { AlertCircle, BookOpen, Command, Copy, Download, Eye, FileCode2, FileText, ImagePlus, LineChart, Link2, Menu, MoreHorizontal, PanelRight, Printer, Sigma, Variable, type LucideIcon } from "lucide-react"
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import { buildShareUrl } from "@/lib/notebook/share"
@@ -45,6 +45,7 @@ import { SidePanel, type PanelTab } from "./side-panel"
 import { MathKeys } from "./math-keys"
 import { Sidebar } from "./sidebar"
 import { QuickStart } from "./quick-start"
+import { symbolNotes } from "@/lib/notebook/symbol-notes"
 import { TemplatesDialog } from "./templates-dialog"
 import { useLibrary } from "./use-library"
 import { useBackup } from "./use-backup"
@@ -352,7 +353,7 @@ export function MathPadApp() {
     if (!lines.length) return
     const here = editorRef.current?.currentLine()?.index ?? -1
     const target = lines.find((l) => l.line > here) ?? lines[0]
-    editorRef.current?.focusLine(target.line)
+    editorRef.current?.focusLine(target.line, { flash: true })
   }
 
   const runAction = (action: CommandAction) => {
@@ -498,6 +499,8 @@ export function MathPadApp() {
     />
   )
 
+  const notes = useMemo(() => symbolNotes(active?.text ?? ""), [active?.text])
+
   const handleHighlightSymbol = useCallback((name: string | null) => {
     editorRef.current?.highlightSymbol(name)
   }, [])
@@ -509,6 +512,7 @@ export function MathPadApp() {
       onClose={closePanel}
       variables={snapshot.variables}
       functions={snapshot.functions}
+      notes={notes}
       notebookSource={panelTab === "graph" ? delocalize(currentText()) : undefined}
       plots={snapshot.lines.flatMap((line) =>
         line.result?.type === "plot" && line.result.value && typeof line.result.value === "object" &&
@@ -597,11 +601,12 @@ export function MathPadApp() {
                 type="button"
                 onMouseDown={keepEditorFocus}
                 onClick={nextIssue}
-                title="Jump to the next line with a problem"
-                className="press inline-flex shrink-0 items-center gap-1 rounded-full bg-[color:var(--error-bg)] px-2 py-0.5 text-[11.5px] font-medium text-[color:var(--error-ink)] ring-1 ring-[color:var(--error-ink)]/15 transition-shadow hover:ring-[color:var(--error-ink)]/35"
+                title="Jump to the line with a problem"
+                className="press inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-muted-foreground ring-1 ring-border transition-colors hover:bg-accent hover:text-foreground"
               >
-                <AlertTriangle className="size-3" aria-hidden />
+                <span aria-hidden className="size-1.5 rounded-full bg-[color:var(--error-ink)]" />
                 {issueCount === 1 ? "1 problem" : `${issueCount} problems`}
+                <span className="text-muted-foreground/70">· {issueCount === 1 ? "Show" : "Next"}</span>
               </button>
             )}
           </div>
@@ -742,7 +747,13 @@ export function MathPadApp() {
                     initiallyOffered={!active.text.trim()}
                     hasAnswer={/\b6\s*\*\s*7\s*=>/.test(active.text) && snapshot.lines.some((line) => line.result?.value === 42)}
                     hasEditedAnswer={/\b6\s*\*\s*8\s*=>/.test(active.text) && snapshot.lines.some((line) => line.result?.value === 48)}
-                    onInsert={() => insert("6 * 7 =>")}
+                    onInsert={() => {
+                      const source = "6 * 7 =>"
+                      insert(source)
+                      // The first edit should be one keystroke: land the 7 selected.
+                      const line = editorRef.current?.currentLine()
+                      if (line?.text === source) editorRef.current?.focusLine(line.index, { offset: source.indexOf("7"), selectLength: 1 })
+                    }}
                     onWrite={() => editorRef.current?.focus()}
                     onExamples={() => openPanel("cheatsheet")}
                   />}

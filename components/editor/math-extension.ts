@@ -10,22 +10,25 @@ import { MathWorkerClient } from "@/lib/math/worker-client"
 import type { DataFramePreview } from "@/lib/math/transport"
 import type { NotebookEvaluation, NotebookRequest } from "@/lib/math/notebook.worker"
 import { codeMask } from "@/lib/math/source"
+import { resolveUnit } from "@/lib/math/units"
 import { ScopeReader, type ScopeHistory } from "@/lib/math/scope-history"
 import { explainLine, type Work } from "@/lib/notebook/explain"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { closestName } from "@/lib/notebook/did-you-mean"
-import { formatAnswer, friendlyError } from "@/lib/notebook/format"
+import { formatAnswer, formatValue, friendlyError } from "@/lib/notebook/format"
 import { prettyName } from "@/lib/notebook/greek"
 import { SPARK_H, SPARK_W, type Sparkline } from "@/lib/notebook/sparkline-types"
 import type { PlotPayload } from "@/lib/notebook/plot-types"
 import { CATALOG } from "@/lib/notebook/suggestions"
 import { workToLatex } from "@/lib/notebook/latex"
 import { typesetInto } from "@/lib/notebook/typeset"
-import { typesetStep, type TypesetContext } from "@/lib/notebook/mathml"
+import { typesetAnswer, typesetStep, type TypesetContext } from "@/lib/notebook/mathml"
+import { hueStyle } from "@/lib/notebook/symbol-hue"
 import { answerArrowIndex, isPictureLine, lineKind, type LineOutcome, type NotebookSnapshot } from "@/lib/notebook/lines"
 import type { EvaluationResult } from "@/lib/math/types"
 import { delocalize, getNumberStyle, type DecimalMark } from "@/lib/notebook/locale"
 import { scrubbedNumber } from "@/lib/notebook/scrub"
+import { sourceNumberTokens } from "@/lib/notebook/number-tokens"
 import { notebookView } from "./notebook-view-mode"
 
 export type { LineOutcome, NotebookSnapshot }
@@ -94,12 +97,6 @@ type WorkMeta = {evaluation: NotebookEvaluation} | { toggle: number } | { showAl
 
 export const mathPluginKey = new PluginKey<PluginState>("mathpad")
 
-// In comma mode `12,5` is one number; in point mode `1,2` is two (a list).
-const NUMBER_RE = {
-  // A letter may follow (2x = 2·x); 6.02e23 is one number.
-  ".": /(?<![\w.])\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\d.])/g,
-  ",": /(?<![\w.,])\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?(?![\d.])/g,
-}
 const IDENT_RE = /\b[a-zA-Z_]\w*\b/g
 
 /** Re-render answers after the number style changes. */
@@ -167,11 +164,12 @@ function simpleLineEdit(before: PMNode, after: PMNode): { index: number; beforeL
 function differingNumber(beforeLine: string, afterLine: string, decimal: DecimalMark): { before: string; after: string } | null {
   if (beforeLine === afterLine) return null
   if (lineKind(beforeLine) !== "math" || lineKind(afterLine) !== "math") return null
-  const beforeArrow = answerArrowIndex(beforeLine)
-  const afterArrow = answerArrowIndex(afterLine)
-  const numberRe = new RegExp(NUMBER_RE[decimal].source, "g")
-  const tokens = (line: string) =>
-    [...codeMask(line).matchAll(new RegExp(numberRe.source, "g"))].map((m) => ({ start: m.index!, end: m.index! + m[0].length, text: m[0] }))
+  // Real literals of the input part only — never past the answer arrow, never
+  // digits inside comments, identifiers or strings (they are not number tokens).
+  const tokens = (line: string) => {
+    const arrow = answerArrowIndex(line)
+    return sourceNumberTokens(arrow === -1 ? line : line.slice(0, arrow), decimal)
+  }
   const beforeTokens = tokens(beforeLine)
   const afterTokens = tokens(afterLine)
   if (!beforeTokens.length || beforeTokens.length !== afterTokens.length) return null
@@ -185,17 +183,30 @@ function differingNumber(beforeLine: string, afterLine: string, decimal: Decimal
   if (differing === -1) return null
   const bt = beforeTokens[differing]
   const at = afterTokens[differing]
-  // Input only: the token lives in the math itself, never past the answer arrow.
-  if (beforeArrow !== -1 && bt.end > beforeArrow) return null
-  if (afterArrow !== -1 && at.end > afterArrow) return null
   // The raw source apart from this one token is identical.
   if (beforeLine.slice(0, bt.start) !== afterLine.slice(0, at.start)) return null
   if (beforeLine.slice(bt.end) !== afterLine.slice(at.end)) return null
   return { before: bt.text, after: at.text }
 }
 
-const comparableNumber = (result: EvaluationResult | undefined): boolean =>
-  Boolean(result && typeof result.value === "number" && Number.isFinite(result.value as number) && result.type !== "error")
+// "What changed?" compares like with like: finite numbers with numbers,
+// quantities of one dimension together — a conversion's number-with-unit and
+// an ordinary quantity of the same dimension are the same kind of answer.
+function comparisonKind(result: EvaluationResult | undefined): string | null {
+  if (!result || (result.type !== "number" && result.type !== "quantity")) return null
+  const quantity = result.type === "quantity"
+  const value = quantity ? result.value?.val : result.value
+  if (!Number.isFinite(value)) return null
+  const unit = quantity ? result.value?.unit : result.unit
+  if (!quantity && unit === undefined) return "number"
+  const dimension = typeof unit === "string" ? resolveUnit(unit)?.type : undefined
+  return dimension === undefined ? null : `quantity:${dimension}`
+}
+
+function comparableAnswers(a: EvaluationResult | undefined, b: EvaluationResult): boolean {
+  const kind = comparisonKind(a)
+  return kind !== null && kind === comparisonKind(b)
+}
 
 interface ChangeSeed {
   edit: InputEditEvidence
@@ -210,6 +221,8 @@ function build(
   options: MathOptions,
   evaluation?: NotebookEvaluation,
   changeSeed?: ChangeSeed,
+  /** The line whose work this very transaction explicitly opened — the only panel that animates. */
+  openedLine?: number,
 ): PluginState {
   const allLines = docLines(doc)
   const fenced = fencedLines(allLines)
@@ -221,7 +234,6 @@ function build(
   }
   const {doc: processed, scopes: cache} = evaluation ?? empty
   const workScopes = new ScopeReader(cache)
-  const numberRe = NUMBER_RE[getNumberStyle().decimal]
   const decorations: Decoration[] = []
   const lines: LineOutcome[] = []
   const open = new Set(prev.open)
@@ -268,10 +280,10 @@ function build(
     const input = arrow === -1 ? text : text.slice(0, arrow)
 
     const code = codeMask(input)
-    for (const m of code.matchAll(numberRe)) {
-      const start = from + m.index!
+    for (const m of sourceNumberTokens(input, getNumberStyle().decimal)) {
+      const start = from + m.start
       decorations.push(
-        Decoration.inline(start, start + m[0].length, { class: "np-num", "data-np-num": "" }, { sourceVisible: true }),
+        Decoration.inline(start, start + m.text.length, { class: "np-num", "data-np-num": "" }, { sourceVisible: true }),
       )
     }
 
@@ -282,7 +294,7 @@ function build(
       if (!isVar && !isFn) continue
       const start = from + m.index!
       decorations.push(
-        Decoration.inline(start, start + name.length, { class: isFn ? "np-fn" : "np-var" }, { sourceVisible: true }),
+        Decoration.inline(start, start + name.length, { class: isFn ? "np-fn" : "np-var", style: hueStyle(name) }, { sourceVisible: true }),
       )
     }
 
@@ -318,14 +330,30 @@ function build(
       const unknown = errorMessage.match(/^(?:Undefined variable|Unknown function): (\w+)$/)?.[1]
       // Only offer a fix the button can apply: the typo must be on this line.
       const onThisLine = unknown && new RegExp(`\\b${unknown}\\b`).test(text)
-      const fix = onThisLine ? closestName(unknown, knownNames(processed, errorMessage.startsWith("Unknown function"))) : null
+      // A one- or two-letter name is a symbol of its own: only the notebook's
+      // own names can be what it meant (`a` for `A`), never a unit like N.
+      const candidates = unknown && unknown.length <= 2 && !errorMessage.startsWith("Unknown function")
+        ? Object.keys(processed.variables)
+        : knownNames(processed, errorMessage.startsWith("Unknown function"))
+      const fix = onThisLine ? closestName(unknown, candidates) : null
       const hint = fix ? `Did you mean ${prettyName(fix)}?` : friendly.hint
+      // Not a typo, just missing: one click defines it on a new line above.
+      const isCall = errorMessage.startsWith("Unknown function")
+      const define = !fix && unknown && onThisLine ? unknown : null
       decorations.push(
         Decoration.widget(
           end,
           (view, getPos) =>
-            errorEl(friendly.title, hint, fix && unknown ? { label: `Use ${fix}`, apply: () => replaceWord(view, getPos(), unknown, fix) } : undefined),
-          { side: 1, key: `e:${friendly.title}:${fix ?? ""}`, ignoreSelection: true, sourceVisible: true },
+            errorEl(
+              friendly.title,
+              hint,
+              fix && unknown
+                ? { label: `Use ${prettyName(fix)}?`, apply: () => replaceWord(view, getPos(), unknown, fix) }
+                : define
+                  ? { label: isCall ? `Define ${define}(x)` : `Define ${prettyName(define)}`, apply: () => defineAbove(view, getPos(), define, isCall) }
+                  : undefined,
+            ),
+          { side: 1, key: `e:${friendly.title}:${fix ?? ""}:${define ?? ""}`, ignoreSelection: true, sourceVisible: true },
         ),
       )
       return
@@ -339,7 +367,7 @@ function build(
       // Downstream lines only describe answers whose own source is untouched.
       if (beforeInput !== undefined && (lineIndex === changeSeed.edit.index || beforeInput === text)) {
         const beforeOutcome = changeSeed.edit.beforeSnapshot.lines[lineIndex]
-        if (comparableNumber(beforeOutcome?.result) && comparableNumber(result)) {
+        if (comparableAnswers(beforeOutcome?.result, result)) {
           const beforeArrow = answerArrowIndex(beforeInput)
           const beforeShown = beforeArrow === -1 ? null : formatAnswer(beforeInput.slice(0, beforeArrow), beforeOutcome!.result!)
           // Only an answer that observably changed is worth a quiet line — an
@@ -351,9 +379,15 @@ function build(
       }
     }
     const isOpen = prev.showAll || open.has(pos)
+    // Exact wide integers only survive in the text form — keep it for those.
+    const answerMath = result.notice || result.exactIntegers || result.exactInteger !== undefined ? null : typesetAnswer(result.value, shown, {
+      decimal: getNumberStyle().decimal,
+      variables: new Set(Object.keys(processed.variables)),
+      functions: new Set(Object.keys(processed.functions)),
+    }, (entry) => formatValue(entry))
     decorations.push(
       Decoration.widget(end, (view, getPos) => {
-        const answer = answerEl(shown, pos, isOpen, result.type === "dataframe")
+        const answer = answerEl(shown, pos, isOpen, result.type === "dataframe", answerMath)
         registerSourcePosition(answer, () => {
           const at = getPos()
           if (at === undefined) return undefined
@@ -386,7 +420,7 @@ function build(
       if (preview) {
         decorations.push(Decoration.widget(end, () => {
           const element = dataFramePreviewEl(preview)
-          if (prev.pendingCalculation) element.classList.add("np-work-static")
+          if (pos !== openedLine) element.classList.add("np-work-static")
           return element
         }, {side: 2, key: `table:${JSON.stringify(preview)}`, ignoreSelection: true}))
         return
@@ -404,7 +438,7 @@ function build(
               variables: new Set(Object.keys(processed.variables)),
               functions: new Set(Object.keys(processed.functions)),
             }, change)
-            if (prev.pendingCalculation) element.classList.add("np-work-static")
+            if (pos !== openedLine) element.classList.add("np-work-static")
             return element
           }, {
             side: 2,
@@ -441,7 +475,7 @@ function build(
   }
 }
 
-function answerEl(text: string, linePos: number, isOpen: boolean, isDataFrame = false) {
+function answerEl(text: string, linePos: number, isOpen: boolean, isDataFrame = false, mathml: string | null = null) {
   const el = document.createElement("button")
   el.type = "button"
   el.className = "np-answer"
@@ -453,7 +487,11 @@ function answerEl(text: string, linePos: number, isOpen: boolean, isDataFrame = 
   el.title = `${isOpen ? "Hide" : "Show"} ${detail} (⌘↵)`
   const value = document.createElement("span")
   value.className = "np-answer-value"
-  value.textContent = text
+  if (mathml) {
+    // Notation answers read as notation; the label above keeps the text form.
+    value.classList.add("np-answer-math")
+    value.innerHTML = `<math>${mathml}</math>`
+  } else value.textContent = text
   el.appendChild(value)
   // Without this, mousedown moves the caret onto the line first — collapsing a
   // typeset fraction into wider raw text and shifting the button before mouseup.
@@ -704,7 +742,8 @@ function errorEl(title: string, hint?: string, fix?: { label: string; apply: () 
   value.className = "np-answer-value"
   value.textContent = title
   el.appendChild(value)
-  if (hint) {
+  // With a one-click fix the button says it all; a second "Did you mean" is noise.
+  if (hint && !fix) {
     const h = document.createElement("span")
     h.className = "np-answer-hint"
     h.textContent = hint
@@ -745,6 +784,26 @@ function replaceWord(view: EditorView, pos: number | undefined, from: string, to
   const m = new RegExp(`\\b${from}\\b`).exec(text)
   if (!m) return
   view.dispatch(view.state.tr.insertText(to, lineStart + m.index, lineStart + m.index + from.length))
+  view.focus()
+}
+
+/**
+ * "x isn't defined yet" → `x = 1` on a new line above, with the 1 selected so
+ * the real value is one keystroke away. A missing function gets `f(x) = x`
+ * with its body selected.
+ */
+function defineAbove(view: EditorView, pos: number | undefined, name: string, isCall: boolean) {
+  if (pos === undefined) return
+  const $pos = view.state.doc.resolve(pos)
+  if ($pos.depth < 1) return
+  const at = $pos.before(1)
+  const head = isCall ? `${name}(x) = ` : `${name} = `
+  const value = isCall ? "x" : "1"
+  const line = view.state.schema.nodes.paragraph.create(null, view.state.schema.text(head + value))
+  const tr = view.state.tr.insert(at, line)
+  const start = at + 1 + head.length
+  tr.setSelection(TextSelection.create(tr.doc, start, start + value.length))
+  view.dispatch(tr.scrollIntoView())
   view.focus()
 }
 
@@ -811,7 +870,7 @@ function workEl(work: Work, answer: string, notation: Omit<TypesetContext, "styl
 /** Drag a number horizontally to change it. Click without dragging selects the value for replacement. */
 function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) {
   const original = target.textContent ?? ""
-  const initial = Number.parseFloat(original.replace(",", "."))
+  const initial = Number(original.replaceAll("_", "").replace(",", "."))
   if (!Number.isFinite(initial)) return false
   // Typeset numbers carry their source position; plain ones are found in the DOM.
   const from = sourcePosition(target) ?? view.posAtDOM(target, 0)
@@ -881,7 +940,6 @@ function lineSourceDecorations(
   pos: number,
   variables: Record<string, unknown>,
   functions: Record<string, CustomFunctionDefinition>,
-  numberRe: RegExp,
 ): Decoration[] {
   const decorations: Decoration[] = []
   const text = node.textContent
@@ -910,10 +968,10 @@ function lineSourceDecorations(
   const arrow = answerArrowIndex(text)
   const input = arrow === -1 ? text : text.slice(0, arrow)
   const code = codeMask(input)
-  for (const m of code.matchAll(numberRe)) {
-    const start = from + m.index!
+  for (const m of sourceNumberTokens(input, getNumberStyle().decimal)) {
+    const start = from + m.start
     decorations.push(
-      Decoration.inline(start, start + m[0].length, { class: "np-num", "data-np-num": "" }, { sourceVisible: true }),
+      Decoration.inline(start, start + m.text.length, { class: "np-num", "data-np-num": "" }, { sourceVisible: true }),
     )
   }
   for (const m of code.matchAll(IDENT_RE)) {
@@ -923,7 +981,7 @@ function lineSourceDecorations(
     if (!isVar && !isFn) continue
     const start = from + m.index!
     decorations.push(
-      Decoration.inline(start, start + name.length, { class: isFn ? "np-fn" : "np-var" }, { sourceVisible: true }),
+      Decoration.inline(start, start + name.length, { class: isFn ? "np-fn" : "np-var", style: hueStyle(name) }, { sourceVisible: true }),
     )
   }
   if (arrow !== -1) {
@@ -977,8 +1035,6 @@ function patchSourceDecorations(
     for (const { index } of targets) if (fenced.has(index)) return null
   }
 
-  const numberRe = NUMBER_RE[getNumberStyle().decimal]
-  numberRe.lastIndex = 0
   let decorations = mapped
 
   for (const { node, pos } of targets) {
@@ -996,7 +1052,7 @@ function patchSourceDecorations(
     }
     const removal = existing.filter((d) => !keep.includes(d))
     if (removal.length) decorations = decorations.remove(removal)
-    const fresh = lineSourceDecorations(node, pos, prev.variables, prev.functions, numberRe)
+    const fresh = lineSourceDecorations(node, pos, prev.variables, prev.functions)
     if (fresh.length) decorations = decorations.add(tr.doc, fresh)
   }
   return decorations
@@ -1168,7 +1224,8 @@ export const MathExtension = Extension.create<MathOptions>({
               inputEdit = undefined
               if (!seed) changes = undefined
             }
-            return build(tr.doc, { cache: prev.cache, open, showAll, pendingCalculation: !evaluation && prev.pendingCalculation, inputEdit, changes }, options, evaluation, seed)
+            const openedLine = meta && "toggle" in meta && !prev.open.includes(meta.toggle) && !prev.showAll ? meta.toggle : undefined
+            return build(tr.doc, { cache: prev.cache, open, showAll, pendingCalculation: !evaluation && prev.pendingCalculation, inputEdit, changes }, options, evaluation, seed, openedLine)
           },
         },
         view(view) {
