@@ -1,11 +1,12 @@
 "use client"
 
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ArrowUpRight, Download, RotateCcw } from "lucide-react"
 import { toast } from "sonner"
 import { localizeSource } from "@/lib/notebook/locale"
 import { holdImageSession } from "@/lib/notebook/image-session"
 import { cn } from "@/lib/utils"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEMOS, type DemoId, type DemoPreviews } from "./demos"
 import { LiveNotebook, type LiveNotebookHandle } from "./live-notebook"
 import { Pendulum } from "./pendulum"
@@ -80,79 +81,64 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
     }
   }
 
-  // Roving-tabindex keyboard navigation across the horizontal strip.
-  const tabKeys = (e: ReactKeyboardEvent<HTMLElement>) => {
-    if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return
-    const tabs = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')]
-    const index = tabs.indexOf(e.target as HTMLElement)
-    if (index < 0) return
-    e.preventDefault()
-    const next =
-      e.key === "Home" ? 0 :
-      e.key === "End" ? tabs.length - 1 :
-      (index + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length
-    tabs[next]?.focus()
-    tabs[next]?.click()
-  }
-
   return (
     <section aria-label="Interactive example" className="min-w-0">
-      <div className="np-app-window overflow-hidden rounded-2xl bg-card shadow-(--demo-shadow)">
-        {/* Example notebooks, one strip above the page. */}
-        <div role="tablist" aria-label="Example notebooks" className="grid min-w-0 grid-cols-3 border-b border-border/60 px-1 min-[375px]:grid-cols-5 sm:flex sm:gap-1 sm:px-5" onKeyDown={tabKeys}>
-          {DEMOS.map((d) => {
-            const selected = d.id === activeId
-            return (
-              <button
-                key={d.id}
-                type="button"
-                role="tab"
-                id={`demo-tab-${d.id}`}
-                aria-selected={selected}
-                aria-controls="demo-panel"
-                tabIndex={selected ? 0 : -1}
-                onClick={() => select(d.id)}
-                className={cn(
-                  "min-h-11 shrink-0 border-b-2 px-1 text-xs font-medium whitespace-nowrap sm:px-4 sm:text-sm",
-                  selected ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {d.label}
-              </button>
-            )
-          })}
-        </div>
-
-        {/* The notebook */}
-        <div
-          role="tabpanel"
-          id="demo-panel"
-          aria-labelledby={`demo-tab-${activeId}`}
-          data-example={demo.id}
-          className="np-sheet np-demo-sheet px-4 py-6 sm:px-12 sm:py-8"
+      <Tabs
+        value={activeId}
+        onValueChange={value => {
+          const next = DEMOS.find(item => item.id === value)
+          if (next) select(next.id)
+        }}
+        className="np-app-window min-w-0 gap-0 overflow-hidden rounded-2xl bg-card shadow-(--demo-shadow)"
+      >
+        <TabsList
+          variant="line"
+          aria-label="Example notebooks"
+          className="grid h-auto w-full min-w-0 grid-cols-3 justify-start gap-0 border-b border-border/60 px-1 py-0 min-[350px]:grid-cols-5 sm:flex sm:gap-1 sm:px-5"
         >
-          <div className={cn(featured && "lg:mx-auto lg:grid lg:max-w-3xl lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-center lg:gap-10")}>
-            <div className="min-w-0">
-              <LiveNotebook
-                key={activeId}
-                eager={featured}
-                ref={notebook}
-                label={`${demo.title} example notebook`}
-                source={demo.source}
-                previews={previews[activeId]}
-                draft={drafts.current[activeId]}
-                onEvaluate={featured ? (snapshot) => setPendulumVariables(snapshot.variables) : undefined}
-                onChange={(text) => {
-                  drafts.current[activeId] = text
-                  setEdited(text !== localizeSource(demo.source))
-                }}
-              />
-            </div>
-            {featured && (
-              <Pendulum variables={pendulumVariables} />
+          {DEMOS.map(item => (
+            <TabsTrigger
+              key={item.id}
+              value={item.id}
+              className="h-11 min-w-0 px-1 text-xs after:bottom-0 sm:flex-none sm:px-4 sm:text-sm"
+            >
+              {item.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+
+        {DEMOS.map(item => (
+          <TabsContent
+            key={item.id}
+            value={item.id}
+            data-example={item.id}
+            className="np-sheet np-demo-sheet px-4 py-3 sm:px-12 sm:py-8"
+          >
+            {item.id === activeId && (
+              <div className={cn(featured && "lg:mx-auto lg:grid lg:max-w-3xl lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-center lg:gap-10")}>
+                <div className="min-w-0">
+                  <LiveNotebook
+                    key={activeId}
+                    eager={featured}
+                    ref={notebook}
+                    label={`${demo.title} example notebook`}
+                    source={demo.source}
+                    previews={previews[activeId]}
+                    draft={drafts.current[activeId]}
+                    onEvaluate={featured ? (snapshot) => setPendulumVariables(snapshot.variables) : undefined}
+                    onChange={(text) => {
+                      drafts.current[activeId] = text
+                      setEdited(text !== localizeSource(demo.source))
+                    }}
+                  />
+                </div>
+                {featured && (
+                  <Pendulum variables={pendulumVariables} />
+                )}
+              </div>
             )}
-          </div>
-        </div>
+          </TabsContent>
+        ))}
 
         {/* Hint and actions, behind a fine rule. All hints share one grid cell
             so the tallest is always reserved: switching demos never moves the
@@ -202,7 +188,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
             </button>
           </div>
         </div>
-      </div>
+      </Tabs>
     </section>
   )
 }

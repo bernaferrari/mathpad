@@ -4,7 +4,9 @@
  * never import the calculator.
  */
 
-const P = { cmp: 0.5, add: 1, mul: 2, pow: 3, atom: 4 }
+const P = { cmp: 0.5, add: 1, mul: 2, pow: 3, postfix: 3.5, atom: 4 }
+
+class UnsupportedLatex extends Error {}
 
 interface Out { str: string; prec: number }
 const out = (str: string, prec: number): Out => ({ str, prec })
@@ -27,6 +29,7 @@ const FUNCS: Record<string, string> = {
 const IGNORED = new Set(["displaystyle", "textstyle", "limits", "nolimits", "quad", "qquad", ",", ";", ":", "!", " ", "thinspace", "medspace", "thickspace"])
 
 export function looksLikeLatex(text: string): boolean {
+  if (/^\s*\d+(?:\.\d+)?\\%\s*$/.test(text)) return true
   if (/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)/.test(text)) return true
   if (/\\begin\{(equation|align|align\*|gather|gather\*|bmatrix|pmatrix|vmatrix|Bmatrix|matrix|cases|document)\}/.test(text)) return true
   if (/\\(frac|dfrac|tfrac|sqrt|int|sum|prod|lim|cdot|times|div|pm|sin|cos|tan|ln|log|exp|pi|infty|alpha|beta|gamma|delta|epsilon|theta|lambda|mu|rho|sigma|tau|phi|omega|Gamma|Delta|Theta|Lambda|Sigma|Phi|Omega|left|right|binom|partial|nabla|vec|hat|bar|le|leq|ge|geq|ne|neq|approx|to|rightarrow|lfloor|lceil|section|documentclass|operatorname|mathrm|mathit|textbf|textit|emph|texttt|lvert|rvert)(?![a-zA-Z])/.test(text)) return true
@@ -55,10 +58,12 @@ function tokenize(src: string): Tok[] {
       } else {
         // spacing commands like \, \; \! \  — ignore; keep \{ \} as braces
         const c = src[i + 1]
-        if (c === "{" ) { toks.push({ kind: "ident", text: "{" }); i += 2 }
+        if (c === "%") { toks.push({ kind: "sym", text: "%" }); i += 2 }
+        else if (c === "{" ) { toks.push({ kind: "ident", text: "{" }); i += 2 }
         else if (c === "}") { toks.push({ kind: "ident", text: "}" }); i += 2 }
         else if (c === "|") { toks.push({ kind: "dpipe", text: "||" }); i += 2 }
-        else i += 2 // ignore spacing escapes
+        else if (c && IGNORED.has(c)) i += 2
+        else throw new UnsupportedLatex()
       }
       continue
     }
@@ -83,17 +88,22 @@ function tokenize(src: string): Tok[] {
 
 class Parser {
   pos = 0
-  constructor(public toks: Tok[], public src: string) {}
+  constructor(public toks: Tok[]) {}
   peek(): Tok | undefined { return this.toks[this.pos] }
   next(): Tok | undefined { return this.toks[this.pos++] }
-  atEnd(): boolean {
-    const t = this.peek()
-    return t === undefined || t.kind === "rbrace" || t.kind === "rparen" || t.kind === "rbracket" || t.kind === "amp" || t.kind === "bslash" || t.kind === "end"
+  parseComplete(): Out {
+    const result = this.parseExpr()
+    if (this.peek()) throw new UnsupportedLatex()
+    return result
+  }
+
+  close(kind: Tok["kind"]) {
+    if (this.next()?.kind !== kind) throw new UnsupportedLatex()
   }
 
   /** group contents: assumes current token is lbrace; consumes through rbrace */
   group(): Tok[] {
-    if (this.peek()?.kind !== "lbrace") return []
+    if (this.peek()?.kind !== "lbrace") throw new UnsupportedLatex()
     this.next()
     const start = this.pos
     let depth = 1
@@ -105,7 +115,7 @@ class Parser {
       this.pos++
     }
     const inner = this.toks.slice(start, this.pos)
-    this.pos++ // consume rbrace
+    this.close("rbrace")
     return inner
   }
 
@@ -113,7 +123,8 @@ class Parser {
   groupOrAtom(): Tok[] {
     if (this.peek()?.kind === "lbrace") return this.group()
     const t = this.next()
-    return t ? [t] : []
+    if (!t) throw new UnsupportedLatex()
+    return [t]
   }
 
   /**
@@ -208,7 +219,7 @@ class Parser {
     if ((t.kind === "pipe" || t.kind === "dpipe") && this.pipeDepth > 0) return false
     if (["num", "ident", "lbrace", "lparen", "lbracket", "cmd", "pipe", "dpipe"].includes(t.kind)) {
       if (t.kind === "cmd") {
-        return !["cdot", "times", "div", "ast", "le", "leq", "ge", "geq", "ne", "neq", "approx", "pm", "mp", "to", "rightarrow", "end", "right"].includes(t.text)
+        return !["cdot", "times", "div", "ast", "le", "leq", "ge", "geq", "ne", "neq", "approx", "pm", "mp", "to", "rightarrow", "end", "right", "rvert", "rVert", "rfloor", "rceil"].includes(t.text)
       }
       return true
     }
@@ -278,16 +289,21 @@ class Parser {
     for (;;) {
       const t = this.peek()
       if (!t) break
+      if (t.kind === "sym" && (t.text === "!" || t.text === "%")) {
+        this.next()
+        base = out(`${wrap(base, P.atom)}${t.text}`, P.postfix)
+        continue
+      }
       if (t.kind === "caret") {
         this.next()
         let exp: Out
         if (this.peek()?.kind === "lbrace") {
           const inner = this.group()
-          exp = new Parser(inner, this.src).parseExpr()
+          exp = new Parser(inner).parseComplete()
         } else {
           exp = this.parseAtom()
         }
-        base = out(`${wrap(base, P.pow)}^${wrap(exp, P.pow + 0.01)}`, P.pow)
+        base = out(`${wrap(base, P.atom)}^${wrap(exp, P.pow + 0.01)}`, P.pow)
         continue
       }
       if (t.kind === "under") {
@@ -295,7 +311,7 @@ class Parser {
         let sub: string
         if (this.peek()?.kind === "lbrace") {
           const inner = this.group()
-          sub = new Parser(inner, this.src).parseExpr().str.replace(/\s+/g, "")
+          sub = new Parser(inner).parseComplete().str.replace(/\s+/g, "")
         } else {
           sub = this.next()?.text ?? ""
         }
@@ -321,12 +337,12 @@ class Parser {
 
   parseAtom(): Out {
     const t = this.next()
-    if (!t) return out("", P.atom)
+    if (!t) throw new UnsupportedLatex()
     if (t.kind === "num") return out(t.text, P.atom)
     if (t.kind === "ident") return out(t.text, P.atom)
     if (t.kind === "lparen") {
       const inner = this.parseExpr()
-      if (this.peek()?.kind === "rparen") this.next()
+      this.close("rparen")
       return out(`(${inner.str})`, P.atom)
     }
     if (t.kind === "lbracket") {
@@ -336,31 +352,31 @@ class Parser {
         if (this.peek()?.kind === "sym" && this.peek()!.text === ",") this.next()
         else break
       }
-      if (this.peek()?.kind === "rbracket") this.next()
+      this.close("rbracket")
       return out(`[${items.join(", ")}]`, P.atom)
     }
     if (t.kind === "lbrace") {
       this.pos-- // re-read as group
       const inner = this.group()
-      return new Parser(inner, this.src).parseExpr()
+      return new Parser(inner).parseComplete()
     }
     if (t.kind === "pipe") {
       this.pipeDepth++
       const inner = this.parseExpr()
       this.pipeDepth--
-      if (this.peek()?.kind === "pipe") this.next()
+      this.close("pipe")
       return out(`abs(${inner.str})`, P.atom)
     }
     if (t.kind === "dpipe") {
       this.pipeDepth++
       const inner = this.parseExpr()
       this.pipeDepth--
-      if (this.peek()?.kind === "dpipe") this.next()
+      this.close("dpipe")
       return out(`norm(${inner.str})`, P.atom)
     }
     if (t.kind === "sym" && /^\d$/.test(t.text)) return out(t.text, P.atom)
     if (t.kind === "cmd") return this.parseCommand(t.text)
-    return out(t.text, P.atom)
+    throw new UnsupportedLatex()
   }
 
   parseCommand(name: string): Out {
@@ -370,16 +386,16 @@ class Parser {
         this.next()
         const orderToks: Tok[] = []
         while (this.peek() && this.peek()!.kind !== "rbracket") orderToks.push(this.next()!)
-        this.next()
-        const order = new Parser(orderToks, this.src).parseExpr().str
+        this.close("rbracket")
+        const order = new Parser(orderToks).parseComplete().str
         const argToks = this.groupOrAtom()
-        const arg = new Parser(argToks, this.src).parseExpr().str
+        const arg = new Parser(argToks).parseComplete().str
         if (order === "3") return out(`cbrt(${arg})`, P.atom)
         if (order === "2") return out(`sqrt(${arg})`, P.atom)
         return out(`nthroot(${arg}, ${order})`, P.atom)
       }
       const argToks = this.groupOrAtom()
-      const arg = new Parser(argToks, this.src).parseExpr().str
+      const arg = new Parser(argToks).parseComplete().str
       return out(`sqrt(${arg})`, P.atom)
     }
     if (name === "int") return this.parseIntegral()
@@ -387,29 +403,29 @@ class Parser {
     if (name === "lim") return this.parseLimit()
     if (name === "binom") {
       const [nToks, kToks] = this.pairOfArgs()
-      const n = new Parser(nToks, this.src).parseExpr().str
-      const k = new Parser(kToks, this.src).parseExpr().str
+      const n = new Parser(nToks).parseComplete().str
+      const k = new Parser(kToks).parseComplete().str
       return out(`nCr(${n}, ${k})`, P.atom)
     }
-    if (name === "left" || name === "right") return this.parseLeftRight(name)
-    if (name === "lvert" || name === "rvert") {
+    if (name === "left") return this.parseLeftRight()
+    if (name === "lvert") {
       const inner = this.parseExpr()
-      if (this.peek()?.kind === "cmd" && (this.peek()!.text === "rvert" || this.peek()!.text === "lvert")) this.next()
+      this.consumeCommand("rvert")
       return out(`abs(${inner.str})`, P.atom)
     }
-    if (name === "lVert" || name === "rVert") {
+    if (name === "lVert") {
       const inner = this.parseExpr()
-      if (this.peek()?.kind === "cmd" && (this.peek()!.text === "rVert" || this.peek()!.text === "lVert")) this.next()
+      this.consumeCommand("rVert")
       return out(`norm(${inner.str})`, P.atom)
     }
     if (name === "lfloor" || name === "lceil") {
       const inner = this.parseExpr()
       const closer = name === "lfloor" ? "rfloor" : "rceil"
-      if (this.peek()?.kind === "cmd" && this.peek()!.text === closer) this.next()
+      this.consumeCommand(closer)
       return out(`${name === "lfloor" ? "floor" : "ceil"}(${inner.str})`, P.atom)
     }
     if (name === "abs") {
-      const inner = new Parser(this.groupOrAtom(), this.src).parseExpr().str
+      const inner = new Parser(this.groupOrAtom()).parseComplete().str
       return out(`abs(${inner})`, P.atom)
     }
     if (name === "begin") return this.parseEnvironment()
@@ -421,17 +437,18 @@ class Parser {
     if (GREEK.has(name)) return out(name.toLowerCase(), P.atom)
     if (name === "operatorname" || name === "mathrm" || name === "mathbf" || name === "mathit" || name === "text" || name === "textbf" || name === "textit" || name === "emph" || name === "texttt") {
       const inner = this.group()
+      if (!inner.every(token => token.kind === "ident" || token.kind === "num" || token.kind === "under")) throw new UnsupportedLatex()
       const text = inner.map((x) => x.text).join("").replace(/\s+/g, " ")
-      if (FUNCS[text]) return this.finishFunction(FUNCS[text])
+      if (Object.hasOwn(FUNCS, text)) return this.finishFunction(FUNCS[text])
       return out(text.replace(/\s/g, "") || "", P.atom)
     }
-    if (name === "vec" || name === "hat" || name === "bar") {
-      const inner = new Parser(this.groupOrAtom(), this.src).parseExpr().str
-      return out(inner, P.atom)
-    }
-    if (FUNCS[name]) return this.finishFunction(FUNCS[name])
-    // unknown command: emit as identifier-ish text
-    return out(name, P.atom)
+    if (Object.hasOwn(FUNCS, name)) return this.finishFunction(FUNCS[name])
+    throw new UnsupportedLatex()
+  }
+
+  consumeCommand(name: string) {
+    const token = this.next()
+    if (token?.kind !== "cmd" || token.text !== name) throw new UnsupportedLatex()
   }
 
   finishFunction(fname: string): Out {
@@ -440,11 +457,11 @@ class Parser {
     if (this.peek()?.kind === "caret") {
       this.next()
       if (this.peek()?.kind === "lbrace") {
-        power = new Parser(this.group(), this.src).parseExpr().str
-      } else power = this.next()?.text ?? null
+        power = wrap(new Parser(this.group()).parseComplete(), P.pow + 0.01)
+      } else power = this.parseAtom().str
     }
     // \sin^{-1}(x) is the inverse function, not a reciprocal power
-    if (power && power.replace(/\s/g, "") === "-1" && (fname === "sin" || fname === "cos" || fname === "tan")) {
+    if (power && power === "(-1)" && (fname === "sin" || fname === "cos" || fname === "tan")) {
       fname = "a" + fname
       power = null
     }
@@ -452,16 +469,16 @@ class Parser {
     let logBase: string | null = null
     if (fname === "log" && this.peek()?.kind === "under") {
       this.next()
-      logBase = new Parser(this.groupOrAtom(), this.src).parseExpr().str
+      logBase = new Parser(this.groupOrAtom()).parseComplete().str
     }
     let innerStr: string
     if (this.peek()?.kind === "lparen") {
       this.next()
       const inner = this.parseExpr()
-      if (this.peek()?.kind === "rparen") this.next()
+      this.close("rparen")
       innerStr = inner.str
     } else if (this.peek()?.kind === "lbrace") {
-      innerStr = new Parser(this.group(), this.src).parseExpr().str
+      innerStr = new Parser(this.group()).parseComplete().str
     } else {
       innerStr = this.parseBareArg().str
     }
@@ -500,11 +517,11 @@ class Parser {
     if ((numStr.startsWith("d") || numStr.startsWith("∂")) && numStr.length > 1 && derivMatch) {
       const v = derivMatch[1]
       const innerToks = numToks.slice(1)
-      const expr = new Parser(innerToks, this.src).parseExpr().str
+      const expr = new Parser(innerToks).parseComplete().str
       return out(`deriv(${expr}, ${v})`, P.atom)
     }
-    const num = new Parser(numToks, this.src).parseExpr()
-    const den = new Parser(denToks, this.src).parseExpr()
+    const num = new Parser(numToks).parseComplete()
+    const den = new Parser(denToks).parseComplete()
     return out(`${wrap(num, P.mul)} / ${wrap(den, P.mul + 0.5)}`, P.mul)
   }
 
@@ -516,10 +533,10 @@ class Parser {
       if (!t) break
       if (t.kind === "under") {
         this.next()
-        lo = this.peek()?.kind === "lbrace" ? new Parser(this.group(), this.src).parseExpr().str : this.parseAtom().str
+        lo = this.peek()?.kind === "lbrace" ? new Parser(this.group()).parseComplete().str : this.parseAtom().str
       } else if (t.kind === "caret") {
         this.next()
-        hi = this.peek()?.kind === "lbrace" ? new Parser(this.group(), this.src).parseExpr().str : this.parseAtom().str
+        hi = this.peek()?.kind === "lbrace" ? new Parser(this.group()).parseComplete().str : this.parseAtom().str
       } else break
     }
     return { lo, hi }
@@ -527,6 +544,7 @@ class Parser {
 
   parseIntegral(): Out {
     const { lo, hi } = this.bounds()
+    if ((lo === null) !== (hi === null)) throw new UnsupportedLatex()
     // Scan forward for the FIRST top-level "d<letter>" pair so that anything
     // after it (`+ 5`, `= 1`, ...) continues parsing as part of the larger expression.
     let depth = 0
@@ -558,7 +576,7 @@ class Parser {
     if (matchPos >= 0) {
       const bodyToks = this.toks.slice(this.pos, matchPos)
       this.pos = matchPos + consumedLen // consume body + d<var>; leave the rest for outer parsing
-      const body = new Parser(bodyToks, this.src).parseExpr().str
+      const body = new Parser(bodyToks).parseComplete().str
       if (lo !== null && hi !== null) return out(`integrate(${body}, ${varName}, ${lo}, ${hi})`, P.atom)
       return out(`integrate(${body}, ${varName})`, P.atom)
     }
@@ -582,34 +600,22 @@ class Parser {
   }
 
   parseLimit(): Out {
-    // expect _{x \to a} or _{x \to a^+}
-    let varName = "x", point = "0", dir: string | null = null
-    if (this.peek()?.kind === "under") {
-      this.next()
-      const sub = this.peek()?.kind === "lbrace" ? this.group() : [this.next()!]
-      const subText = sub.map((x) => x.text).join(" ")
-      const m = subText.match(/([a-zA-Z])\s*(?:\\?to|→|\\?rightarrow)\s*(.+)$/s)
-      if (m) {
-        varName = m[1]
-        let raw = m[2].trim()
-        const pointToks = sub.slice(sub.findIndex((x) => x.text === "to" || x.text === "rightarrow") + 1)
-        // detect trailing ^+ or ^- — unbraced (`0^+`) or braced (`0^{+}`)
-        const caretIdx = pointToks.findIndex((x) => x.kind === "caret")
-        if (caretIdx >= 0) {
-          let sign = pointToks[caretIdx + 1]?.text
-          if (pointToks[caretIdx + 1]?.kind === "lbrace") sign = pointToks[caretIdx + 2]?.text
-          if (sign === "+") dir = "+"
-          else if (sign === "-") dir = "-"
-          raw = new Parser(pointToks.slice(0, caretIdx), this.src).parseExpr().str
-        } else {
-          raw = new Parser(pointToks, this.src).parseExpr().str
-        }
-        point = raw.replace(/^-\s*infinity$/, "-infinity")
-      } else {
-        const one = subText.match(/^([a-zA-Z])\s+(.+)$/)
-        if (one) { varName = one[1]; point = one[2] }
-      }
-    }
+    // A one-sided limit uses a trailing ^+ or ^- (optionally braced).
+    this.close("under")
+    const sub = this.group()
+    const variable = sub[0]
+    const arrow = sub[1]
+    if (variable?.kind !== "ident" ||
+        !(arrow?.kind === "cmd" && ["to", "rightarrow"].includes(arrow.text) || arrow?.text === "→"))
+      throw new UnsupportedLatex()
+    const varName = variable.text
+    let pointToks = sub.slice(2)
+    const bracedSign = pointToks.at(-1)?.kind === "rbrace" && pointToks.at(-3)?.kind === "lbrace"
+    const suffixLength = bracedSign ? 4 : 2
+    const sign = pointToks.at(bracedSign ? -2 : -1)?.text
+    const dir = pointToks.at(-suffixLength)?.kind === "caret" && (sign === "+" || sign === "-") ? sign : null
+    if (dir) pointToks = pointToks.slice(0, -suffixLength)
+    const point = new Parser(pointToks).parseComplete().str
     const body = this.parseTerm()
     const pointOut = point === "infinity" ? "infinity" : point === "- infinity" || point === "-infinity" ? "-infinity" : point
     const args = [`${body.str}`, varName, pointOut]
@@ -617,33 +623,32 @@ class Parser {
     return out(`limit(${args.join(", ")})`, P.atom)
   }
 
-  parseLeftRight(name: string): Out {
-    if (name === "right") return out("", P.atom) // stray \right — ignore
+  parseLeftRight(): Out {
     const delim = this.next() // the delimiter token (lparen/lbracket/pipe/sym/cmd)
-    const open = delim?.text ?? "("
+    const open = delim?.text
     if (open === "|" || delim?.kind === "pipe") {
       const inner = this.parseExpr()
-      this.consumeRight()
+      this.consumeRight("|")
       return out(`abs(${inner.str})`, P.atom)
     }
     if (delim?.kind === "dpipe" || (delim?.kind === "cmd" && delim.text === "lVert")) {
       const inner = this.parseExpr()
-      this.consumeRight()
+      this.consumeRight(delim?.kind === "cmd" ? "rVert" : "||")
       return out(`norm(${inner.str})`, P.atom)
     }
     if (delim?.kind === "cmd" && delim.text === "lfloor") {
       const inner = this.parseExpr()
-      this.consumeRight()
+      this.consumeRight("rfloor")
       return out(`floor(${inner.str})`, P.atom)
     }
     if (delim?.kind === "cmd" && delim.text === "lceil") {
       const inner = this.parseExpr()
-      this.consumeRight()
+      this.consumeRight("rceil")
       return out(`ceil(${inner.str})`, P.atom)
     }
     if (delim?.kind === "cmd" && (delim.text === "lvert" || delim.text === "|")) {
       const inner = this.parseExpr()
-      this.consumeRight()
+      this.consumeRight("rvert")
       return out(`abs(${inner.str})`, P.atom)
     }
     if (open === "[") {
@@ -653,36 +658,33 @@ class Parser {
         if (this.peek()?.kind === "sym" && this.peek()!.text === ",") this.next()
         else break
       }
-      this.consumeRight()
+      this.consumeRight("]")
       return out(`[${items.join(", ")}]`, P.atom)
     }
+    if (open !== "(") throw new UnsupportedLatex()
     const inner = this.parseExpr()
-    this.consumeRight()
+    this.consumeRight(")")
     return out(`(${inner.str})`, P.atom)
   }
 
-  consumeRight() {
-    if (this.peek()?.kind === "cmd" && this.peek()!.text === "right") {
-      this.next() // \right
-      this.next() // the closing delimiter
-    } else if (this.peek()?.kind === "rparen" || this.peek()?.kind === "rbracket") this.next()
+  consumeRight(delimiter: string) {
+    this.consumeCommand("right")
+    if (this.next()?.text !== delimiter) throw new UnsupportedLatex()
   }
 
   parseEnvironment(): Out {
     const envToks = this.group()
     const env = envToks.map((x) => x.text).join("")
+    if (!["matrix", "bmatrix", "pmatrix", "Bmatrix", "vmatrix", "Vmatrix", "cases"].includes(env)) throw new UnsupportedLatex()
     // collect tokens until \end{env}
     const content: Tok[] = []
-    while (this.pos < this.toks.length) {
-      const t = this.toks[this.pos]
-      if (t.kind === "cmd" && t.text === "end") {
-        this.pos++ // end
-        this.group() // {env}
-        break
-      }
-      content.push(this.toks[this.pos])
-      this.pos++
+    for (;;) {
+      const token = this.next()
+      if (!token) throw new UnsupportedLatex()
+      if (token.kind === "cmd" && token.text === "end") break
+      content.push(token)
     }
+    if (!content.length || this.group().map(token => token.text).join("") !== env) throw new UnsupportedLatex()
     const rows: Tok[][] = [[]]
     for (const t of content) {
       if (t.kind === "bslash") rows.push([])
@@ -696,7 +698,7 @@ class Parser {
       }
       return cells
     }
-    const parseCell = (toks: Tok[]) => new Parser(toks, this.src).parseExpr().str
+    const parseCell = (toks: Tok[]) => new Parser(toks).parseComplete().str
 
     if (env === "cases") {
       const parts: string[] = []
@@ -723,14 +725,7 @@ class Parser {
         const cond = parseCell(ct)
         parts.push(value, cond)
       }
-      // piecewise ordering: value, cond, value, cond, otherwise
-      const reordered: string[] = []
-      for (let i = 0; i < parts.length; i += 2) {
-        if (i + 1 < parts.length && /=/.test(parts[i + 1])) { reordered.push(parts[i], parts[i + 1]) }
-        else if (i + 1 < parts.length) { reordered.push(parts[i], parts[i + 1]) }
-        else reordered.push(parts[i])
-      }
-      return out(`piecewise(${reordered.join(", ")})`, P.atom)
+      return out(`piecewise(${parts.join(", ")})`, P.atom)
     }
 
     const matrixRows = rows.filter((r) => r.length).map((row) => `[${cellsOf(row).map(parseCell).join(", ")}]`)
@@ -765,13 +760,13 @@ function stripDelimiters(tex: string): string {
   return s
 }
 
-export function latexToMathPad(tex: string): string {
+function convertMathLine(tex: string): string {
   let s = stripDelimiters(tex)
-  // strip trailing \\ or & or stray punctuation
-  s = s.replace(/\\\\\s*$/, "").replace(/&\s*$/, "").trim()
+  // Strip a trailing LaTeX line break.
+  s = s.replace(/\\\\\s*$/, "").trim()
   const toks = tokenize(s)
-  const parser = new Parser(toks, s)
-  const result = parser.parseExpr()
+  const parser = new Parser(toks)
+  const result = parser.parseComplete()
   return cleanup(result.str)
 }
 
@@ -786,12 +781,17 @@ function cleanup(s: string): string {
     .trim()
 }
 
-/** Convert one LaTeX math line (already stripped of environment wrappers). */
-function convertMathLine(line: string): string {
-  return latexToMathPad(line)
+/** Preserve the source if a math line cannot be converted in full. */
+export function latexToMathPad(tex: string): string {
+  try {
+    return convertMathLine(tex)
+  } catch (error) {
+    if (!(error instanceof UnsupportedLatex || error instanceof RangeError)) throw error
+    return tex
+  }
 }
 
-function convertInlineMathInProse(text: string): string {
+function convertInlineMathInProse(text: string, convert = convertMathLine): string {
   // convert $...$ and \(...\) spans inside prose
   let out2 = ""
   let rest = text
@@ -799,7 +799,7 @@ function convertInlineMathInProse(text: string): string {
     const m = rest.match(/\$([^$\n]+)\$/) ?? rest.match(/\\\((.+?)\\\)/)
     if (!m) { out2 += rest; break }
     out2 += rest.slice(0, m.index)
-    out2 += `$${convertMathLine(m[1])}$`
+    out2 += `$${convert(m[1])}$`
     rest = rest.slice((m.index ?? 0) + m[0].length)
   }
   return out2
@@ -815,6 +815,40 @@ function convertTextFormatting(text: string): string {
 
 export function convertPastedLatex(text: string): string | null {
   if (!looksLikeLatex(text)) return null
+  try {
+    return convertLatexPaste(text)
+  } catch (error) {
+    if (!(error instanceof UnsupportedLatex || error instanceof RangeError)) throw error
+    return null
+  }
+}
+
+function displayRows(content: string, environment?: string): string[] {
+  const aligned = environment?.startsWith("align")
+  if (!aligned && !environment?.startsWith("gather")) return [content.trim()]
+
+  const rows: string[] = []
+  let row = "", cursor = 0, depth = 0
+  // Keep separators inside nested environments and braced groups.
+  for (const match of content.matchAll(/\\(?:begin|end)\s*\{[^{}]+\}|\\\\|\\[&{}]|[&{}]/g)) {
+    row += content.slice(cursor, match.index)
+    const token = match[0]
+    if (depth === 0 && token === "\\\\") {
+      if (row.trim()) rows.push(row.trim())
+      row = ""
+    } else if (!(depth === 0 && aligned && token === "&")) {
+      row += token
+    }
+    if (token === "{" || token.startsWith("\\begin")) depth++
+    if (token === "}" || token.startsWith("\\end")) depth--
+    cursor = match.index + token.length
+  }
+  row += content.slice(cursor)
+  if (row.trim()) rows.push(row.trim())
+  return rows
+}
+
+function convertLatexPaste(text: string): string | null {
   const trimmed = text.replace(/\r\n?/g, "\n").trim()
   // full document?
   if (/\\documentclass|\\begin\{document\}/.test(trimmed))
@@ -841,7 +875,7 @@ export function convertPastedLatex(text: string): string | null {
     flushProse(trimmed.slice(cursor, m.index))
     const inner = m[1] ?? m[2] ?? m[4] ?? ""
     // align/gather: rows separated by \\, alignment & stripped
-    const rows = inner.split(/\\\\/).map((r) => r.replace(/&/g, "").trim()).filter(Boolean)
+    const rows = displayRows(inner, m[3])
     for (const row of rows) lines.push(convertMathLine(row))
     cursor = m.index + m[0].length
   }
@@ -884,7 +918,7 @@ export function texDocumentToNotebook(tex: string, fallbackTitle = "Imported LaT
     for (const para of paragraphs) {
       const clean = para.replace(/\s+/g, " ").trim()
       if (!clean) continue
-      lines.push("// " + convertInlineMathInProse(convertTextFormatting(clean)))
+      lines.push("// " + convertInlineMathInProse(convertTextFormatting(clean), latexToMathPad))
     }
   }
 
@@ -895,8 +929,14 @@ export function texDocumentToNotebook(tex: string, fallbackTitle = "Imported LaT
       lines.push(`${level} ${m[6].trim()}`)
     } else {
       const inner = (m[2] ?? m[3] ?? m[4] ?? "").trim()
-      const rows = inner.split(/\\\\/).map((r) => r.replace(/&/g, "").trim()).filter(Boolean)
-      for (const row of rows) lines.push(convertMathLine(row))
+      for (const row of displayRows(inner, m[1])) {
+        try {
+          lines.push(convertMathLine(row))
+        } catch (error) {
+          if (!(error instanceof UnsupportedLatex || error instanceof RangeError)) throw error
+          lines.push(...row.split("\n").map(line => "// " + line))
+        }
+      }
     }
     cursor = m.index + m[0].length
   }

@@ -15,7 +15,9 @@ export class Algebra {
     if (Array.isArray(eq)) return Algebra.solveSystem(eq);
     const steps: Step[] = [{latex: eq, description: "Original equation"}];
     try {
-      const {roots, name} = solveEquationDetails(eq);
+      const solved = solveEquationDetails(eq);
+      if ("identity" in solved) return {result: solved.identity, steps};
+      const {roots, name} = solved;
       const work = explainSolve(eq, {}, name);
       if (work) work.steps.slice(1).forEach((latex, i) => steps.push({latex, description: work.notes[i + 1] ?? "Equivalent equation"}));
       const value = roots.length === 1 ? roots[0] : roots;

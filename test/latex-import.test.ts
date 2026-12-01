@@ -88,6 +88,27 @@ describe("latexToMathPad", () => {
 })
 
 describe("convertPastedLatex", () => {
+  it("keeps meaningful postfix operators in math and in nested arguments", () => {
+    expect(ev(latexToMathPad(String.raw`\frac{50\%}{2}`)).value).toBe(0.25)
+    expect(ev(latexToMathPad(String.raw`\sqrt{9}+4!`)).value).toBe(27)
+    expect(ev(latexToMathPad(String.raw`{2^3}^2`)).value).toBe(64)
+  })
+
+  it("preserves the whole paste when a nested expression cannot be converted", () => {
+    const raw = String.raw`\frac{50?}{2}`
+    expect(latexToMathPad(raw)).toBe(raw)
+    expect(convertPastedLatex(raw)).toBeNull()
+    expect(convertPastedLatex(String.raw`\sqrt{9}+\unsupported{4}`)).toBeNull()
+    expect(texDocumentToNotebook(`$$${raw}$$`).text).toBe(`// ${raw}`)
+  })
+
+  it("keeps matrix separators inside a display or alignment row", () => {
+    const matrix = String.raw`\begin{bmatrix}1 & 2 \\ 3 & 4\end{bmatrix}`
+    expect(convertPastedLatex(`$$${matrix}$$`)).toBe("[[1, 2], [3, 4]]")
+    expect(convertPastedLatex(String.raw`\begin{align}A &= ${matrix} \\ x &= 2\end{align}`))
+      .toBe("A = [[1, 2], [3, 4]]\nx = 2")
+  })
+
   it("converts ChatGPT-style mixed prose and display math", () => {
     const out = convertPastedLatex("The quadratic formula is:\n$$x = \\frac{-b + \\sqrt{b^2 - 4ac}}{2a}$$")
     expect(out).not.toBeNull()

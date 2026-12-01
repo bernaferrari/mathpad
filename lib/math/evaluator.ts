@@ -67,8 +67,13 @@ const {functions: FUNCTIONS, zeroArgFunctions: ZERO_ARG_FUNCTIONS} = createBuilt
     const eq = String(a[0]);
     const targetVar = a[1] !== undefined ? String(a[1]) : undefined;
     const guess = a[2] !== undefined ? toNum(a[2], "solve") : undefined;
-    const { roots, numerical, periodic } = solveForRoots(eq, ctx.variables || {}, ctx.customFunctions, targetVar, guess, ctx.budget);
-    if (numerical && ctx.diagnostics) ctx.diagnostics.numericalRoots = true;
+    const solved = solveForRoots(eq, ctx.variables || {}, ctx.customFunctions, targetVar, guess, ctx.budget);
+    if ("identity" in solved) return solved.identity;
+    const { roots, numerical, completeSearch, periodic } = solved;
+    if (numerical && ctx.diagnostics) {
+      ctx.diagnostics.rootSearch = true;
+      if (!completeSearch) ctx.diagnostics.numericalRoots = true;
+    }
     if (periodic && ctx.diagnostics) ctx.diagnostics.periodic = periodic;
     return roots.length === 1 ? roots[0] : roots;
   },
@@ -675,8 +680,13 @@ export function evaluateAst(
               // Unquoted numeric equation: solve(2x + 3 = 11, x) behaves like the quoted form.
               const serialized = `${formatSymbolicAst(sides.lhs)} = ${formatSymbolicAst(sides.rhs)}`;
               const guess = node.args[2] !== undefined ? toNum(evaluateAst(node.args[2], ctx, item), "solve") : undefined;
-              const { roots, numerical, periodic } = solveForRoots(serialized, ctx.variables || {}, ctx.customFunctions, targetVar, guess, ctx.budget);
-              if (numerical && ctx.diagnostics) ctx.diagnostics.numericalRoots = true;
+              const solved = solveForRoots(serialized, ctx.variables || {}, ctx.customFunctions, targetVar, guess, ctx.budget);
+              if ("identity" in solved) return solved.identity;
+              const { roots, numerical, completeSearch, periodic } = solved;
+              if (numerical && ctx.diagnostics) {
+                ctx.diagnostics.rootSearch = true;
+                if (!completeSearch) ctx.diagnostics.numericalRoots = true;
+              }
               if (periodic && ctx.diagnostics) ctx.diagnostics.periodic = periodic;
               return roots.length === 1 ? roots[0] : roots;
             }
@@ -1198,15 +1208,18 @@ export function evaluateExpression(
     // Equation: exactly one top-level "=" → solve for the unknown
     const eqPos = findEquationSign(p);
     if (eqPos >= 0) {
-      const { roots, name, numerical, periodic } = solveForRoots(p, vars, funcs, undefined, undefined, budget);
+      const solved = solveForRoots(p, vars, funcs, undefined, undefined, budget);
+      if ("identity" in solved) return {value: solved.identity, type: "string", steps: []};
+      const { roots, name, numerical, completeSearch, periodic } = solved;
       const value = roots.length === 1 ? roots[0] : roots;
       checkFinite(value);
       const shown = roots.map((r) => (isComplex(r) ? formatComplex(r) : String(r))).join(", ");
       return {
         value,
         type: classify(value),
-        ...(numerical ? {notice: numericalRootNotice} : periodic ? {notice: periodic} : {}),
-        steps: [{ latex: `${name} = ${shown}`, description: `Solved for ${name}` }],
+        ...(numerical && {method: "numerical-search"}),
+        ...(numerical && !completeSearch ? {notice: numericalRootNotice} : periodic ? {notice: periodic} : {}),
+        steps: [{ latex: `${name} ${numerical ? "≈" : "="} ${shown}`, description: `Solved for ${name}` }],
       };
     }
 
@@ -1286,7 +1299,11 @@ function evaluateParsedExpression(ast: AstNode, vars: Record<string, unknown>, f
 
   const notice = diagnostics.numericalRoots ? {notice: numericalRootNotice}
     : diagnostics.periodic ? {notice: diagnostics.periodic as string} : {};
-  const diagSteps = { steps: diagnostics.steps ?? [], ...(diagnostics.stepEquations ? { stepEquations: true } : {}) };
+  const diagSteps: Pick<EvaluationResult, "steps" | "stepEquations" | "method"> = {
+    steps: diagnostics.steps ?? [],
+    ...(diagnostics.stepEquations ? {stepEquations: true} : {}),
+    ...(diagnostics.rootSearch ? {method: "numerical-search"} : {}),
+  };
   // `X in unit` at the top level keeps the historical shape
   if (ast.type === "convert" && isQuantity(res))
     return { value: res.val, type: "number", unit: res.unit, ...diagSteps, ...notice };

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { typesetLine, typesetInlineMath } from "../lib/notebook/mathml"
+import { typesetLine, typesetInlineMath, type TypesetContext } from "../lib/notebook/mathml"
 
 const ctx = { decimal: "." as const, variables: new Set<string>(["price", "qty", "g", "vy", "a", "b", "m"]) }
-const ml = (line: string, c = ctx) => typesetLine(line, c)?.mathml ?? null
+const ml = (line: string, c: TypesetContext = ctx) => typesetLine(line, c)?.mathml ?? null
 
 describe("typesetting lines", () => {
   it("fractions stack, powers rise, roots have radicals", () => {
@@ -11,6 +11,16 @@ describe("typesetting lines", () => {
     )
     expect(ml("sqrt(a^2 + b^2) =>")).toContain("<msqrt>")
     expect(ml("cbrt(27) =>")).toContain('<mroot><mrow><mn data-np-k="0">27</mn></mrow><mn>3</mn></mroot>')
+  })
+
+  it("keeps short phone divisions inline and preserves complex grouping in every layout", () => {
+    const compact = {...ctx, fractionLayout: "compact"} satisfies TypesetContext
+    const inline = {...ctx, fractionLayout: "inline"} satisfies TypesetContext
+    expect(ml("1/4", compact)).toContain('class="np-inline-division"')
+    expect(ml("a/(b+2)", compact)).toContain("<mfrac>")
+    expect(ml("a/(b+2)", inline)).toContain(">/</mo><mo>(</mo>")
+    expect(ml("a/(b/2)", inline)).not.toContain("<mfrac>")
+    expect(ml("1/4")).toContain("<mfrac>")
   })
 
   it("keeps brackets only where math needs them", () => {

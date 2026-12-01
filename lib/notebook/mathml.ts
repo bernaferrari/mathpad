@@ -32,6 +32,8 @@ export interface TypesetLine {
   numbers: TypesetNumber[]
 }
 
+export type FractionLayout = "stacked" | "compact" | "inline"
+
 export interface TypesetContext {
   decimal: DecimalMark
   /** Names the notebook defines as values (they shadow unit names). */
@@ -40,6 +42,7 @@ export interface TypesetContext {
   functions?: Set<string>
   /** Annotate defined variables/functions and source character spans for click-to-edit. */
   styleSymbols?: boolean
+  fractionLayout?: FractionLayout
 }
 
 type Span = [number, number]
@@ -167,6 +170,11 @@ class SourceCursor {
     this.pos = start + m[0].length
     return [this.base + start, this.base + this.pos]
   }
+}
+
+function shortFractionOperand(node: AstNode): boolean {
+  if (node.type === "number") return (node.literal ?? String(node.value)).length <= 6
+  return node.type === "identifier" && node.name.length <= 8
 }
 
 class Emitter {
@@ -327,10 +335,16 @@ class Emitter {
         const right = this.emit(node.right)
         return { ml: `${paren(left, P.mul)}<mo lspace="0" rspace="0"${spanAttr(this.ctx, opSpan)}>/</mo>${paren(right, P.pow)}`, prec: P.mul }
       }
-      const quiet = !inlineDivision
+      const slash = this.ctx.fractionLayout === "inline" ||
+        (this.ctx.fractionLayout === "compact" && shortFractionOperand(node.left) && shortFractionOperand(node.right))
+      const quiet = !inlineDivision && !slash
       const left = this.emit(node.left, true, quiet)
       const opSpan = this.cursor?.nextOp("/")
       const right = this.emit(node.right, true, quiet)
+      if (slash) {
+        const operator = `<mo lspace="0.42em" rspace="0.42em"${spanAttr(this.ctx, opSpan)}>/</mo>`
+        return { ml: `<mrow class="np-inline-division">${paren(left, P.mul)}${operator}${paren(right, P.mul + 1)}</mrow>`, prec: P.mul }
+      }
       // A division directly inside another division stays inline: one bar is
       // one bar — `14.50/55/2` reads `14.50 ÷ 55` over `2`, never a double stack.
       if (inlineDivision) {

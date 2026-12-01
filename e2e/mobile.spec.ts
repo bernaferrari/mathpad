@@ -66,6 +66,7 @@ test.describe("on a phone", () => {
   })
 
   test("fractions stay structured while editing on a phone", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("mathpad.fractions", "stacked"))
     await page.goto("/app#new")
     const paper = page.locator(".np-paper")
     await paper.tap()
@@ -92,6 +93,43 @@ test.describe("on a phone", () => {
     await expect(page.locator(".np-answer-value").first()).toHaveText(answer)
   })
 
+  test("short divisions stay inline, retain their source and undo from the math keys", async ({page}) => {
+    await page.goto("/app#new")
+    const notebook = page.getByRole("textbox", {name: "Notebook", exact: true})
+    await notebook.tap()
+    await page.keyboard.insertText("1/4")
+    await page.getByRole("button", {name: "Show answer", exact: true}).tap()
+    await expect(notebook.locator(".np-inline-division")).toBeVisible()
+    await expect(notebook.locator(".np-answer-value")).toHaveText("0.25")
+
+    const denominator = notebook.locator(".np-inline-division mn").last()
+    const box = await denominator.boundingBox()
+    if (!box) throw new Error("The denominator did not render")
+    await page.touchscreen.tap(box.x + box.width - 1, box.y + box.height / 2)
+    await page.keyboard.press("Backspace")
+    await page.keyboard.insertText("5")
+    await expect(notebook.locator(".np-answer-value")).toHaveText("0.2")
+    await page.getByRole("button", {name: "Undo", exact: true}).tap()
+    await expect(notebook.locator(".np-answer-value")).toHaveText("0.25")
+    await expect(notebook).toBeFocused()
+  })
+
+  test("fraction preferences preserve source and survive reopening", async ({page}) => {
+    await page.goto("/app#new")
+    const notebook = page.getByRole("textbox", {name: "Notebook", exact: true})
+    await notebook.tap()
+    await page.keyboard.insertText("1/4 =>")
+    await expect(notebook.locator(".np-inline-division")).toBeVisible()
+    await page.getByRole("button", {name: "More notebook actions"}).tap()
+    await page.getByRole("menuitem", {name: "Notebook view", exact: true}).tap()
+    await page.getByRole("menuitemradio", {name: "Stacked", exact: true}).tap()
+    await expect(notebook.locator("mfrac")).toBeVisible()
+    await expect(notebook.locator(".np-answer-value")).toHaveText("0.25")
+    await page.reload()
+    await expect(notebook.locator("mfrac")).toBeVisible()
+    await expect(notebook.locator(".np-answer-value")).toHaveText("0.25")
+  })
+
   test("the More menu switches the notebook to source and back", async ({ page }) => {
     await page.goto("/app#new")
     const paper = page.locator(".np-paper")
@@ -103,6 +141,7 @@ test.describe("on a phone", () => {
     await expect(page.locator(".np-answer-value")).toHaveText("42")
 
     await page.getByRole("button", { name: "More notebook actions" }).tap()
+    await page.getByRole("menuitem", {name: "Notebook view", exact: true}).tap()
     await page.getByRole("menuitemradio", { name: "Source" }).tap()
     await expect(paper).toHaveAttribute("data-notebook-view", "source")
     // Exactly what was typed, with a compact answer beside it.
@@ -111,6 +150,7 @@ test.describe("on a phone", () => {
     await expect(page.locator(".np-typeset")).toHaveCount(0)
 
     await page.getByRole("button", { name: "More notebook actions" }).tap()
+    await page.getByRole("menuitem", {name: "Notebook view", exact: true}).tap()
     await page.getByRole("menuitemradio", { name: "Rendered" }).tap()
     await expect(paper).toHaveAttribute("data-notebook-view", "rendered")
     await expect(page.locator("button.np-answer")).toContainText("42")
@@ -133,7 +173,7 @@ test.describe("on a phone", () => {
 
   test("the side panel opens as a sheet", async ({ page }) => {
     await page.goto("/app")
-    await page.getByRole("button", { name: /Values, graph/ }).tap()
+    await page.getByRole("button", { name: "Examples", exact: true }).tap()
     await expect(page.getByRole("tab", { name: "Graph" })).toBeVisible()
   })
 
@@ -188,10 +228,31 @@ test("the phone header shows the notebook name and the keypad reveals more keys"
   const title = page.getByRole("heading", {level: 1, name: "Welcome to MathPad"})
   expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.getByRole("button", {name: "More math keys", exact: true}).tap()
-  const pi = page.getByRole("button", {name: "Pi", exact: true})
-  await expect(pi).toBeInViewport()
+  const squareRoot = page.getByRole("button", {name: "Square root", exact: true})
+  await expect(squareRoot).toBeInViewport({ratio: 0.95})
+  await expect(page.getByRole("button", {name: "Solve an equation"})).not.toBeInViewport()
+  const more = page.getByRole("button", {name: "More math keys", exact: true})
+  const first = page.getByRole("button", {name: "First math keys", exact: true})
+  await expect(async () => {
+    if (!await first.isVisible()) await more.tap({timeout: 1000})
+    await expect(first).toBeVisible({timeout: 1000})
+  }).toPass({timeout: 5000})
+  await expect(page.getByRole("button", {name: "Solve an equation"})).toBeInViewport({ratio: 0.95})
+  await first.tap()
+  await expect(page.getByRole("button", {name: "Show answer"})).toBeInViewport({ratio: 0.95})
+})
+
+test("download formats open from the phone's More menu", async ({page}) => {
+  await page.goto("/app#template=welcome")
   await page.getByRole("button", {name: "More notebook actions", exact: true}).tap()
-  await expect(page.getByRole("menuitem", {name: "Download as text", exact: true})).toBeVisible()
+  const textFormat = page.getByRole("menuitem", {name: "Plain text (.txt)", exact: true})
+  await expect(textFormat).toBeHidden()
+  await page.getByRole("menuitem", {name: "Download", exact: true}).tap()
+  await expect(page.getByRole("menuitem", {name: "LaTeX (.tex)", exact: true})).toBeVisible()
+  await expect(page.getByRole("menuitem", {name: "Markdown (.md)", exact: true})).toBeVisible()
+  const download = page.waitForEvent("download")
+  await textFormat.tap()
+  expect((await download).suggestedFilename()).toMatch(/\.txt$/)
 })
 
 
@@ -200,7 +261,11 @@ test("phone header stays on one row and numbers allow vertical scrolling", async
   await expect(page.locator("button.np-answer")).toBeVisible()
   const header = await page.locator("main > header").boundingBox()
   expect(header!.height).toBeLessThanOrEqual(56)
-  await expect(page.locator("main > header").getByRole("button", {name: "Examples", exact: true})).toBeInViewport()
+  const examples = page.getByRole("button", {name: "Examples", exact: true})
+  const more = page.getByRole("button", {name: "More notebook actions", exact: true})
+  await expect(examples).toBeInViewport()
+  const left = (await examples.boundingBox())!
+  expect(left.x + left.width).toBeLessThanOrEqual((await more.boundingBox())!.x)
   expect(await page.locator(".np-num:visible").first().evaluate(el => getComputedStyle(el).touchAction)).toBe("pan-y")
   await page.screenshot({path: `test-results/audit-phone-${browserName}.png`, fullPage: false})
 })
@@ -376,4 +441,38 @@ test.describe("radical structures", () => {
     expect(source).toBe("x = sqrt(sum(i, i, 1, 2) + 3) =>")
     await expect(page.locator(".np-answer-value").first()).toHaveText("2.4495", { timeout: 10000 })
   })
+})
+
+test("the opening phone viewport shows the live calculation and pendulum", async ({page}) => {
+  await page.goto("/")
+  const demo = page.getByRole("region", {name: "Interactive example"})
+  await expect(demo.locator(".np-answer-value")).toBeInViewport({ratio: 0.95})
+  await expect(demo.locator(".np-pendulum svg")).toBeInViewport({ratio: 0.95})
+})
+
+test("tapping the lower part of the sheet starts typing", async ({page}) => {
+  await page.goto("/app")
+  const editor = page.getByRole("textbox", {name: "Notebook", exact: true})
+  await expect(editor).toBeVisible()
+  const sheet = page.locator(".np-writing-sheet")
+  const bounds = await sheet.boundingBox()
+  if (!bounds) throw new Error("The writing sheet did not render")
+  await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y + bounds.height - 12)
+  await expect(editor).toBeFocused()
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("6 * 7 =>")
+  await expect(editor.locator(".np-answer-value").last()).toHaveText("42")
+})
+
+test("short landscape editing keeps the calculation and undo visible", async ({page}) => {
+  await page.setViewportSize({width: 697, height: 100})
+  await page.goto("/app#new")
+  const notebook = page.getByRole("textbox", {name: "Notebook", exact: true})
+  await notebook.tap()
+  await page.keyboard.insertText("1/4")
+  await page.getByRole("button", {name: "Show answer", exact: true}).tap()
+  await expect(notebook.locator(".np-inline-division")).toBeVisible()
+  await expect(notebook.locator(".np-answer-value")).toHaveText("0.25")
+  await expect(notebook.locator(".np-answer-value")).toBeInViewport({ratio: 0.95})
+  await expect(page.getByRole("button", {name: "Undo"})).toBeInViewport({ratio: 0.95})
 })

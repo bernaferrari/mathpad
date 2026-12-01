@@ -7,7 +7,7 @@
  */
 import type { Work } from "./explain"
 import { findFences } from "./diagrams"
-import { formatAnswer } from "./format"
+import { formatAnswerDetails } from "./format"
 import { GREEK } from "./greek"
 import { splitInlineMath, answerArrowIndex, isPictureLine, lineKind, parseImageLine, type LineOutcome } from "./lines"
 import { getNumberStyle } from "./locale"
@@ -460,8 +460,10 @@ export function lineToLatex(line: string, outcome?: LineOutcome): string {
   const raw = (arrow === -1 ? line : line.slice(0, arrow)).trim()
   const expr = toLatex(raw)
   if (arrow !== -1 && outcome?.result && outcome.result.type !== "error") {
-    const ans = formatAnswer(raw, outcome.result, { complete: true })
-    return `${expr} = ${toLatex(ans)}`
+    const {value, precision, notice} = formatAnswerDetails(raw, outcome.result, {complete: true})
+    const relation = precision === "unqualified" ? "=" : "\\approx"
+    const qualifier = notice ? ` \\quad\\text{${escapeLatexText(notice)}}` : ""
+    return `${expr} ${relation} ${toLatex(value)}${qualifier}`
   }
   return expr
 }

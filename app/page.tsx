@@ -39,7 +39,7 @@ export default function LandingPage() {
       </a>
 
       <header className="sticky top-0 z-30 border-b border-border/60 bg-background/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:px-5">
+        <div className="mx-auto flex h-14 max-w-6xl sm:h-16 items-center gap-2 px-4 sm:px-5">
           <Link href="/" aria-label="MathPad home" className="shrink-0 rounded-md">
             <Logo />
           </Link>
@@ -63,16 +63,16 @@ export default function LandingPage() {
       <main id="main" tabIndex={-1} className="scroll-mt-16">
         {/* Hero: the claim, then the app itself */}
         <section className="np-sheet-fade relative overflow-hidden">
-          <div className="mx-auto max-w-6xl px-5 pb-16 pt-8 sm:pb-24 sm:pt-12">
-            <div className="grid items-end gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
-              <h1 className="text-balance font-display text-[clamp(2.75rem,7vw,5.25rem)] font-semibold leading-[0.98] tracking-[-0.025em] text-foreground">
-                Math that <span className="highlight-stroke">shows its work</span>.
+          <div className="mx-auto max-w-6xl px-5 pb-16 pt-5 sm:pb-24 sm:pt-12">
+            <div className="grid items-end gap-3 sm:gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
+              <h1 className="text-balance font-display text-[clamp(2.125rem,9.5vw,5.25rem)] sm:text-[clamp(2.75rem,7vw,5.25rem)] font-semibold leading-[0.98] tracking-[-0.025em] text-foreground">
+                Math that<br className="sm:hidden" />{" "}<span className="highlight-stroke">shows its work</span>.
               </h1>
               <div className="min-w-0 lg:pb-2">
-                <p className="max-w-[42ch] text-pretty text-[17px] leading-relaxed text-muted-foreground sm:text-lg">
-                  Write a calculation beside your notes. Change a number to see the new answer, or open the answer to see the work.
+                <p className="max-w-[42ch] text-pretty text-sm leading-relaxed text-muted-foreground sm:text-lg">
+                  Write a calculation beside your notes. Change a number and open the answer to see how it was worked out.
                 </p>
-                <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+                <div className="mt-6 hidden flex-wrap items-center gap-x-6 gap-y-3 sm:flex">
                   <Link
                     href={site.appPath}
                     className={cn(buttonVariants({ size: "lg", className: "press h-12 pl-5 pr-4 text-[15px]" }))}
@@ -85,7 +85,7 @@ export default function LandingPage() {
               </div>
             </div>
 
-            <div className="mt-7 sm:mt-9">
+            <div className="mt-4 sm:mt-9">
               <LiveDemo previews={renderPreviews()} />
             </div>
           </div>

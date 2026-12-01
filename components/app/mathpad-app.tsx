@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useMemo, useEffect, useRef, useState } from "react"
-import { AlertCircle, BookOpen, Command, Copy, Download, Eye, FileCode2, FileText, ImagePlus, LineChart, Link2, Menu, MoreHorizontal, PanelRight, Printer, Sigma, Variable, type LucideIcon } from "lucide-react"
+import { AlertCircle, ArrowRight, BookOpen, Command, Copy, Download, Eye, FileCode2, FileText, ImagePlus, LineChart, Link2, Menu, MoreHorizontal, PanelRight, Pencil, Printer, Sigma, Variable, type LucideIcon } from "lucide-react"
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import { buildShareUrl } from "@/lib/notebook/share"
@@ -19,7 +19,7 @@ import {
 import { downloadText, notebookToMarkdown, slugify, textWithAnswers } from "@/lib/notebook/export"
 import { lineToLatex, notebookToLatex } from "@/lib/notebook/latex"
 import type { NotebookSnapshot } from "@/lib/notebook/lines"
-import type { Template } from "@/lib/notebook/templates"
+import { WELCOME, type Template } from "@/lib/notebook/templates"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
@@ -33,16 +33,19 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { NotebookEditor, type NotebookEditorHandle } from "@/components/editor/notebook-editor"
 import type { ImageInsertion } from "@/components/editor/image-extension"
-import { readNotebookViewPreference, writeNotebookViewPreference, type NotebookViewMode } from "@/components/editor/notebook-view-mode"
+import { isFractionPreference, readFractionPreference, readNotebookViewPreference, writeFractionPreference, writeNotebookViewPreference, type NotebookViewMode } from "@/components/editor/notebook-view-mode"
 import { CommandMenu, type CommandAction } from "./command-menu"
 import { IconButton } from "./icon-button"
 import { SidePanel, type PanelTab } from "./side-panel"
-import { MathKeys } from "./math-keys"
+import { LandscapeMathActions, MathKeys } from "./math-keys"
 import { Sidebar } from "./sidebar"
 import { QuickStart } from "./quick-start"
 import { symbolNotes } from "@/lib/notebook/symbol-notes"
@@ -74,6 +77,7 @@ export function MathPadApp() {
   const snapshot = evaluation?.notebookId === active?.id && evaluation?.revision === library.editorRevision
     ? evaluation.snapshot
     : EMPTY_SNAPSHOT
+  const hasCalculation = snapshot.lines.some(line => line.result && !line.error && line.result.type !== "error")
   const [panelTab, setPanelTab] = useState<PanelTab>("values")
   const [panelOpen, setPanelOpen] = useState(false)
   const dockedPanel = useRef<HTMLElement>(null)
@@ -92,8 +96,12 @@ export function MathPadApp() {
   // Lines with errors; the one being typed is mid-thought and doesn't count.
   const [issues, setIssues] = useState<{ notebookId: string; lines: LineOutcome[] }>()
   const [caretLine, setCaretLine] = useState(-1)
+  const [answerReadyNotebook, setAnswerReadyNotebook] = useState<string | null>(null)
   const [allWork, setAllWork] = useState(false)
   const [viewMode, setViewMode] = useState<NotebookViewMode>(() => readNotebookViewPreference())
+  const [fractionPreference, setFractionPreference] = useState(readFractionPreference)
+  const narrowPaper = useMediaQuery("(max-width: 639px), (orientation: landscape) and (pointer: coarse) and (max-height: 430px)")
+  const fractionLayout = fractionPreference === "auto" ? (narrowPaper ? "compact" : "stacked") : fractionPreference
   const [renaming, setRenaming] = useState(false)
   const cancelRename = useRef(false)
   const scroller = useRef<HTMLDivElement>(null)
@@ -300,6 +308,13 @@ export function MathPadApp() {
     return () => { input?.removeEventListener("cancel", cancel); cancel() }
   }, [])
 
+  const showCurrentAnswer = () => {
+    const editor = editorRef.current
+    if (!editor?.answerLine()) return false
+    editor.focus()
+    return true
+  }
+
   const newNotebook = () => {
     library.create({ title: UNTITLED_NOTEBOOK, text: "" })
     setNavOpen(false)
@@ -389,24 +404,25 @@ export function MathPadApp() {
 
   useDocumentTitle(active ? `${active.title} · MathPad` : "MathPad")
 
-  // One list for the desktop Export menu and the phone "More" menu.
-  const exportItems: ({ icon: LucideIcon; label: string; run: () => void; shortcut?: string } | "separator")[] = [
-    { icon: Copy, label: "Copy with answers", run: () => void copyWithAnswers() },
-    { icon: Sigma, label: "Copy notebook as LaTeX", run: () => void copyLatex("notebook") },
-    "separator",
-    { icon: Download, label: "Download as text", run: () => void download() },
-    { icon: FileCode2, label: "Download as LaTeX (.tex)", run: () => void downloadLatex() },
-    { icon: FileText, label: "Download as Markdown (.md)", run: () => void downloadMarkdown() },
-    "separator",
-    { icon: Printer, label: "Print with work shown", run: () => void print(), shortcut: "Ctrl/⌘ P" },
+  const copyItems = (
+    <>
+      <DropdownMenuItem onClick={() => void copyWithAnswers()}><Copy /> Copy with answers</DropdownMenuItem>
+      <DropdownMenuItem onClick={() => void copyLatex("notebook")}><Sigma /> Copy notebook as LaTeX</DropdownMenuItem>
+    </>
+  )
+  const downloadFormats = [
+    {label: "Plain text (.txt)", action: "Download as text", icon: FileText, save: download},
+    {label: "LaTeX (.tex)", action: "Download as LaTeX (.tex)", icon: FileCode2, save: downloadLatex},
+    {label: "Markdown (.md)", action: "Download as Markdown (.md)", icon: FileText, save: downloadMarkdown},
   ]
-  const renderExportItems = () => exportItems.map((item, i) =>
-    item === "separator" ? <DropdownMenuSeparator key={i} /> : (
-      <DropdownMenuItem key={item.label} onClick={item.run}>
-        <item.icon /> {item.label}
-        {item.shortcut && <DropdownMenuShortcut className="max-lg:hidden">{item.shortcut}</DropdownMenuShortcut>}
-      </DropdownMenuItem>
-    ))
+  const downloadItems = (menu: "export" | "download") => downloadFormats.map(({label, action, icon: Icon, save}) => (
+    <DropdownMenuItem key={label} onClick={() => void save()}><Icon /> {menu === "download" ? label : action}</DropdownMenuItem>
+  ))
+  const printItem = (
+    <DropdownMenuItem onClick={() => void print()}>
+      <Printer /> Print with work shown <DropdownMenuShortcut className="max-lg:hidden">Ctrl/⌘ P</DropdownMenuShortcut>
+    </DropdownMenuItem>
+  )
   const issueLines = issues && issues.notebookId === active?.id ? issues.lines.filter((l) => l.line !== caretLine) : []
   const issueCount = issueLines.length
 
@@ -472,6 +488,21 @@ export function MathPadApp() {
     return () => window.removeEventListener("keydown", onKey)
   }, [])
 
+  const fractionOptions = (
+    <DropdownMenuRadioGroup
+      aria-label="Fractions"
+      value={fractionPreference}
+      onValueChange={value => {
+        if (!isFractionPreference(value)) return
+        setFractionPreference(value)
+        writeFractionPreference(value)
+      }}
+    >
+      <DropdownMenuRadioItem value="auto" className="pointer-coarse:min-h-11">Automatic</DropdownMenuRadioItem>
+      <DropdownMenuRadioItem value="inline" className="pointer-coarse:min-h-11">Inline</DropdownMenuRadioItem>
+      <DropdownMenuRadioItem value="stacked" className="pointer-coarse:min-h-11">Stacked</DropdownMenuRadioItem>
+    </DropdownMenuRadioGroup>
+  )
   const sidebar = (
     <Sidebar
       notebooks={library.notebooks}
@@ -502,6 +533,8 @@ export function MathPadApp() {
     />
   )
 
+  const welcomeNotebook = active && library.notebooks.length === 1 && active.title === titleFromText(WELCOME.text)
+  const titleOnPaper = library.notebooks.length === 1 && active && titleFromText(active.text) === active.title
   const notes = useMemo(() => symbolNotes(active?.text ?? ""), [active?.text])
 
   const handleHighlightSymbol = useCallback((name: string | null) => {
@@ -539,8 +572,8 @@ export function MathPadApp() {
     <div className="np-app-shell flex h-dvh overflow-hidden bg-background">
       <aside className="no-print hidden w-56 shrink-0 border-r border-border/70 bg-card md:block lg:w-60">{sidebar}</aside>
 
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print flex h-14 shrink-0 items-center gap-0 border-b border-border/70 bg-background/90 px-1 backdrop-blur-sm sm:gap-1 sm:px-4">
+      <main className="relative flex min-w-0 flex-1 flex-col">
+        <header className="no-print np-notebook-toolbar flex h-14 shrink-0 items-center gap-0 border-b border-border/70 bg-background/90 px-1 backdrop-blur-sm sm:gap-1 sm:px-4">
           <IconButton label="Notebooks" className="size-11 text-muted-foreground hover:text-foreground md:hidden" onClick={() => setNavOpen(true)}>
             <Menu className="size-5" />
           </IconButton>
@@ -578,7 +611,7 @@ export function MathPadApp() {
                 />
               </form>
             ) : (
-              <div className="min-w-0 flex-1">
+              <div className={cn("min-w-0 flex-1", titleOnPaper && "md:flex md:items-center md:gap-2")}>
                 <h1 className="min-w-0 truncate text-sm font-semibold tracking-[-0.01em] sm:text-[15px]">
                   <button
                     type="button"
@@ -589,7 +622,8 @@ export function MathPadApp() {
                       active?.title === UNTITLED_NOTEBOOK ? "text-muted-foreground" : "text-foreground",
                     )}
                   >
-                    {active?.title ?? "MathPad"}
+                    <span className={cn("truncate", titleOnPaper && "md:sr-only")}>{active?.title ?? "MathPad"}</span>
+                    {titleOnPaper && <Pencil className="hidden size-4 text-muted-foreground md:block" aria-hidden />}
                   </button>
                 </h1>
                 {active && !renaming && (
@@ -631,6 +665,12 @@ export function MathPadApp() {
                     <DropdownMenuRadioItem value="source" className="pointer-coarse:min-h-11">Source</DropdownMenuRadioItem>
                   </DropdownMenuRadioGroup>
                   {viewMode === "rendered" && (
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>Fractions</DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent>{fractionOptions}</DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  )}
+                  {viewMode === "rendered" && (
                     <DropdownMenuCheckboxItem checked={allWork} onCheckedChange={toggleAllWork}>
                       Show all steps
                     </DropdownMenuCheckboxItem>
@@ -653,35 +693,11 @@ export function MathPadApp() {
                 <Download className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
-                {renderExportItems()}
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<IconButton label="More notebook actions" className="size-11 text-muted-foreground hover:text-foreground lg:hidden" />}
-              >
-                <MoreHorizontal className="size-4" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
-                <DropdownMenuItem onClick={() => void share()}><Link2 /> Share a copy</DropdownMenuItem>
-                <DropdownMenuItem onClick={openImagePicker}><ImagePlus /> Add an image or photo</DropdownMenuItem>
+                {copyItems}
                 <DropdownMenuSeparator />
-                {renderExportItems()}
+                {downloadItems("export")}
                 <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>Notebook view</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup aria-label="Notebook view" value={viewMode} onValueChange={(value) => chooseView(value as NotebookViewMode)}>
-                    <DropdownMenuRadioItem value="rendered" className="pointer-coarse:min-h-11">Rendered</DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="source" className="pointer-coarse:min-h-11">Source</DropdownMenuRadioItem>
-                  </DropdownMenuRadioGroup>
-                  {viewMode === "rendered" && (
-                    <DropdownMenuCheckboxItem checked={allWork} onCheckedChange={toggleAllWork}>Show all steps</DropdownMenuCheckboxItem>
-                  )}
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem className="min-[360px]:hidden" onClick={() => openPanel("values")}><PanelRight /> Values, graph &amp; examples</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void backupApi.backup()}><Download /> Back up all notebooks</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setCommandsOpen(true)}><Command /> All commands</DropdownMenuItem>
+                {printItem}
               </DropdownMenuContent>
             </DropdownMenu>
             {/* Panel tabs as toggles on wide screens; one button on small ones. */}
@@ -706,7 +722,7 @@ export function MathPadApp() {
             </div>
             <IconButton
               label={panelOpen ? "Close side panel" : "Values, graph & examples"}
-              className={cn("size-11 hidden min-[360px]:inline-flex lg:hidden", !panelOpen && "text-muted-foreground hover:text-foreground")}
+              className={cn("size-11 hidden min-[380px]:inline-flex lg:hidden", !panelOpen && "text-muted-foreground hover:text-foreground")}
               aria-expanded={panelOpen}
               variant={panelOpen ? "secondary" : "ghost"}
               onClick={() => (panelOpen ? closePanel() : openPanel(panelTab))}
@@ -722,6 +738,54 @@ export function MathPadApp() {
             >
               Examples
             </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<IconButton label="More notebook actions" className="size-11 text-muted-foreground hover:text-foreground lg:hidden" />}
+              >
+                <MoreHorizontal className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="np-phone-menu w-56">
+                <DropdownMenuItem onClick={() => void share()}><Link2 /> Share a copy</DropdownMenuItem>
+                <DropdownMenuItem onClick={openImagePicker}><ImagePlus /> Add an image or photo</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                {copyItems}
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger><Download /> Download</DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="np-phone-menu w-44">{downloadItems("download")}</DropdownMenuSubContent>
+                </DropdownMenuSub>
+                {printItem}
+                <DropdownMenuSeparator />
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger><Eye /> Notebook view</DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="np-phone-menu w-44">
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>Notebook view</DropdownMenuLabel>
+                      <DropdownMenuRadioGroup aria-label="Notebook view" value={viewMode} onValueChange={(value) => chooseView(value as NotebookViewMode)}>
+                        <DropdownMenuRadioItem value="rendered" className="pointer-coarse:min-h-11">Rendered</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="source" className="pointer-coarse:min-h-11">Source</DropdownMenuRadioItem>
+                      </DropdownMenuRadioGroup>
+                      {viewMode === "rendered" && (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuLabel>Fractions</DropdownMenuLabel>
+                          {fractionOptions}
+                          <DropdownMenuSeparator />
+                        </>
+                      )}
+                      {viewMode === "rendered" && (
+                        <DropdownMenuCheckboxItem checked={allWork} onCheckedChange={toggleAllWork}>
+                          Show all steps
+                        </DropdownMenuCheckboxItem>
+                      )}
+                    </DropdownMenuGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="min-[380px]:hidden" onClick={() => openPanel("values")}><PanelRight /> Values, graph &amp; examples</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void backupApi.backup()}><Download /> Back up all notebooks</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setCommandsOpen(true)}><Command /> All commands</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </header>
 
@@ -754,14 +818,20 @@ export function MathPadApp() {
 
         <div ref={scroller} className="np-print-root min-h-0 flex-1 overflow-y-auto bg-background">
           <div className="mx-auto max-w-[820px] sm:px-6 sm:py-7">
-            <div className="np-sheet min-h-[calc(100dvh-7.4rem)] px-5 py-6 sm:min-h-[calc(100dvh-9rem)] sm:rounded-xl sm:px-10 sm:py-9 sm:shadow-(--elevation-paper) lg:px-12">
+            <div className="np-sheet np-writing-sheet relative flex min-h-[calc(100dvh-7.4rem)] flex-col px-5 py-6 sm:min-h-[calc(100dvh-9rem)] sm:rounded-xl sm:px-10 sm:py-9 sm:shadow-(--elevation-paper) lg:px-12"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) editorRef.current?.focus("end")
+              }}
+            >
               {library.ready && active ? (
                 <>
                   {editorReadyId === active.id && <QuickStart key={active.id}
                     initiallyOffered={!active.text.trim()}
-                    hasCalculation={snapshot.lines.some((line) => line.result && !line.error && line.result.type !== "error")}
+                    hasCalculation={hasCalculation}
                     hasAnswer={/\b6\s*\*\s*7\s*=>/.test(active.text) && snapshot.lines.some((line) => line.result?.value === 42)}
                     hasEditedAnswer={/\b6\s*\*\s*8\s*=>/.test(active.text) && snapshot.lines.some((line) => line.result?.value === 48)}
+                    canAnswer={answerReadyNotebook === active.id}
+                    onAnswer={showCurrentAnswer}
                     onInsert={() => {
                       const source = "6 * 7 =>"
                       insert(source)
@@ -778,12 +848,16 @@ export function MathPadApp() {
                     docKey={active.id}
                     initialText={active.text}
                     initialViewMode={viewMode}
+                    fractionLayout={fractionLayout}
                     onChange={library.saveText}
                     onEvaluate={(snapshot) => {
                       setEvaluation({ notebookId: active.id, revision: library.editorRevision, snapshot })
                       setIssues({ notebookId: active.id, lines: snapshot.lines.filter((l) => l.error) })
                     }}
                     onCaretLine={setCaretLine}
+                    onAnswerAvailable={!hasCalculation
+                      ? available => setAnswerReadyNotebook(available ? active.id : null)
+                      : undefined}
                     onReady={() => {
                       setEditorReadyId(active.id)
                       const id = active.id
@@ -801,6 +875,13 @@ export function MathPadApp() {
                       openPanel("graph")
                     }}
                   />
+                  {welcomeNotebook && <Button
+                    variant="outline"
+                    className="no-print absolute bottom-6 right-5 min-h-11 bg-paper sm:right-10 lg:right-12"
+                    onClick={newNotebook}
+                  >
+                    Write your own calculation <ArrowRight aria-hidden />
+                  </Button>}
                 </>
               ) : library.saveError ? (
                 <p className="max-w-prose text-sm text-muted-foreground">Your saved data has been preserved. Use the recovery options above to continue.</p>
@@ -811,7 +892,8 @@ export function MathPadApp() {
             <div aria-hidden className="h-10" />
           </div>
         </div>
-        <MathKeys onKey={(text, caret) => editorRef.current?.insertText(text, caret)} />
+        {active && <LandscapeMathActions onAnswer={showCurrentAnswer} onUndo={() => editorRef.current?.undo()} />}
+        <MathKeys onKey={(text, caret) => editorRef.current?.insertText(text, caret)} onUndo={() => editorRef.current?.undo()} />
       </main>
 
       {isDesktop && panelOpen && (

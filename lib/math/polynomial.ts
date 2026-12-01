@@ -108,14 +108,29 @@ function rationalNumber([n,d]: Rational): number {
   return Number(`${n < ZERO ? "-" : ""}${mantissa(numerator) / mantissa(denominator)}e${numerator.length - denominator.length}`)
 }
 
+function literalPolynomial(node: AstNode, variable: string): Rational[] | null {
+  let literals = 0
+  return quadratic(node, variable, leaf => {
+    if (++literals > 128) throw new RangeError("Too many exact coefficients")
+    return leaf.type === "number" && leaf.literal ? literalRational(leaf.literal) : null
+  }, rationalMath)
+}
+
+/** Prove literal polynomial identities without rounding coefficients. */
+export function isLiteralZeroPolynomial(node: AstNode, variable: string): boolean {
+  try {
+    const coefficients = literalPolynomial(node, variable)
+    return coefficients !== null && coefficients.every(rationalMath.isZero)
+  } catch (error) {
+    if (error instanceof RangeError) return false
+    throw error
+  }
+}
+
 /** Recheck a near-zero discriminant with the decimal literals as written. */
 export function exactQuadraticDiscriminant(left: AstNode, right: AstNode, variable: string, scale: number): number | null {
   try {
-    let literals = 0
-    const coefficients = quadratic({type: "binary", op: "-", left, right}, variable, node => {
-      if (++literals > 128) throw new RangeError("Too many exact coefficients")
-      return node.type === "number" && node.literal ? literalRational(node.literal) : null
-    }, rationalMath)
+    const coefficients = literalPolynomial({type: "binary", op: "-", left, right}, variable)
     if (!coefficients || coefficients.length !== 3) return null
     const [c,b,a] = coefficients
     const {add, multiply, negate, divide} = rationalMath

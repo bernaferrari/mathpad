@@ -20,7 +20,7 @@ import { isCompactGlyph, tokenOffset } from "@/lib/notebook/token-offset"
 export type RenderLine = (source: string) => TypesetLine | null
 
 /** Elements that make a line worth projecting — editable structured math. */
-const STRUCTURED = /<(mfrac|msup|msub|msqrt|mroot|mtable|msubsup|munderover|munder|mover)\b|class="np-group"/
+const STRUCTURED = /<(mfrac|msup|msub|msqrt|mroot|mtable|msubsup|munderover|munder|mover)\b|class="(?:np-group|np-inline-division)"/
 
 /** Parses as a plain identifier, collides with nothing a student types. */
 const SENTINEL = "qqnpqq"

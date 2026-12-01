@@ -136,11 +136,13 @@ test("every caret offset of the fraction line keeps the answer and rows exactly 
   })
   await expect(page.locator(".np-paper > p").nth(LINE.pizzas).locator(".np-active-notation")).toBeVisible()
   const baseline = await measureGeometry(page)
+  const fraction = page.locator(".np-paper > p").nth(LINE.each).locator(".np-typeset :is(mfrac, .np-inline-division)").first()
+  const fractionSelector = await fraction.evaluate(el => el.matches("mfrac") ? "mfrac" : ".np-inline-division")
 
   // Synchronously walk every caret offset of `each = slices / friends =>` in
   // one script: positions can't drift between measurements, and every single
   // one is checked — no round-trip blind spots.
-  const scan = await page.evaluate((lineIndex) => {
+  const scan = await page.evaluate(({lineIndex, fractionSelector}) => {
     const ed = (document.querySelector(".np-paper") as any).editor
     let start = 1
     ed.state.doc.forEach((_n: any, pos: number, index: number) => { if (index === lineIndex) start = pos + 1 })
@@ -160,19 +162,19 @@ test("every caret offset of the fraction line keeps the answer and rows exactly 
         answers,
         rows,
         proj: !!line.querySelector(".np-active-notation"),
-        frac: !!line.querySelector(".np-active-notation mfrac"),
+        frac: !!line.querySelector(`.np-active-notation ${fractionSelector}`),
         arrowW: arrow ? arrow.getBoundingClientRect().width : null,
       })
     }
     return out
-  }, LINE.each)
+  }, {lineIndex: LINE.each, fractionSelector})
 
   let worst = { d: 0, i: -1, what: "" }
   const arrowWidths = new Set<number>()
   for (const step of scan) {
     // The projection — with its fraction — never drops at any offset.
     expect(step.proj, `projection missing at offset ${step.i}`).toBe(true)
-    expect(step.frac, `mfrac missing at offset ${step.i}`).toBe(true)
+    expect(step.frac, `fraction layout changed at offset ${step.i}`).toBe(true)
     if (step.arrowW !== null) arrowWidths.add(Math.round(step.arrowW * 1000))
     step.answers.forEach((a, k) => {
       const base = baseline.answers[k]

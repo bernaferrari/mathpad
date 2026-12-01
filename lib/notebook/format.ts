@@ -3,10 +3,11 @@
  * Pure functions — shared by the editor decorations, exports and tests.
  */
 import { codeMask } from "../math/source"
-import type { ExactIntegers } from "../math/exact-value"
+import type { ExactIntegers, ExactValue } from "../math/exact-value"
 import { isWideInteger } from "../math/exact-scalar"
 import type { EvaluationResult } from "@/lib/calculator"
-import { formatDecimal, listSeparator } from "./locale"
+import { fractionEqualsDecimal } from "../math/rational"
+import { formatDecimal, getNumberStyle, listSeparator } from "./locale"
 
 const SUPERSCRIPT: Record<string, string> = {
   "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
@@ -251,9 +252,46 @@ function formatAnswerValue(expression: string, result: EvaluationResult, options
   return renderValue(result.value, result.unit, {items: 0, characters: 0, work: 0, deadline: options.deadline ?? performance.now() + 1000}, 0, result.exactIntegers)
 }
 
-export function formatAnswer(expression: string, result: EvaluationResult, options: {complete?: boolean; deadline?: number} = {}): string {
+/** Read the number as printed, including locale grouping and scientific exponents. */
+function answerDecimal(shown: string): string {
+  const ungrouped = shown.replace(/[\s\u061c\u200e\u200f]/g, "").replace("−", "-")
+  const decimal = getNumberStyle().decimal === "," ? ungrouped.replace(",", ".") : ungrouped.replace(/,/g, "")
+  return decimal.replace(/×10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)$/, (_, exponent: string) =>
+    "e" + exponent.replace(/./g, digit => digit === "⁻" ? "-" : String("⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(digit))),
+  )
+}
+
+export function isExactDecimal(shown: string, exact: ExactValue): boolean {
+  return exact.kind === "fraction" && fractionEqualsDecimal(exact.fraction, answerDecimal(shown))
+}
+
+export type AnswerPrecision = "numerical-search" | "approximate" | "unqualified"
+
+export function answerPrecision(value: string, result: EvaluationResult): AnswerPrecision {
+  if (value === "true" || value === "false") return "unqualified"
+  if (result.method === "numerical-search") return "numerical-search"
+  if (result.exactInteger !== undefined) return "unqualified"
+  if (result.exact !== undefined) return isExactDecimal(value, result.exact) ? "unqualified" : "approximate"
+  if (result.precision !== undefined && result.value !== 0) return "approximate"
+  const quantity = result.type === "quantity" && isObj(result.value) ? result.value : null
+  const n: unknown = quantity ? quantity.val : result.value
+  if (typeof n === "number" && Number.isFinite(n)) {
+    const unit = result.unit ?? (typeof quantity?.unit === "string" ? quantity.unit : undefined)
+    const printed = unit ? formatAmount(n, unit) : value
+    if (Number(answerDecimal(printed)) !== cleanNumber(n)) return "approximate"
+  }
+  return "unqualified"
+}
+
+export function formatAnswerDetails(expression: string, result: EvaluationResult, options: {complete?: boolean; deadline?: number} = {}) {
   const value = formatAnswerValue(expression, result, options)
-  return result.notice ? `${value} · ${result.notice}` : value
+  const precision = answerPrecision(value, result)
+  const notice = result.notice ?? (precision === "numerical-search" ? "Numerical search" : undefined)
+  return {value, precision, notice, text: notice ? `${value} · ${notice}` : value}
+}
+
+export function formatAnswer(expression: string, result: EvaluationResult, options: {complete?: boolean; deadline?: number} = {}): string {
+  return formatAnswerDetails(expression, result, options).text
 }
 
 export interface FriendlyError {

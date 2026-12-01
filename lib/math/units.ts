@@ -222,6 +222,7 @@ export const UNIT_SEEDS: Record<string, UnitSeed> = {
   // Volume (tied to length cubed: 1 m^3 = 1000 L)
   L: u(0.001, VOLUME, "m^3"),
   mL: u(1e-6, VOLUME, "m^3"),
+  ML: u(1e3, VOLUME, "m^3"),
   gal: u(3.785411784e-3, VOLUME, "m^3"),
   qt: u(9.46352946e-4, VOLUME, "m^3"),
   pt: u(4.73176473e-4, VOLUME, "m^3"),
@@ -382,7 +383,8 @@ const UNIT_ALIASES: Record<string, string> = {
   months: "month",
   yr: "year", yrs: "year", years: "year",
   l: "L", liter: "L", liters: "L", litre: "L", litres: "L",
-  ml: "mL", milliliter: "mL", milliliters: "mL", millilitre: "mL", millilitres: "mL",
+  milliliter: "mL", milliliters: "mL", millilitre: "mL", millilitres: "mL",
+  megaliter: "ML", megaliters: "ML", megalitre: "ML", megalitres: "ML",
   gallon: "gal", gallons: "gal",
   quart: "qt", quarts: "qt", pint: "pt", pints: "pt", cups: "cup",
   degree: "deg", degrees: "deg",
@@ -394,7 +396,7 @@ const UNIT_ALIASES: Record<string, string> = {
   fahrenheit: "F",
   kelvin: "K",
   newton: "N", newtons: "N",
-  joule: "J", joules: "J", calorie: "cal", calories: "cal", kwh: "kWh",
+  joule: "J", joules: "J", calorie: "cal", calories: "cal",
   watt: "W", watts: "W", horsepower: "hp",
   pascal: "Pa", pascals: "Pa",
   hertz: "Hz",
@@ -411,15 +413,19 @@ const UNIT_ALIASES: Record<string, string> = {
 
 export type UnitInfo = { factor: number; type: string; base: string; dims: DimVector };
 
+// These common shorthand spellings are accepted with their exact casing.
+const SYMBOL_ALIASES: Record<string, string> = { ml: "mL", kwh: "kWh" };
+
+function unitAlias(name: string): string | undefined {
+  if (Object.hasOwn(SYMBOL_ALIASES, name)) return SYMBOL_ALIASES[name];
+  const lower = name.toLowerCase();
+  if (Object.hasOwn(UNIT_ALIASES, lower)) return UNIT_ALIASES[lower];
+}
+
 /** Canonical key for a simple (non-compound) unit name, or null. */
 export function unitKey(name: string): string | null {
-  if (UNIT_CONVERSIONS[name]) return name;
-  const nl = name.toLowerCase();
-  const alias = UNIT_ALIASES[nl] ?? UNIT_ALIASES[name];
-  if (alias) return alias;
-  if (UNIT_CONVERSIONS[nl]) return nl;
-  if (UNIT_CONVERSIONS[name.toUpperCase()]) return name.toUpperCase();
-  return null;
+  if (Object.hasOwn(UNIT_CONVERSIONS, name)) return name;
+  return unitAlias(name) ?? null;
 }
 
 // --- Compound unit parsing -----------------------------------------------------
@@ -568,14 +574,14 @@ export function expressionUnit(name: string, afterNumber: boolean): string | nul
   if (name === "$") return "usd";
   if (name === "€") return "eur";
   if (name === "£") return "gbp";
-  if (UNIT_CONVERSIONS[name]) {
+  if (Object.hasOwn(UNIT_CONVERSIONS, name)) {
     if (SINGLE_LETTER_UPPER.has(name) && !afterNumber) return null;
     return name;
   }
   const nl = name.toLowerCase();
   if (DYNAMIC_UNITS[nl]) return name;
   if (EXCHANGE_RATES[nl]) return nl;
-  if (name.length > 1 && UNIT_ALIASES[nl]) return name;
+  if (name.length > 1 && unitAlias(name)) return name;
   if (name === "h" && afterNumber) return "h";
   return null;
 }

@@ -41,6 +41,16 @@ describe("dimensional units", () => {
     expect(quantityOf("1000 m / 1 km")).toBe("1")
   })
 
+  it("distinguishes case-sensitive unit symbols in literals and conversion targets", () => {
+    expect(shown("1 ML in L")).toBe("1,000,000 L")
+    expect(shown("1 mL in L")).toBe("0.001 L")
+    expect(shown("1 ml in L")).toBe("0.001 L")
+    expect(shown("1 L in ML")).toBe("0.000001 ML")
+    expect(shown("1 MB in Mb")).toBe("8 Mb")
+    expect(shown("1 mW in MW")).toBe("1 × 10⁻⁹ MW")
+    expect(ev("1 mg in MG").type).toBe("error")
+  })
+
   it("connects volume to length cubed", () => {
     expect(shown("1 m^3 in L")).toBe("1,000 L")
     expect(shown("10 cm * 10 cm * 10 cm in L")).toBe("1 L")

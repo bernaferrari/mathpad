@@ -25,11 +25,23 @@ for a calculation. Assignment names remain single words, regardless of spaces
 before `=`. Inside a multiline function, use `//` for notes so that its
 expressions remain part of the function.
 
+A displayed `≈` marks a rounded decimal or a root found by numerical
+search. For example, `1/4 =>` shows `0.25` with equality, while `1/3 =>`
+shows `≈ 0.3333`. Open the working to see the exact form when available.
+Copied answers, LaTeX, Markdown, and printed working carry the approximation
+mark. Numerical searches may miss other roots, as indicated next to the answer.
+
 ## Numbers and operators
 
 `+ - * /`, `^` (power, right-associative: `2^3^2 = 512`), `%` modulo when spaced
 (`17 % 5`), `mod`, `!` factorial (`5!`), brackets, implicit multiplication
 (`2x`, `3(4 + 1)`), scientific notation (`6.02e23`). `-2^2` is `-4`, like on paper.
+
+In the rendered notebook, **Fractions** in the View or ⋯ menu lets you
+choose **Automatic**, **Inline**, or **Stacked**. Automatic keeps short
+divisions such as `1 / 4` on one line on small screens. It stacks expressions
+with more structure. Your choice only changes how the editor draws division.
+The written expression and its value stay the same.
 
 ## Decimal point or comma
 
@@ -74,6 +86,8 @@ Length (m, km, cm, mm, mi, ft, in, yd), mass (kg, g, lb, oz), time (s, min,
 hr, day, week, month, year), temperature (C, F, K), volume (L, mL, gal), speed
 (m/s, km/h, mph, knot), angles (deg, rad) and currency (usd, eur, gbp, jpy, brl —
 approximate rates). Plurals and full names work (`miles`, `hours`, `kilograms`).
+Unit symbols are case-sensitive. For example, `mL` means millilitres and
+`ML` means megalitres. Spelled-out names such as `millilitres` can use either case.
 Adding different kinds of unit (`5 km + 3 kg`) is an error.
 
 ## Functions

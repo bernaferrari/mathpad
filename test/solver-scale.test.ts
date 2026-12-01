@@ -70,3 +70,13 @@ it("rejects a linear root smaller than the representable range", () => {
   expect(result.type).toBe("error")
   expect(result.value).toMatch(/representable/)
 })
+
+it("proves rational identities and retains the original denominator restriction", () => {
+  const identity = evaluateExpression('solve("x/x = 1")')
+  expect(identity.type).toBe("string")
+  expect(identity.value).toMatch(/Every real value of x.*x ≠ 0/)
+  expect(evaluateExpression('solve("x = x^2/x")').value).toMatch(/Every real value of x.*x ≠ 0/)
+  expect(evaluateExpression('solve("(x^2 - 1)/(x - 1) = x + 1")').value).toMatch(/Every real value of x.*≠ 0/)
+  expect(evaluateExpression('solve("0/(x-x) = 0")').value).toMatch(/denominator is always zero/)
+  expect(evaluateExpression('solve("(x + 1)/x = 2")').value).toBe(1)
+})

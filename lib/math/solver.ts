@@ -1,7 +1,8 @@
 import {opaqueNumber} from "./numeric-recipe"
 import {applyVariableChange, childBindings, readBinding} from "./bindings"
 import { LinearAlgebra } from "../matrix"
-import {exactQuadraticDiscriminant} from "./polynomial"
+import {exactQuadraticDiscriminant, isLiteralZeroPolynomial} from "./polynomial"
+import {formatSymbolicAst} from "./symbolic-algebra"
 import { builtinCallName, tokenize, type AstNode } from "./parser"
 import { polynomialCoefficients, linearCoefficients } from "./polynomial"
 import { ExecutionBudget, ExecutionLimitError } from "./limits"
@@ -117,7 +118,7 @@ function solveForRoots(
   explicitTarget?: string,
   guess?: number,
   budget = new ExecutionBudget(),
-): { roots: (number | Complex)[]; name: string; numerical?: true; periodic?: string } {
+): { name: string; identity: string } | { roots: (number | Complex)[]; name: string; numerical?: true; completeSearch?: true; periodic?: string } {
   const pos = findEquationSign(eq);
   if (pos < 0) throw new Error(`"${eq}" isn't an equation — it needs exactly one "="`);
   const lhsSrc = eq.slice(0, pos), rhsSrc = eq.slice(pos + 1);
@@ -240,6 +241,17 @@ function solveForRoots(
       if (Number.isFinite(root) && Math.abs(safe(root)) <= 1e-10 * Math.max(1, Math.abs(rightConstant)))
         return {roots: [root], name};
     }
+  }
+
+  // Clearing a denominator can prove an identity, but the original
+  // denominator still defines which real inputs are allowed.
+  for (const [side, other] of [[lhs, rhs], [rhs, lhs]]) {
+    if (side.type !== "binary" || side.op !== "/" || !unknownsInNode(side.right, name)) continue;
+    const product: AstNode = {type: "binary", op: "*", left: side.right, right: other};
+    const residual: AstNode = {type: "binary", op: "-", left: side.left, right: product};
+    if (!isLiteralZeroPolynomial(residual, name)) continue;
+    if (isLiteralZeroPolynomial(side.right, name)) throw new Error("No solution — the denominator is always zero");
+    return {name, identity: `Every real value of ${name} is a solution where ${formatSymbolicAst(side.right)} ≠ 0`};
   }
 
   // 1) Derive polynomial coefficients from syntax; sampling can mistake oscillations for constants.
@@ -488,7 +500,7 @@ function solveForRoots(
   }
   // A degree-n polynomial has at most n roots: finding n distinct ones is complete.
   const degree = polynomialDegree({ type: "binary", op: "-", left: lhs, right: rhs }, name);
-  if (degree !== null && guess === undefined && roots.length === degree) return { roots, name };
+  if (degree !== null && guess === undefined && roots.length === degree) return { roots, name, numerical: true, completeSearch: true };
   return { roots, name, numerical: true };
 }
 

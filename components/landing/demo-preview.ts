@@ -63,7 +63,7 @@ export function renderPreview(demo: StaticSource, decimal: DecimalMark): Preview
     )
     const rest = escape(text.slice(t.replaces)).replace(
       "=&gt;",
-      `<span class="np-arrow np-glyph np-result-arrow">=&gt;</span>`,
+      `<span class="np-arrow np-result-arrow">=&gt;</span>`,
     )
     return {
       className: lineClass(t.mathml),

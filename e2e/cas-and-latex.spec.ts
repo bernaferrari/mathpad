@@ -25,6 +25,17 @@ test("pasting LaTeX converts it, evaluates, and Keep raw restores the original",
   await expect(page.locator(".np-answer-value").first()).toContainText(/0\.333|1\/3|0\.3/)
 })
 
+test("pasted LaTeX evaluates with its percent and factorial intact", async ({page}) => {
+  await blankNotebook(page)
+  await pasteText(page, String.raw`\frac{50\%}{2}`)
+  await page.keyboard.type(" =>")
+  await page.keyboard.press("Enter")
+  await pasteText(page, String.raw`\sqrt{9}+4!`)
+  await page.keyboard.type(" =>")
+  await page.keyboard.press("Enter")
+  await expect(page.locator(".np-answer-value")).toHaveText(["0.25", "27"])
+})
+
 test("Keep raw restores the original pasted LaTeX", async ({ page }) => {
   await blankNotebook(page)
   await pasteText(page, "\\int_0^1 x^2\\,dx")

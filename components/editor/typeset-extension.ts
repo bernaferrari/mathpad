@@ -9,12 +9,12 @@ import { fencedLines } from "@/lib/notebook/diagrams"
 import { formatValue } from "@/lib/notebook/format"
 import { answerArrowIndex, lineKind, findInlineMath } from "@/lib/notebook/lines"
 import { getNumberStyle } from "@/lib/notebook/locale"
-import { lineClass, typesetLine, typesetInlineMath, type TypesetLine } from "@/lib/notebook/mathml"
+import { lineClass, typesetLine, typesetInlineMath, type FractionLayout, type TypesetLine } from "@/lib/notebook/mathml"
 import { registerSourcePosition } from "./source-position"
 import { tokenOffset } from "@/lib/notebook/token-offset"
 import { activeNotation, callSymbolHit, clickOffsetInProjection, horizontalSlotTarget, isMappedLeaf, positionActiveInk, verticalSlotTarget } from "./active-notation"
 import { docLines, mathPluginKey } from "./math-extension"
-import { notebookView } from "./notebook-view-mode"
+import { notebookFractions, notebookView } from "./notebook-view-mode"
 
 /*
  * Live notation: lines you aren't editing read as typeset math (fractions,
@@ -33,15 +33,15 @@ export const typesetPluginKey = new PluginKey("mathpad-typeset")
 
 const cache = new Map<string, TypesetLine | null>()
 
-function cachedTypeset(line: string, variables: Set<string>, functions: Set<string>): TypesetLine | null {
+function cachedTypeset(line: string, variables: Set<string>, functions: Set<string>, fractionLayout: FractionLayout): TypesetLine | null {
   const decimal = getNumberStyle().decimal
   // A variable can shadow a unit name, and functions/variables carry ink styling.
   const idents = [...new Set(line.match(/\b[a-zA-Z_]\w*\b/g) ?? [])]
   const vNames = idents.filter((n) => variables.has(n)).join(",")
   const fNames = idents.filter((n) => functions.has(n) || functions.has(n.toLowerCase())).join(",")
-  const key = `${decimal}|${vNames}|${fNames}|${line}`
+  const key = `${decimal}|${fractionLayout}|${vNames}|${fNames}|${line}`
   if (cache.has(key)) return cache.get(key)!
-  const out = typesetLine(line, { decimal, variables, functions, styleSymbols: true })
+  const out = typesetLine(line, { decimal, variables, functions, styleSymbols: true, fractionLayout })
   if (cache.size > 800) cache.delete(cache.keys().next().value!)
   cache.set(key, out)
   return out
@@ -163,8 +163,8 @@ function bindActiveNotation(
     // which replaces this element in place — closest() on it afterwards is null.
     const paragraph = element.closest("p")
     const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, head))
-    // Replacing a deliberately selected token should not undo the preceding paste.
-    view.dispatch(e.detail >= 2 && anchor !== head ? closeHistory(tr) : tr)
+    // The next edit starts its own undo step after an explicit pointer placement.
+    view.dispatch(closeHistory(tr))
     view.focus()
 
     // Dragging selects a range across operands: the anchor stays where the
@@ -383,7 +383,8 @@ function decorationsForLine(
   }
 
   if (kind !== "math") return decorations
-  const t = cachedTypeset(text, variables, functions)
+  const fractions = notebookFractions(state)
+  const t = cachedTypeset(text, variables, functions, fractions)
 
   // The line being edited projects structured math even when the source does
   // not parse yet — a missing operand is exactly when the empty slot matters.
@@ -392,29 +393,19 @@ function decorationsForLine(
   if (onCaretLine && !ctx.composing) {
     // Any selection inside the replaced source may project — length is not
     // the constraint, faithful paint is (activeNotation falls back honestly).
-    // A selection wholly after the formula (double-clicking the answer's "=")
+    // A selection wholly after the formula (selecting the answer marker)
     // leaves the formula drawn: the row never reflows to source for it.
     const simpleSelection =
       state.selection.empty ||
       (t !== null && relFrom0 >= 0 && relTo0 <= t.replaces) ||
       (t !== null && relFrom0 >= t.replaces && relTo0 <= text.length)
     if (simpleSelection) {
-      const live = activeNotation(text, relFrom0, relTo0, (src) => cachedTypeset(src, variables, functions))
+      const live = activeNotation(text, relFrom0, relTo0, (src) => cachedTypeset(src, variables, functions, fractions))
       if (live) {
         decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: lineClass(live.mathml) }))
         const arrowAt = answerArrowIndex(text)
-        const caretPos = state.selection.empty ? selFrom : -1
-        // The arrow occupies the same 2ch box in every state: strictly inside
-        // its two characters the source ink shows through with the native
-        // caret; everywhere else a light "=" covers the identical box.
         if (arrowAt !== -1) {
-          const inside = caretPos > start + arrowAt && caretPos < start + arrowAt + 2
-          decorations.push(
-            Decoration.inline(start + arrowAt, start + arrowAt + 2, {
-              class: "np-glyph np-result-arrow",
-              ...(inside ? { "data-edit-arrow": "true" } : {}),
-            }),
-          )
+          decorations.push(Decoration.inline(start + arrowAt, start + arrowAt + 2, { class: "np-result-arrow" }))
         }
         decorations.push(Decoration.inline(start, start + live.replaces, { class: "np-notation-source" }))
         decorations.push(
@@ -433,12 +424,10 @@ function decorationsForLine(
   decorations.push(
     Decoration.node(pos, pos + node.nodeSize, { class: lineClass(t.mathml) }),
   )
-  // Glyphs stay glyphs wherever the caret is: `=>` is always ⇒ and `*` always
-  // ×, so nothing on the line changes width as the caret passes through.
   const arrow = answerArrowIndex(text)
   if (arrow !== -1) {
     decorations.push(
-      Decoration.inline(start + arrow, start + arrow + 2, { class: "np-glyph np-result-arrow" }),
+      Decoration.inline(start + arrow, start + arrow + 2, { class: "np-result-arrow" }),
     )
   }
   if (onCaretLine) {
@@ -567,7 +556,8 @@ export const TypesetExtension = Extension.create({
             if (prev.mode === "source") return prev.composing === composing ? prev : { ...prev, composing }
             return { ...prev, decorations: DecorationSet.empty, mode, composing }
           }
-          if (prev.mode === "source") return fullBuild(newState, composing)
+          if (prev.mode === "source" || notebookFractions(oldState) !== notebookFractions(newState))
+            return fullBuild(newState, composing)
           // What matters here is the variable/function scope, not the math plugin's
           // container object (a fresh one is spread on every keystroke).
           const mathBefore = mathPluginKey.getState(oldState)

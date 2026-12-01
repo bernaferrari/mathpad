@@ -197,7 +197,7 @@ export function Sidebar({
           <span className="block truncate text-[13.5px] font-medium leading-snug" title={n.title}>
             {n.title}
           </span>
-          <span className="mt-0.5 block text-[11px] text-muted-foreground">
+          <span className={cn("mt-0.5 block text-[11px] text-muted-foreground", notebooks.length === 1 && "sr-only")}>
             {Date.now() - Date.parse(n.updatedAt) < 60_000
               ? "Just now"
               : formatDistanceToNowStrict(new Date(n.updatedAt), { addSuffix: true })}
@@ -274,16 +274,16 @@ export function Sidebar({
 
       <div className="flex flex-col gap-2.5 px-3 pt-3">
         <div className="flex gap-1.5">
-          <Button onClick={onNew} className="press h-9 flex-1 justify-start gap-2 px-3 text-[13.5px]">
+          <Button onClick={onNew} variant={notebooks.length <= 1 ? "outline" : "default"} className="press h-9 flex-1 justify-start gap-2 px-3 text-[13.5px]">
             <Plus className="size-4" />
             New notebook
           </Button>
-          <IconButton label="Templates" variant="outline" className="size-9 bg-paper/70 hover:bg-paper" onClick={onTemplates}>
+          <IconButton label="Templates" variant="ghost" className="size-9 text-muted-foreground hover:text-foreground" onClick={onTemplates}>
             <LayoutGrid className="size-4" />
           </IconButton>
         </div>
 
-        <label className="relative block">
+        {(notebooks.length > 1 || query) && <label className="relative block">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
@@ -293,8 +293,7 @@ export function Sidebar({
             aria-label="Search notebooks"
             className="h-9 border-border/70 bg-background/65 pl-8 text-base shadow-none focus-visible:bg-paper sm:text-sm"
           />
-        </label>
-
+        </label>}
       </div>
 
       {!grouped ? (
@@ -388,7 +387,7 @@ export function Sidebar({
               <span className="block truncate text-xs font-medium text-foreground">
                 {backup.saveError ? "Changes not saved" : backup.saving ? "Saving…" : <><span className="sr-only">Notebook backups</span><span aria-hidden>Backups</span></>}
               </span>
-              <span className="block whitespace-normal text-[11px] leading-tight text-muted-foreground">
+              <span className={cn("block whitespace-normal text-[11px] leading-tight text-muted-foreground", !backup.needsBackup && !backup.lastBackup && "sr-only")}>
                 {backup.lastBackup
                   ? `Backed up ${formatDistanceToNowStrict(new Date(backup.lastBackup), { addSuffix: true })}`
                   : "Not backed up yet"}
@@ -413,9 +412,9 @@ export function Sidebar({
           <DropdownMenuTrigger
             render={
               <Button
-                variant="outline"
+                variant="ghost"
                 size="sm"
-                className="press h-7 shrink-0 bg-paper/70 px-2 text-[11px] text-muted-foreground hover:bg-paper hover:text-foreground"
+                className="press h-8 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground"
                 aria-label="Number format (decimal mark)"
               />
             }

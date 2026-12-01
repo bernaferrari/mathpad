@@ -48,13 +48,11 @@ export function ExampleBrowser({
         className="press group flex min-h-11 w-full items-start justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-accent/55"
       >
         <span className="min-w-0 flex-1">
-          <code className="block whitespace-pre-wrap break-words font-mono text-[13px] leading-5 text-ink">
+          <span className="block text-sm font-medium leading-5 text-foreground">{note}</span>
+          <code className="mt-0.5 block whitespace-pre-wrap break-words font-mono text-xs leading-5 text-muted-foreground">
             {localizeSource(prepared.code)}
           </code>
-          <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
-            {note}
-            <span className="sr-only"> · add to notebook</span>
-          </span>
+          <span className="sr-only"> · add to notebook</span>
           {prepared.renamed.length > 0 && (
             <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
               Uses {prepared.renamed.map((name) => name.to).join(", ")} to keep your existing values.
@@ -63,14 +61,49 @@ export function ExampleBrowser({
         </span>
         <Plus
           aria-hidden
-          className="mt-0.5 size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-foreground"
+          className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
         />
       </button>
     )
   }
 
+  const writingTools = (
+    <div className="rounded-xl border border-border/70">
+      {onInsertText && <SymbolPalette onInsertText={onInsertText} />}
+
+      <details className="group px-3.5 sm:border-t sm:border-border/60">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
+          How to write math
+          <ChevronDown className="size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180" aria-hidden />
+        </summary>
+        <div className="space-y-2.5 border-t border-border/60 pb-3.5 pt-3 text-xs leading-relaxed text-muted-foreground">
+          <p>
+            End a calculation with <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">=&gt;</code> to show its answer. Select the answer to see the work.
+          </p>
+          <p>
+            Use <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">price = 12</code> to name a value, then reuse it below. Write{" "}
+            <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">==</code> to compare two values.
+          </p>
+          <p>
+            Write notes as words, or start any note with <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">//</code>. Start headings with{" "}
+            <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">#</code>. Press Enter for a new line.
+          </p>
+          <p>
+            Type <code>fraction</code> then press Tab to insert a fraction template. Use Tab or the arrow keys to move between the numerator and denominator.
+          </p>
+          <p>
+            {getNumberStyle().decimal === ","
+              ? "Use a decimal comma (3,5) and semicolons between arguments: round(3,14159; 2)."
+              : "Use a decimal point (3.5) and commas between arguments: round(3.14159, 2)."}{" "}
+            Change this in the notebook menu’s decimal setting.
+          </p>
+        </div>
+      </details>
+    </div>
+  )
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div>
         <label htmlFor="example-search" className="mb-1.5 block text-xs font-medium text-muted-foreground">
           What would you like to calculate?
@@ -116,34 +149,6 @@ export function ExampleBrowser({
         </div>
       </div>
 
-      {!query.trim() && onInsertText && <SymbolPalette onInsertText={onInsertText} />}
-
-      <details className="group rounded-xl bg-paper px-3.5 shadow-(--elevation-subtle)">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
-          How to write math
-          <ChevronDown className="size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180" aria-hidden />
-        </summary>
-        <div className="space-y-2.5 border-t border-border/60 pb-3.5 pt-3 text-xs leading-relaxed text-muted-foreground">
-          <p>
-            End a calculation with <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">=&gt;</code> to show its answer. Select the answer to see the work.
-          </p>
-          <p>
-            Use <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">price = 12</code> to name a value, then reuse it below. Write{" "}
-            <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">==</code> to compare two values.
-          </p>
-          <p>
-            Write notes as words, or start any note with <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">//</code>. Start headings with{" "}
-            <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">#</code>. Press Enter for a new line.
-          </p>
-          <p>
-            {getNumberStyle().decimal === ","
-              ? "Use a decimal comma (3,5) and semicolons between arguments: round(3,14159; 2)."
-              : "Use a decimal point (3.5) and commas between arguments: round(3.14159, 2)."}{" "}
-            Change this in the notebook menu’s decimal setting.
-          </p>
-        </div>
-      </details>
-
       {!query.trim() && (names.length === 2 || Object.values(functions).some((f) => f.params.length === 1)) && (
         <section className="space-y-2">
           <h3 className="px-0.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
@@ -187,7 +192,7 @@ export function ExampleBrowser({
         </div>
       )}
 
-      {sections.map((section) => {
+      {sections.map((section, index) => {
         const list = (
           <ul className="divide-y divide-border/60 overflow-hidden rounded-xl bg-paper shadow-(--elevation-subtle)">
             {section.examples.map((ex) => (
@@ -218,6 +223,7 @@ export function ExampleBrowser({
               {section.title}
             </h3>
             {list}
+            {index === 0 && !query.trim() && <div className="pt-2">{writingTools}</div>}
           </section>
         )
       })}

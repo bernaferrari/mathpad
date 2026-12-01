@@ -15,7 +15,7 @@ import { ScopeReader, type ScopeHistory } from "@/lib/math/scope-history"
 import { explainLine, type Work } from "@/lib/notebook/explain"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { closestName } from "@/lib/notebook/did-you-mean"
-import { formatAnswer, formatValue, friendlyError } from "@/lib/notebook/format"
+import { formatAnswer, formatAnswerDetails, formatValue, friendlyError, type AnswerPrecision } from "@/lib/notebook/format"
 import { prettyName } from "@/lib/notebook/greek"
 import { SPARK_H, SPARK_W, type Sparkline } from "@/lib/notebook/sparkline-types"
 import type { PlotPayload } from "@/lib/notebook/plot-types"
@@ -361,7 +361,7 @@ function build(
 
     if (arrow === -1 || !result) return
     outcome.result = result
-    const shown = formatAnswer(input, result)
+    const {text: shown, precision, notice} = formatAnswerDetails(input, result)
     if (changeSeed && changes && inputPart && lineIndex >= changeSeed.edit.index) {
       const beforeInput = changeSeed.beforeLines[lineIndex]
       // Downstream lines only describe answers whose own source is untouched.
@@ -380,14 +380,14 @@ function build(
     }
     const isOpen = prev.showAll || open.has(pos)
     // Exact wide integers only survive in the text form — keep it for those.
-    const answerMath = result.notice || result.exactIntegers || result.exactInteger !== undefined ? null : typesetAnswer(result.value, shown, {
+    const answerMath = notice || result.exactIntegers || result.exactInteger !== undefined ? null : typesetAnswer(result.value, shown, {
       decimal: getNumberStyle().decimal,
       variables: new Set(Object.keys(processed.variables)),
       functions: new Set(Object.keys(processed.functions)),
     }, (entry) => formatValue(entry))
     decorations.push(
       Decoration.widget(end, (view, getPos) => {
-        const answer = answerEl(shown, pos, isOpen, result.type === "dataframe", answerMath)
+        const answer = answerEl(shown, pos, isOpen, precision, result.type === "dataframe", answerMath)
         registerSourcePosition(answer, () => {
           const at = getPos()
           if (at === undefined) return undefined
@@ -397,9 +397,10 @@ function build(
         return answer
       }, {
         side: 1,
-        key: `r:${shown}:${isOpen}`,
+        key: `r:${shown}:${isOpen}:${precision}`,
         ignoreSelection: true,
         sourceAnswer: shown,
+        approximate: precision !== "unqualified",
       }),
     )
 
@@ -475,7 +476,16 @@ function build(
   }
 }
 
-function answerEl(text: string, linePos: number, isOpen: boolean, isDataFrame = false, mathml: string | null = null) {
+function markApproximate(element: HTMLElement, decorative = false) {
+  element.dataset.approximate = ""
+  const relation = document.createElement("span")
+  relation.className = "np-answer-relation"
+  relation.textContent = "≈"
+  if (decorative) relation.setAttribute("aria-hidden", "true")
+  element.append(relation)
+}
+
+function answerEl(text: string, linePos: number, isOpen: boolean, precision: AnswerPrecision, isDataFrame = false, mathml: string | null = null) {
   const el = document.createElement("button")
   el.type = "button"
   el.className = "np-answer"
@@ -483,8 +493,11 @@ function answerEl(text: string, linePos: number, isOpen: boolean, isDataFrame = 
   el.dataset.npAnswer = String(linePos)
   el.setAttribute("aria-expanded", String(isOpen))
   const detail = isDataFrame ? "table preview" : "the work"
-  el.setAttribute("aria-label", `Answer ${text}. ${isOpen ? "Hide" : "Show"} ${detail}`)
-  el.title = `${isOpen ? "Hide" : "Show"} ${detail} (⌘↵)`
+  const approximate = precision !== "unqualified"
+  if (approximate) markApproximate(el, true)
+  el.setAttribute("aria-label", `Answer ${text}. ${approximate ? "Approximate answer. " : ""}${isOpen ? "Hide" : "Show"} ${detail}`)
+  el.title = approximate ? `Approximate answer. ${isOpen ? "Hide" : "Show"} ${detail} (⌘↵)`
+    : `${isOpen ? "Hide" : "Show"} ${detail} (⌘↵)`
   const value = document.createElement("span")
   value.className = "np-answer-value"
   if (mathml) {
@@ -1102,16 +1115,18 @@ export const MathExtension = Extension.create<MathOptions>({
       const source = found.map((d) => {
         if (typeof d.spec.sourceAnswer !== "string") return d
         const answer = d.spec.sourceAnswer as string
+        const approximate = d.spec.approximate === true
         return Decoration.widget(d.from, () => {
           const el = document.createElement("span")
           el.className = "np-answer np-source-answer"
           el.contentEditable = "false"
+          if (approximate) markApproximate(el)
           const value = document.createElement("span")
           value.className = "np-answer-value"
           value.textContent = answer
           el.append(value)
           return el
-        }, { side: 1, key: `source:${d.from}:${answer}`, ignoreSelection: true })
+        }, { side: 1, key: `source:${d.from}:${answer}:${approximate}`, ignoreSelection: true })
       })
       const projected = DecorationSet.create(state.doc, source)
       sourceCache = { raw, doc: state.doc, projected }

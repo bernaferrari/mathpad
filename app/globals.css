@@ -229,6 +229,18 @@
   tab-size: 2;
 }
 
+.np-writing-sheet > .np-editor {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.np-writing-sheet > .np-editor > .np-paper {
+  flex: 1;
+  min-width: 0;
+  cursor: text;
+}
+
 .np-editor .np-paper.np-compact {
   min-height: 0;
   padding-bottom: 0;
@@ -321,7 +333,7 @@ body.np-scrubbing * {
   display: inline-flex;
   align-items: baseline;
   gap: 10px;
-  margin-left: 10px;
+  margin-inline-start: 10px;
   user-select: none;
   max-width: calc(100% - 10px);
   overflow-wrap: anywhere;
@@ -701,6 +713,11 @@ mtable.np-matrix > mtr > mtd {
   math-style: compact;
   padding: 0 0.14em;
 }
+@media screen and (max-width: 639px), screen and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
+  .np-typeset .np-inline-division:not(.np-inline-division *) {
+    font-size: 1.12em;
+  }
+}
 /* Compact fractions keep the line steady, but MathML's default ~71% size is
  * too small to read; numerator and denominator stay at 84% instead. */
 .np-typeset mfrac > * {
@@ -924,45 +941,34 @@ span.np-fn {
 .np-editor .np-paper p.np-line-math .np-glyph::after {
   font-size: calc(var(--np-font-size) * 1.12);
 }
-.np-glyph[data-glyph="⇒"]::after {
-  margin-inline: 0.18em 0.05em;
-}
-
-/*
- * The result arrow is always the same box: the two literal source characters
- * in a fixed monospace run, exactly 2ch wide, editing or not. When the caret
- * is not strictly between them the text is transparent and the ⇒ glyph is
- * painted over the identical box — so moving the caret into the arrow never
- * shifts the answer that follows it.
- */
+/* Keep the typed answer marker visible at every caret position. */
 .np-result-arrow {
   display: inline-block;
-  position: relative;
   white-space: pre;
   inline-size: 2ch;
+  margin-inline: 0.42em 0.12em;
   font-family: var(--font-mono);
   font-size: var(--np-font-size, 16px);
+  font-variant-ligatures: none;
   line-height: inherit;
   letter-spacing: 0;
-  color: transparent;
+  color: var(--ink-soft);
 }
 .np-editor .np-paper p.np-line-math .np-result-arrow {
   font-size: calc(var(--np-font-size) * 1.12);
 }
-/* On the page an answer simply equals its line: a light "=" stands where
- * the typed `=>` is, the way it is written on paper. */
-.np-result-arrow::after {
-  content: "=";
-  position: absolute;
-  inset-inline: 0;
-  inset-block-start: 0;
-  font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math, serif;
-  font-size: inherit;
-  line-height: inherit;
+.np-result-arrow ~ .np-answer {
+  margin-inline-start: 0;
+  column-gap: 0.32em;
+}
+.np-answer-relation {
   color: var(--ink-soft);
-  text-align: center;
-  margin: 0;
-  pointer-events: none;
+}
+
+@media (pointer: coarse) {
+  .np-phone-menu [role^="menuitem"] {
+    min-height: 44px;
+  }
 }
 /* "1 problem · Show" lands here: the line glows once in the error tint. */
 .np-editor .np-paper p.np-line-flash {
@@ -976,16 +982,9 @@ span.np-fn {
 @media (prefers-reduced-motion: reduce) {
   .np-editor .np-paper p.np-line-flash { animation-duration: 1ms; }
 }
-/* Selecting the answer's "=" (a double-click) highlights it, never the `=>` beneath. */
-.np-result-arrow::selection {
-  color: transparent;
-}
 .np-typeset .np-pending-eq {
   color: var(--ink-soft);
 }
-/* The answer's "=" never turns back into the typed `=>`, even with the
- * caret inside it: the page always shows math, not syntax. */
-
 /* Inline ${variable} chip and clean bullets in plain notes */
 .np-inline-val {
   display: inline-block;
@@ -1398,6 +1397,42 @@ span.np-fn {
   }
 }
 
+.np-landscape-math-actions {
+  display: none;
+}
+
+@media screen and (orientation: landscape) and (pointer: coarse) and (max-height: 220px) {
+  .np-notebook-toolbar,
+  .np-first-calculation {
+    display: none;
+  }
+
+  .np-print-root > div {
+    padding-block: 0;
+  }
+
+  .np-print-root .np-writing-sheet {
+    min-block-size: 0;
+    padding-block: 4px 0;
+    padding-inline-end: calc(6.75rem + env(safe-area-inset-right));
+    box-shadow: none;
+  }
+
+  .np-writing-sheet > .np-editor > .np-paper {
+    min-block-size: 100%;
+    padding-block-end: 16px;
+  }
+
+  .np-landscape-math-actions {
+    display: flex;
+    gap: 4px;
+    position: absolute;
+    inset-block-start: 4px;
+    inset-inline-end: max(8px, env(safe-area-inset-right));
+    z-index: 1;
+  }
+}
+
 /* ───────────────────────── Print ───────────────────────── */
 
 @media print {
@@ -1443,6 +1478,10 @@ span.np-fn {
     max-width: none;
     min-height: 0;
     padding: 0;
+  }
+  .np-print-root .np-writing-sheet,
+  .np-writing-sheet > .np-editor {
+    display: block;
   }
   .np-print-root .np-paper {
     min-height: 0;
@@ -1526,6 +1565,25 @@ span.np-fn {
     font-size: 1.25em;
   }
 }
+@media (max-width: 639.98px) {
+  [data-example="pendulum"] .np-paper {
+    line-height: 26px;
+  }
+  [data-example="pendulum"] .np-paper .np-heading {
+    font-size: clamp(1.25rem, 6.4vw, 1.625rem);
+    line-height: 1.18;
+  }
+  [data-example="pendulum"] .np-paper .np-note {
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+  [data-example="pendulum"] .np-paper > p:empty,
+  [data-example="pendulum"] .np-paper > p:has(> br:only-child) {
+    min-height: 8px;
+    line-height: 8px;
+  }
+}
+
 /* Reserve room for the longest demo. Very narrow screens need extra space
  * for wrapped equations, while authored content can grow past this minimum. */
 @media (pointer: coarse) {

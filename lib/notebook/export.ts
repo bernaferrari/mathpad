@@ -1,5 +1,5 @@
 import { fencedLines } from "./diagrams"
-import { formatAnswer, friendlyError } from "./format"
+import { formatAnswerDetails, friendlyError } from "./format"
 import { lineToLatex, toLatex } from "./latex"
 import { answerArrowIndex, findInlineMath, isPictureLine, lineKind, type LineOutcome } from "./lines"
 
@@ -33,7 +33,11 @@ export function textWithAnswers(text: string, outcomes: LineOutcome[]): string {
       const base = line.slice(0, arrow + 2).trimEnd()
       const comment = trailingComment(line, arrow + 2)
       if (o.error) rendered = `${base} (${friendlyError(o.error).title})${comment}`
-      else if (o.result) rendered = `${base} ${formatAnswer(line.slice(0, arrow), o.result, {complete: true, deadline})}${comment}`
+      else if (o.result) {
+        const {text: answer, precision} = formatAnswerDetails(line.slice(0, arrow), o.result, {complete: true, deadline})
+        const marked = precision === "unqualified" ? answer : `≈ ${answer}`
+        rendered = `${base} ${marked}${comment}`
+      }
     }
     characters += rendered.length + (i ? 1 : 0)
     if (characters > 4_000_000) throw new Error("Export is too large. Split the notebook into smaller parts and try again.")

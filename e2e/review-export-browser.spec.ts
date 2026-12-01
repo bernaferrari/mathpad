@@ -21,3 +21,26 @@ test("download retains full answers and inline comments", async ({page}) => {
   const path = await (await download).path()
   expect(readFileSync(path!, "utf8")).toBe(`long = "${longText}"\nlong => ${longText} // full value\n1 == 1 => true # comparison`)
 })
+
+test("the notebook, clipboard and print use the same precision marks", async ({page}) => {
+  await page.goto("/app#new")
+  const editor = page.getByRole("textbox", {name: "Notebook", exact: true})
+  await editor.click()
+  await page.keyboard.insertText('1/4 =>\n1/3 =>\nsqrt(2) =>\nroot = solve("exp(x) - 2 = 0") =>')
+  await expect(editor.locator(".np-answer-value")).toHaveText([
+    "0.25", "0.3333", "1.4142", "0.6931 · Numerical search may miss other roots",
+  ])
+  await expect(editor.locator("button.np-answer[data-approximate]")).toHaveCount(3)
+  await expect(editor.locator("button.np-answer").nth(1)).toHaveAccessibleName(/Approximate answer/)
+  await page.getByRole("button", {name: "Export", exact: true}).click()
+  await page.getByRole("menuitem", {name: "Copy with answers"}).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("1/3 => ≈ 0.3333")
+  for (const media of ["screen", "print"] as const) {
+    await page.emulateMedia({media})
+    const arrows = editor.locator(".np-result-arrow")
+    await expect(arrows).toHaveText(["=>", "=>", "=>", "=>"])
+    expect(await arrows.first().evaluate(el => getComputedStyle(el, "::after").content)).toBe("none")
+    const estimates = editor.locator(".np-answer-relation:visible")
+    await expect(estimates).toHaveText(["≈", "≈", "≈"])
+  }
+})

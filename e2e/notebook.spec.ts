@@ -151,6 +151,21 @@ test.describe("landing page", () => {
     await expect(card.locator(".np-answer-value")).toHaveText(["314.1593", "62.8319"])
   })
 
+  test("landing example tabs activate from the keyboard", async ({page}) => {
+    await page.goto("/")
+    const demo = page.getByRole("region", {name: "Interactive example"})
+    const pendulum = demo.getByRole("tab", {name: "Pendulum"})
+    const quick = demo.getByRole("tab", {name: "Quick math"})
+    await pendulum.focus()
+    await pendulum.press("ArrowRight")
+    await expect(quick).toBeFocused()
+    await expect(quick).toHaveAttribute("aria-selected", "true")
+    await expect(demo.getByRole("tabpanel", {name: "Quick math"})).toBeVisible()
+    await quick.press("Home")
+    await expect(pendulum).toBeFocused()
+    await expect(pendulum).toHaveAttribute("aria-selected", "true")
+  })
+
   test("the algebra spark opens the live graph by keyboard and follows edits", async ({ page }) => {
     await page.goto("/")
     const demo = page.getByRole("region", { name: "Interactive example" })

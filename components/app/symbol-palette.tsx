@@ -51,7 +51,7 @@ export function SymbolPalette({
   const [open, setOpen] = useState(false)
 
   return (
-    <section className="hidden rounded-xl bg-paper shadow-(--elevation-subtle) sm:block" aria-label="Quick symbols">
+    <section className="hidden sm:block" aria-label="Quick symbols">
       <button
         type="button"
         aria-expanded={open}

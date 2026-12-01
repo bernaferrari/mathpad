@@ -233,6 +233,7 @@ export class MathEngine {
     const target = expression.match(/^([a-zA-Z_]\w*)\s*(?:[=:](?![=>])|\+=|-=|\*=|\/=)/)?.[1]
     let failure: string | null = null
     let notice: string | undefined
+    let method: EvaluationResult["method"]
     let change: VariableChange | undefined
     if (target) {
       try {
@@ -240,6 +241,7 @@ export class MathEngine {
         if (!assignment) throw new Error("The assignment needs a value after the operator")
         if (assignment.result.type === "error") throw new Error(String(assignment.result.value))
         notice = assignment.result.notice
+        method = assignment.result.method
         change = assignVariable(this.variables, assignment, this.budget)
       } catch (error) {
         if (error instanceof ExecutionLimitError) this.budget.exhausted = true
@@ -256,7 +258,7 @@ export class MathEngine {
     if (arrowIndex < 0) return change
     try {
       const result = evaluateExpression(target ?? expression, this.variables, this.options.showSteps, this.functions, this.budget)
-      this.results.set(pos, notice ? {...result, notice} : result)
+      this.results.set(pos, notice || method ? {...result, ...(notice && {notice}), ...(method && {method})} : result)
     } catch (error) {
       if (error instanceof ExecutionLimitError) this.budget.exhausted = true
       this.errors.set(pos, humanError(error))

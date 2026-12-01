@@ -13,6 +13,8 @@ export function QuickStart({
   hasCalculation,
   hasAnswer,
   hasEditedAnswer,
+  canAnswer,
+  onAnswer,
   onInsert,
   onWrite,
   onExamples,
@@ -21,6 +23,8 @@ export function QuickStart({
   hasCalculation: boolean
   hasAnswer: boolean
   hasEditedAnswer: boolean
+  canAnswer: boolean
+  onAnswer: () => boolean
   onInsert: () => void
   onWrite: () => void
   onExamples: () => void
@@ -33,7 +37,8 @@ export function QuickStart({
       return false
     }
   })
-  const [tried, setTried] = useState(false)
+  const [step, setStep] = useState<"welcome" | "example" | "own" | "answered">("welcome")
+  const tried = step === "example"
   const finish = useCallback(() => {
     setDismissed(true)
     try {
@@ -43,21 +48,25 @@ export function QuickStart({
     }
   }, [])
   useEffect(() => {
-    if (!dismissed && !tried && hasCalculation) finish()
-  }, [dismissed, tried, hasCalculation, finish])
+    if (!dismissed && step !== "example" && step !== "answered" && hasCalculation) finish()
+  }, [dismissed, step, hasCalculation, finish])
   if (dismissed) return null
   return (
     <section
       aria-label="Getting started"
-      className="no-print mb-6 rounded-xl bg-muted/55 px-4 py-3.5 ring-1 ring-border/70"
+      className="no-print np-first-calculation mb-6 rounded-xl bg-muted/55 px-4 py-3.5 ring-1 ring-border/70"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-display text-base font-semibold tracking-[-0.01em] text-foreground sm:text-lg">
-            {tried ? (hasEditedAnswer ? "You’ve got it" : "Change a number") : "Try your first calculation"}
+            {step === "answered" ? "Answer shortcut" :
+              tried ? (hasEditedAnswer ? "You’ve got it" : "Change a number") :
+              step === "own" ? "Write your own calculation" : "Try your first calculation"}
           </h2>
           <p className="mt-1 max-w-[54ch] text-pretty text-sm leading-relaxed text-muted-foreground">
-            {tried ? (
+            {step === "answered" ? (
+              <>The <code>=&gt;</code> asks for the answer.<span className="hidden sm:inline"> You can also press <kbd>⌘/Ctrl ↵</kbd>.</span></>
+            ) : tried ? (
               hasEditedAnswer ? (
                 "Your answer follows your changes. Keep writing, or explore an example for what you want to calculate next."
               ) : (
@@ -65,9 +74,10 @@ export function QuickStart({
               )
             ) : (
               <>
-                Write a calculation and end it with{" "}
-                <code className="rounded bg-paper px-1 py-0.5 font-mono text-[0.9em] text-foreground">=&gt;</code>
-                <span className="max-sm:hidden"> (or press <kbd className="rounded bg-paper px-1 py-0.5 font-sans text-[0.85em] text-foreground">⌘/Ctrl ↵</kbd>)</span>. The answer appears beside it.
+                <span className="hidden sm:inline">{step === "own" ? "Type a calculation below, then select Show answer." : "Try an example or type a calculation of your own."}</span>
+                <span className="sm:hidden">
+                  {step === "welcome" && !canAnswer ? "Try an example or type a calculation of your own." : <>Use the <code>=&gt;</code> key to show the answer.</>}
+                </span>
               </>
             )}
           </p>
@@ -90,17 +100,7 @@ export function QuickStart({
         </p>
       )}
       <div className="mt-3.5 flex flex-wrap gap-2">
-        {!tried ? (
-          <Button
-            className="press min-h-11 px-4 sm:min-h-9"
-            onClick={() => {
-              onInsert()
-              setTried(true)
-            }}
-          >
-            Try 6 × 7
-          </Button>
-        ) : (
+        {step === "answered" ? null : tried ? (
           <Button
             className="press min-h-11 px-4 sm:min-h-9"
             onClick={() => {
@@ -110,16 +110,38 @@ export function QuickStart({
           >
             Explore examples
           </Button>
+        ) : canAnswer || step === "own" ? (
+          <Button
+            className="press hidden min-w-28 px-4 sm:inline-flex sm:min-h-9"
+            disabled={!canAnswer}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => {
+              if (onAnswer()) setStep("answered")
+            }}
+          >
+            Show answer
+          </Button>
+        ) : (
+          <Button
+            className="press min-h-11 min-w-28 px-4 sm:min-h-9"
+            onClick={() => {
+              onInsert()
+              setStep("example")
+            }}
+          >
+            Try 6 × 7
+          </Button>
         )}
         <Button
           variant="ghost"
           className="min-h-11 text-muted-foreground hover:text-foreground sm:min-h-9"
           onClick={() => {
-            finish()
+            if (step === "welcome") setStep("own")
+            else finish()
             onWrite()
           }}
         >
-          {tried ? "Done" : "I'll write my own"}
+          {step === "welcome" ? "I'll write my own" : "Done"}
         </Button>
       </div>
     </section>

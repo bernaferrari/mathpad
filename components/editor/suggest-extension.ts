@@ -5,6 +5,7 @@ import { closeHistory } from "@tiptap/pm/history"
 import { answerArrowIndex, lineKind } from "@/lib/notebook/lines"
 import { codeMask } from "@/lib/math/source"
 import { getNumberStyle } from "@/lib/notebook/locale"
+import { commentStart } from "@/lib/notebook/symbol-notes"
 import { expectsUnit, searchSuggestions, userSuggestions, type Suggestion } from "@/lib/notebook/suggestions"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { docLines, mathPluginKey } from "./math-extension"
@@ -433,21 +434,29 @@ export function handleMathParen(view: EditorView, from: number, to: number, text
   return false
 }
 
-/**
- * ⌘/Ctrl+Enter: ask for the answer. Adds ` =>` to a math line that has none
- * and moves the caret to its end. A line that already has an answer is left
- * to the next binding, which unfolds its work.
- */
-export function answerLine(view: EditorView) {
-  const { $head } = view.state.selection
-  if ($head.depth < 1) return false
+function answerPosition(state: EditorState, finishedOnly = false): number | null {
+  const { $head } = state.selection
+  if ($head.depth < 1) return null
   const line = $head.parent.textContent
-  if (lineKind(line) !== "math" || answerArrowIndex(line) !== -1) return false
-  const end = $head.end(1)
-  const tr = view.state.tr
-  const trailing = line.length - line.trimEnd().length
-  tr.insertText(" =>", end - trailing, end)
-  tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(end)))
+  if (lineKind(line) !== "math" || answerArrowIndex(line) !== -1) return null
+  const comment = commentStart(line)
+  const expression = line.slice(0, comment < 0 ? line.length : comment).trimEnd()
+  if (!expression.trim() || (finishedOnly && /[+*/^=<>(,;\[-]$/.test(expression))) return null
+  if (fencedLines(docLines(state.doc)).has($head.index(0))) return null
+  return $head.start(1) + expression.length
+}
+
+export function canAnswerLine(state: EditorState): boolean {
+  return answerPosition(state, true) !== null
+}
+
+/** Add the answer marker to the calculation under the caret. */
+export function answerLine(view: EditorView) {
+  if (view.composing) return false
+  const at = answerPosition(view.state)
+  if (at === null) return false
+  const tr = closeHistory(view.state.tr).insertText(" =>", at, at)
+  tr.setSelection(TextSelection.create(tr.doc, at + 3))
   view.dispatch(tr.scrollIntoView())
   return true
 }

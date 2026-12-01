@@ -12,13 +12,12 @@
 import { readExact, readMetadata } from "../math/bindings"
 import { isCompactExact, type ExactValue, type SymbolicFactor } from "../math/exact-value"
 import { isWideInteger } from "../math/exact-scalar"
-import { fractionEqualsDecimal } from "../math/rational"
 import { conversionTokenCount, tokenize } from "../math/parser"
 import { codeMask } from "../math/source"
-import { formatDecimal, getNumberStyle } from "./locale"
+import { formatDecimal } from "./locale"
 import { answerArrowIndex } from "./lines"
 import type { CustomFunctionDefinition, EvaluationResult } from "@/lib/calculator"
-import { formatAmount, formatNumber, formatResult, formatUnit, isComparison } from "./format"
+import { answerPrecision, formatAmount, formatNumber, formatResult, formatUnit, isComparison, isExactDecimal } from "./format"
 import { prettyName } from "./greek"
 import { prettyMath } from "./math-text"
 export { prettyMath } from "./math-text"
@@ -89,17 +88,6 @@ function replaceNames(source: string, replace: (name: string, called: boolean, n
     chunks.push(source.slice(0, end))
     return chunks.reverse().join("")
   } catch { return source }
-}
-
-function isExactDecimal(shown: string, exact: ExactValue): boolean {
-  if (exact.kind !== "fraction") return false
-  const comma = getNumberStyle().decimal === ","
-  const ungrouped = shown.replace(/[\s\u061c\u200e\u200f]/g, "").replace("−", "-")
-  const decimal = comma ? ungrouped.replace(",", ".") : ungrouped.replace(/,/g, "")
-  const pointText = decimal.replace(/×10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)$/, (_, exponent: string) =>
-    "e" + exponent.replace(/./g, digit => digit === "⁻" ? "-" : String("⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(digit))),
-  )
-  return fractionEqualsDecimal(exact.fraction, pointText)
 }
 
 function symbolicPieces(factor: SymbolicFactor): string[] {
@@ -257,7 +245,7 @@ export function explainLine(
     isComparison(expr) && (result.value === 0 || result.value === 1) ? (result.value ? "true" : "false") : formatResult(result)
   const exact = result.exact
   const roundedExact = exact !== undefined && !isExactDecimal(answer, exact)
-  const approximate = roundedExact || (refined && result.value !== 0)
+  const approximate = answerPrecision(answer, result) !== "unqualified"
   if (roundedExact) push(exactSource(exact))
   if (steps[steps.length - 1] !== answer) steps.push(answer)
   if (steps.length < 2) return null

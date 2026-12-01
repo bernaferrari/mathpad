@@ -1,5 +1,6 @@
 import {expect, it} from "vitest"
-import {textWithAnswers} from "../lib/notebook/export"
+import {notebookToMarkdown, textWithAnswers} from "../lib/notebook/export"
+import {evaluateExpression} from "../lib/calculator"
 import {formatResult} from "../lib/notebook/format"
 
 it("exports comparison answers as shown in the notebook without changing non-comparisons", () => {
@@ -53,4 +54,21 @@ it("bounds matrix previews while preserving all rows in exports", () => {
   const exported = textWithAnswers("matrix =>", [{line: 0, kind: "math", result}])
   expect(exported).toContain("[19, 20]")
   expect(exported).not.toContain("…")
+})
+
+it("keeps the precision of rounded and searched answers in text and LaTeX exports", () => {
+  const rows = ["1/4", "1/3", "sqrt(2)", 'solve("exp(x) - 2 = 0")']
+  const text = rows.map(expression => expression + " =>").join("\n")
+  const outcomes = rows.map((source, line) => ({line, kind: "math" as const, result: evaluateExpression(source)}))
+  expect(textWithAnswers(text, outcomes)).toBe([
+    "1/4 => 0.25",
+    "1/3 => ≈ 0.3333",
+    "sqrt(2) => ≈ 1.4142",
+    'solve("exp(x) - 2 = 0") => ≈ 0.6931 · Numerical search may miss other roots',
+  ].join("\n"))
+  const latex = notebookToMarkdown(text, outcomes)
+  expect(latex).toContain(" = 0.25")
+  expect(latex).toContain(" \\approx 0.3333")
+  expect(latex).toContain(" \\approx 1.4142")
+  expect(latex).toContain("\\text{Numerical search may miss other roots}")
 })
