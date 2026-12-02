@@ -39,6 +39,12 @@ describe("CSV notebooks", () => {
     expect(table.value.data).toEqual([{ label: "Ana, β", value: 2 }, { label: 'line 1\nline "2" \\x', value: 4 }])
   })
 
+  it("evaluates a local file with a colon in its first header", () => {
+    const doc = evaluate(notebookFromCsv("lab.csv", "Time: seconds,Distance\n1,5").text)
+    expect([...doc.errors.values()]).toEqual([])
+    expect([...doc.results.values()].slice(-4).map(result => result.value)).toEqual([1, 1, 1, 1])
+  })
+
   it("accepts semicolon-delimited CSV and a byte-order mark", () => {
     const doc = evaluate(notebookFromCsv("data.csv", '\uFEFFname;score\nAna;10\nBo;20').text)
     expect([...doc.errors.values()]).toEqual([])

@@ -11,15 +11,19 @@ interface CoefficientArithmetic<T> {
   isZero: (a: T) => boolean
 }
 
-function quadratic<T>(node: AstNode, variable: string, constant: (node: AstNode) => T | null, math: CoefficientArithmetic<T>): T[] | null {
+function boundedPolynomial<T>(node: AstNode, variable: string, constant: (node: AstNode) => T | null, math: CoefficientArithmetic<T>, maxDegree = 2): T[] | null {
   const trim = (p: T[]) => {
     while (p.length > 1 && math.isZero(p[p.length - 1])) p.pop()
     return p
   }
   const multiply = (a: T[], b: T[]) => {
-    if (a.length + b.length > 4) return null
+    if (a.length + b.length - 2 > maxDegree) return null
     const out = Array<T>(a.length + b.length - 1).fill(math.zero)
-    a.forEach((x, i) => b.forEach((y, j) => { out[i + j] = math.add(out[i + j], math.multiply(x, y)) }))
+    a.forEach((x, i) => {
+      if (!math.isZero(x)) b.forEach((y, j) => {
+        if (!math.isZero(y)) out[i + j] = math.add(out[i + j], math.multiply(x, y))
+      })
+    })
     return trim(out)
   }
   const visit = (n: AstNode): T[] | null => {
@@ -49,6 +53,15 @@ function quadratic<T>(node: AstNode, variable: string, constant: (node: AstNode)
       if (math.isZero(math.add(right[0], math.negate(math.one)))) return left
       const two = math.add(math.one, math.one)
       if (math.isZero(math.add(right[0], math.negate(two)))) return multiply(left, left)
+      if (n.right.type === "number" && Number.isInteger(n.right.value) && n.right.value > 2 && n.right.value <= maxDegree) {
+        const exponent = n.right.value
+        let exactExponent = two
+        for (let i = 2; i < exponent; i++) exactExponent = math.add(exactExponent, math.one)
+        if (!math.isZero(math.add(right[0], math.negate(exactExponent)))) return null
+        let power: T[] | null = left
+        for (let i = 1; i < exponent && power; i++) power = multiply(power, left)
+        return power
+      }
     }
     return null
   }
@@ -57,7 +70,7 @@ function quadratic<T>(node: AstNode, variable: string, constant: (node: AstNode)
 
 /** Coefficients c + bx + ax², derived from syntax rather than sampled guesses. */
 export function polynomialCoefficients(node: AstNode, variable: string, constant: (node: AstNode) => number | null): number[] | null {
-  const result = quadratic(node, variable, n => {
+  const result = boundedPolynomial(node, variable, n => {
     const value = constant(n)
     return value !== null && Number.isFinite(value) ? value : null
   }, {
@@ -108,12 +121,23 @@ function rationalNumber([n,d]: Rational): number {
   return Number(`${n < ZERO ? "-" : ""}${mantissa(numerator) / mantissa(denominator)}e${numerator.length - denominator.length}`)
 }
 
-function literalPolynomial(node: AstNode, variable: string): Rational[] | null {
+function literalPolynomial(node: AstNode, variable: string, maxDegree = 2): Rational[] | null {
   let literals = 0
-  return quadratic(node, variable, leaf => {
+  return boundedPolynomial(node, variable, leaf => {
     if (++literals > 128) throw new RangeError("Too many exact coefficients")
     return leaf.type === "number" && leaf.literal ? literalRational(leaf.literal) : null
-  }, rationalMath)
+  }, rationalMath, maxDegree)
+}
+
+/** Combine literal decimal coefficients exactly before projecting the residual to numbers. */
+export function literalPolynomialCoefficients(node: AstNode, variable: string, maxDegree = 2): number[] | null {
+  try {
+    const coefficients = literalPolynomial(node, variable, maxDegree)
+    return coefficients?.map(([numerator, denominator]) => projectRational({numerator, denominator}).value) ?? null
+  } catch (error) {
+    if (error instanceof RangeError) return null
+    throw error
+  }
 }
 
 /** Prove literal polynomial identities without rounding coefficients. */
@@ -156,7 +180,7 @@ export function exactQuadraticDiscriminant(left: AstNode, right: AstNode, variab
 export function literalAffineSlope(node: AstNode, variable: string): number | null {
   try {
     let literals = 0
-    const coefficients = quadratic(node, variable, n => {
+    const coefficients = boundedPolynomial(node, variable, n => {
       if (++literals > 128) throw new RangeError("Too many exact coefficients")
       return n.type === "number" && n.literal ? literalRational(n.literal) : null
     }, rationalMath)

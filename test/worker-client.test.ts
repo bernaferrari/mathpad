@@ -74,3 +74,20 @@ it("allows cold startup while coalescing edits, then enforces the calculation de
   expect(fail).toHaveBeenCalledOnce()
   expect(worker.terminate).toHaveBeenCalledOnce()
 })
+
+it("recovers a failed cold start with the latest edit and only retries once", () => {
+  const fail = vi.fn()
+  const client = new MathWorkerClient(vi.fn(), fail)
+  client.request("first")
+  client.request("latest")
+  WorkerStub.all[0].onerror?.({preventDefault() {}})
+  WorkerStub.all[1].ready()
+  expect(WorkerStub.all[1].postMessage).toHaveBeenLastCalledWith("latest")
+  expect(fail).not.toHaveBeenCalled()
+  client.dispose()
+
+  client.request("again")
+  vi.runAllTimers()
+  expect(WorkerStub.all).toHaveLength(4)
+  expect(fail).toHaveBeenCalledOnce()
+})

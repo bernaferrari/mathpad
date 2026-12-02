@@ -478,7 +478,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       ),
     read_csv: (a: any[]) => {
       const source = String(a[0]);
-      if (/^\s*(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(source))
+      if (!/[\r\n]/.test(source.trim()) && /^\s*(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(source))
         throw new Error("Remote CSV isn't supported — pass CSV text to read_csv instead");
       const parsed = Papa.parse(source, { header: true, dynamicTyping: true, skipEmptyLines: true });
       if (parsed.errors.length) throw new Error(`Couldn't read CSV: ${parsed.errors[0].message}`);

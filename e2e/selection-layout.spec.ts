@@ -27,6 +27,12 @@ const LINE = {
   each: 5,
 } as const
 
+// These geometry checks measure a fraction bar and its numerator/denominator.
+// Phones use inline division for short operands in automatic mode.
+async function useStackedFractions(page: Page) {
+  await page.addInitScript(() => localStorage.setItem("mathpad.fractions", "stacked"))
+}
+
 async function pizzaNotebook(page: Page) {
   await page.goto("/app#new")
   const editor = page.locator(".np-paper[contenteditable]")
@@ -199,6 +205,7 @@ test("every caret offset of the fraction line keeps the answer and rows exactly 
 })
 
 test("real keyboard traversal of the fraction line never moves its answer", async ({ page }) => {
+  await useStackedFractions(page)
   await pizzaNotebook(page)
   await page.evaluate((lineIndex) => {
     const ed = (document.querySelector(".np-paper") as any).editor
@@ -249,6 +256,7 @@ test("real keyboard traversal of the fraction line never moves its answer", asyn
 })
 
 test("the caret overlay lies over the token the caret is inside", async ({ page }) => {
+  await useStackedFractions(page)
   await pizzaNotebook(page)
   await page.evaluate((lineIndex) => {
     const ed = (document.querySelector(".np-paper") as any).editor
@@ -278,6 +286,7 @@ test("the caret overlay lies over the token the caret is inside", async ({ page 
 })
 
 test("the caret beside the elided slash anchors to the operand beside it", async ({ page }) => {
+  await useStackedFractions(page)
   await pizzaNotebook(page)
   // Caret exactly before the `/` (offset 14) and exactly after it (offset 15):
   // no leaf owns those positions, but the projection must not drop — the caret
@@ -487,6 +496,7 @@ test("cold handoff: the static preview and the live demo occupy the same geometr
 })
 
 test("deep fractions stay compact and the innermost digit edits exactly", async ({ page }) => {
+  await useStackedFractions(page)
   await page.goto("/app#new")
   const editor = page.locator(".np-paper[contenteditable]")
   await expect(editor).toBeVisible()

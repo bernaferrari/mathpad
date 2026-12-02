@@ -54,6 +54,21 @@ test("single-line LaTeX paste stays inline", async ({ page }) => {
   await expect(lines.first()).toContainText("y = (a + b) / 2")
 })
 
+test("decimal cancellation and limits keep their meaning in the notebook", async ({page}) => {
+  await blankNotebook(page)
+  await pasteText(page, [
+    'solve("0.1*x + 0.2*x = 0.3*x + 1") =>',
+    "limit(2*sin(x)/x, x, infinity) =>",
+    "limit(cos(x/1e20), x, infinity) =>",
+    "limit((x^3-x^3+x)/x, x, infinity) =>",
+  ].join("\n"))
+  const rows = page.locator(".np-paper > p")
+  await expect(rows.nth(0)).toContainText(/no solution/i)
+  await expect(rows.nth(1).locator(".np-answer-value")).toHaveText("0")
+  await expect(rows.nth(2).locator(".np-answer-error")).toBeVisible()
+  await expect(rows.nth(3).locator(".np-answer-value")).toHaveText("1")
+})
+
 test("symbolic calculus answers and step-by-step work cards", async ({ page }) => {
   await blankNotebook(page)
   await page.keyboard.type("deriv(sin(3x), x) =>")

@@ -26,7 +26,7 @@ export class MathWorkerClient<Request, Response> {
     this.grace ??= setTimeout(() => this.restartPending(), SUPERSEDE_GRACE_MS)
   }
 
-  private start(input: Request) {
+  private start(input: Request, retryStartup = true) {
     let worker: Worker
     try {
       worker = this.worker ?? new Worker(new URL("./notebook.worker.ts", import.meta.url), {type: "module"})
@@ -41,7 +41,11 @@ export class MathWorkerClient<Request, Response> {
     this.worker = worker
     const failed = () => {
       if (generation !== this.generation) return
-      if (this.pending && !starting) this.restartPending()
+      if (starting && retryStartup) {
+        const latest = this.pending ? this.pending.input : input
+        this.dispose()
+        this.start(latest, false)
+      } else if (this.pending && !starting) this.restartPending()
       else {
         this.dispose()
         this.fail(starting ? "Calculations couldn’t start — reload the notebook to try again" : "Calculation stopped — simplify this notebook or split it into smaller notebooks")

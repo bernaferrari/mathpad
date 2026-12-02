@@ -10,6 +10,8 @@ import {
   referencedImageIds,
   referencedMissingImageIds,
   remapNotebookImages,
+  sameNotebookContent,
+  type SkippedNotebooks,
 } from "@/lib/notebook/backup"
 import { MAX_CSV_IMPORT_BYTES, notebookFromCsv } from "@/lib/notebook/csv-import"
 import { MAX_IMPORT_BYTES } from "@/lib/math/limits"
@@ -40,13 +42,23 @@ function looksLikeText(text: string) {
   return odd <= sample.length * 0.05
 }
 
+function reportSkippedNotebooks(fileName: string, skipped?: SkippedNotebooks) {
+  if (!skipped) return
+  const remaining = skipped.count - skipped.labels.length
+  toast.warning(`Skipped ${skipped.count} invalid notebook ${skipped.count === 1 ? "record" : "records"} in ${fileName}`, {
+    description: `Check ${skipped.labels.join(", ")}${remaining ? ` and ${remaining} more` : ""} in the original backup to recover the missing work.`,
+    duration: Infinity,
+    closeButton: true,
+  })
+}
+
 /** Compare backup content, regardless of library ordering or save timestamps. */
 function sameNotebooks(first: Notebook[], second: Notebook[]): boolean {
   if (first.length !== second.length) return false
   const byId = new Map(second.map(notebook => [notebook.id, notebook]))
   return first.every(notebook => {
     const current = byId.get(notebook.id)
-    return current?.text === notebook.text && current.title === notebook.title
+    return current !== undefined && sameNotebookContent(notebook, current)
   })
 }
 
@@ -94,7 +106,7 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
     try {
       // Backups remain available when a quota failure prevents the draft saving.
       const saved = flush()
-      const latest = saved ? listNotebooks() : getSnapshot()
+      const latest = saved ? listNotebooks("stored") : getSnapshot()
       if (!latest.length) throw new Error("No notebooks are available. Download the saved data from the recovery message.")
       const ids = referencedImageIds(latest)
       const missing = [...referencedMissingImageIds(latest)]
@@ -168,10 +180,11 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
               for (const invalid of restored.unverified) unverifiedImages.add(invalid)
               ids.set(id, restored.ids.get(id)!)
             }, MAX_IMPORT_BYTES, true)
+            reportSkippedNotebooks(file.name, backup.skippedNotebooks)
             const unavailable = new Set([...backup.missingImages, ...referencedImageIds(backup.notebooks)].filter(id => !ids.has(id)))
             for (const id of referencedMissingImageIds(backup.notebooks)) missingImages.add(id)
             for (const id of unavailable) missingImages.add(id)
-            const plan = planImport(listNotebooks(), remapNotebookImages(backup.notebooks, ids, unavailable), uid)
+            const plan = planImport(listNotebooks("stored"), remapNotebookImages(backup.notebooks, ids, unavailable), uid)
             await addNotebooks(plan.add)
             added = [...added, ...plan.add]
             skipped += plan.skipped
@@ -182,6 +195,7 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
           // Decide by content, not name: chat apps and phones rename files.
           const backup = parseBackup(text)
           if (backup) {
+            reportSkippedNotebooks(file.name, backup.skippedNotebooks)
             const wanted = referencedImageIds(backup.notebooks)
             imagesMayHaveBeenStored ||= wanted.size > 0
             const restored = await importImages(Object.fromEntries(Object.entries(backup.images).filter(([id]) => wanted.has(id))), true)
@@ -190,7 +204,7 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
             const unavailable = new Set([...(backup.missingImages ?? []), ...referencedImageIds(backup.notebooks)].filter(id => !restored.ids.has(id)))
             for (const id of referencedMissingImageIds(backup.notebooks)) missingImages.add(id)
             for (const id of unavailable) missingImages.add(id)
-            const plan = planImport(listNotebooks(), remapNotebookImages(backup.notebooks, restored.ids, unavailable), uid)
+            const plan = planImport(listNotebooks("stored"), remapNotebookImages(backup.notebooks, restored.ids, unavailable), uid)
             await addNotebooks(plan.add)
             added = [...added, ...plan.add]
             skipped += plan.skipped

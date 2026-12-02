@@ -41,6 +41,10 @@ test("numbers in notation stay draggable", async ({ page }) => {
   await page.keyboard.press("Escape")
   await page.keyboard.press("Enter")
 
+  // The first evaluated answer dismisses onboarding and moves the paper.
+  // Measure the drag target after that layout change.
+  await expect(line(page, 1).locator(".np-answer-value")).toHaveText("6")
+  await expect(page.getByRole("region", { name: "Getting started" })).toBeHidden()
   const num = line(page, 0).locator(".np-typeset mn.np-num")
   await expect(num).toHaveText("3")
   const box = (await num.boundingBox())!

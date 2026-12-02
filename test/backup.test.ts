@@ -26,6 +26,7 @@ describe("backup files", () => {
       }),
     )!
     expect(parsed.notebooks.map((n) => n.id)).toEqual(["ok"])
+    expect(parsed.skippedNotebooks).toEqual({count: 2, labels: ["#2", "#3"]})
     expect(Object.keys(parsed.images)).toEqual(["good"])
   })
 })
@@ -90,4 +91,22 @@ it("does not create another copy when the same conflicting revision is imported 
   const again = planImport([...existing, ...first.add], incoming, () => "another-copy")
   expect(again.add).toEqual([])
   expect(again.skipped).toBe(1)
+})
+
+
+it("restores identical text with a different decimal grammar once", () => {
+  const existing = [nb("a", "sum([1,2]) =>")]
+  const incoming = [{...existing[0], decimal: "," as const}]
+  const first = planImport(existing, incoming, () => "copy")
+  expect(first.add).toEqual([{...incoming[0], id: "copy"}])
+  expect(planImport([...existing, ...first.add], incoming, () => "another").skipped).toBe(1)
+})
+
+it("skips prior backups exported in the display locale and preserves metadata changes", () => {
+  const original = nb("a", "# Lab\nrate = 1.5\n[1,2;3,4]")
+  const localized = {...original, text: "# Lab\nrate = 1,5\n[[1;2];[3;4]]", decimal: "," as const}
+  expect(planImport([original], [localized], () => "copy").skipped).toBe(1)
+  expect(planImport([localized], [original], () => "copy").skipped).toBe(1)
+  expect(planImport([original], [{...localized, folder: "Work"}], () => "copy").copies).toBe(1)
+  expect(planImport([original], [{...localized, explicitTitle: "Lab"}], () => "copy").copies).toBe(1)
 })

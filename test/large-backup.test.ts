@@ -61,3 +61,21 @@ it("restores a previously exported backup larger than the old whole-file limit",
   expect(result.notebooks).toEqual([notebook])
   expect(sizes).toEqual([data.length, data.length])
 }, 60_000)
+
+
+it("identifies each skipped notebook in both restore paths", async () => {
+  const input = JSON.stringify(buildBackup([notebook, {...notebook, title: "Lab", updatedAt: "invalid"}], {}))
+  const streamed = await streamBackup(new Blob([input]), async () => {})
+  expect(streamed.skippedNotebooks).toEqual({count: 1, labels: ['#2 “Lab”']})
+  expect(parseBackup(input)?.skippedNotebooks).toEqual(streamed.skippedNotebooks)
+  expect(streamed.notebooks).toHaveLength(1)
+})
+
+it("counts every invalid notebook while bounding retained labels in both importers", async () => {
+  const invalid = Array.from({length: 20}, () => ({title: "x".repeat(2000)}))
+  const input = JSON.stringify({app: "mathpad", version: 1, notebooks: [...invalid, notebook]})
+  const streamed = await streamBackup(new Blob([input]), async () => {})
+  expect(streamed.skippedNotebooks).toEqual({count: 20, labels: ["#1", "#2", "#3", "#4", "#5"]})
+  expect(parseBackup(input)?.skippedNotebooks).toEqual(streamed.skippedNotebooks)
+  expect(streamed.notebooks).toEqual([notebook])
+})

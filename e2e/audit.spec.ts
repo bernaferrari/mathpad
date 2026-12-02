@@ -152,7 +152,7 @@ test("exports wait for the current calculation and decimal changes preserve valu
   await page.evaluate(() => { (window as any).holdMath = true })
   await setText(page, "6 * 8 =>")
   await expect.poll(() => page.evaluate(() => typeof (window as any).releaseMath)).toBe("function")
-  await page.getByRole("button", {name: "Export", exact: true}).click()
+  await page.getByRole("button", {name: "Share & export", exact: true}).click()
   let downloaded = false
   page.once("download", () => { downloaded = true })
   await page.getByRole("menuitem", {name: "Download as text", exact: true}).click()

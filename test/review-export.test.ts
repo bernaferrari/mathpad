@@ -1,4 +1,4 @@
-import {expect, it} from "vitest"
+import {expect, it, vi} from "vitest"
 import {notebookToMarkdown, textWithAnswers} from "../lib/notebook/export"
 import {evaluateExpression} from "../lib/calculator"
 import {formatResult} from "../lib/notebook/format"
@@ -71,4 +71,16 @@ it("keeps the precision of rounded and searched answers in text and LaTeX export
   expect(latex).toContain(" \\approx 0.3333")
   expect(latex).toContain(" \\approx 1.4142")
   expect(latex).toContain("\\text{Numerical search may miss other roots}")
+})
+
+it("finishes a small export after a scheduling delay and still bounds long exports", () => {
+  const timer = vi.spyOn(performance, "now")
+  try {
+    timer.mockReturnValueOnce(0).mockReturnValue(2000)
+    expect(textWithAnswers("2 + 2 =>", [{line: 0, kind: "math", result: {type: "number", value: 4}}])).toBe("2 + 2 => 4")
+    timer.mockReturnValueOnce(0)
+    expect(() => textWithAnswers(Array(150).fill("# Notes").join("\n"), [])).toThrow(/export took too long/i)
+  } finally {
+    timer.mockRestore()
+  }
 })

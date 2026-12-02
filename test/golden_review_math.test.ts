@@ -4,6 +4,28 @@ import {formatValue} from "../lib/notebook/format"
 import {getNumberStyle, setNumberStyle} from "../lib/notebook/locale"
 
 describe("math review regressions", () => {
+  it("combines literal decimal coefficients before classifying equations", () => {
+    expect(evaluateExpression('solve("0.1*x+0.2*x=0.3*x+1")').value).toContain("No solution")
+    expect(evaluateExpression('solve("x+0.1+0.2=x+0.3")').value).toContain("Every value")
+    expect(evaluateExpression('solve("0.1*x+0.2*x=0.3*x")').value).toContain("Every value")
+    expect(evaluateExpression('solve("0.1*x+0.2*x=0.30000000000000001*x+1")').value).toBe(-1e17)
+  })
+  it("derives infinite limits from growth and bounds across scales", () => {
+    for (const expr of ["exp(-x)", "1/exp(x)", "atan(x)/x", "log(x)/x", "x^(-1)"])
+      expect(evaluateExpression(`limit(${expr},x,infinity)`).value).toBe(0)
+    expect(evaluateExpression("limit((x^3-x^3+x)/x,x,infinity)").value).toBe(1)
+    expect(evaluateExpression("limit((0.1*x^4+0.2*x^4-0.3*x^4+x)/x,x,infinity)").value).toBe(1)
+    expect(evaluateExpression("limit((0.1*x^4+0.2*x^4-0.30000000000000001*x^4+x)/x,x,infinity)").value).toBe("-∞")
+    expect(evaluateExpression("limit((0.1*x^100+0.2*x^100-0.3*x^100+x)/x,x,infinity)").type).toBe("error")
+    expect(evaluateExpression("limit(pi,x,infinity)").value).toBe(Math.PI)
+    expect(evaluateExpression("limit(e,x,infinity)").value).toBe(Math.E)
+    expect(evaluateExpression("limit(2*sin(x)/x,x,infinity)").value).toBe(0)
+    expect(evaluateExpression("limit(1/sqrt(x^2+1),x,-infinity)").value).toBe(0)
+    expect(evaluateExpression("limit(cos(x/1e20),x,infinity)").type).toBe("error")
+    expect(evaluateExpression("limit(1e50*sin(x/1e50),x,infinity)").type).toBe("error")
+    expect(evaluateExpression("limit(1e50*atan(x/1e50),x,infinity)").value / 1e50).toBeCloseTo(Math.PI/2)
+    expect(evaluateExpression("limit(100000*x/sqrt(x^2+1e20),x,infinity)").value).toBe(100000)
+  })
   it("keeps small changes visible next to a large baseline in notebook calculations", () => {
     expect(evaluateExpression("deriv(1e10 + x, 0)")).toMatchObject({type: "number", value: 1})
     const area = evaluateExpression("integrate(1e8 * x + 0.0001, -1, 1)")

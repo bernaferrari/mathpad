@@ -7,7 +7,7 @@ export default function NotFound() {
   return (
     <PaperMessage
       title="This page isn’t in the notebook"
-      line="page =>"
+      line="page"
       mistake={{ title: "“page” isn’t defined yet", hint: "The link may be mistyped or out of date" }}
     >
       <p>Your notebooks are safe — they live on your device.</p>

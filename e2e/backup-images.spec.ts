@@ -116,3 +116,22 @@ test("web images don't load until the student asks", async ({ page }) => {
   await expect(page.locator(".np-image img")).toBeVisible()
   expect(outside.some((u) => u.includes("images.example.org"))).toBe(true)
 })
+
+test("restore keeps both decimal interpretations and identifies a damaged record", async ({ page }) => {
+  await page.goto("/app#new")
+  await expect(page.locator(".np-paper")).toBeVisible()
+  const picker = page.locator('input[type="file"][accept*=".md"]').first()
+  const original = {id: "lab", title: "Lab", text: "# Lab\nsum([1,2]) =>", decimal: ".", updatedAt: "2026-12-01T00:00:00Z"}
+  const upload = (notebooks: typeof original[]) => picker.setInputFiles({
+    name: "lab.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({app: "mathpad", version: 1, notebooks, images: {}})),
+  })
+  await upload([original])
+  await expect(page.locator(".np-paper .np-answer-value")).toHaveText("3")
+  const changed = {...original, decimal: ","}
+  await upload([changed, {...original, id: "bad", title: "Field notes", updatedAt: "invalid"}])
+  await expect(page.locator(".np-paper .np-answer-value")).toHaveText("1.2")
+  await expect(page.getByText(/Check #2 “Field notes” in the original backup/)).toBeVisible()
+  await upload([changed])
+  await expect(page.getByText("0 notebooks added · 1 already here")).toBeVisible()
+})

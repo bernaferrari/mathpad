@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { evaluateExpression } from "../lib/calculator";
 
 describe("Calculator NLP", () => {
@@ -49,6 +49,24 @@ describe("Calculator NLP", () => {
     expect(evaluateExpression("0 C to F").value).toBe(32);
     // Temperature (F to C) -> (32 - 32) * 5/9 = 0
     expect(evaluateExpression("32 F to C").value).toBe(0);
+  });
+
+  it("counts local calendar days late in the evening and over DST", () => {
+    vi.useFakeTimers();
+    try {
+      for (const [zone, instant, tomorrow] of [
+        ["America/Sao_Paulo", "2026-12-02T22:00:00-03:00", "2026-12-03"],
+        ["America/New_York", "2026-11-01T00:01:00-04:00", "2026-11-02"],
+      ]) {
+        vi.stubEnv("TZ", zone);
+        vi.setSystemTime(new Date(instant));
+        expect(evaluateExpression("days until " + tomorrow).value).toBe(1);
+      }
+      expect(evaluateExpression("days until 2026-02-30").type).toBe("error");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
   });
 
   it("should handle date calculations", () => {

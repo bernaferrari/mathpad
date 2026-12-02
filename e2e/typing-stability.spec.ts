@@ -52,7 +52,7 @@ test("typing keeps previous answers and work visible until the worker catches up
   await expect(answer).toContainText("42")
   await expect(work).toContainText(/6\s*×\s*7/)
   await expect(editor.locator("p").first().locator("[data-np-num]:visible")).toHaveText("8")
-  await page.getByRole("button", {name: "Export", exact: true}).click()
+  await page.getByRole("button", {name: "Share & export", exact: true}).click()
   let downloaded = false
   const download = page.waitForEvent("download").then(item => { downloaded = true; return item })
   await page.getByRole("menuitem", {name: "Download as text"}).click()

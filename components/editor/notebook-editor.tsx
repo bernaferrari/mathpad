@@ -194,7 +194,11 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         Document,
         Paragraph,
         Text,
-        UndoRedo,
+        // A touch keyboard takes longer to replace a deleted operand. Pointer
+        // placement still starts a fresh history group in the notation editor.
+        window.matchMedia("(pointer: coarse)").matches
+          ? UndoRedo.configure({ newGroupDelay: 1500 })
+          : UndoRedo,
         Placeholder.configure({
           placeholder: ({ editor }) =>
             editor.isEmpty ? "Try 6 * 7 =>" : "",

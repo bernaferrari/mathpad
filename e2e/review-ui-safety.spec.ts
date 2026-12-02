@@ -69,7 +69,7 @@ test("wide exact answers survive the worker and can be reused and exported", asy
   await openBlank(page)
   await setLines(page, ["base = 9007199254740992", "next = base + 1 =>", "next - base =>"])
   await expect(page.locator(".np-answer-value")).toHaveText(["9,007,199,254,740,993", "1"])
-  await page.getByRole("button", { name: "Export", exact: true }).click()
+  await page.getByRole("button", { name: "Share & export", exact: true }).click()
   await page.getByRole("menuitem", { name: "Copy with answers" }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("9,007,199,254,740,993")
   const number = page.locator(".np-paper [data-np-num]:visible").first()
@@ -376,7 +376,7 @@ test("exact list entries and determinants survive edits, export, and reload", as
   await setLines(page, lines)
   const answers = page.locator(".np-answer-value")
   await expect(answers).toHaveText(["[10,000,000,000,000,001, −10,000,000,000,000,000]", "1", "1", "1", "[10,000,000,000,000,001]ᵀ"])
-  await page.getByRole("button", { name: "Export", exact: true }).click()
+  await page.getByRole("button", { name: "Share & export", exact: true }).click()
   await page.getByRole("menuitem", { name: "Copy with answers" }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("10,000,000,000,000,001")
 

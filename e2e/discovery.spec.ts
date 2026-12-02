@@ -162,7 +162,12 @@ test("writing a first answer finishes onboarding and the examples panel puts sea
 
 test("the welcome example leads to a self-written calculation and teaches the answer shortcut", async ({page}) => {
   await page.goto("/app")
-  await page.getByRole("button", {name: "Start a blank notebook"}).click()
+  const answer = page.getByRole("button", {name: /Answer 50.00 USD/})
+  await expect(answer).toHaveCSS("cursor", "pointer")
+  expect(await answer.evaluate(el => getComputedStyle(el, "::after").content)).toBe('"Show work"')
+  await answer.click()
+  await expect(page.locator(".np-work")).toBeVisible()
+  await page.getByRole("button", {name: "New notebook", exact: true}).click()
   const guide = page.getByRole("region", {name: "Getting started"})
   const notebook = page.getByRole("textbox", {name: "Notebook", exact: true})
   await expect(guide.getByRole("button", {name: "Try 6 × 7"})).toBeVisible()

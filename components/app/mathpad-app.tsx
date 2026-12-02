@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useMemo, useEffect, useRef, useState } from "react"
-import { AlertCircle, ArrowRight, BookOpen, Command, Copy, Download, Eye, FileCode2, FileText, ImagePlus, LineChart, Link2, Menu, MoreHorizontal, PanelRight, Pencil, Printer, Sigma, Variable, type LucideIcon } from "lucide-react"
+import { AlertCircle, BookOpen, Command, Copy, Download, Eye, FileCode2, FileText, ImagePlus, LineChart, Link2, Menu, MoreHorizontal, PanelRight, Pencil, Printer, Sigma, Variable, type LucideIcon } from "lucide-react"
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import { buildShareUrl } from "@/lib/notebook/share"
@@ -534,7 +534,6 @@ export function MathPadApp() {
   )
 
   const welcomeNotebook = active && library.notebooks.length === 1 && active.title === titleFromText(WELCOME.text)
-  const titleOnPaper = library.notebooks.length === 1 && active && titleFromText(active.text) === active.title
   const notes = useMemo(() => symbolNotes(active?.text ?? ""), [active?.text])
 
   const handleHighlightSymbol = useCallback((name: string | null) => {
@@ -611,7 +610,7 @@ export function MathPadApp() {
                 />
               </form>
             ) : (
-              <div className={cn("min-w-0 flex-1", titleOnPaper && "md:flex md:items-center md:gap-2")}>
+              <div className={cn("min-w-0 flex-1", welcomeNotebook && "md:flex md:items-center md:gap-3")}>
                 <h1 className="min-w-0 truncate text-sm font-semibold tracking-[-0.01em] sm:text-[15px]">
                   <button
                     type="button"
@@ -622,8 +621,9 @@ export function MathPadApp() {
                       active?.title === UNTITLED_NOTEBOOK ? "text-muted-foreground" : "text-foreground",
                     )}
                   >
-                    <span className={cn("truncate", titleOnPaper && "md:sr-only")}>{active?.title ?? "MathPad"}</span>
-                    {titleOnPaper && <Pencil className="hidden size-4 text-muted-foreground md:block" aria-hidden />}
+                    <span className={cn("truncate", welcomeNotebook && "md:sr-only")}>{active?.title ?? "MathPad"}</span>
+                    <Pencil className={cn("hidden size-3 shrink-0 text-muted-foreground md:block", !welcomeNotebook && "ml-1.5")} aria-hidden />
+                    {welcomeNotebook && <span aria-hidden className="ml-1.5 hidden text-xs font-medium text-muted-foreground md:inline">Rename</span>}
                   </button>
                 </h1>
                 {active && !renaming && (
@@ -682,17 +682,13 @@ export function MathPadApp() {
               <Command className="size-4" />
             </IconButton>
             <span aria-hidden className="mx-1 hidden h-4 w-px bg-border/80 lg:block" />
-            <Button variant="ghost" size="sm" className="press hidden gap-1.5 text-muted-foreground hover:text-foreground lg:flex" onClick={() => void share()}>
-              <Link2 className="size-4" />
-              <span>Share</span>
-            </Button>
             <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<IconButton label="Export" className="hidden text-muted-foreground hover:text-foreground lg:inline-flex" />}
-              >
-                <Download className="size-4" />
+              <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="press hidden gap-1.5 text-muted-foreground hover:text-foreground lg:flex" />}>
+                <Link2 className="size-4" /> Share &amp; export
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
+                <DropdownMenuItem onClick={() => void share()}><Link2 /> Share a copy</DropdownMenuItem>
+                <DropdownMenuSeparator />
                 {copyItems}
                 <DropdownMenuSeparator />
                 {downloadItems("export")}
@@ -818,7 +814,7 @@ export function MathPadApp() {
 
         <div ref={scroller} className="np-print-root min-h-0 flex-1 overflow-y-auto bg-background">
           <div className="mx-auto max-w-[820px] sm:px-6 sm:py-7">
-            <div className="np-sheet np-writing-sheet relative flex min-h-[calc(100dvh-7.4rem)] flex-col px-5 py-6 sm:min-h-[calc(100dvh-9rem)] sm:rounded-xl sm:px-10 sm:py-9 sm:shadow-(--elevation-paper) lg:px-12"
+            <div data-welcome={welcomeNotebook || undefined} className="np-sheet np-writing-sheet relative flex min-h-[calc(100dvh-7.4rem)] flex-col px-5 py-6 sm:min-h-[calc(100dvh-9rem)] sm:rounded-xl sm:px-10 sm:py-9 sm:shadow-(--elevation-paper) lg:px-12"
               onMouseDown={(event) => {
                 // Android sends a compatibility mousedown after the touch has focused the editor.
                 if (event.target === event.currentTarget && event.button === 0) event.preventDefault()
@@ -879,13 +875,6 @@ export function MathPadApp() {
                       openPanel("graph")
                     }}
                   />
-                  {welcomeNotebook && <Button
-                    variant="outline"
-                    className="np-welcome-action no-print mt-5 min-h-11 self-start bg-paper"
-                    onClick={newNotebook}
-                  >
-                    Start a blank notebook <ArrowRight aria-hidden />
-                  </Button>}
                 </>
               ) : library.saveError ? (
                 <p className="max-w-prose text-sm text-muted-foreground">Your saved data has been preserved. Use the recovery options above to continue.</p>

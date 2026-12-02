@@ -15,7 +15,7 @@ test("download retains full answers and inline comments", async ({page}) => {
   await expect(answers).toHaveCount(2)
   await expect(answers.nth(0)).toContainText("…")
   await expect(answers.nth(1)).toHaveText("true")
-  await page.getByRole("button", {name: "Export", exact: true}).click()
+  await page.getByRole("button", {name: "Share & export", exact: true}).click()
   const download = page.waitForEvent("download")
   await page.getByRole("menuitem", {name: "Download as text"}).click()
   const path = await (await download).path()
@@ -32,7 +32,7 @@ test("the notebook, clipboard and print use the same precision marks", async ({p
   ])
   await expect(editor.locator("button.np-answer[data-approximate]")).toHaveCount(3)
   await expect(editor.locator("button.np-answer").nth(1)).toHaveAccessibleName(/Approximate answer/)
-  await page.getByRole("button", {name: "Export", exact: true}).click()
+  await page.getByRole("button", {name: "Share & export", exact: true}).click()
   await page.getByRole("menuitem", {name: "Copy with answers"}).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("1/3 => ≈ 0.3333")
   for (const media of ["screen", "print"] as const) {
@@ -43,4 +43,18 @@ test("the notebook, clipboard and print use the same precision marks", async ({p
     const estimates = editor.locator(".np-answer-relation:visible")
     await expect(estimates).toHaveText(["≈", "≈", "≈"])
   }
+})
+
+test("a preview can download its answers before idle editor hydration", async ({page}) => {
+  await page.addInitScript(() => { window.requestIdleCallback = () => 0 })
+  await page.goto("/")
+  const demo = page.getByRole("region", {name: "Interactive example"})
+  await demo.getByRole("tab", {name: "Quick math"}).click()
+  await expect(demo.getByRole("textbox")).toHaveCount(0)
+  const download = page.waitForEvent("download")
+  await demo.getByRole("button", {name: "Download Pizza night with answers"}).click()
+  const path = await (await download).path()
+  const text = readFileSync(path!, "utf8")
+  expect(text).toContain("slices = pizzas * 8 => 24")
+  expect(text).toContain("cost / friends => 8.7")
 })

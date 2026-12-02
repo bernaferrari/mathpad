@@ -1,6 +1,6 @@
 import {JSONParser, TokenType} from "@streamparser/json"
 import {MAX_IMPORT_BYTES, MAX_NOTEBOOK_CHARACTERS} from "../math/limits"
-import {backupImage, backupNotebook, isBackupImageId, referencedImageIds, type BackupImage} from "./backup"
+import {backupImage, backupNotebook, recordSkippedNotebook, isBackupImageId, referencedImageIds, type BackupImage, type SkippedNotebooks} from "./backup"
 import {exportImages} from "./images"
 import type {Notebook} from "./storage"
 
@@ -25,6 +25,7 @@ export async function backupBlob(notebooks: Notebook[], ids: Iterable<string>, m
 }
 
 interface StreamedBackup {
+  skippedNotebooks?: SkippedNotebooks
   notebooks: Notebook[]
   missingImages: string[]
 }
@@ -47,6 +48,7 @@ async function scan(file: Blob, visitImage: ImageVisitor | undefined, maxRecordB
     keepStack: false, stringBufferSize: 64 * 1024,
   })
   const notebooks: Notebook[] = [], missing = new Set<string>(), seenImages = new Set<string>()
+  const skippedNotebooks: SkippedNotebooks = {count: 0, labels: []}
   const topLevelKeys = new Set<string>()
   const pending: {id: string; image: BackupImage}[] = []
   let app: unknown, version: unknown, notebooksArray = false, depth = 0, rootKey = "", property = false, valueDue = false
@@ -92,7 +94,7 @@ async function scan(file: Blob, visitImage: ImageVisitor | undefined, maxRecordB
         if (notebook.text.length > MAX_NOTEBOOK_CHARACTERS || notebookBytes > MAX_IMPORT_BYTES)
           throw new Error("The backup's notebooks are too large to import safely")
         if (!visitImage) notebooks.push(notebook)
-      }
+      } else if (!visitImage) recordSkippedNotebook(skippedNotebooks, value, notebookCount - 1)
     } else if (section === "images" && typeof key === "string") {
       if (!parent || Array.isArray(parent)) return
       if (key.length > 512 || seenImages.size >= MAX_ITEMS || seenImages.has(key)) throw new Error("The backup has too many, too long, or duplicate image ids")
@@ -113,5 +115,5 @@ async function scan(file: Blob, visitImage: ImageVisitor | undefined, maxRecordB
   }
   if (!parser.isEnded) parser.end()
   if (app !== "mathpad" || version !== 1 || !notebooksArray) throw new Error("This isn't a valid MathPad backup")
-  return {notebooks, missingImages: [...missing]}
+  return {notebooks, missingImages: [...missing], ...(skippedNotebooks.count ? {skippedNotebooks} : {})}
 }

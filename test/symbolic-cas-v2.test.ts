@@ -93,6 +93,15 @@ describe("limit", () => {
       expect(result.steps.map((step: { description: string }) => step.description).join(" ")).not.toContain("Hôpital")
     }
   })
+  it("preserves the behavior of limits when the function is scaled down", () => {
+    expect(ev("limit(0.000001*sin(x), x, infinity)").type).toBe("error")
+    expect(ev("limit(0.000001*floor(x), x, 0)").type).toBe("error")
+    expect(ev("limit(sin(x)/x, x, infinity)").value).toBe(0)
+    expect(ev("limit(100000*x/sqrt(x^2+1e20), x, infinity)").value).not.toBe("∞")
+  })
+  it("retains small Taylor coefficients", () => {
+    expect(ev("taylor(1e-13*x, x, 0, 1)").value).toBe("1e-13x")
+  })
   it("rejects periodic functions sampled at recurring phases at infinity", () => {
     expect(ev("limit(cos(pi*x), x, infinity)").type).toBe("error")
     expect(ev("limit(cos(200*pi*x), x, -infinity)").type).toBe("error")

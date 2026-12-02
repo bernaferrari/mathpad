@@ -41,7 +41,8 @@ export function textWithAnswers(text: string, outcomes: LineOutcome[]): string {
     }
     characters += rendered.length + (i ? 1 : 0)
     if (characters > 4_000_000) throw new Error("Export is too large. Split the notebook into smaller parts and try again.")
-    if (performance.now() > deadline) throw new Error("Export took too long. Split the notebook into smaller parts and try again.")
+    // Sample after a batch of lines, as the value formatter does for nested items.
+    if ((i + 1) % 128 === 0 && performance.now() > deadline) throw new Error("Export took too long. Split the notebook into smaller parts and try again.")
     lines.push(rendered)
   }
   return lines.join("\n")

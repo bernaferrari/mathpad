@@ -594,9 +594,9 @@ export function retitleText(text: string, title: string): string {
   return text.trim() === "" ? `# ${name}\n` : `# ${name}\n${text}`
 }
 
-export function listNotebooks(): Notebook[] {
+export function listNotebooks(source: "localized" | "stored" = "localized"): Notebook[] {
   return readAll()
-    .map((n) => ({ ...n, text: convertSource(n.text, n.decimal, getNumberStyle().decimal), decimal: getNumberStyle().decimal, title: notebookTitle(n.text, n) }))
+    .map((n) => ({ ...n, ...(source === "localized" && {text: convertSource(n.text, n.decimal, getNumberStyle().decimal), decimal: getNumberStyle().decimal}), title: notebookTitle(n.text, n) }))
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
 }
 

@@ -178,7 +178,7 @@ export interface LiveNotebookHandle {
   /** What's on the page now, edits included. */
   getText: () => string
   /** The text with every answer filled in, once the editor is live. */
-  withAnswers: () => Promise<string | null>
+  withAnswers: () => Promise<string>
 }
 
 interface Props {
@@ -207,6 +207,12 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
 ) {
   const root = useRef<HTMLDivElement>(null)
   const editor = useRef<NotebookEditorHandle>(null)
+  const editorReady = useRef(false)
+  const exportWaiters = useRef(new Set<() => void>())
+  useEffect(() => {
+    const waiters = exportWaiters.current
+    return () => { for (const wake of waiters) wake() }
+  }, [])
   const pendingIntent = useRef<ClickIntent | null>(null)
   const [decimal, setDecimal] = useState<DecimalMark>(".")
   // A preserved draft is not the authored source: the typeset preview (and its
@@ -305,8 +311,12 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
     },
     getText: () => editor.current?.getText() ?? draftRef.current ?? textRef.current,
     withAnswers: async () => {
-      const evaluated = await editor.current?.evaluated()
-      if (!evaluated) return null
+      if (!editorReady.current) {
+        setStarted(true)
+        await new Promise<void>(resolve => exportWaiters.current.add(resolve))
+      }
+      if (!editor.current) throw new Error("The example was closed")
+      const evaluated = await editor.current.evaluated()
       const { textWithAnswers } = await import("@/lib/notebook/export")
       return textWithAnswers(evaluated.text, evaluated.lines)
     },
@@ -315,6 +325,9 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
   // The editor exists before its first answers do; unfold work now, and
   // swap it in only once it has answers, so it matches the preview exactly.
   const handleReady = () => {
+    editorReady.current = true
+    for (const wake of exportWaiters.current) wake()
+    exportWaiters.current.clear()
     for (const line of openWork ?? []) editor.current?.focusLine(line, { toggleWork: true })
   }
   const handleEvaluate = (snapshot: NotebookSnapshot) => {

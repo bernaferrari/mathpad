@@ -442,7 +442,8 @@ test.describe("sharing", () => {
     await page.keyboard.press("Enter")
     await page.keyboard.type("answer = 6 * 7 =>")
     await page.keyboard.press("Escape")
-    await page.getByRole("button", { name: "Share", exact: true }).click()
+    await page.getByRole("button", { name: "Share & export", exact: true }).click()
+    await page.getByRole("menuitem", { name: "Share a copy" }).click()
     await expect(page.getByText("Share link copied")).toBeVisible()
     const url = await page.evaluate(() => navigator.clipboard.readText())
     expect(url).toMatch(/\/app#nb=/)
@@ -485,7 +486,7 @@ test("a mistyped link lands on a friendly page", async ({ page }) => {
   const res = await page.goto("/no-such-page")
   expect(res?.status()).toBe(404)
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn’t in the notebook")
-  await page.getByRole("link", { name: "My notebooks" }).click()
+  await page.getByRole("link", { name: "Open MathPad" }).click()
   await expect(page).toHaveURL(/\/app$/)
 })
 

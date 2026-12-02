@@ -50,7 +50,8 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
 
   const download = async () => {
     try {
-      const text = (await notebook.current?.withAnswers()) ?? notebook.current?.getText() ?? demo.source
+      if (!notebook.current) throw new Error("The example is still opening")
+      const text = await notebook.current.withAnswers()
       const { downloadText, slugify } = await import("@/lib/notebook/export")
       downloadText(`${slugify(demo.title)}.txt`, text)
     } catch {

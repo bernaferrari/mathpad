@@ -1,3 +1,5 @@
+import { differenceInCalendarDays } from "date-fns/differenceInCalendarDays";
+import { parseISO } from "date-fns/parseISO";
 import { applyVariableChange, childBindings, copyBindings, ownMetadata, readBinding, type VariableChange } from "./bindings";
 import { exactEntryAt, exactIntegersIn, isCompleteExactList, isExactList, projectExactList, rememberEntries } from "./exact-collections";
 import { projectRational } from "./rational";
@@ -1181,10 +1183,13 @@ export function evaluateExpression(
     // "days until YYYY-MM-DD"
     const untilMatch = p.match(/^days\s+until\s+(.+)$/i);
     if (untilMatch) {
-      const tDate = new Date(untilMatch[1]);
+      const input = untilMatch[1];
+      const calendar = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(input);
+      const tDate = calendar
+        ? parseISO(calendar[1] + "-" + calendar[2].padStart(2, "0") + "-" + calendar[3].padStart(2, "0"))
+        : new Date(input);
       if (isNaN(tDate.getTime())) throw new Error(`Couldn't read the date "${untilMatch[1]}"`);
-      const diff = tDate.getTime() - Date.now();
-      return { value: Math.ceil(diff / 86400000), type: "number", steps: [] };
+      return { value: differenceInCalendarDays(tDate, new Date()), type: "number", steps: [] };
     }
 
     // Geometry NLP applies only to code, never string values.

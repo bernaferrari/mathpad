@@ -241,13 +241,15 @@
   cursor: text;
 }
 
-.np-writing-sheet:has(> .np-welcome-action) > .np-editor {
-  flex: none;
-}
-
-.np-writing-sheet:has(> .np-welcome-action) > .np-editor > .np-paper {
-  min-height: 0;
-  padding-bottom: 0;
+@media screen {
+  .np-writing-sheet[data-welcome] .np-paper button.np-answer:not(.np-answer-error)[aria-expanded]::after {
+    content: "Show work";
+    font: 500 0.75rem/1.25 var(--font-sans);
+    color: var(--muted-foreground);
+  }
+  .np-writing-sheet[data-welcome] .np-paper button.np-answer:not(.np-answer-error)[aria-expanded="true"]::after {
+    content: "Hide work";
+  }
 }
 
 .np-editor .np-paper.np-compact {

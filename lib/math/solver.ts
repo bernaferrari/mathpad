@@ -1,7 +1,7 @@
 import {opaqueNumber} from "./numeric-recipe"
 import {applyVariableChange, childBindings, readBinding} from "./bindings"
 import { LinearAlgebra } from "../matrix"
-import {exactQuadraticDiscriminant, isLiteralZeroPolynomial} from "./polynomial"
+import {exactQuadraticDiscriminant, isLiteralZeroPolynomial, literalPolynomialCoefficients} from "./polynomial"
 import {formatSymbolicAst} from "./symbolic-algebra"
 import { builtinCallName, tokenize, type AstNode } from "./parser"
 import { polynomialCoefficients, linearCoefficients } from "./polynomial"
@@ -255,7 +255,8 @@ function solveForRoots(
   }
 
   // 1) Derive polynomial coefficients from syntax; sampling can mistake oscillations for constants.
-  const coefficients = polynomialCoefficients({type: "binary", op: "-", left: lhs, right: rhs}, target, (node) => {
+  const residual: AstNode = {type: "binary", op: "-", left: lhs, right: rhs};
+  const coefficients = literalPolynomialCoefficients(residual, target) ?? polynomialCoefficients(residual, target, (node) => {
     try {
       const value = evaluateAst(node, baseCtx);
       return typeof value === "number" ? value : null;

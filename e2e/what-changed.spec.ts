@@ -113,9 +113,12 @@ test("an already-open panel receives the fresh comparison, including appended di
     ed.commands.setTextSelection(8) // right after the 2 in "qty = 2"
     ed.commands.focus()
   })
-  // Rapid same-line typing — the baseline stays the original settled 2.
-  await page.keyboard.type("0")
-  await page.keyboard.type("0")
+  // Dispatch both edits before the worker can settle the intermediate 20.
+  await page.locator(".np-paper").evaluate(el => {
+    const editor = (el as HTMLElement & {editor: import("@tiptap/core").Editor}).editor
+    editor.commands.insertContent("0")
+    editor.commands.insertContent("0")
+  })
   await expect(page.locator(".np-answer-value").first()).toHaveText("800")
   // The already-open panel shows the fresh comparison without a reopen.
   await expect(page.locator(".np-work .np-work-change").first()).toHaveText("Input: 2 → 200 · Answer: 8 → 800", { timeout: 10000 })

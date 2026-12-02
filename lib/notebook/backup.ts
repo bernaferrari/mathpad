@@ -3,8 +3,9 @@
  * semester survives a cleared browser. Importing never overwrites: notebooks
  * already here are skipped, changed ones come in as copies.
  */
+import { convertSource } from "./locale"
 import { parseImageLine } from "./lines"
-import {isNotebook, type Notebook} from "./storage"
+import {isNotebook, notebookTitle, type Notebook} from "./storage"
 
 export interface BackupImage {
   type: string
@@ -63,15 +64,30 @@ export function backupImage(id: string, value: unknown): BackupImage | null {
 
 export function isBackupImageId(id: string): boolean { return imageId(id) }
 
+export interface SkippedNotebooks {
+  count: number
+  labels: string[]
+}
+
+export function recordSkippedNotebook(report: SkippedNotebooks, value: unknown, index: number) {
+  report.count++
+  if (report.labels.length >= 5) return
+  // A record number also identifies entries whose titles are missing or damaged.
+  const title = isRecord(value) && typeof value.title === "string" && value.title.length <= 80 ? value.title.trim() : ""
+  report.labels.push(title ? `#${index + 1} “${title}”` : `#${index + 1}`)
+}
+
 /** Validate a backup file; anything malformed is rejected or dropped, never trusted. */
-export function parseBackup(text: string): BackupFile | null {
+export function parseBackup(text: string): (BackupFile & { skippedNotebooks?: SkippedNotebooks }) | null {
   let data: unknown
   try { data = JSON.parse(text) } catch { return null }
   if (!isRecord(data) || data.app !== "mathpad" || data.version !== 1 || !Array.isArray(data.notebooks)) return null
   const notebooks: Notebook[] = []
-  for (const n of data.notebooks) {
+  const skippedNotebooks: SkippedNotebooks = {count: 0, labels: []}
+  for (const [index, n] of data.notebooks.entries()) {
     const notebook = backupNotebook(n)
     if (notebook) notebooks.push(notebook)
+    else recordSkippedNotebook(skippedNotebooks, n, index)
   }
   const images: Record<string, BackupImage> = Object.create(null)
   const missing = new Set<string>()
@@ -84,6 +100,7 @@ export function parseBackup(text: string): BackupFile | null {
     }
   }
   return { app: "mathpad", version: 1, exportedAt: isString(data.exportedAt) ? data.exportedAt : "", notebooks, images,
+    ...(skippedNotebooks.count ? {skippedNotebooks} : {}),
     ...(missing.size ? {missingImages: [...missing]} : {}) }
 }
 
@@ -93,6 +110,19 @@ export interface ImportPlan {
   skipped: number
   /** Same notebook, different text: added as a copy. */
   copies: number
+}
+
+export function sameNotebookContent(a: Notebook, b: Notebook): boolean {
+  if (a.folder !== b.folder || a.explicitTitle !== b.explicitTitle) return false
+  if (a.decimal === b.decimal) {
+    if (a.text !== b.text) return false
+  } else if (convertSource(a.text, a.decimal, b.decimal) !== b.text &&
+    convertSource(b.text, b.decimal, a.decimal) !== a.text) {
+    // Older backups used the display locale. Check both directions because
+    // converting a compact matrix can expand its row notation.
+    return false
+  }
+  return a.title === b.title || notebookTitle(a.text, a) === notebookTitle(b.text, b)
 }
 
 export function planImport(existing: Notebook[], incoming: Notebook[], newId: () => string): ImportPlan {
@@ -112,7 +142,7 @@ export function planImport(existing: Notebook[], incoming: Notebook[], newId: ()
     if (!here) {
       plan.add.push(nb)
       byId.set(nb.id, nb)
-    } else if (here.text === nb.text || [...byId.values()].some((saved) => saved.text === nb.text && saved.title === nb.title)) {
+    } else if (sameNotebookContent(here, nb) || [...byId.values()].some(saved => sameNotebookContent(saved, nb))) {
       // A previous conflict import may already have kept this exact revision as a copy.
       plan.skipped++
     } else {
