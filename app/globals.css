@@ -241,6 +241,15 @@
   cursor: text;
 }
 
+.np-writing-sheet:has(> .np-welcome-action) > .np-editor {
+  flex: none;
+}
+
+.np-writing-sheet:has(> .np-welcome-action) > .np-editor > .np-paper {
+  min-height: 0;
+  padding-bottom: 0;
+}
+
 .np-editor .np-paper.np-compact {
   min-height: 0;
   padding-bottom: 0;

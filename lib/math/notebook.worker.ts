@@ -6,7 +6,7 @@ import { WORKER_READY } from "./types"
 import { ExecutionBudget } from "./limits"
 import { findFences, interpolate, type Interpolated } from "../notebook/diagrams"
 import { delocalize, type DecimalMark } from "../notebook/locale"
-import { cachedSparkline, type Sparkline } from "../notebook/sparkline"
+import { sparklineBudget, cachedSparkline, type Sparkline } from "../notebook/sparkline"
 import { explanationScopes, ScopeReader, type ScopeHistory } from "./scope-history"
 import { sampleSelection } from "../notebook/selection-graph"
 import type { SelectionGraphRequest } from "../notebook/selection-graph-types"
@@ -142,7 +142,7 @@ self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest | Selection
       return result.type === "error" ? {error: String(result.value)} : {value: result.value}
     })
   }
-  const budget = new ExecutionBudget(100_000, 200)
+  const budget = sparklineBudget()
   const sparklines: Record<number, Sparkline> = {}
   const sparkScopes = new ScopeReader(evaluated.cache.scopes)
   request.lines.forEach((line, i) => {

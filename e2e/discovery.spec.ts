@@ -162,7 +162,7 @@ test("writing a first answer finishes onboarding and the examples panel puts sea
 
 test("the welcome example leads to a self-written calculation and teaches the answer shortcut", async ({page}) => {
   await page.goto("/app")
-  await page.getByRole("button", {name: "Write your own calculation"}).click()
+  await page.getByRole("button", {name: "Start a blank notebook"}).click()
   const guide = page.getByRole("region", {name: "Getting started"})
   const notebook = page.getByRole("textbox", {name: "Notebook", exact: true})
   await expect(guide.getByRole("button", {name: "Try 6 × 7"})).toBeVisible()

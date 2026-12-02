@@ -1,11 +1,26 @@
-import {expect, it} from "vitest"
-import {cachedSparkline, dependencyKey, sparkline} from "../lib/notebook/sparkline"
+import {expect, it, vi} from "vitest"
+import {cachedSparkline, dependencyKey, sparkline, sparklineBudget} from "../lib/notebook/sparkline"
+import {sampleGraphGrid} from "../lib/notebook/graph-samples"
 import {ExecutionBudget} from "../lib/math/limits"
 
 it.each(["1e20", "1e308 * sin(x)"])("draws finite coordinates for %s", body => {
+  using clock = vi.spyOn(Date, "now")
+  clock.mockReturnValue(0)
   const result = sparkline("large", {}, {large: {name: "large", params: ["x"], body}})
   expect(result).not.toBeNull()
   expect(result!.path).not.toMatch(/NaN|Infinity/)
+})
+it("keeps a full-width preview when a slow first grid uses the refinement window", () => {
+  let now = 0
+  using clock = vi.spyOn(Date, "now")
+  clock.mockImplementation(() => now)
+  const grid = sampleGraphGrid(-5, 5, 48, x => {
+    now += 100
+    return x
+  }, sparklineBudget())
+  expect(grid[0]).toBe(-5)
+  expect(grid.at(-1)).toBe(5)
+  expect(grid.length).toBeLessThan(49)
 })
 it("follows function aliases when invalidating graph dependencies", () => {
   const functions = {outer: {name: "outer", params: ["x"], body: "alias(x)"}, inner: {name: "inner", params: ["x"], body: "x"}}

@@ -182,9 +182,10 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
             <button
               type="button"
               onClick={() => void open()}
-              className="press inline-flex min-h-11 items-center gap-1 rounded-md px-2.5 text-[12.5px] font-medium text-foreground hover:bg-accent"
+              className={cn("press inline-flex min-h-11 items-center gap-1 rounded-md px-2.5 text-[12.5px] font-medium",
+                edited ? "bg-primary text-primary-foreground hover:bg-primary/90" : "text-foreground hover:bg-accent")}
             >
-              Open in MathPad <ArrowUpRight className="size-3.5" aria-hidden />
+              Keep this notebook <ArrowUpRight className="size-3.5" aria-hidden />
             </button>
           </div>
         </div>

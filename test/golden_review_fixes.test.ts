@@ -1,4 +1,4 @@
-import {afterEach, expect, it} from "vitest"
+import {afterEach, expect, it, vi} from "vitest"
 import {evaluateExpression} from "../lib/calculator"
 import {MathEngine} from "../lib/math-engine"
 import {explainLine} from "../lib/notebook/explain"
@@ -23,6 +23,8 @@ it("work preserves property names, object keys and scientific literals", () => {
 })
 it("calculus strings cannot retain an old graph after a global changes", () => {
   const functions = {f: {name: "f", params: ["x"], body: 'deriv("a*x^2", x)'}}
+  using clock = vi.spyOn(Date, "now")
+  clock.mockReturnValue(0)
   const original = cachedSparkline("f", {a: 1}, functions)
   const changed = cachedSparkline("f", {a: -1}, functions)
   expect(original).not.toBeNull()

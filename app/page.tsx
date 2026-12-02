@@ -54,7 +54,7 @@ export default function LandingPage() {
               href={site.appPath}
               className={cn(buttonVariants({ className: "press min-h-11 px-3 sm:h-9 sm:min-h-0 sm:px-4" }))}
             >
-              Open MathPad
+              My notebooks
             </Link>
           </div>
         </div>
@@ -77,7 +77,7 @@ export default function LandingPage() {
                     href={site.appPath}
                     className={cn(buttonVariants({ size: "lg", className: "press h-12 pl-5 pr-4 text-[15px]" }))}
                   >
-                    Start writing
+                    Open my workspace
                     <ArrowRight className="size-4" aria-hidden />
                   </Link>
                   <span className="text-[13px] text-muted-foreground">Free · No account · Works offline</span>
@@ -270,7 +270,7 @@ export default function LandingPage() {
                 href={site.appPath}
                 className={cn(buttonVariants({ size: "lg", className: "press h-12 shrink-0 pl-5 pr-4 text-[15px]" }))}
               >
-                Start writing
+                Open my workspace
                 <ArrowRight className="size-4" aria-hidden />
               </Link>
               <p className="max-w-[52ch] text-pretty text-sm leading-relaxed text-muted-foreground">

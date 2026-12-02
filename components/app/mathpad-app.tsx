@@ -819,8 +819,12 @@ export function MathPadApp() {
         <div ref={scroller} className="np-print-root min-h-0 flex-1 overflow-y-auto bg-background">
           <div className="mx-auto max-w-[820px] sm:px-6 sm:py-7">
             <div className="np-sheet np-writing-sheet relative flex min-h-[calc(100dvh-7.4rem)] flex-col px-5 py-6 sm:min-h-[calc(100dvh-9rem)] sm:rounded-xl sm:px-10 sm:py-9 sm:shadow-(--elevation-paper) lg:px-12"
-              onClick={(event) => {
-                if (event.target === event.currentTarget) editorRef.current?.focus("end")
+              onMouseDown={(event) => {
+                // Android sends a compatibility mousedown after the touch has focused the editor.
+                if (event.target === event.currentTarget && event.button === 0) event.preventDefault()
+              }}
+              onPointerUp={(event) => {
+                if (event.isPrimary && event.button === 0 && event.target === event.currentTarget) editorRef.current?.focus("end")
               }}
             >
               {library.ready && active ? (
@@ -877,10 +881,10 @@ export function MathPadApp() {
                   />
                   {welcomeNotebook && <Button
                     variant="outline"
-                    className="no-print absolute bottom-6 right-5 min-h-11 bg-paper sm:right-10 lg:right-12"
+                    className="np-welcome-action no-print mt-5 min-h-11 self-start bg-paper"
                     onClick={newNotebook}
                   >
-                    Write your own calculation <ArrowRight aria-hidden />
+                    Start a blank notebook <ArrowRight aria-hidden />
                   </Button>}
                 </>
               ) : library.saveError ? (

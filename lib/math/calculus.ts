@@ -21,12 +21,13 @@ export function derivative(f: RealFn, x: number): number {
   const center = finite(f(x), "deriv");
   let h = 1e-3 * Math.max(1, Math.abs(x));
   let monotoneChange = false;
+  let observedVariation = false;
   // A nonzero vertical offset can quantize every probe: agreement among
   // quantized samples masquerades as convergence, but is evidence of nothing.
   // When the noise floor swamps the estimate and a monotone signal was seen,
   // the measurement is roundoff-limited — refuse rather than invent a slope.
   const finish = (value: number, noise: number): number => {
-    if (center !== 0 && monotoneChange && noise > 1e-7 * Math.abs(value))
+    if (center !== 0 && (!observedVariation || (monotoneChange && noise > 1e-7 * Math.abs(value))))
       throw new Error('deriv could not resolve the slope at this precision');
     return Math.abs(value) <= 4*noise ? 0 : settle(finite(value, 'deriv'), 11);
   };
@@ -45,6 +46,7 @@ export function derivative(f: RealFn, x: number): number {
     const farPlus = finite(f(x + 2*h), "deriv"), farMinus = finite(f(x - 2*h), "deriv");
     // Subtract before applying stencil weights: large, nearly equal values
     // can have a small derivative even though 8 * f(x) would overflow.
+    observedVariation ||= plus !== center || minus !== center || farPlus !== center || farMinus !== center;
     const d = ((plus - minus) * (2/3) - (farPlus - farMinus) / 12) / h;
     const left = (center - minus) / h, right = (plus - center) / h;
     if ((left > 0 && right > 0) || (left < 0 && right < 0)) monotoneChange = true;

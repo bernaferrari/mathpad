@@ -13,6 +13,9 @@ import { SPARK_W as _W, SPARK_H as _H, type Sparkline as _Sparkline } from "./sp
 export const SPARK_W = _W
 export const SPARK_H = _H
 export type { Sparkline } from "./sparkline-types"
+// Keep the worker bounded while allowing a coarse preview on slower devices.
+export function sparklineBudget() { return new ExecutionBudget(100_000, 1000) }
+
 const SAMPLES = 48
 const X_MIN = -5
 const X_MAX = 5
@@ -47,7 +50,7 @@ export function cachedSparkline(
   name: string,
   variables: Record<string, unknown>,
   functions: Record<string, CustomFunctionDefinition>,
-  budget = new ExecutionBudget(100_000, 200),
+  budget = sparklineBudget(),
 ): Sparkline | null {
   let key: string
   try { key = dependencyKey(name, variables, functions) }
@@ -65,7 +68,7 @@ export function sparkline(
   name: string,
   variables: Record<string, unknown>,
   functions: Record<string, CustomFunctionDefinition>,
-  budget = new ExecutionBudget(100_000, 200),
+  budget = sparklineBudget(),
 ): Sparkline | null {
   const sample = graphFunctionSampler(name, variables, functions, budget)
   const ys = sampleGraphGrid(X_MIN, X_MAX, SAMPLES, sample, budget)

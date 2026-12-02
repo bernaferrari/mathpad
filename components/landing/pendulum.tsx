@@ -38,8 +38,8 @@ export function Pendulum({ variables }: { variables: Record<string, unknown> | n
   const arcTo = { x: pivot.x + arcR * Math.sin(rad), y: arcFrom.y }
 
   return (
-    <figure className="np-pendulum pointer-events-none mt-2 grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2 border-t border-border/50 pt-1 select-none lg:mx-auto lg:mt-0 lg:block lg:w-full lg:max-w-60 lg:border-0 lg:pt-0">
-      <svg aria-hidden="true" viewBox={`0 0 220 ${Math.round(pivot.y + drawn + bobR + 14)}`} className="h-[3.75rem] w-full overflow-visible lg:h-auto">
+    <figure className="np-pendulum pointer-events-none mt-2 grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] items-center gap-2 border-t border-border/50 pt-1 select-none lg:mx-auto lg:mt-0 lg:block lg:w-full lg:max-w-60 lg:border-0 lg:pt-0">
+      <svg aria-hidden="true" viewBox={`0 0 220 ${Math.round(pivot.y + drawn + bobR + 14)}`} className="h-[clamp(6rem,16dvh,8rem)] w-full overflow-visible lg:h-auto">
         <defs>
           <radialGradient id={`${id}-bob`} cx="35%" cy="32%" r="75%">
             <stop offset="0%" stopColor="oklch(0.97 0.02 85)" />

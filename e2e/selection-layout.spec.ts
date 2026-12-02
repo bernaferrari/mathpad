@@ -374,11 +374,11 @@ test("app: focus/selection interactions keep rows steady while work still opens 
   })).toBe(PIZZA)
 })
 
-test("demo tabs keep the window, hints and following section in place at every width", async ({ page }) => {
-  for (const width of [1280, 375, 320]) {
+for (const width of [1280, 375, 320]) {
+  test(`demo tabs keep the window, hints and following section in place at ${width}px`, async ({ page }) => {
     await page.goto("/")
     await page.setViewportSize({ width, height: 900 })
-    const panel = page.locator("#demo-panel")
+    const panel = page.getByRole("tabpanel")
     await expect(panel).toBeVisible()
     // The live editor is ready when its ProseMirror surface is visible.
     await expect(panel.locator(".ProseMirror")).toBeVisible({ timeout: 15000 })
@@ -387,7 +387,7 @@ test("demo tabs keep the window, hints and following section in place at every w
     expect(count).toBeGreaterThanOrEqual(4)
 
     const measure = () => page.evaluate(() => {
-      const panel = document.getElementById("demo-panel")!.getBoundingClientRect()
+      const panel = document.querySelector<HTMLElement>(".np-demo-sheet:not([hidden])")!.getBoundingClientRect()
       const win = document.querySelector(".np-app-window")!.getBoundingClientRect()
       const how = document.getElementById("how")?.getBoundingClientRect()
       // The hint area: the shared grid inside the window footer.
@@ -420,17 +420,19 @@ test("demo tabs keep the window, hints and following section in place at every w
       expect(dh, `#how moved ${dh}px on tab ${i} (${label}) at width ${width}`).toBeLessThanOrEqual(0.25)
       expect(dhint, `hint area moved ${dhint}px on tab ${i} (${label}) at width ${width}`).toBeLessThanOrEqual(0.25)
     }
-  }
+  })
+}
 
+test("the demo sheet grows as lines are added", async ({ page }) => {
   // Content must still grow naturally: typing extra lines grows the sheet
   // rather than clipping.
   await page.goto("/")
-  const panel = page.locator("#demo-panel")
+  const panel = page.getByRole("tabpanel")
   await expect(panel.locator(".ProseMirror")).toBeVisible({ timeout: 15000 })
-  const measurePanel = () => page.evaluate(() => document.getElementById("demo-panel")!.getBoundingClientRect().height)
+  const measurePanel = () => page.evaluate(() => document.querySelector<HTMLElement>(".np-demo-sheet:not([hidden])")!.getBoundingClientRect().height)
   const beforeGrow = await measurePanel()
   await page.evaluate(() => {
-    const ed = (document.querySelector("#demo-panel .np-paper") as any).editor
+    const ed = (document.querySelector(".np-demo-sheet:not([hidden]) .np-paper") as any).editor
     ed.commands.focus()
     ed.commands.setTextSelection(ed.state.doc.content.size)
   })
@@ -442,7 +444,7 @@ test("demo tabs keep the window, hints and following section in place at every w
   const grown = await measurePanel()
   expect(grown).toBeGreaterThan(beforeGrow + 40)
   const overflow = await page.evaluate(() => {
-    const panel = document.getElementById("demo-panel")!
+    const panel = document.querySelector<HTMLElement>(".np-demo-sheet:not([hidden])")!
     return panel.scrollHeight - panel.clientHeight
   })
   expect(overflow).toBeLessThanOrEqual(1)
@@ -454,7 +456,7 @@ test("cold handoff: the static preview and the live demo occupy the same geometr
   // live: rows and sheet height must not move in the handoff.
   await page.goto("/", { waitUntil: "domcontentloaded" })
   const early = await page.evaluate(() => {
-    const panel = document.getElementById("demo-panel")
+    const panel = document.querySelector<HTMLElement>(".np-demo-sheet:not([hidden])")
     if (!panel) return null
     return {
       hydrated: !!panel.querySelector(".ProseMirror"),
@@ -463,10 +465,10 @@ test("cold handoff: the static preview and the live demo occupy the same geometr
     }
   })
   expect(early).not.toBeNull()
-  await expect(page.locator("#demo-panel .ProseMirror")).toBeVisible({ timeout: 15000 })
+  await expect(page.getByRole("tabpanel").locator(".ProseMirror")).toBeVisible({ timeout: 15000 })
   await page.evaluate(() => document.fonts.ready)
   const live = await page.evaluate(() => {
-    const panel = document.getElementById("demo-panel")!
+    const panel = document.querySelector<HTMLElement>(".np-demo-sheet:not([hidden])")!
     return {
       h: panel.getBoundingClientRect().height,
       rows: [...panel.querySelectorAll(".np-paper > p")].map((p) => p.getBoundingClientRect().top + scrollY),

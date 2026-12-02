@@ -3,7 +3,7 @@ import type { ExecutionBudget } from "../math/limits"
 /** Cover the whole domain first. If a refinement times out, keep the last complete grid. */
 export function sampleGraphGrid(min: number, max: number, intervals: 48 | 160, sample: (x: number) => number | null, budget: ExecutionBudget): (number | null)[] {
   let grid: (number | null)[] = []
-  const first = intervals === 160 ? 10 : 6
+  const first = intervals === 160 ? 10 : 3
   for (let count = first; count <= intervals; count *= 2) {
     // Spend extra time on a slow device only to obtain the first usable curve.
     if (grid.length && Date.now() - budget.started >= 250) break

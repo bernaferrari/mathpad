@@ -27,7 +27,7 @@ test.describe("landing page", () => {
   test("explains itself and opens the app", async ({ page }) => {
     await page.goto("/")
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Math that shows its work")
-    await page.getByRole("link", { name: "Start writing", exact: true }).first().click()
+    await page.getByRole("link", { name: "Open my workspace", exact: true }).first().click()
     await expect(page).toHaveURL(/\/app$/)
     await expect(page.locator(".np-paper")).toContainText("Welcome to MathPad")
   })
@@ -43,7 +43,7 @@ test.describe("landing page", () => {
     const demo = page.getByRole("region", {name: "Interactive example"})
     await expect(demo.locator(".np-answer-value")).toHaveText(["2.0061 s"])
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
-    await page.getByRole("link", {name: "Open MathPad", exact: true}).first().click()
+    await page.getByRole("link", {name: "My notebooks", exact: true}).first().click()
     const editor = page.getByRole("textbox", {name: "Notebook", exact: true})
     await expect(editor.locator(".np-answer-value")).toHaveText("50.00 USD")
     await expect(editor.locator(".np-answer-error")).toHaveCount(0)
@@ -227,7 +227,7 @@ test.describe("landing page", () => {
     }, png)
     await expect(notebook.locator(".np-image img")).toBeVisible()
 
-    await demo.getByRole("button", { name: /Open in MathPad/ }).click()
+    await demo.getByRole("button", { name: /Keep this notebook/ }).click()
     await page.waitForURL(/\/app/)
     await expect(page.locator(".np-image img")).toBeVisible()
     await page.reload()
@@ -485,7 +485,7 @@ test("a mistyped link lands on a friendly page", async ({ page }) => {
   const res = await page.goto("/no-such-page")
   expect(res?.status()).toBe(404)
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn’t in the notebook")
-  await page.getByRole("link", { name: "Open MathPad" }).click()
+  await page.getByRole("link", { name: "My notebooks" }).click()
   await expect(page).toHaveURL(/\/app$/)
 })
 
