@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MathPad — README features</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  .stage {
+    width: 1280px; height: 800px; padding: 44px 64px;
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-template-rows: minmax(0,1fr) minmax(0,1fr); gap: 26px;
+  }
+  .card { display: flex; flex-direction: column; padding: 30px 34px 30px; border-radius: 20px; }
+  .card header { display: flex; align-items: baseline; gap: 14px; }
+  .card .num { font-family: "JetBrains Mono", monospace; font-size: 13px; color: var(--ink-faint); letter-spacing: 0.06em; }
+  .card h2 {
+    font-family: Fraunces, serif;
+    font-variation-settings: "SOFT" 30, "opsz" 48;
+    font-weight: 640;
+    font-size: 29px;
+    letter-spacing: -0.025em;
+  }
+  .card p.lede { margin-top: 6px; margin-left: 33px; font-size: 15.5px; line-height: 1.45; color: var(--ink-soft); max-width: 440px; }
+  .card .np { margin-top: 12px; margin-left: 33px; font-size: 19px; }
+  .card .np .line { min-height: 37px; }
+  .card .np .line.tall { min-height: 76px; }
+
+  .steps { display: grid; grid-template-columns: auto auto 1fr; column-gap: 12px; row-gap: 6px; align-items: baseline; margin: 4px 0 0 10px; padding-left: 18px; border-left: 2px solid var(--rule); font-size: 19px; }
+  .steps .eq { justify-self: end; color: var(--ink-faint); }
+  .steps .why { font-size: 13.5px; color: var(--ink-faint); padding-left: 14px; }
+  .steps .final { color: var(--ink); font-weight: 600; }
+
+  .why-err { font-size: 14px; color: var(--error-ink); opacity: .75; }
+  .actions { display: flex; gap: 8px; margin-top: 22px; }
+  .actions .pill { font-size: 13.5px; padding: 5px 11px; }
+  .graph { position: relative; flex: 1; margin: 10px 0 14px 33px; }
+  .graph svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .graph .axis { stroke: var(--ink-faint); stroke-width: 1; opacity: 0.6; }
+  .graph .tick { fill: var(--ink-faint); font: 11px "JetBrains Mono", monospace; }
+  .graph .curve { fill: none; stroke: var(--def-ink); stroke-width: 2.6; stroke-linecap: round; }
+  .graph .fill { fill: color-mix(in oklch, var(--fn-ink) 9%, transparent); }
+  .graph .guide { stroke: var(--def-ink); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.55; }
+  .graph .dot { fill: var(--paper); stroke: var(--def-ink); stroke-width: 2.5; }
+  .graph .lbl { font: 600 13px Geist, sans-serif; fill: var(--highlight-ink); }
+  .graph .lblbg { fill: var(--highlight); }
+  .graph .min { fill: var(--def-ink); }
+  .graph .minlbl { font: 12px Geist, sans-serif; fill: var(--ink-soft); }
+  .graph-head { display: flex; align-items: center; gap: 0.4em; margin: 14px 0 0 33px; font-size: 20px; }
+  .spark { width: 46px; height: 18px; border-radius: 5px; background: color-mix(in oklch, var(--fn-ink) 9%, transparent); display: inline-grid; place-items: center; }
+  .spark svg path { fill: none; stroke: var(--fn-ink); stroke-width: 1.6; }
+</style>
+</head>
+<body>
+<div class="stage">
+
+  <section class="card paper">
+    <header><span class="num">01</span><h2>Answers show their work</h2></header>
+    <p class="lede">Click any answer: the formula, the numbers plugged in, then the result. <code style="font-family:JetBrains Mono;font-size:.9em">solve</code> walks through the algebra.</p>
+    <div class="np">
+      <div class="line">
+        <math><mi class="b">solve</mi><mo>(</mo><mn class="n">2</mn><mi class="v">x</mi><mo>+</mo><mn class="n">3</mn><mo>=</mo><mn class="n">11</mn><mo>)</mo></math>
+        <span class="arrow">=&gt;</span><span class="answer">4</span>
+      </div>
+      <div class="steps">
+        <span></span><math><mn>2</mn><mi class="v">x</mi><mo>+</mo><mn>3</mn><mo>=</mo><mn>11</mn></math><span></span>
+        <span class="eq">→</span><math><mn>2</mn><mi class="v">x</mi><mo>=</mo><mn>8</mn></math><span class="why">Subtract 3 from both sides</span>
+        <span class="eq">→</span><math class="final"><mi class="v">x</mi><mo>=</mo><mn>4</mn></math><span class="why">Divide both sides by 2</span>
+      </div>
+      <div class="actions"><span class="pill">Copy as LaTeX</span><span class="pill">Print with work shown</span></div>
+    </div>
+  </section>
+
+  <section class="card paper">
+    <header><span class="num">02</span><h2>Units that make sense</h2></header>
+    <p class="lede">Convert anything, mix units freely, and get a plain-English error when the math doesn’t add up.</p>
+    <div class="np">
+      <div class="line"><math><mn class="n">5</mn><mspace width=".2em"/><mi class="u" mathvariant="normal">km</mi><mspace width=".3em"/><mtext>in miles</mtext></math><span class="arrow">=&gt;</span><span class="answer"><span class="approx">≈</span>3.1069 miles</span></div>
+      <div class="line tall"><math><mfrac><mrow><mn class="n">100</mn><mspace width=".15em"/><mi class="u" mathvariant="normal">km</mi></mrow><mrow><mn class="n">2</mn><mspace width=".15em"/><mi class="u" mathvariant="normal">hr</mi></mrow></mfrac></math><span class="arrow">=&gt;</span><span class="answer">50 km/hr</span></div>
+      <div class="line" style="flex-wrap: wrap; row-gap: 8px"><math><mn class="n">5</mn><mspace width=".2em"/><mi class="u" mathvariant="normal">km</mi><mo>+</mo><mn class="n">3</mn><mspace width=".2em"/><mi class="u" mathvariant="normal">kg</mi></math><span class="arrow">=&gt;</span><span class="error-chip">Can’t add km and kg — they measure different things</span></div>
+    </div>
+  </section>
+
+  <section class="card paper">
+    <header><span class="num">03</span><h2>Functions you can see</h2></header>
+    <p class="lede">Define a one-input function and it gets a mini graph. Open it to explore the curve.</p>
+    <div class="graph-head">
+      <math><mi class="f">f</mi><mo>(</mo><mi class="v">x</mi><mo>)</mo><mo>=</mo><msup><mi class="v">x</mi><mn class="n">2</mn></msup><mo>−</mo><mn class="n">2</mn><mi class="v">x</mi></math>
+      <span class="spark"><svg width="34" height="12" viewBox="0 0 34 12"><path d="M1 2 Q 17 18 33 2"/></svg></span>
+    </div>
+    <div class="graph"><svg id="plot"></svg></div>
+  </section>
+
+  <section class="card paper">
+    <header><span class="num">04</span><h2>Percent and stats, as you say them</h2></header>
+    <p class="lede">Percent the way people say it, plus lists, averages and spread — no spreadsheet needed.</p>
+    <div class="np">
+      <div class="line"><math><mn class="n">150</mn><mo>+</mo><mn class="n">10</mn><mo>%</mo></math><span class="arrow">=&gt;</span><span class="answer">165</span></div>
+      <div class="line"><math><mn class="n">20</mn><mo>%</mo><mspace width=".3em"/><mtext>of</mtext><mspace width=".3em"/><mn class="n">150</mn></math><span class="arrow">=&gt;</span><span class="answer">30</span></div>
+      <div class="line"><math><mi class="v">scores</mi><mo>=</mo><mo>[</mo><mn class="n">4</mn><mo separator="true">,</mo><mn class="n">8</mn><mo separator="true">,</mo><mn class="n">15</mn><mo separator="true">,</mo><mn class="n">16</mn><mo separator="true">,</mo><mn class="n">23</mn><mo separator="true">,</mo><mn class="n">42</mn><mo>]</mo></math></div>
+      <div class="line"><math><mi class="b">mean</mi><mo>(</mo><mi class="v">scores</mi><mo>)</mo></math><span class="arrow">=&gt;</span><span class="answer">18</span></div>
+      <div class="line"><math><mi class="b">median</mi><mo>(</mo><mi class="v">scores</mi><mo>)</mo></math><span class="arrow">=&gt;</span><span class="answer">15.5</span></div>
+    </div>
+  </section>
+
+</div>
+<script src="shared.js"></script>
+<script>
+  // f(x) = x² − 2x on [-1.25, 3.4]
+  const svg = document.getElementById("plot")
+  const { width: W, height: H } = svg.getBoundingClientRect()
+  const x0 = -1.25, x1 = 3.4, y0 = -1.6, y1 = 4.8
+  const sx = (x) => ((x - x0) / (x1 - x0)) * W
+  const sy = (y) => H - ((y - y0) / (y1 - y0)) * H
+  const f = (x) => x * x - 2 * x
+  let d = ""
+  for (let i = 0; i <= 160; i++) {
+    const x = x0 + ((x1 - x0) * i) / 160
+    d += `${i ? "L" : "M"}${sx(x).toFixed(1)} ${sy(f(x)).toFixed(1)}`
+  }
+  const ticks = [-1, 2, 3].map((t) => `<text class="tick" x="${sx(t)}" y="${sy(0) + 16}" text-anchor="middle">${t}</text>`).join("")
+  svg.innerHTML = `
+    <path class="fill" d="${d} L ${sx(x1)} ${sy(0)} L ${sx(x0)} ${sy(0)} Z" opacity="0"/>
+    <line class="axis" x1="0" x2="${W}" y1="${sy(0)}" y2="${sy(0)}"/>
+    <line class="axis" x1="${sx(0)}" x2="${sx(0)}" y1="0" y2="${H}"/>
+    ${ticks}
+    <path class="curve" d="${d}"/>
+    <line class="guide" x1="${sx(3)}" x2="${sx(3)}" y1="${sy(0)}" y2="${sy(3)}"/>
+    <line class="guide" x1="${sx(0)}" x2="${sx(3)}" y1="${sy(3)}" y2="${sy(3)}"/>
+    <circle class="min" cx="${sx(1)}" cy="${sy(-1)}" r="3.5"/>
+    <text class="minlbl" x="${sx(1)}" y="${sy(-1) + 20}" text-anchor="middle">min (1, −1)</text>
+    <circle class="dot" cx="${sx(3)}" cy="${sy(3)}" r="6"/>
+    <rect class="lblbg" x="${sx(3) - 96}" y="${sy(3) - 34}" width="78" height="24" rx="6"/>
+    <text class="lbl" x="${sx(3) - 57}" y="${sy(3) - 17}" text-anchor="middle">f(3) = 3</text>`
+</script>
+</body>
+</html>

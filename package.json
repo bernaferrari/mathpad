@@ -9,7 +9,8 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
-    "check:release": "pnpm lint && pnpm test --allowOnly=false && pnpm e2e --forbid-only --workers=2"
+    "check:release": "pnpm lint && pnpm test --allowOnly=false && pnpm e2e --forbid-only --workers=2",
+    "readme:images": "node scripts/render-readme-images.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

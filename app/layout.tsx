@@ -34,7 +34,7 @@ const shared: Metadata = {
   twitter: { card: "summary_large_image", title: "MathPad", description },
 }
 
-const socialImage = { url: "/opengraph-image", width: 1200, height: 630, alt: "MathPad — a math notebook that shows its work" }
+const socialImage = { url: "/og.png", width: 1200, height: 630, alt: "MathPad — a math notebook that shows its work" }
 
 /**
  * Absolute social-preview URLs need a real origin. A configured deployment

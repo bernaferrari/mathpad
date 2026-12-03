@@ -1,0 +1,275 @@
+/*
+ * Shared tokens for the README / social images. Values mirror app/globals.css
+ * so the pictures look like the app, not a marketing version of it.
+ * Rendered by scripts/render-readme-images.mjs — edit, then `pnpm readme:images`.
+ */
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..800,0..100;1,9..144,300..800,0..100&family=Geist:wght@400..700&family=Noto+Sans+Math&family=JetBrains+Mono:wght@400;500&display=block");
+
+
+:root {
+  --desk: oklch(0.955 0.009 82);
+  --desk-deep: oklch(0.925 0.014 80);
+  --paper: oklch(0.996 0.003 82);
+  --paper-edge: oklch(0.22 0.02 255 / 0.07);
+  --grid: oklch(0.45 0.035 250 / 6%);
+  --grid-strong: oklch(0.45 0.035 250 / 10%);
+  --ink: oklch(0.26 0.038 252);
+  --ink-soft: oklch(0.49 0.02 255);
+  --ink-faint: oklch(0.66 0.015 255);
+  --highlight: oklch(0.935 0.115 96);
+  --highlight-ink: oklch(0.3 0.065 88);
+  --marker: oklch(0.9 0.14 96 / 0.85);
+  --var-ink: oklch(0.45 0.145 252);
+  --fn-ink: oklch(0.47 0.14 318);
+  --num-ink: oklch(0.41 0.125 235);
+  --unit-ink: oklch(0.52 0.015 255);
+  --def-ink: oklch(0.47 0.15 300);
+  --call-ink: oklch(0.5 0.1 170);
+  --op-ink: oklch(0.55 0.012 255);
+  --error-bg: oklch(0.955 0.035 26);
+  --error-ink: oklch(0.49 0.17 26);
+  --note-ink: oklch(0.5 0.045 60);
+  --rule: oklch(0.88 0.012 82);
+  --shadow:
+    0 0 0 1px oklch(0.22 0.02 255 / 0.07),
+    0 2px 4px oklch(0.22 0.02 255 / 0.04),
+    0 30px 70px -30px oklch(0.22 0.05 255 / 0.28);
+  --icon-tile: #20283a;
+  --icon-glyph: #faf7f0;
+}
+
+:root[data-theme="dark"] {
+  --desk: oklch(0.165 0.006 70);
+  --desk-deep: oklch(0.14 0.006 70);
+  --paper: oklch(0.212 0.007 72);
+  --paper-edge: oklch(0.98 0.01 85 / 0.08);
+  --grid: oklch(0.92 0.02 85 / 4%);
+  --grid-strong: oklch(0.92 0.02 85 / 6.5%);
+  --ink: oklch(0.93 0.01 85);
+  --ink-soft: oklch(0.72 0.012 80);
+  --ink-faint: oklch(0.55 0.01 80);
+  --highlight: oklch(0.4 0.085 78);
+  --highlight-ink: oklch(0.96 0.07 95);
+  --marker: oklch(0.55 0.11 88 / 0.75);
+  --var-ink: oklch(0.79 0.1 248);
+  --fn-ink: oklch(0.79 0.105 318);
+  --num-ink: oklch(0.81 0.09 220);
+  --unit-ink: oklch(0.7 0.012 80);
+  --def-ink: oklch(0.8 0.1 305);
+  --call-ink: oklch(0.8 0.08 170);
+  --op-ink: oklch(0.66 0.01 80);
+  --error-bg: oklch(0.3 0.07 28);
+  --error-ink: oklch(0.86 0.09 32);
+  --note-ink: oklch(0.76 0.04 70);
+  --rule: oklch(0.3 0.008 70);
+  --shadow:
+    0 0 0 1px oklch(0.98 0.01 85 / 0.08),
+    inset 0 1px 0 oklch(1 0 0 / 0.04),
+    0 30px 70px -28px oklch(0 0 0 / 0.75);
+  --icon-tile: #f4f1ea;
+  --icon-glyph: #20283a;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  background: var(--desk);
+  color: var(--ink);
+  font-family: Geist, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+}
+
+.stage {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 30% 0%, transparent 55%, var(--desk-deep) 100%),
+    linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 28px 28px,
+    var(--desk);
+}
+
+/* ---- Brand ---- */
+.brand { display: flex; align-items: center; gap: 14px; }
+.brand svg { display: block; border-radius: 22%; }
+.brand .icon-tile { fill: var(--icon-tile); }
+.brand .icon-glyph { stroke: var(--icon-glyph); }
+.wordmark {
+  font-family: Fraunces, serif;
+  font-variation-settings: "SOFT" 50, "opsz" 72;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+}
+
+.headline {
+  font-family: Fraunces, serif;
+  font-variation-settings: "SOFT" 30, "opsz" 144;
+  font-weight: 620;
+  letter-spacing: -0.035em;
+  line-height: 0.98;
+  text-wrap: balance;
+}
+.marked {
+  background: linear-gradient(transparent 58%, var(--marker) 58%, var(--marker) 92%, transparent 92%);
+  padding: 0 0.06em;
+  margin: 0 -0.06em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.kicker {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+/* ---- Notebook paper ---- */
+.paper {
+  position: relative;
+  background:
+    linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 24px 24px,
+    var(--paper);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
+
+.np { font-size: 22px; line-height: 1.25; color: var(--ink); }
+.np .line { display: flex; align-items: center; gap: 0.32em; min-height: 46px; white-space: nowrap; }
+.np .line.tall { min-height: 80px; }
+.np .h1 {
+  font-family: Fraunces, serif;
+  font-variation-settings: "SOFT" 30, "opsz" 48;
+  font-weight: 650;
+  font-size: 30px;
+  letter-spacing: -0.02em;
+  margin-bottom: 6px;
+}
+.np .h1 .hash { color: var(--ink-faint); font-weight: 400; margin-right: 0.18em; }
+.np .comment { font-size: 16px; color: var(--ink-soft); font-family: Geist, sans-serif; min-height: 30px; }
+
+/* Noto Sans Math: a sans face with a real OpenType MATH table, so fractions,
+ * radicals and stretchy brackets still lay out properly. */
+math { font-family: "Noto Sans Math", "STIX Two Math", math; font-size: 1.08em; }
+/* Fractions at full size: numerator and denominator as big as the line,
+ * like handwriting, instead of MathML's shrunken inline style. */
+mfrac { math-style: normal; }
+mfrac > * { math-depth: auto-add; math-style: normal; font-size: 1em; }
+/*
+ * Token roles, borrowed from what editor themes learned the hard way:
+ *   definitions  .def  one accent (where a name is born; Alabaster-style)
+ *   uses         .v    plain ink (like most identifiers in a good theme)
+ *   calls        .b    one teal — functions like mean() and solve()
+ *   literals     .n    one blue — the numbers you can drag
+ *   units, `in`, operators  receded ink (punctuation and types dim)
+ *   answers           the single loud colour (yellow), like a selection
+ */
+.v, .f { color: var(--ink); }
+/* Function calls (mean, solve…) get their own quiet hue, as most editor themes do. */
+.b { color: var(--call-ink); }
+.v.def, .f.def { color: var(--def-ink); }
+math mo { color: var(--op-ink); }
+.n { color: var(--num-ink); }
+.u { color: var(--unit-ink); }
+.op { color: var(--ink); }
+
+.arrow {
+  font-family: "JetBrains Mono", monospace;
+  font-variant-ligatures: none;
+  font-size: 0.72em;
+  color: var(--ink-faint);
+  margin: 0 0.1em 0 0.35em;
+  letter-spacing: -0.04em;
+}
+.answer {
+  font-family: Geist, sans-serif;
+  font-weight: 640;
+  font-size: 0.86em;
+  color: var(--highlight-ink);
+  background: color-mix(in oklch, var(--highlight) 75%, transparent);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 -2px 0 color-mix(in oklch, var(--highlight) 100%, var(--highlight-ink) 18%);
+}
+.answer.quiet { background: transparent; box-shadow: inset 0 -2px 0 color-mix(in oklch, var(--highlight) 90%, transparent); border-radius: 0; padding: 0 2px; }
+.approx { color: var(--ink-faint); font-size: 0.8em; margin-right: 0.15em; }
+
+.error-chip {
+  font-family: Geist, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--error-ink);
+  background: var(--error-bg);
+  border-radius: 7px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+/* The draggable number */
+.drag {
+  position: relative;
+  border-bottom: 2px dotted color-mix(in oklch, var(--num-ink) 70%, transparent);
+  background: color-mix(in oklch, var(--num-ink) 9%, transparent);
+  border-radius: 4px 4px 0 0;
+  padding: 0 2px;
+}
+
+/* Expanded working */
+.work {
+  margin: 2px 0 10px 10px;
+  padding: 6px 0 6px 18px;
+  border-left: 2px solid var(--rule);
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 10px;
+  row-gap: 14px;
+  align-items: center;
+  justify-content: start;
+  font-size: 18px;
+  color: var(--ink-soft);
+}
+.work > * { justify-self: start; }
+.work .eq { justify-self: end; color: var(--ink-faint); }
+.work .why {
+  grid-column: 1 / -1;
+  font-family: Geist, sans-serif;
+  font-size: 13px;
+  color: var(--ink-faint);
+  letter-spacing: 0.01em;
+  margin-top: 2px;
+}
+
+/* Handwritten-ish margin notes */
+.note {
+  position: absolute;
+  font-family: Fraunces, serif;
+  font-style: italic;
+  font-variation-settings: "SOFT" 100, "opsz" 24;
+  font-weight: 420;
+  color: var(--note-ink);
+  line-height: 1.2;
+}
+.note svg { position: absolute; overflow: visible; }
+.note path { fill: none; stroke: var(--note-ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--paper) 80%, transparent);
+  box-shadow: 0 0 0 1px var(--paper-edge);
+}
+.pill i { width: 6px; height: 6px; border-radius: 50%; background: var(--highlight); box-shadow: 0 0 0 1px color-mix(in oklch, var(--highlight-ink) 25%, transparent); }
+
+
+/* Inside the working everything recedes except the result. */
+.work .v, .steps .v { color: inherit; }

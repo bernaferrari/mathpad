@@ -1,201 +1,152 @@
-# MathPad
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
+    <img alt="MathPad: a notebook where 'fuel = 6.8 L/100 km · distance => 28.56 L' unfolds into its working, next to the headline 'Math that shows its work.'" src="assets/readme/hero-light.png" width="100%">
+  </picture>
+</p>
 
-**A math notebook that shows its work.** Write math the way you would on paper,
-end a line with `=>`, and see the answer — then click it to see *how*.
+<p align="center">
+  <b>A math notebook for people who are learning math.</b><br>
+  Write it the way you would on paper, end a line with <code>=&gt;</code>, and get the answer.<br>
+  Click the answer to see how it was worked out.
+</p>
 
-```
+<p align="center">
+  <a href="#run-it">Run it</a> ·
+  <a href="./docs/LANGUAGE.md">Language guide</a> ·
+  <a href="#what-it-does">Features</a> ·
+  <a href="#how-its-built">How it's built</a>
+</p>
+
+---
+
+```text
 price = 12.50
-qty = 4
-total = price * qty => 50
-        └ price × qty = 12.5 × 4 = 50
+qty   = 4
+total = price * qty            => 50
+        └ total = price × qty
+                = 12.5 × 4
+                = 50
 ```
 
-Free, open source, private (notebooks never leave your device unless you share
-a link), and it works offline.
+Free and open source. No account. Notebooks stay on your device unless you share a link, and the app works offline.
 
 ## Why another calculator notebook?
 
-MathPad is inspired by [Calca](http://calca.io), which proved that a text
-document can be a great calculator. Calca is a tool for people who already know
-the math. MathPad is built for people who are **learning** it, so it follows
-three rules:
+[Calca](http://calca.io) showed that a plain text document can be a great calculator. Calca is built for people who already know the math. MathPad is built for people who are still learning it, and it follows three rules.
 
-1. **Paper first.** A notebook is just lines: `# headings`, `// notes`, `x = 5`,
-   `x * 2 =>`. No cells, no syntax to set up. What you'd write on paper works.
-2. **Answers show their work.** Every answer unfolds into the formula, the
-   formula with the numbers plugged in, and the result — after you change a
-   number, the work opens with a quiet note of what changed (`Input: 2 → 3 ·
-   Answer: 8 → 12`), kept only in memory for that editing session. Printing a
-   notebook prints the working, so it can be handed in. A notebook takes its
-   name from its first `# heading`; without one it stays an Untitled notebook,
-   never echoing a formula.
-3. **Make errors understandable.** Unsupported operations and undefined names
-   give a useful explanation (`“accel” isn’t defined yet — give it a value on a
-   line above`). Units are checked; `5 km + 3 kg` reports an error. Numerical
-   approximations and supported limits are explained in Examples → Limits and accuracy.
+**1. Paper first.** A notebook is just lines: `# headings`, `// notes`, `x = 5`, `x * 2 =>`. There are no cells and nothing to set up. If you'd write it on paper, it works.
 
-And one habit it encourages: **ask “what if?”** Drag any number and watch every
-answer that depends on it move.
+**2. Answers show their work.** Every answer opens up into the formula, the formula with the numbers plugged in, and the result. After you change a number, the working opens with a short note of what changed, like `Input 2 → 3 · Answer 8 → 12`. Printing a notebook prints the working too, so you can hand it in.
 
-## Features
+**3. Errors explain themselves.** `“accel” isn’t defined yet — give it a value on a line above.` Units are checked, so `5 km + 3 kg` tells you that you can't add km and kg because they measure different things. A typo gets *Did you mean speed?* with a one-click fix.
 
-- Live answers with `=>`, variables, functions, lists and statistics
-- Import a local CSV as an editable notebook with a preview and summary
-  calculations for a numeric column; source data stays in the notebook
-- Live notation: lines you aren't editing read like a textbook — `a / b`
-  becomes a fraction, `x^2` a superscript, `sqrt` a radical, `v0` is v₀ —
-  and numbers stay draggable. The line you're editing stays structured too:
-  the caret lives inside the fraction or exponent you're typing, Arrow Up/Down
-  move between numerator and denominator, and clicking a symbol reopens it in
-  place. The plain text source stays authoritative underneath — anything that
-  can't be projected faithfully (long expressions, selections covering
-  syntax that has no visible glyph, IME input) simply edits as source —
-  while a selection across ordinary tokens and whole fractions highlights
-  exactly what it covers. Select part of a calculation and type `(` to wrap it
-  in parentheses — one undo removes exactly the wrap; typing `)` onto an
-  existing bracket steps over it, and nested divisions like `14.50/55/2` read
-  as one fraction with `14.50 ÷ 55` on top instead of a double stack
-- Source view: the whole notebook exactly as typed — markdown markers, diagram
-  source, image links and all — with a compact plain answer next to each
-  expression. The calculation, number dragging and syntax ink stay live, and
-  switching back restores everything, including open steps. Pick Rendered or
-  Source in the View menu (desktop) or the ⋮ menu (phone), or use the command
-  menu (⌘K): "Switch to Source view" / "Switch to Rendered view"
-- Typing works like search: start a word and MathPad suggests functions,
-  units, structures and your own names — by spelling or meaning (`root` finds
-  `sqrt`); Enter/Tab to insert, Space to ignore.
-  `fraction`, `power`, `matrix` and `definite` insert editable
-  structures — Tab accepts a structure, then moves between numerator and
-  denominator or cell to cell; Shift+Tab back, one more Tab steps out;
-  Space keeps the word
-- Greek names show as symbols (`theta` → θ) while the text stays plain
-- Units and conversions (`5 km in miles`, `100 km / 2 hr`, `68 F in C`)
-- Percent the way people say it (`150 + 10%`, `20% of 150`)
-- `solve("2x + 3 = 11")` shows the algebra step by step (subtract 3,
-  divide by 2…; quadratics via the discriminant), plus derivatives and integrals
-- Typos get "Did you mean speed?" with a one-click fix
-- One-input notebook functions get a mini graph when their sampled values can be plotted
-- Diagrams: ```` ```mermaid ```` blocks render as themed SVG (flowcharts, pies,
-  sequence, timelines… everything Mermaid 12 supports), and `${rent}` puts a
-  live value in — drag the number and the chart redraws
-- Click an answer for step-by-step working (typeset: x², √) — copy it as
-  LaTeX for a lab report, or print with all work shown
-- Explore graphs of one-input functions you define
-- Starter notebooks for physics, statistics, algebra, geometry, chemistry, money
-- A one-click first calculation and a short, editable welcome notebook
-- Searchable Examples by task (discount, average, convert), with one-click
-  insertion that preserves existing names, suggestions using your own values,
-  and advanced topics collapsed
-- In-app syntax, numerical limits, and browser-storage help
-- Share a notebook as a link — the whole notebook lives in the URL fragment,
-  so nothing is uploaded
-- Images: paste, drop or snap a photo (the camera on phones); stored on the
-  device, resized, included in backups. Web images load only when you click
-- Back up every notebook and image to one file; import backups or .md/.txt
-  files (drop them anywhere) — imports never overwrite
-- Numbers the way you write them: decimal point (3.5) or comma (3,5),
-  detected from your language — in comma mode lists use `;`, answers use
-  your style, and starter notebooks are written in it too
-- Works on phones (with a math key row), dark mode, offline, and stays in
-  sync across open tabs. Playwright checks keyboard workflows and runs axe on key views.
+It also nudges you to ask **“what if?”**: drag any number, and every answer that depends on it moves.
 
-See [docs/LANGUAGE.md](./docs/LANGUAGE.md) for syntax and supported operations.
-The [usability study](./docs/USABILITY-TEST.md) includes tasks, scoring, and
-an observation worksheet. Agent walkthroughs are recorded separately from
-human participant evidence.
-The [MathPad/Corca editing study](./docs/EDITOR-COMPARISON.md) uses the same
-four-division expression in both editors. No participant results have been collected.
+## What it does
 
-## Develop
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/features-dark.png">
+  <img alt="Four MathPad features: solve() steps, unit conversions with a clear error, a graph of x² − 2x, and percent and statistics" src="assets/readme/features-light.png" width="100%">
+</picture>
+
+#### Write
+
+- **Live notation.** Lines you aren't editing read like a textbook: `a / b` becomes a fraction, `x^2` a superscript, `sqrt` a radical, and `v0` becomes v₀. While you type, the caret moves inside fractions and exponents. Arrow Up and Down move between numerator and denominator. The plain text underneath stays the source of truth.
+- **Suggestions as you type**, found by spelling or by meaning (`root` finds `sqrt`). Type `fraction`, `power`, `matrix` or `definite` to insert a structure, then Tab through its slots.
+- **Greek names as symbols.** `theta` shows as θ, and the text stays plain.
+- **Source view** shows the notebook exactly as typed, with a short answer next to each line. Switch from the View menu or ⌘K.
+- **Your number style.** Decimal point (3.5) or decimal comma (3,5), picked from your language.
+
+#### Calculate
+
+- Variables, functions, lists, statistics, matrices, derivatives and integrals
+- **Units and conversions:** `5 km in miles`, `100 km / 2 hr`, `68 F in C`
+- **Percent the way people say it:** `150 + 10%`, `20% of 150`
+- **`solve("2x + 3 = 11")`** walks through the algebra one step at a time. Quadratics go through the discriminant.
+- **CSV import** turns a local file into an editable notebook with a preview and summary statistics
+
+#### See
+
+- **Step-by-step working** for every answer, typeset properly, which you can copy as LaTeX for a lab report
+- **Graphs.** One-input functions get a mini graph that you can open and explore.
+- **Diagrams.** ```` ```mermaid ```` blocks render as themed SVG, and `${rent}` puts a live value inside one. Drag the number and the chart redraws.
+- **Images.** Paste, drop or take a photo. Images are stored on the device and included in backups.
+
+#### Keep and share
+
+- **Share as a link.** The whole notebook lives in the URL fragment, so nothing gets uploaded.
+- **Back up** every notebook and image to a single file. You can import backups, `.md` or `.txt` files, and an import never overwrites what you have.
+- **Starter notebooks** for physics, statistics, algebra, geometry, chemistry and money, plus searchable examples sorted by task
+- **Phones, dark mode, offline.** Phones get a math key row. Open tabs stay in sync with each other.
+
+The [language guide](./docs/LANGUAGE.md) covers syntax and every supported operation.
+
+## Run it
 
 ```bash
 pnpm install
-pnpm dev      # http://localhost:3000 (landing) · /app (notebook)
-pnpm test     # engine golden tests + notebook tests
-pnpm e2e      # Chrome and Android/iPhone browser emulations against a production build
-pnpm lint     # typecheck
-pnpm build
+pnpm dev          # http://localhost:3000 is the landing page, /app is the notebook
 ```
+
+| Command | What it does |
+|---|---|
+| `pnpm test` | Engine golden tests and notebook tests (Vitest) |
+| `pnpm e2e` | Playwright on a production build: desktop Chrome plus Android and iPhone emulation |
+| `pnpm lint` | Typecheck |
+| `pnpm build` | Production build |
+| `pnpm check:release` | Everything CI runs. On a new machine, run `pnpm exec playwright install --with-deps chromium webkit` first. |
+| `pnpm readme:images` | Re-render the README and social images from [`assets/readme/`](./assets/readme) |
 
 ### Deploying
 
-No public production instance is known; MathPad is self-hosted. Absolute
-social-preview (Open Graph/Twitter) image URLs need a real origin, and the
-build figures it out in this order:
+MathPad is self-hosted, and there's no official public instance. The social-preview image needs an absolute URL, so the build works out the site origin in this order:
 
-1. `SITE_URL`, when set at build time — the canonical override, e.g. behind a
-   proxy that rewrites Host, or when statically rendering for one domain:
+1. **`SITE_URL`** at build time, e.g. `SITE_URL=https://your-domain.example pnpm build`. Use this behind a proxy that rewrites `Host`.
+2. **Vercel's production URL**, picked up automatically on Vercel.
+3. **The request itself.** The origin comes from the `Host` header (and an exact `x-forwarded-proto`), so one build serves correct previews on whatever domain it runs behind.
 
-   ```bash
-   SITE_URL=https://your-domain.example pnpm build
-   ```
+## How it's built
 
-2. Vercel's production URL, automatically on Vercel deployments.
-3. Otherwise the origin is derived per request from the `Host` header (with
-   an exact `x-forwarded-proto` honored), so one self-hosted build serves
-   correct previews for whatever domain it is actually deployed behind —
-   nothing is hardcoded and no made-up domain is embedded.
+Next.js, React 19, TipTap for the editor, and a math engine written for MathPad.
 
 | Path | What lives there |
 |---|---|
-| `lib/calculator.ts` | Public calculator exports |
-| `lib/math/` | Typed syntax and evaluation, built-ins, units/arithmetic, calculus, solver, budgets and worker transport |
-| `lib/math-engine.ts` | Evaluates a notebook incrementally; compact scope history preserves values at each line |
+| `lib/math/` | Parser, evaluator, built-ins, units, calculus, solver, budgets, worker transport |
+| `lib/math-engine.ts` | Incremental notebook evaluation with per-line scope history |
 | `lib/notebook/` | Formatting, show-your-work, storage, sharing, templates, cheatsheet |
 | `components/editor/` | TipTap editor and the decorations that draw answers |
+| `components/app/` | The `/app` shell: notebooks, side panel, graph, commands |
 | `app/page.tsx`, `components/landing/` | Landing page with a live demo notebook |
-| `components/app/` | App shell at `/app`: notebooks, side panel, graph, commands |
-| `components/ui/` | shadcn/ui components |
-| `lib/site.ts` | Site settings — set `repoUrl` to show a source-code link |
-| `test/` | Golden tests — every template and cheatsheet example must evaluate |
-| `e2e/` | Playwright: typing, suggestions, dragging, sharing, comma locales, phone keys, speed |
+| `lib/site.ts` | Site settings. Set `repoUrl` to show a source-code link. |
+| `test/` | Golden tests. Every template and cheatsheet example has to evaluate. |
+| `e2e/` | Playwright: typing, suggestions, dragging, sharing, comma locales, phone keys, speed, axe |
 
-Engine changes need a golden test (`test/golden_*.test.ts`) — a wrong answer is
-the worst bug MathPad can have.
+> [!IMPORTANT]
+> A wrong answer is the worst bug MathPad can have. Engine changes need a golden test (`test/golden_*.test.ts`).
 
-The notebook engine also has cache-equivalence tests: editing a document with
-cached results must produce the same answers and errors as evaluating it fresh.
-Variables and functions run top to bottom. A redefinition affects only later
-lines; calls above a function definition report an undefined function. Failed assignments invalidate the variable until it is defined again.
+<details>
+<summary><b>Engineering notes</b>: evaluation order, storage safety, resource limits</summary>
 
-Storage errors are recoverable: failed autosaves retain the latest draft in the
-open tab, prevent switching away, and offer retry and download actions. Backups
-include that draft even when browser storage is full. Damaged saved data is never
-replaced with an empty library; its original contents can be downloaded for recovery.
-Concurrent tab edits retain separate versioned heads; superseded text is reclaimed
-after its successor is durable. Opening a tab never deletes empty notebooks.
-Backups preserve notebook text and available photos, and list unavailable image IDs.
-Large JSON backups are restored incrementally, with bounded entries, so they can
-be imported even when the entire file is larger than 32 MB.
+<br>
 
-Notebook calculations and graph samples run in Web Workers with shared operation
-and time budgets. Obsolete work is cancelled; a worker that exceeds its deadline
-is terminated. Matrix constructors reject oversized allocations before creating them.
-Parser depth/token limits, bounded list flattening, result/display budgets, and
-file-size caps reject oversized work before expensive allocation or transfer.
-Exports wait for a calculation matching the current text and number grammar;
-backup snapshots synchronously include a pending draft even on the first failed save.
-Run `pnpm check:release` to run the same checks as CI. On a new machine, run
-`pnpm exec playwright install --with-deps chromium webkit` first. The command
-typechecks, runs the unit suite, builds the production app, and tests it in
-desktop Chromium and Android/iPhone emulation. Focused tests fail the release
-check rather than silently skipping the rest of the suite.
+**Evaluation.** Lines run from top to bottom. Redefining a name only affects the lines below it. Calling a function above its definition reports it as undefined. A failed assignment invalidates the variable until it's defined again. Cache-equivalence tests check that editing a notebook with cached results gives the same answers and errors as evaluating it from scratch.
 
-Use a passing run with no known wrong-answer, data-loss, or blocked-workflow
-defect as the stopping point for a candidate. New features and visual changes
-belong in the next one. Browser emulation does not test a physical phone's
-keyboard or screen reader.
+**Storage.** If an autosave fails, the latest draft stays in the open tab. You can't switch away from it, and you're offered retry and download. Backups include that draft even when browser storage is full. Damaged saved data is never replaced with an empty library, and its original contents can be downloaded. Concurrent edits in different tabs keep separate versioned heads, and text that has been superseded is reclaimed once its successor is saved. Opening a tab never deletes empty notebooks. Large JSON backups are restored a piece at a time with bounded entries, so files over 32 MB still import.
 
-The Flutter experiment is kept separately at
-`~/Downloads/tiptap-editor-with-expressions/mathpad_mobile`. It retains its
-original Git history and is not maintained alongside the web app.
+**Limits.** Calculations and graph samples run in Web Workers with shared operation and time budgets. Work that's no longer needed is cancelled, and a worker that misses its deadline is terminated. Parser depth and token limits, bounded list flattening, result and display budgets, matrix allocation checks and file-size caps reject oversized work before it allocates anything. Exports wait until the calculation matches the current text.
+
+**Release bar.** A candidate is ready when `pnpm check:release` passes with no known wrong-answer, data-loss or blocked-workflow defect. New features and visual changes go into the next candidate. Browser emulation doesn't cover a physical phone's keyboard or screen reader.
+
+**Studies.** The [usability study](./docs/USABILITY-TEST.md) has tasks, scoring and an observation worksheet. Agent walkthroughs are recorded separately from evidence from human participants. The [MathPad/Corca editing study](./docs/EDITOR-COMPARISON.md) uses the same four-division expression in both editors. Neither study has participant results yet.
+
+The Flutter experiment lives separately at `~/Downloads/tiptap-editor-with-expressions/mathpad_mobile`. It keeps its original Git history and isn't maintained alongside the web app.
+
+</details>
 
 ## Credits
 
-Diagrams are rendered by [Pele](https://pele.run) (MIT) by kepano — fast,
-dependency-free Mermaid to SVG. MathPad loads it only for notebooks that
-contain a diagram, with images disabled so shared notebooks can't fetch
-anything.
+Diagrams are rendered by [Pele](https://pele.run) (MIT) by kepano, a fast, dependency-free Mermaid-to-SVG renderer. MathPad only loads it for notebooks that contain a diagram, and with images turned off, so a shared notebook can't fetch anything.
 
 ## License
 
