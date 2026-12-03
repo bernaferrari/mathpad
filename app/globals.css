@@ -52,6 +52,11 @@
   --var-ink: oklch(0.45 0.145 252);
   --fn-ink: oklch(0.47 0.14 318);
   --num-ink: oklch(0.41 0.125 235);
+  /* Token roles, as calm editor themes use them: one accent where a name is
+   * defined, plain ink where it is used, receded units and operators. */
+  --def-ink: oklch(0.47 0.15 300);
+  --unit-ink: oklch(0.52 0.015 255);
+  --op-ink: oklch(0.55 0.012 255);
   --error-bg: oklch(0.955 0.035 26);
   --error-ink: oklch(0.49 0.17 26);
 
@@ -115,6 +120,9 @@
   --var-ink: oklch(0.79 0.1 248);
   --fn-ink: oklch(0.79 0.105 318);
   --num-ink: oklch(0.81 0.09 220);
+  --def-ink: oklch(0.8 0.1 305);
+  --unit-ink: oklch(0.7 0.012 80);
+  --op-ink: oklch(0.66 0.01 80);
   --error-bg: oklch(0.3 0.07 28);
   --error-ink: oklch(0.86 0.09 32);
 
@@ -320,8 +328,9 @@
 }
 
 /* Tokens */
-.np-var { color: var(--var-ink); font-weight: 600; }
-.np-fn { color: var(--fn-ink); font-weight: 600; }
+.np-var,
+.np-fn { color: var(--ink); font-weight: 600; }
+.np-def { color: var(--def-ink); }
 .np-arrow { color: var(--ink-soft); }
 
 .np-num {
@@ -574,15 +583,13 @@ button.np-answer:focus-visible .np-answer-value {
 .np-work-math mfrac > * {
   font-size: 0.84em;
 }
-.np-work-math .np-var {
-  color: color-mix(in oklch, var(--var-ink) 82%, var(--ink-soft));
-}
+.np-work-math .np-var,
 .np-work-math .np-fn {
-  color: color-mix(in oklch, var(--fn-ink) 82%, var(--ink-soft));
+  color: inherit;
 }
 .np-work-math .np-tunit,
 .np-work-math .np-tkw {
-  color: var(--ink-soft);
+  color: var(--unit-ink);
 }
 .np-work-final.np-work-math math {
   color: var(--ink);
@@ -689,9 +696,13 @@ button.np-answer:focus-visible .np-answer-value {
   color: var(--ink);
   math-style: normal;
 }
+/* Units, the `in` keyword and operators recede, like punctuation in code. */
 .np-typeset .np-tunit,
 .np-typeset .np-tkw {
-  color: var(--ink-soft);
+  color: var(--unit-ink);
+}
+.np-typeset mo {
+  color: var(--op-ink);
 }
 /* A definition's comment, kept on the page as a quiet margin note. */
 .np-typeset .np-line-note {
@@ -784,9 +795,11 @@ mtable.np-matrix > mtr > mtd {
 
 }
 /*
- * Symbol identity. Every named quantity is a chip in its own hue — the same
- * hue at its definition, at every use, in prose and in the Values panel — so
- * `v` can be followed down a page at a glance. Raw source keeps just the ink.
+ * Symbol roles. At rest a name is plain ink, and the name a line defines
+ * takes the single definition accent — so a page of distance, speed, fuel and
+ * cost reads calmly. Each name still owns a hue (`--np-h`): it appears only
+ * while you follow that symbol (caret on it, or hovering it in the panel) and
+ * on the curve the selection graph draws for it.
  */
 :root {
   --chip-l: 0.952;
@@ -805,19 +818,21 @@ mtable.np-matrix > mtr > mtd {
   /* At rest a symbol is just its colour. The box appears only while you
    * work with it (caret on it, or hovering it in the panel), and the padding
    * is always there so that box never moves a thing. */
-  color: oklch(var(--chip-ink) var(--np-h, 252));
+  color: var(--ink);
   border-radius: 0.18em;
+}
+.np-typeset :is(mi, msub, msup).np-def,
+span.np-def {
+  color: var(--def-ink);
 }
 /* Nested names (the base of v₀) live inside their chip: no chip in a chip. */
 .np-typeset :is(.np-var, .np-fn) :is(.np-var, .np-fn) {
+  color: inherit;
   background: none;
   box-shadow: none;
   padding: 0;
 }
-span.np-var,
-span.np-fn {
-  color: oklch(var(--chip-ink) var(--np-h, 252));
-}
+
 /* Where the caret's symbol is used, every occurrence gets a soft tint in its
  * own hue — drawn with shadows only, so nothing moves and the letter stays
  * perfectly readable. */
@@ -1012,9 +1027,9 @@ span.np-fn {
   line-height: 1.4;
   padding: 0 6px;
   border-radius: 5px;
-  background: oklch(var(--chip-l) var(--chip-c) var(--np-h, 252));
-  box-shadow: inset 0 0 0 1px oklch(var(--chip-ring) var(--np-h, 252) / 0.75);
-  color: oklch(var(--chip-ink) var(--np-h, 252));
+  background: color-mix(in oklch, var(--ink) 5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ink) 12%, transparent);
+  color: var(--ink);
   font-weight: 550;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -1481,6 +1496,9 @@ span.np-fn {
     --var-ink: #214ea1;
     --fn-ink: #652385;
     --num-ink: #174a7e;
+    --def-ink: #5b2a8c;
+    --unit-ink: #5a6372;
+    --op-ink: #5a6372;
     --highlight: #fff19b;
     --highlight-ink: #302a12;
     --error-bg: #ffefed;

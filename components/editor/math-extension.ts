@@ -22,7 +22,7 @@ import { inlinePlotEl, sparkEl } from "./plot-widgets"
 import { answerEl, dataFramePreviewEl, errorEl, markApproximate, workEl } from "./answer-widgets"
 import type { PlotPayload } from "@/lib/notebook/plot-types"
 import { CATALOG } from "@/lib/notebook/suggestions"
-import { typesetAnswer } from "@/lib/notebook/mathml"
+import { definedNameSpan, typesetAnswer } from "@/lib/notebook/mathml"
 import { hueStyle } from "@/lib/notebook/symbol-hue"
 import { answerArrowIndex, isPictureLine, lineKind, type LineOutcome, type NotebookSnapshot } from "@/lib/notebook/lines"
 import type { EvaluationResult } from "@/lib/math/types"
@@ -30,6 +30,9 @@ import { delocalize, getNumberStyle, type DecimalMark } from "@/lib/notebook/loc
 import { scrubbedNumber } from "@/lib/notebook/scrub"
 import { sourceNumberTokens } from "@/lib/notebook/number-tokens"
 import { notebookView } from "./notebook-view-mode"
+
+/** A name's role: the one being defined on its line wears the accent; uses stay ink. */
+const symbolClass = (isFn: boolean, isDefinition: boolean) => `${isFn ? "np-fn" : "np-var"}${isDefinition ? " np-def" : ""}`
 
 export type { LineOutcome, NotebookSnapshot }
 
@@ -287,6 +290,7 @@ function build(
       )
     }
 
+    const defined = definedNameSpan(input)
     for (const m of code.matchAll(IDENT_RE)) {
       const name = m[0]
       const isFn = processed.functions[name] !== undefined || processed.functions[name.toLowerCase()] !== undefined
@@ -294,7 +298,7 @@ function build(
       if (!isVar && !isFn) continue
       const start = from + m.index!
       decorations.push(
-        Decoration.inline(start, start + name.length, { class: isFn ? "np-fn" : "np-var", style: hueStyle(name) }, { sourceVisible: true }),
+        Decoration.inline(start, start + name.length, { class: symbolClass(isFn, m.index === defined?.[0]), style: hueStyle(name) }, { sourceVisible: true }),
       )
     }
 
@@ -636,6 +640,7 @@ function lineSourceDecorations(
       Decoration.inline(start, start + m.text.length, { class: "np-num", "data-np-num": "" }, { sourceVisible: true }),
     )
   }
+  const defined = definedNameSpan(input)
   for (const m of code.matchAll(IDENT_RE)) {
     const name = m[0]
     const isFn = functions[name] !== undefined || functions[name.toLowerCase()] !== undefined
@@ -643,7 +648,7 @@ function lineSourceDecorations(
     if (!isVar && !isFn) continue
     const start = from + m.index!
     decorations.push(
-      Decoration.inline(start, start + name.length, { class: isFn ? "np-fn" : "np-var", style: hueStyle(name) }, { sourceVisible: true }),
+      Decoration.inline(start, start + name.length, { class: symbolClass(isFn, m.index === defined?.[0]), style: hueStyle(name) }, { sourceVisible: true }),
     )
   }
   if (arrow !== -1) {

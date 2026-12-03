@@ -3,7 +3,6 @@
 import { useId } from "react"
 import { convertValue } from "@/lib/math/units"
 import { formatDecimal } from "@/lib/notebook/locale"
-import { symbolHue } from "@/lib/notebook/symbol-hue"
 
 const SWING_DEG = 14
 
@@ -29,7 +28,6 @@ export function Pendulum({ variables }: { variables: Record<string, unknown> | n
   const drawn = Math.min(176, Math.max(62, 58 + 62 * Math.sqrt(metres)))
   // Real time while it stays watchable; extreme lengths are clamped, not faked.
   const half = length !== null && period !== null ? Math.min(6, Math.max(0.35, period / 2)) : null
-  const hue = symbolHue("L")
   const pivot = { x: 110, y: 30 }
   const bobR = 11
   const rad = (SWING_DEG * Math.PI) / 180
@@ -76,10 +74,10 @@ export function Pendulum({ variables }: { variables: Record<string, unknown> | n
           <ellipse cx={pivot.x + 2} cy={pivot.y + drawn + 3} rx={bobR} ry={bobR * 0.9} fill="var(--ink)" opacity="0.1" />
           <circle cx={pivot.x} cy={pivot.y + drawn} r={bobR} fill={`url(#${id}-bob)`} />
           <circle cx={pivot.x} cy={pivot.y + drawn} r={bobR} fill="none" stroke="oklch(0.35 0.05 60)" strokeOpacity="0.5" strokeWidth="0.75" />
-          {/* L, in the same hue as its chip on the page. */}
+          {/* L, in the accent its definition wears on the page. */}
           <g transform={`translate(${pivot.x + 5} ${pivot.y + drawn * 0.5})`}>
-            <rect x="-2" y="-12" width="15" height="17" rx="3.5" fill={`oklch(var(--chip-l) var(--chip-c) ${hue})`} stroke={`oklch(var(--chip-ring) ${hue} / 0.75)`} strokeWidth="1" />
-            <text x="5.5" y="1" textAnchor="middle" fontSize="13" fontStyle="italic" fontFamily='"NP Math Letters", "STIX Two Math", Georgia, serif' fill={`oklch(var(--chip-ink) ${hue})`}>
+            <rect x="-2" y="-12" width="15" height="17" rx="3.5" fill="color-mix(in oklch, var(--def-ink) 8%, var(--paper))" stroke="color-mix(in oklch, var(--def-ink) 25%, transparent)" strokeWidth="1" />
+            <text x="5.5" y="1" textAnchor="middle" fontSize="13" fontStyle="italic" fontFamily='"NP Math Letters", "STIX Two Math", Georgia, serif' fill="var(--def-ink)">
               L
             </text>
           </g>
