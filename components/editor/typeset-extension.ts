@@ -229,7 +229,6 @@ function inlineValueWidget(
 ) {
   const chip = document.createElement("span")
   chip.className = "np-inline-val"
-  chip.setAttribute("style", hueStyle(name))
   chip.contentEditable = "false"
   chip.textContent = formatted
   chip.title = `${name} = ${formatted} · click to edit`

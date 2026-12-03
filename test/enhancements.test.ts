@@ -7,7 +7,7 @@ import { formatAnswer } from "@/lib/notebook/format"
 import { lineToLatex, notebookToLatex } from "@/lib/notebook/latex"
 import { lineKind, type LineOutcome } from "@/lib/notebook/lines"
 import { DEMOS } from "@/components/landing/demos"
-import { typesetLine } from "@/lib/notebook/mathml"
+import { definedNameSpan, typesetLine } from "@/lib/notebook/mathml"
 import { isNotebook } from "@/lib/notebook/storage"
 import { CATALOG, userSuggestions } from "@/lib/notebook/suggestions"
 
@@ -105,7 +105,8 @@ describe("MathML symbol ink styling", () => {
       functions: new Set(["f"]),
       styleSymbols: true,
     })
-    expect(line?.mathml).toContain(`<mi class="np-var" data-np-name="y" style="${hueStyle("y")}" data-np-src="0:1">y</mi>`)
+    // Only the name being defined wears the definition accent; uses stay ink.
+    expect(line?.mathml).toContain(`<mi class="np-var np-def" data-np-name="y" style="${hueStyle("y")}" data-np-src="0:1">y</mi>`)
     expect(line?.mathml).toContain(`<mi class="np-fn" data-np-name="f" style="${hueStyle("f")}" data-np-src="4:5">f</mi>`)
     expect(line?.mathml).toContain(`<mi class="np-var" data-np-name="x" style="${hueStyle("x")}" data-np-src="6:7">x</mi>`)
     expect(line?.mathml).toContain('class="np-tunit" data-np-src="13:15">km</mi>')
@@ -119,6 +120,22 @@ describe("MathML symbol ink styling", () => {
     expect(frac?.mathml).toContain('<mfrac data-np-src="14:15">')
     expect(frac?.mathml).toContain('data-np-src="7:13">slices</mi>')
     expect(frac?.mathml).toContain('data-np-src="16:23">friends</mi>')
+  })
+
+  it("marks a function's name as its definition, not its parameters or uses", () => {
+    const ctx = { decimal: "." as const, variables: new Set<string>(), functions: new Set(["f"]), styleSymbols: true }
+    const def = typesetLine("f(x) = x^2 + 1", ctx)
+    expect(def?.mathml).toContain('<mi class="np-fn np-def" data-np-name="f"')
+    expect(def?.mathml).toContain('<mi class="np-var" data-np-name="x"')
+    expect(typesetLine("f(3) + 1", ctx)?.mathml).not.toContain("np-def")
+  })
+
+  it("finds where a line's defined name sits in raw source", () => {
+    expect(definedNameSpan("  speed = 95 km/h")).toEqual([2, 7])
+    expect(definedNameSpan("area(w, h) = w * h")).toEqual([0, 4])
+    expect(definedNameSpan("solve(f(x) = 0)")).toBeNull()
+    expect(definedNameSpan("a == b")).toBeNull()
+    expect(definedNameSpan("distance / speed")).toBeNull()
   })
 })
 

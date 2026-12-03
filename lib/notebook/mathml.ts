@@ -98,10 +98,14 @@ function nameML(
   role?: "var" | "fn",
   span?: Span | null,
   nested = false,
+  def = false,
 ): string {
   const src = spanAttr(ctx, span)
   if (asUnit) return `<mi mathvariant="normal" class="np-tunit"${src}>${esc(name)}</mi>`
-  const cls = symbolClass(name, ctx, role)
+  // The name being defined (left of `=`) takes the one definition accent;
+  // every other occurrence stays in plain ink, as in a calm editor theme.
+  const kind = symbolClass(name, ctx, role)
+  const cls = kind && def ? `${kind} np-def` : kind
   // Dependency tracing finds symbols by name; a subscript's base is not the symbol itself.
   const attr = (cls ? ` class="${cls}"${nested ? "" : ` data-np-name="${esc(name)}" style="${hueStyle(name)}"`}` : "") + src
   const greek = Object.hasOwn(GREEK, name) ? GREEK[name] : Object.hasOwn(CONSTANTS, name) ? CONSTANTS[name] : undefined
@@ -563,6 +567,19 @@ function equationML(eq: string, ctx: TypesetContext): string | null {
 const ASSIGN = /^(\s*)([a-zA-Z_\u0370-\u03FF]\w*)(\s*)(=|:)(?!=)(\s*)(.+)$/
 const FN_DEF = /^(\s*)([a-zA-Z_]\w*)(\s*\()([^)]*)(\)\s*)=(?![=>])(\s*)(.+)$/
 
+/**
+ * Where the name a line defines sits in its input (`v` in `v = 20 m/s`, `f` in
+ * `f(x) = x^2`), so raw source can wear the same definition accent as notation.
+ */
+export function definedNameSpan(input: string): Span | null {
+  const fn = input.match(FN_DEF)
+  if (fn && fn[4].split(",").map((p) => p.trim()).filter(Boolean).every((p) => /^[a-zA-Z_]\w*$/.test(p))) {
+    return [fn[1].length, fn[1].length + fn[2].length]
+  }
+  const assign = input.match(ASSIGN)
+  return assign ? [assign[1].length, assign[1].length + assign[2].length] : null
+}
+
 /** Typeset one notebook line, or null to leave it as typed. */
 export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | null {
   const arrow = answerArrowIndex(line)
@@ -604,7 +621,7 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
     })
     const eqPos = paramsStart + params.length + closeP.length
     const eqSpan: Span = [eqPos, eqPos + 1]
-    lhs = `${nameML(name, ctx, false, "fn", [nameStart, nameStart + name.length])}<mo>&#x2061;</mo>${open()}${paramML.join("<mo>,</mo>")}${close()}${sourceSpacedOp(rel("=", spanAttr(ctx, eqSpan)), "=", spanAttr(ctx, eqSpan), ctx.styleSymbols ? input : undefined, eqSpan)}`
+    lhs = `${nameML(name, ctx, false, "fn", [nameStart, nameStart + name.length], false, true)}<mo>&#x2061;</mo>${open()}${paramML.join("<mo>,</mo>")}${close()}${sourceSpacedOp(rel("=", spanAttr(ctx, eqSpan)), "=", spanAttr(ctx, eqSpan), ctx.styleSymbols ? input : undefined, eqSpan)}`
     exprOffset = input.length - body.length
     exprText = body
   } else if (assign) {
@@ -614,7 +631,7 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
     const nameStart = lead.length
     const eqPos = nameStart + written.length + sp1.length
     const eqSpan: Span = [eqPos, eqPos + 1]
-    lhs = `${nameML(name, ctx, false, "var", [nameStart, nameStart + written.length])}${sourceSpacedOp(rel("=", spanAttr(ctx, eqSpan)), "=", spanAttr(ctx, eqSpan), ctx.styleSymbols ? input : undefined, eqSpan)}`
+    lhs = `${nameML(name, ctx, false, "var", [nameStart, nameStart + written.length], false, true)}${sourceSpacedOp(rel("=", spanAttr(ctx, eqSpan)), "=", spanAttr(ctx, eqSpan), ctx.styleSymbols ? input : undefined, eqSpan)}`
     exprOffset = input.length - rhs.length
     exprText = rhs
   }
