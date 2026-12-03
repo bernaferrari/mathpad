@@ -8,6 +8,8 @@ import { codeMask } from "@/lib/math/source"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { formatValue } from "@/lib/notebook/format"
 import { answerArrowIndex, lineKind, findInlineMath } from "@/lib/notebook/lines"
+import { inlineSpans } from "@/lib/notebook/inline-format"
+import { textBody } from "@/lib/notebook/line-format"
 import { getNumberStyle } from "@/lib/notebook/locale"
 import { lineClass, typesetLine, typesetInlineMath, type FractionLayout, type TypesetLine } from "@/lib/notebook/mathml"
 import { registerSourcePosition } from "./source-position"
@@ -267,8 +269,6 @@ function inlineMathWidget(
 }
 
 const INTERP_RE = /\$\{([a-zA-Z_]\w*)\}/g
-const MD_RE = /\*\*([^*]+)\*\*|\*([^*]+)\*|`([^`]+)`/g
-
 interface LineCtx {
   state: EditorState
   rawVars: Record<string, unknown>
@@ -277,7 +277,9 @@ interface LineCtx {
   composing?: boolean
 }
 
-/** Inline Markdown (`**bold**`, `*italic*`, `` `code` ``) within one prose range. */
+const MARK_CLASS = { bold: "np-note-bold", italic: "np-note-italic", code: "np-note-code" } as const
+
+/** Inline Markdown (`**bold**`, `*italic*`, `` `code` ``, nested) within text[rangeFrom, rangeTo). */
 function markdownDecorations(
   out: Decoration[],
   text: string,
@@ -285,20 +287,10 @@ function markdownDecorations(
   rangeFrom: number,
   rangeTo: number,
 ) {
-  MD_RE.lastIndex = 0
-  const segment = text.slice(rangeFrom, rangeTo)
-  for (const m of segment.matchAll(MD_RE)) {
-    const full = m[0]
-    const inner = m[1] ?? m[2] ?? m[3]
-    if (!inner) continue
-    const cls = m[1] !== undefined ? "np-note-bold" : m[2] !== undefined ? "np-note-italic" : "np-note-code"
-    const openLen = full.startsWith("**") ? 2 : 1
-    const abs = start + rangeFrom + m.index!
-    // Skip italic matches that are really the inside of a bold match.
-    if (m[2] !== undefined && (segment[m.index! - 1] === "*" || segment[m.index! + full.length] === "*")) continue
-    out.push(Decoration.inline(abs, abs + openLen, { class: "np-raw-hidden" }))
-    out.push(Decoration.inline(abs + full.length - openLen, abs + full.length, { class: "np-raw-hidden" }))
-    out.push(Decoration.inline(abs + openLen, abs + full.length - openLen, { class: cls }))
+  for (const span of inlineSpans(text, rangeFrom, rangeTo)) {
+    out.push(Decoration.inline(start + span.open[0], start + span.open[1], { class: "np-raw-hidden" }))
+    out.push(Decoration.inline(start + span.close[0], start + span.close[1], { class: "np-raw-hidden" }))
+    out.push(Decoration.inline(start + span.open[1], start + span.close[0], { class: MARK_CLASS[span.mark] }))
   }
 }
 
@@ -317,6 +309,16 @@ function decorationsForLine(
   const end = pos + node.nodeSize - 1
   const { from: selFrom, to: selTo } = state.selection
   const onCaretLine = selTo >= start && selFrom <= end
+
+  // `-> centered <-` / `-> right ->`: the arrows show only while editing.
+  const body = kind === "note" || kind === "heading" || kind === "subheading" ? textBody(text) : null
+  if (body && body.align !== "left") {
+    decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: `np-align-${body.align}` }))
+    for (const [a, b] of body.markers) {
+      decorations.push(Decoration.inline(start + a, start + b, { class: onCaretLine ? "np-marker" : "np-raw-hidden" }))
+    }
+  }
+  if (body && kind !== "note" && !onCaretLine) markdownDecorations(decorations, text, start, body.inner[0], body.inner[1])
 
   if (kind === "note") {
     const inlineMath = findInlineMath(text)
@@ -372,12 +374,13 @@ function decorationsForLine(
         ...inlineMath.map((s): [number, number] => [s.from, s.to]),
         ...interp.map((m): [number, number] => [m.index!, m.index! + m[0].length]),
       ].sort((a, b) => a[0] - b[0])
-      let cursor = 0
+      const [innerFrom, innerTo] = body?.inner ?? [0, text.length]
+      let cursor = innerFrom
       for (const [efrom, eto] of excluded) {
-        if (efrom > cursor) markdownDecorations(decorations, text, start, cursor, efrom)
+        if (efrom > cursor) markdownDecorations(decorations, text, start, cursor, Math.min(efrom, innerTo))
         cursor = Math.max(cursor, eto)
       }
-      if (cursor < text.length) markdownDecorations(decorations, text, start, cursor, text.length)
+      if (cursor < innerTo) markdownDecorations(decorations, text, start, cursor, innerTo)
     }
     return decorations
   }

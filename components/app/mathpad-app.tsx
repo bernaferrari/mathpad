@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { AlertCircle, BookOpen, Command, Copy, Download, Eye, FileCode2, FileText, ImagePlus, LineChart, Link2, Menu, MoreHorizontal, PanelRight, Pencil, Printer, Sigma, Variable, type LucideIcon } from "lucide-react"
+import { AlertCircle, BookOpen, Command, Copy, Download, Eye, FileCode2, FileText, ImagePlus, LineChart, Link2, MoreHorizontal, PanelLeft, PanelRight, Pencil, Printer, Sigma, Variable, type LucideIcon } from "lucide-react"
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import { buildShareUrl } from "@/lib/notebook/share"
@@ -43,6 +43,8 @@ import { NotebookEditor, type NotebookEditorHandle } from "@/components/editor/n
 import type { ImageInsertion } from "@/components/editor/image-extension"
 import { isFractionPreference, readFractionPreference, readNotebookViewPreference, writeFractionPreference, writeNotebookViewPreference, type NotebookViewMode } from "@/components/editor/notebook-view-mode"
 import { CommandMenu, type CommandAction } from "./command-menu"
+import { FormatToolbar } from "./format-toolbar"
+import type { LineFormat } from "@/lib/notebook/line-format"
 import { IconButton } from "./icon-button"
 import { SidePanel, type PanelTab } from "./side-panel"
 import { LandscapeMathActions, MathKeys } from "./math-keys"
@@ -63,6 +65,8 @@ const PANEL_TABS: { id: PanelTab; label: string; icon: LucideIcon }[] = [
 ]
 
 /** Keep the caret in the notebook when a header button is clicked with a mouse. */
+const NAV_PINNED_KEY = "mathpad:notebook-list-pinned"
+
 const keepEditorFocus = (e: React.MouseEvent) => {
   if (document.activeElement?.closest(".ProseMirror")) e.preventDefault()
 }
@@ -83,6 +87,11 @@ export function MathPadApp() {
   const panelOpener = useRef<HTMLElement | null>(null)
   const [graphFocus, setGraphFocus] = useState<import("@/lib/math/notebook.worker").GraphFocus & {notebookId: string}>()
   const [navOpen, setNavOpen] = useState(false)
+  // The notebook list floats over the page until someone pins it beside it.
+  const [navPinned, setNavPinned] = useState(false)
+  const isWide = useMediaQuery("(min-width: 768px)")
+  const navDocked = navPinned && isWide
+  const [lineFormat, setLineFormat] = useState<LineFormat | null>(null)
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [commandsOpen, setCommandsOpen] = useState(false)
   const isDesktop = useMediaQuery("(min-width: 1280px)")
@@ -326,6 +335,17 @@ export function MathPadApp() {
     return true
   }
 
+  useEffect(() => {
+    try { setNavPinned(localStorage.getItem(NAV_PINNED_KEY) === "1") } catch { /* storage blocked: stay floating */ }
+  }, [])
+  const pinNav = (pinned: boolean) => {
+    setNavPinned(pinned)
+    if (pinned) setNavOpen(false)
+    try { localStorage.setItem(NAV_PINNED_KEY, pinned ? "1" : "0") } catch { /* only this tab remembers */ }
+  }
+  /** ⌘\: hide a pinned list, otherwise open or close the floating one. */
+  const toggleNav = () => (navDocked ? pinNav(false) : setNavOpen((open) => !open))
+
   const newNotebook = () => {
     library.create({ title: UNTITLED_NOTEBOOK, text: "" })
     setNavOpen(false)
@@ -410,6 +430,8 @@ export function MathPadApp() {
       case "image": return openImagePicker()
       case "backup": return void backupApi.backup()
       case "import": return importInput.current?.click()
+      case "notebooks": return toggleNav()
+      case "pin-notebooks": return pinNav(!navPinned)
     }
   }
 
@@ -483,6 +505,8 @@ export function MathPadApp() {
   // Keyboard: ⌘K commands, ⌘P prints with the work shown.
   const printRef = useRef(print)
   printRef.current = print
+  const toggleNavRef = useRef(toggleNav)
+  toggleNavRef.current = toggleNav
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return
@@ -493,6 +517,9 @@ export function MathPadApp() {
       } else if (key === "p") {
         e.preventDefault()
         printRef.current()
+      } else if (e.key === "\\") {
+        e.preventDefault()
+        toggleNavRef.current()
       }
     }
     window.addEventListener("keydown", onKey)
@@ -524,6 +551,8 @@ export function MathPadApp() {
       }}
       onNew={newNotebook}
       onClose={navOpen ? () => setNavOpen(false) : undefined}
+      pinned={navDocked}
+      onPinChange={isWide ? pinNav : undefined}
       onDelete={library.remove}
       onRename={renameNotebook}
       onDuplicate={library.duplicate}
@@ -579,13 +608,15 @@ export function MathPadApp() {
 
   return (
     <div className="np-app-shell flex h-dvh overflow-hidden bg-background">
-      <aside className="no-print hidden w-56 shrink-0 border-r border-border/70 bg-card md:block lg:w-60">{sidebar}</aside>
+      {navDocked && <aside className="no-print w-56 shrink-0 border-r border-border/70 bg-card lg:w-60">{sidebar}</aside>}
 
       <main className="relative flex min-w-0 flex-1 flex-col">
         <header className="no-print np-notebook-toolbar flex h-14 shrink-0 items-center gap-0 border-b border-border/70 bg-background/90 px-1 backdrop-blur-sm sm:gap-1 sm:px-4">
-          <IconButton label="Notebooks" className="size-11 text-muted-foreground hover:text-foreground md:hidden" onClick={() => setNavOpen(true)}>
-            <Menu className="size-5" />
-          </IconButton>
+          {!navDocked && (
+            <IconButton label="Notebooks" shortcut={isWide ? "⌘/Ctrl \\" : undefined} aria-expanded={navOpen} className="size-11 text-muted-foreground hover:text-foreground md:size-9" onClick={() => setNavOpen(true)}>
+              <PanelLeft className="size-5 md:size-[18px]" />
+            </IconButton>
+          )}
           <div className="flex min-w-0 flex-1 items-center gap-2 px-1 sm:px-1.5">
             {renaming && active ? (
               <form
@@ -824,6 +855,15 @@ export function MathPadApp() {
 
         <div ref={scroller} className="np-print-root min-h-0 flex-1 overflow-y-auto bg-background">
           <div className="mx-auto max-w-[820px] sm:px-6 sm:py-7">
+            {library.ready && active && (
+              <div className="no-print pointer-events-none sticky top-3 z-20 -mt-3 mb-4 hidden justify-center md:flex">
+                <FormatToolbar
+                  className="pointer-events-auto"
+                  format={lineFormat}
+                  onFormat={(action) => editorRef.current?.format(action)}
+                />
+              </div>
+            )}
             <div data-welcome={welcomeNotebook || undefined} className="np-sheet np-writing-sheet relative flex min-h-[calc(100dvh-7.4rem)] flex-col px-5 py-6 sm:min-h-[calc(100dvh-9rem)] sm:rounded-xl sm:px-10 sm:py-9 sm:shadow-(--elevation-paper) lg:px-12"
               onMouseDown={(event) => {
                 // Android sends a compatibility mousedown after the touch has focused the editor.
@@ -866,6 +906,7 @@ export function MathPadApp() {
                       setIssues({ notebookId: active.id, lines: snapshot.lines.filter((l) => l.error) })
                     }}
                     onCaretLine={setCaretLine}
+                    onFormatChange={setLineFormat}
                     onAnswerAvailable={!hasCalculation
                       ? available => setAnswerReadyNotebook(available ? active.id : null)
                       : undefined}
@@ -914,7 +955,15 @@ export function MathPadApp() {
       )}
 
       <Sheet open={navOpen} onOpenChange={setNavOpen}>
-        <SheetContent side="left" className="w-[85vw] max-w-xs p-0" showCloseButton={false}>
+        <SheetContent
+          side="left"
+          className="w-[85vw] max-w-xs p-0 md:data-[side=left]:inset-y-2 md:data-[side=left]:left-2 md:data-[side=left]:h-auto md:data-[side=left]:w-[17.5rem] md:data-[side=left]:overflow-hidden md:data-[side=left]:rounded-xl md:data-[side=left]:border md:data-[side=left]:border-border/70 md:data-[side=left]:shadow-(--elevation-popover)"
+          overlayClassName="md:bg-black/5 md:supports-backdrop-filter:backdrop-blur-none"
+          // Wide screens: straight into search, so ⌘\ → type → Enter switches notebooks.
+          // Phones keep the default so the keyboard doesn't cover the list.
+          initialFocus={() => (isWide && document.querySelector<HTMLElement>("[data-notebook-search]")) || true}
+          showCloseButton={false}
+        >
           <SheetTitle className="sr-only">Notebooks</SheetTitle>
           {sidebar}
         </SheetContent>

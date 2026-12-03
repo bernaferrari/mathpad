@@ -293,6 +293,14 @@
   text-wrap: pretty;
 }
 
+/* `-> centered <-` and `-> right ->` text lines (arrows hidden off the caret line). */
+.np-editor .np-paper p.np-align-center {
+  text-align: center;
+}
+.np-editor .np-paper p.np-align-right {
+  text-align: right;
+}
+
 /* `#`, `##`, `//` stay editable but step back */
 .np-marker {
   opacity: 0.28;

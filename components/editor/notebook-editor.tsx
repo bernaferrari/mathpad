@@ -15,6 +15,8 @@ import { ImageExtension, insertImageFiles, prepareImageInsertion, type ImageInse
 import { TypesetExtension } from "./typeset-extension"
 import { NotebookViewExtension, notebookView, setNotebookView, setNotebookFractions, type NotebookViewMode } from "./notebook-view-mode"
 import { LatexPasteExtension } from "./latex-paste-extension"
+import { FormatExtension, applyFormat, currentFormat, type FormatAction } from "./format-extension"
+import type { LineFormat } from "@/lib/notebook/line-format"
 import { MathExtension, evaluatedSnapshot, mathPluginKey, type EvaluatedSnapshot, refreshMath, setShowAllWork, type NotebookSnapshot } from "./math-extension"
 import { SuggestExtension, acceptSuggestion, answerLine, canAnswerLine, handleMathParen, suggestPluginKey, wrapSquareRoot, type SuggestView } from "./suggest-extension"
 import { SuggestPopup } from "./suggest-popup"
@@ -108,6 +110,8 @@ export interface NotebookEditorHandle {
   setSelection: (selection: { from: number; to: number }) => void
   /** ⌘/Ctrl+Enter: add ` =>` to the caret's line. */
   answerLine: () => boolean
+  /** Bold, alignment, headings… written into the caret's lines as plain text. */
+  format: (action: FormatAction) => boolean
   undo: () => void
   evaluated: () => Promise<EvaluatedSnapshot>
 }
@@ -132,10 +136,12 @@ interface Props {
   initialViewMode?: NotebookViewMode
   /** Selecting an expression shows its graph (on by default). */
   selectionGraphs?: boolean
+  /** The caret line's formatting, for a toolbar. */
+  onFormatChange?: (format: LineFormat | null) => void
 }
 
 export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
-  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, onImportFiles, onReady, compact = false, onOpenGraph, onCaretLine, onAnswerAvailable, fractionLayout = "stacked", initialViewMode, selectionGraphs = true }, ref) {
+  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, onImportFiles, onReady, compact = false, onOpenGraph, onCaretLine, onAnswerAvailable, fractionLayout = "stacked", initialViewMode, selectionGraphs = true, onFormatChange }, ref) {
     // Callbacks change every render; the editor reads them through refs.
     const onReadyRef = useRef(onReady)
     onReadyRef.current = onReady
@@ -151,6 +157,8 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
     onOpenGraphRef.current = onOpenGraph
     const onCaretLineRef = useRef(onCaretLine)
     onCaretLineRef.current = onCaretLine
+    const onFormatChangeRef = useRef(onFormatChange)
+    onFormatChangeRef.current = onFormatChange
     const caretLine = useRef(-1)
     const onAnswerAvailableRef = useRef(onAnswerAvailable)
     onAnswerAvailableRef.current = onAnswerAvailable
@@ -220,6 +228,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         TypesetExtension,
         DependencyExtension,
         LatexPasteExtension,
+        FormatExtension,
       ],
       [],
     )
@@ -250,6 +259,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
       onTransaction: ({ editor, transaction }) => {
         const report = onAnswerAvailableRef.current
         if (report && (transaction.docChanged || transaction.selectionSet)) report(canAnswerLine(editor.state))
+        if (onFormatChangeRef.current && (transaction.docChanged || transaction.selectionSet)) onFormatChangeRef.current(currentFormat(editor))
       },
       onUpdate: ({ editor }) => {
         onChangeRef.current(docToText(editor))
@@ -280,6 +290,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         onReadyRef.current?.()
         const report = onAnswerAvailableRef.current
         if (report) report(canAnswerLine(editor.state))
+        onFormatChangeRef.current?.(currentFormat(editor))
       }
     }, [editor, docKey])
 
@@ -295,6 +306,12 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
           editor.commands.setTextSelection({ from: Math.min(from, max), to: Math.min(to, max) })
         },
         answerLine: () => (editor ? answerLine(editor.view) : false),
+        format: (action) => {
+          if (!editor) return false
+          applyFormat(editor, action)
+          editor.commands.focus()
+          return true
+        },
         undo: () => { editor?.chain().focus().undo().run() },
         evaluated: () => editor ? evaluatedSnapshot(editor.view) : Promise.reject(new Error("The notebook is still opening")),
         showAllWork: (show: boolean) => {

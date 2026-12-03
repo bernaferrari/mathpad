@@ -1,6 +1,7 @@
 import type { CustomFunctionDefinition, EvaluationResult } from "@/lib/calculator"
 import { codeMask } from "@/lib/math/source"
 import { isUnitName } from "@/lib/math/units"
+import { splitAlignment, stripInlineMarks } from "./inline-format"
 
 export type LineKind = "blank" | "heading" | "subheading" | "note" | "image" | "math"
 
@@ -25,6 +26,13 @@ export function lineKind(text: string): LineKind {
   if (t.startsWith("## ")) return "subheading"
   if (t.startsWith("# ")) return "heading"
   if (t.startsWith("//")) return "note"
+  // `-> centered <-` / `-> right ->` wrap a text line; wrapped math stays math.
+  const alignable = t.replace(/^[-*]\s+(?=->)/u, "")
+  const aligned = splitAlignment(alignable)
+  if (aligned) {
+    const inner = lineKind(alignable.slice(aligned.inner[0], aligned.inner[1]))
+    return inner === "math" || inner === "blank" ? "math" : "note"
+  }
   // `=>` explicitly asks for evaluation. Otherwise a phrase of two or
   // more words (including before a single `=`) is an unmarked note. Keep
   // conversion and natural-language math forms on the calculation path.
@@ -45,7 +53,11 @@ export function lineKind(text: string): LineKind {
     for (const span of [...inlineMath].reverse()) stripped = stripped.slice(0, span.from) + " " + stripped.slice(span.to)
     if (/\p{L}/u.test(stripped.replace(/[\s.,;:!?()'"]/g, ""))) return "note"
   }
-  const unbulleted = t.replace(/\s+\$$/u, "").replace(/^[-*]\s+(?=\p{L})/u, "")
+  const bare = t.replace(/\s+\$$/u, "").replace(/^[-*]\s+(?=[\p{L}*`])/u, "")
+  // **Bold**, *italic* and `code` words read as prose; their markers never
+  // count as math (`2*x*3` has no emphasis — see inline-format).
+  const unbulleted = stripInlineMarks(bare)
+  if (unbulleted !== bare && answerArrowIndex(t) === -1 && /^[\p{L}][\p{L}'’\-]*[.,:;!?]?$/u.test(unbulleted.trim())) return "note"
   const equal = unbulleted.indexOf("=")
   const phrase = (equal < 0 ? unbulleted.replace(/[.!?]$/u, "") : unbulleted.slice(0, equal)).trim()
   const words = phrase.toLowerCase().split(/\s+/u)

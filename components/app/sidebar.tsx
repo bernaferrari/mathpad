@@ -14,6 +14,8 @@ import {
   HardDriveDownload,
   LayoutGrid,
   MoreHorizontal,
+  PanelLeftClose,
+  Pin,
   Pencil,
   Plus,
   Search,
@@ -47,6 +49,9 @@ interface Props {
   onOpen: (id: string) => void
   onNew: () => void
   onClose?: () => void
+  /** Docked beside the notebook (vs. floating over it). */
+  pinned?: boolean
+  onPinChange?: (pinned: boolean) => void
   onDelete: (id: string) => void
   onRename: (id: string, title: string) => boolean | void
   onDuplicate: (id: string) => void
@@ -72,6 +77,8 @@ export function Sidebar({
   onOpen,
   onNew,
   onClose,
+  pinned = false,
+  onPinChange,
   onDelete,
   onRename,
   onDuplicate,
@@ -264,6 +271,16 @@ export function Sidebar({
         </Link>
         <div className="flex items-center">
           <ThemeToggle />
+          {onPinChange && (
+            <IconButton
+              label={pinned ? "Hide notebook list" : "Keep notebook list open"}
+              shortcut={pinned ? "⌘/Ctrl \\" : undefined}
+              className="size-9 text-muted-foreground hover:text-foreground"
+              onClick={() => onPinChange(!pinned)}
+            >
+              {pinned ? <PanelLeftClose className="size-4" /> : <Pin className="size-4" />}
+            </IconButton>
+          )}
           {onClose && (
             <IconButton label="Close notebooks" className="size-11" onClick={onClose}>
               <X className="size-4" />
@@ -291,6 +308,13 @@ export function Sidebar({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search notebooks"
             aria-label="Search notebooks"
+            data-notebook-search
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && query.trim() && shown[0]) {
+                e.preventDefault()
+                onOpen(shown[0].id)
+              }
+            }}
             className="h-9 border-border/70 bg-background/65 pl-8 text-base shadow-none focus-visible:bg-paper sm:text-sm"
           />
         </label>}

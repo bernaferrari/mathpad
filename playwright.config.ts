@@ -18,7 +18,16 @@ export default defineConfig({
   projects: [
     {
       name: "desktop-chrome",
-      use: { ...devices["Desktop Chrome"], permissions: ["clipboard-read", "clipboard-write"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        permissions: ["clipboard-read", "clipboard-write"],
+        // Most flows click the notebook list directly, so it starts pinned
+        // beside the page; nav-format.spec.ts covers the floating default.
+        storageState: {
+          cookies: [],
+          origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: "mathpad:notebook-list-pinned", value: "1" }] }],
+        },
+      },
       testIgnore: /mobile\.spec\.ts/,
     },
     {

@@ -31,6 +31,27 @@ shows `≈ 0.3333`. Open the working to see the exact form when available.
 Copied answers, LaTeX, Markdown, and printed working carry the approximation
 mark. Numerical searches may miss other roots, as indicated next to the answer.
 
+## Formatting text
+
+The formatting toolbar (and Google Docs shortcuts) writes plain text into the
+line, so Source view, share links and exports keep it:
+
+| Write | Shows | Shortcut |
+|---|---|---|
+| `**words**` | **bold** | ⌘/Ctrl B |
+| `*words*` | *italic* | ⌘/Ctrl I |
+| `` `words` `` | `code` | ⌘/Ctrl E |
+| `-> words <-` | centered line | ⌘/Ctrl Shift E |
+| `-> words ->` | right-aligned line | ⌘/Ctrl Shift R |
+| `# `, `## ` | title, heading | ⌘/Ctrl Alt 1, 2 (0 for normal text) |
+| `- words` | bullet | ⌘/Ctrl Shift 8 |
+| `// words` | note | ⌘/Ctrl / |
+
+Arrows go after any `#`, `##`, `//` or `- ` (`# -> Lab report <-`) and are
+hidden except on the line you're editing. Bold, italic, code and alignment
+apply to text lines only — a calculation is never rewritten. Stars between
+letters or digits stay multiplication: `2*x*3` is never italic.
+
 ## Numbers and operators
 
 `+ - * /`, `^` (power, right-associative: `2^3^2 = 512`), `%` modulo when spaced

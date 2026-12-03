@@ -22,6 +22,8 @@ import {
   Sigma,
   Variable,
   Workflow,
+  PanelLeft,
+  Pin,
 } from "lucide-react"
 import type { Notebook } from "@/lib/notebook/storage"
 import {
@@ -58,6 +60,8 @@ export type CommandAction =
   | "image"
   | "backup"
   | "import"
+  | "notebooks"
+  | "pin-notebooks"
 
 const ACTIONS: {
   group: string
@@ -92,6 +96,8 @@ const ACTIONS: {
   {
     group: "View",
     items: [
+      { id: "notebooks", label: "Show or hide notebooks", icon: PanelLeft, hint: "⌘\\", keywords: ["sidebar", "files", "list", "navigation"] },
+      { id: "pin-notebooks", label: "Pin or unpin the notebook list", icon: Pin, keywords: ["sidebar", "dock", "keep open"] },
       { id: "values", label: "Show values", icon: Variable },
       { id: "graph", label: "Show graph", icon: LineChart },
       { id: "cheatsheet", label: "Find examples, cheatsheet and syntax help", icon: BookOpen },

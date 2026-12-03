@@ -5,6 +5,8 @@
  * Built on the engine's own parse tree (`parseExpression` from `../math/parse`)
  * so structure is exact: fractions stack, roots nest, matrices become bmatrix.
  */
+import { withoutAlignment, type Align } from "./line-format"
+import { plainText } from "./inline-format"
 import type { Work } from "./explain"
 import { findFences } from "./diagrams"
 import { formatAnswerDetails, formatValueForCopy } from "./format"
@@ -513,6 +515,13 @@ export function workToLatex(work: Work): string {
   return `\\begin{aligned}\n${lines.map((l) => `  ${l.trim()}`).join(" \\\\\n")}\n\\end{aligned}`
 }
 
+/** `-> centered <-` and `-> right ->` lines keep their alignment in LaTeX. */
+function aligned(latex: string, align: Align): string {
+  if (align === "center") return `\\begin{center}\n${latex}\n\\end{center}`
+  if (align === "right") return `\\begin{flushright}\n${latex}\n\\end{flushright}`
+  return latex
+}
+
 /** Inline markdown inside one prose segment (no math spans) -> LaTeX text. */
 function proseToLatex(segment: string): string {
   let out = ""
@@ -595,20 +604,18 @@ export function notebookToLatex(title: string, text: string, outcomes: LineOutco
       flushMath()
       return
     }
-    if (kind === "heading") {
+    if (kind === "heading" || kind === "subheading") {
       flushMath()
-      body.push(`\\section*{${escapeLatexText(line.trim().replace(/^#\s+/, ""))}}`)
-      return
-    }
-    if (kind === "subheading") {
-      flushMath()
-      body.push(`\\subsection*{${escapeLatexText(line.trim().replace(/^##\s+/, ""))}}`)
+      const { text, align } = withoutAlignment(line.trim())
+      const name = escapeLatexText(plainText(text.replace(/^#{1,2}\s+/, "")))
+      body.push(aligned(`\\${kind === "heading" ? "section" : "subsection"}*{${name}}`, align))
       return
     }
     if (kind === "note") {
       flushMath()
-      const clean = line.trim().replace(/^\/\/\s*/, "")
-      if (clean) body.push(noteToLatex(clean))
+      const { text, align } = withoutAlignment(line.trim())
+      const clean = text.replace(/^\/\/\s*/, "")
+      if (clean) body.push(aligned(noteToLatex(clean), align))
       return
     }
     mathBuffer.push(lineToLatex(line, outcomes[i]))

@@ -1,3 +1,4 @@
+import { withoutAlignment } from "./line-format"
 import { fencedLines } from "./diagrams"
 import { formatAnswerDetails, friendlyError } from "./format"
 import { lineToLatex, sourceToLatex } from "./latex"
@@ -60,11 +61,11 @@ export function notebookToMarkdown(text: string, outcomes: LineOutcome[]): strin
     }
     const kind = lineKind(line)
     if (kind === "blank" || kind === "heading" || kind === "subheading") {
-      out.push(line)
+      out.push(withoutAlignment(line).text)
       return
     }
     if (kind === "note") {
-      const prose = line.replace(/^(\s*)\/\/\s?/, "$1")
+      const prose = withoutAlignment(line).text.replace(/^(\s*)\/\/\s?/, "$1")
       const spans = findInlineMath(prose)
       if (!spans.length) {
         out.push(prose)

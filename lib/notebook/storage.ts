@@ -1,5 +1,6 @@
 import {convertSource, getNumberStyle, type DecimalMark} from "./locale"
 import { fencedLines } from "./diagrams"
+import { plainText } from "./inline-format"
 import { MAX_NOTEBOOK_CHARACTERS } from "../math/limits"
 import {
   broadcastNotebookChange,
@@ -563,7 +564,7 @@ const capTitle = (name: string) => (name.length > 48 ? `${name.slice(0, 47)}…`
 export function titleFromText(text: string): string | null {
   const heading = firstNotebookHeading(text)
   if (!heading) return null
-  const name = heading.body.trim()
+  const name = plainText(heading.body).trim()
   return name ? capTitle(name) : null
 }
 
