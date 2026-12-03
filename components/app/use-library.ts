@@ -338,11 +338,23 @@ export function useLibrary() {
   const renameFolder = useCallback(
     (from: string, to: string) => {
       const next = to.trim()
-      if (!next || next === from || !flush()) return
+      if (!next || next === from) return true
+      if (!flush()) return false
+      const moved: string[] = []
       try {
-        for (const n of listNotebooks()) if (n.folder === from) updateNotebook(n.id, { folder: next })
+        for (const notebook of listNotebooks()) {
+          if (notebook.folder === from && updateNotebook(notebook.id, { folder: next }, notebook.revision)) moved.push(notebook.title)
+        }
         refresh()
-      } catch (error) { reportError(error) }
+        return true
+      } catch (error) {
+        try { refresh() } catch { /* Report the original write failure. */ }
+        reportError(error)
+        if (moved.length) toast.error(`Folder rename partially completed. Moved ${moved.length} to “${next}”`, {
+          description: moved.join(", "),
+        })
+        return false
+      }
     },
     [flush, refresh, reportError],
   )

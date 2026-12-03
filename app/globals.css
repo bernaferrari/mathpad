@@ -1081,6 +1081,16 @@ span.np-fn {
   height: 100%;
   touch-action: none;
 }
+.np-inline-plot-inspect {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.np-inline-plot-frame:has(.np-inline-plot-inspect:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
 .np-inline-plot-readout {
   position: absolute;
   top: 8px;

@@ -192,3 +192,16 @@ describe("implicit marching squares", () => {
     }
   })
 })
+
+it("includes a sampled root or intersection at the edge of the graph", () => {
+  const features = detectGraphFeatures([
+    {name: "x", points: [-2, -1, 0]},
+    {name: "y", points: [-2, -2, -2]},
+    {name: "z", points: [0, 0, 0]},
+  ], 0, 2)
+  expect(features).toEqual(expect.arrayContaining([
+    expect.objectContaining({kind: "root", x: 2, y: 0}),
+    expect.objectContaining({kind: "intersection", x: 0, y: -2}),
+    expect.objectContaining({kind: "intersection", x: 2, y: 0}),
+  ]))
+})

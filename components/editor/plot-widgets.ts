@@ -48,9 +48,11 @@ export function inlinePlotEl(plot: PlotPayload) {
     return node
   }
 
-  const fmt = (v: number) => {
-    const r = Math.abs(v) < 1e-12 ? 0 : v
-    return String(Math.round(r * 100) / 100)
+  const fmt = (value: number, step: number) => {
+    const places = Math.max(0, 1 - Math.floor(Math.log10(step || 1)))
+    if (value !== 0 && (Math.abs(value) < 1e-6 || Math.abs(value) >= 1e15 || places > 12))
+      return String(Number(value.toPrecision(Math.min(17, Math.max(4, places + Math.floor(Math.log10(Math.abs(value))) + 1)))))
+    return String(Number(value.toFixed(Math.min(12, places))))
   }
 
   // Gridlines + tick labels
@@ -60,14 +62,14 @@ export function inlinePlotEl(plot: PlotPayload) {
     const tx = xMin + xStep * i
     svg.appendChild(mk("line", { x1: String(sx(tx)), x2: String(sx(tx)), y1: "0", y2: String(PLOT_H), stroke: "var(--grid)" }))
     const label = mk("text", { x: String(sx(tx)), y: String(PLOT_H - 4), "font-size": "9", "text-anchor": "middle", fill: "var(--ink-soft)" })
-    label.textContent = fmt(tx)
+    label.textContent = fmt(tx, xStep)
     svg.appendChild(label)
   }
   for (let i = 1; i < 3; i++) {
     const ty = yMin + yStep * i
     svg.appendChild(mk("line", { x1: "0", x2: String(PLOT_W), y1: String(sy(ty)), y2: String(sy(ty)), stroke: "var(--grid)" }))
     const label = mk("text", { x: "4", y: String(sy(ty) - 3), "font-size": "9", fill: "var(--ink-soft)" })
-    label.textContent = fmt(ty)
+    label.textContent = fmt(ty, yStep)
     svg.appendChild(label)
   }
   // Axes
@@ -113,22 +115,44 @@ export function inlinePlotEl(plot: PlotPayload) {
       svg.appendChild(mk("polyline", { points: pts, fill: "none", stroke: ink, "stroke-width": "2", "stroke-linejoin": "round", "stroke-linecap": "round" }))
   }
 
-  // Hover coordinate readout
   const readout = document.createElement("span")
   readout.className = "np-inline-plot-readout"
-  svg.addEventListener("pointermove", (e) => {
-    const rect = svg.getBoundingClientRect()
-    if (!rect.width || !rect.height) return
-    const x = xMin + ((e.clientX - rect.left) / rect.width) * (xMax - xMin)
-    const y = yMin + (1 - (e.clientY - rect.top) / rect.height) * (yMax - yMin)
-    readout.textContent = `(${fmt(x)}, ${fmt(y)})`
+  const showPoint = (x: number, y: number) => {
+    readout.textContent = `(${fmt(x, xStep / 100)}, ${fmt(y, yStep / 100)})`
     readout.classList.add("np-inline-plot-readout-on")
+    return readout.textContent
+  }
+  svg.addEventListener("pointermove", (e) => {
+    const matrix = svg.getScreenCTM()
+    if (!matrix) return
+    const pixel = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
+    if (pixel.x < 0 || pixel.x > PLOT_W || pixel.y < 0 || pixel.y > PLOT_H) return
+    showPoint(xMin + pixel.x / PLOT_W * (xMax - xMin), yMin + (1 - pixel.y / PLOT_H) * (yMax - yMin))
   })
   svg.addEventListener("pointerleave", () => readout.classList.remove("np-inline-plot-readout-on"))
 
   const frame = document.createElement("span")
   frame.className = "np-inline-plot-frame"
+  svg.setAttribute("role", "img")
+  svg.setAttribute("aria-label", plot.label || "Plot")
   frame.appendChild(svg)
+
+  const inspect = document.createElement("input")
+  inspect.type = "range"
+  inspect.min = "0"
+  inspect.max = String(xs.length - 1)
+  inspect.value = "0"
+  inspect.className = "np-inline-plot-inspect"
+  inspect.setAttribute("aria-label", "Inspect plotted coordinates")
+  const inspectPoint = () => {
+    const index = inspect.valueAsNumber
+    inspect.setAttribute("aria-valuetext", showPoint(xs[index], ys[index]))
+  }
+  inspect.addEventListener("focus", inspectPoint)
+  inspect.addEventListener("input", inspectPoint)
+  inspect.addEventListener("keydown", event => event.stopPropagation())
+  inspect.addEventListener("blur", () => readout.classList.remove("np-inline-plot-readout-on"))
+  frame.appendChild(inspect)
   el.appendChild(frame)
   el.appendChild(readout)
   return el

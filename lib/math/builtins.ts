@@ -480,6 +480,9 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       const source = String(a[0]);
       if (!/[\r\n]/.test(source.trim()) && /^\s*(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(source))
         throw new Error("Remote CSV isn't supported — pass CSV text to read_csv instead");
+      const {data: [headers]} = Papa.parse<string[]>(source, { skipEmptyLines: true, preview: 1 });
+      if (!headers || headers.some(name => !name.trim()) || new Set(headers).size !== headers.length)
+        throw new Error("CSV column names must be nonempty and unique");
       const parsed = Papa.parse(source, { header: true, dynamicTyping: true, skipEmptyLines: true });
       if (parsed.errors.length) throw new Error(`Couldn't read CSV: ${parsed.errors[0].message}`);
       return new DataFrame(parsed.data, parsed.meta.fields);

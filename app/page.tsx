@@ -100,26 +100,12 @@ export default function LandingPage() {
                 Your work, <Muted>line by line.</Muted>
               </h2>
               <p className="mt-3 max-w-[54ch] text-pretty text-base leading-relaxed text-muted-foreground">
-                Every example on this page is a real notebook. Click into one and change it.
+                Edit the notebooks below to see how a calculation responds.
               </p>
             </div>
 
             <ol className="mt-12 divide-y divide-border/70 border-t border-border/70">
               <WalkthroughRow
-                step="01"
-                title="Write a calculation"
-                body={"Name a value with\u00a0=. End a line with\u00a0=> (or press ⌘/Ctrl\u00a0Enter) and the answer appears beside it."}
-                tryIt="Change 12 to 15."
-              >
-                <StaticNotebook
-                  label="Write a calculation"
-                  source={"speed = 12\ntime = 3\ndistance = speed * time =>"}
-                  answers={{ 2: "36" }}
-                />
-              </WalkthroughRow>
-
-              <WalkthroughRow
-                step="02"
                 title="Open the working"
                 body="Click an answer to unfold the formula with your values substituted in, ready to copy into homework."
                 tryIt="Click 78.5398 to fold it, then change r."
@@ -133,7 +119,6 @@ export default function LandingPage() {
               </WalkthroughRow>
 
               <WalkthroughRow
-                step="03"
                 title="Change anything"
                 body="Drag a number sideways, or retype it. Every answer that depends on it follows."
                 tryIt="Drag the 7 left and right."
@@ -142,6 +127,7 @@ export default function LandingPage() {
                   label="Change anything"
                   source={"r = 7\narea = pi * r^2 =>\nfence = 2 * pi * r =>"}
                   answers={{ 1: "153.938", 2: "43.9823" }}
+                  approximate={[1, 2]}
                 />
               </WalkthroughRow>
             </ol>
@@ -150,12 +136,15 @@ export default function LandingPage() {
 
         {/* Features: one claim, one real piece of the app */}
         <section id="features" className="scroll-mt-16 border-t border-border/70 bg-card/55 py-16 sm:py-24">
-          <div className="mx-auto max-w-6xl space-y-16 px-5 sm:space-y-24">
+          <div className="mx-auto max-w-6xl space-y-12 px-5 sm:space-y-16">
             <FeatureRow
               title={<>Type a word, <Muted>get the math.</Muted></>}
               body={<>Autocomplete works like search. Type <b className="font-semibold text-foreground">root</b>, <b className="font-semibold text-foreground">integral</b> or <b className="font-semibold text-foreground">average</b> and pick what you meant. Names you define come first.</>}
             >
-              <SuggestMock />
+              <figure>
+                <SuggestMock />
+                <figcaption className="mt-2 text-center text-xs text-muted-foreground">Autocomplete preview</figcaption>
+              </figure>
             </FeatureRow>
 
             <FeatureRow
@@ -178,7 +167,10 @@ export default function LandingPage() {
               title={<>Copy it <Muted>anywhere.</Muted></>}
               body="Copy a calculation with its answers, paste a line or the whole notebook as LaTeX, download Markdown, or print with every step shown."
             >
-              <ExportMock />
+              <figure>
+                <ExportMock />
+                <figcaption className="mt-2 text-center text-xs text-muted-foreground">Export menu preview</figcaption>
+              </figure>
             </FeatureRow>
 
             <ul className="grid gap-x-10 gap-y-8 border-t border-border/70 pt-10 sm:grid-cols-3">
@@ -258,34 +250,14 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Closing */}
-        <section className="border-t border-border/70 bg-card/55 py-20 sm:py-28">
-          <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 lg:grid-cols-[1.1fr_0.9fr]">
-            <div className="min-w-0">
-            <h2 className="max-w-[16ch] text-balance font-display text-[clamp(2.5rem,6vw,4.5rem)] font-semibold leading-[1] tracking-[-0.025em]">
-              Got math to do? <Muted>Open a page.</Muted>
-            </h2>
-            <div className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-4">
-              <Link
-                href={site.appPath}
-                className={cn(buttonVariants({ size: "lg", className: "press h-12 shrink-0 pl-5 pr-4 text-[15px]" }))}
-              >
-                Open my workspace
-                <ArrowRight className="size-4" aria-hidden />
-              </Link>
-              <p className="max-w-[52ch] text-pretty text-sm leading-relaxed text-muted-foreground">
-                No account. Notebooks and photos stay in this browser. Everything needed to work offline downloads automatically on your first visit. Back them up to a file any time.
-              </p>
-            </div>
-            </div>
-            <div className="min-w-0">
-              <StaticNotebook
-                label="Your first line"
-                source={"Your turn: change anything.\nhours = 3\nrate = 18.50\npay = hours * rate =>"}
-                answers={{ 3: "55.5" }}
-              />
-              <p className="mt-3 px-1 text-[13px] text-muted-foreground">This one’s live too. Press ⌘/Ctrl Enter on a new line for its answer.</p>
-            </div>
+        <section className="border-t border-border/70 bg-card/55 py-12 sm:py-16">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-5 px-5">
+            <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
+              No account needed. Your notebooks and photos stay in this browser. You can back them up to a file anytime.
+            </p>
+            <Link href={site.appPath} className={cn(buttonVariants({size: "lg", className: "press h-12"}))}>
+              Open my workspace <ArrowRight className="size-4" aria-hidden />
+            </Link>
           </div>
         </section>
       </main>
@@ -314,13 +286,11 @@ export default function LandingPage() {
 }
 
 function WalkthroughRow({
-  step,
   title,
   body,
   tryIt,
   children,
 }: {
-  step: string
   title: string
   body: string
   tryIt: string
@@ -329,7 +299,6 @@ function WalkthroughRow({
   return (
     <li className="grid items-start gap-6 py-8 sm:py-10 lg:grid-cols-[0.82fr_1.18fr] lg:items-center lg:gap-12">
       <div className="min-w-0">
-        <span className="font-mono text-xs text-muted-foreground">{step}</span>
         <h3 className="mt-1.5 font-display text-xl font-semibold tracking-[-0.01em] text-foreground sm:text-2xl">
           {title}
         </h3>

@@ -127,6 +127,12 @@ export function detectGraphFeatures(
           features.push({ kind: "root", x: xAt(i), y: 0, label: `Root: (${formatCoord(xAt(i))}, 0)`, color })
       }
     }
+    const last = Math.min(n, pts.length) - 1
+    const before = pts[last - 1]
+    if (last === n - 1 && pts[last] === 0 && typeof before === "number" && Number.isFinite(before) && before !== 0 && !isJump(last - 1)) {
+      const x = xAt(last)
+      features.push({kind: "root", x, y: 0, label: `Root: (${formatCoord(x)}, 0)`, color})
+    }
     // extrema: interior sign change of the discrete slope, refined parabolically
     for (let i = 1; i + 1 < n && i + 1 < pts.length; i++) {
       const ym = pts[i - 1], y0 = pts[i], yp = pts[i + 1]
@@ -169,7 +175,11 @@ export function detectGraphFeatures(
           const x = xAt(i) + t * dx
           const y = (a1 as number) + ((a2 as number) - (a1 as number)) * t
           features.push({ kind: "intersection", x, y, label: `Intersection: (${formatCoord(x)}, ${formatCoord(y)})`, color })
-        } else if (d1 === 0 && d2 !== 0 && i > 0) {
+        } else if (d1 === 0 && d2 !== 0 && i === 0) {
+          features.push({kind: "intersection", x: xMin, y: a1 as number, label: `Intersection: (${formatCoord(xMin)}, ${formatCoord(a1 as number)})`, color})
+        } else if (d2 === 0 && d1 !== 0 && i + 2 === n) {
+          features.push({kind: "intersection", x: xMax, y: a2 as number, label: `Intersection: (${formatCoord(xMax)}, ${formatCoord(a2 as number)})`, color})
+        } else if (d1 === 0 && d2 !== 0) {
           // exact hit on a sample — count it once (the strict crossing test misses it)
           const a0 = pa[i - 1], b0 = pb[i - 1]
           if (a0 !== null && b0 !== null && a0 !== undefined && b0 !== undefined &&

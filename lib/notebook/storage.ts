@@ -77,12 +77,35 @@ function storageFailure(error: unknown): NotebookStorageError {
 }
 
 /** Preserve unreadable current records verbatim for recovery. */
-export function readRecoveryData(): string {
+export async function readRecoveryData(): Promise<string> {
   const revisions: Record<string, string | null> = {}
+  let library: string | null = null
+  let localStorageError = false
   try {
-    for (const key of storageKeys()) if (key.startsWith(V2_PREFIX) || key.startsWith(SPILL_PREFIX)) revisions[key] = localStorage.getItem(key)
-  } catch (error) { throw storageFailure(error) }
-  return JSON.stringify({app: "mathpad-recovery", revisions})
+    library = localStorage.getItem(LIBRARY_KEY)
+    for (const key of storageKeys()) {
+      if (key.startsWith(REVISION_PREFIX) || key.startsWith(SPILL_PREFIX)) revisions[key] = localStorage.getItem(key)
+    }
+  } catch { localStorageError = true }
+
+  // Read the raw IDB snapshot directly. Hydration can reject the library
+  // before making its valid records and their referenced bodies available.
+  const snapshot = isIdbAvailable() ? await idbLoadAll().catch(() => null) : null
+  if (localStorageError && !snapshot) throw new NotebookStorageError("Neither browser store could be read for recovery.")
+  return JSON.stringify({
+    app: "mathpad-recovery",
+    library,
+    revisions,
+    ...(snapshot ? {indexedDB: {revisions: snapshot.revisions, blobs: Object.fromEntries(snapshot.blobs)}} : {}),
+    ...(localStorageError || isIdbAvailable() && !snapshot ? {incomplete: true} : {}),
+  })
+}
+
+/** Legacy notebooks remain recoverable. Do not collect any of their photos. */
+export function legacyNotebooksMayExist(): boolean {
+  const library = localStorage.getItem(LIBRARY_KEY)
+  if (library !== null && library.trim() !== "[]") return true
+  return storageKeys().some(key => key.startsWith(REVISION_PREFIX) && !key.startsWith(V2_PREFIX))
 }
 
 export const REVISION_PREFIX = `${LIBRARY_KEY}.revision:`

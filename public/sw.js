@@ -153,6 +153,7 @@ self.addEventListener("fetch", (event) => {
     const key = new URL(request.url).pathname
     event.respondWith(
       network(event, key)
+        .then(async response => response.status >= 500 ? await cached(key) || response : response)
         .catch(async () => await cached(key) || await cached("/app") || Response.error()),
     )
     return

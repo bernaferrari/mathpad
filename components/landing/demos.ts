@@ -13,6 +13,8 @@ export interface Demo {
   source: string
   /** What the engine answers on each `=>` line, by line index. */
   answers: Record<number, string>
+  /** Rounded answers in the server-rendered preview. */
+  approximate?: number[]
   /** Values shown for `${name}` in notes. */
   inline?: Record<string, string>
 }
@@ -31,6 +33,7 @@ g = 9.81 m/s^2
 
 T = 2 * pi * sqrt(L / g) =>`,
     answers: { 6: "2.0061 s" },
+    approximate: [6],
   },
   {
     id: "quick",
@@ -62,6 +65,7 @@ flight = 2 * v0 * sin(theta) / g =>
 range = v0 * cos(theta) * flight =>
 peak = (v0 * sin(theta))^2 / (2 * g) =>`,
     answers: { 5: "3.0124 s", 6: "56.9715 m", 7: "11.1278 m" },
+    approximate: [5, 6, 7],
   },
   {
     id: "algebra",
@@ -90,6 +94,7 @@ err = abs(avg - 9.8) / 9.8 * 100 =>
 
 Measured gravity averaged \${avg}.`,
     answers: { 2: "9.81", 3: "0.0228", 4: "0.102" },
+    approximate: [3, 4],
     inline: { avg: "9.81" },
   },
 ]

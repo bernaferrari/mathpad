@@ -136,10 +136,11 @@ export function broadcastNotebookChange(): void {
 
 /** Cross-tab notification for IndexedDB writes, which raise no storage event. */
 export function subscribeNotebookBroadcast(onMessage: () => void): () => void {
-  if (typeof BroadcastChannel === "undefined") return () => {}
-  const listener = new BroadcastChannel(CHANNEL)
-  listener.onmessage = () => onMessage()
-  return () => listener.close()
+  // A BroadcastChannel never receives messages sent through that same object.
+  // Share it with the writer to avoid hydrating this tab's own saves.
+  const listener = channel()
+  listener?.addEventListener("message", onMessage)
+  return () => listener?.removeEventListener("message", onMessage)
 }
 
 /** Ask the browser not to evict storage; best-effort and never fatal. */

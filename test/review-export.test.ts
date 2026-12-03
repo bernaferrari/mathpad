@@ -84,3 +84,15 @@ it("finishes a small export after a scheduling delay and still bounds long expor
     timer.mockRestore()
   }
 })
+
+it("exports notebook source with separator, precision and grouping intact", () => {
+  const expressions = ["max(1,234)", "1234567890123456-1234567890123455", "(2^3)^2", "asin(1)", "sum(x+1,x,1,3)", "5 mod (3 mod 2)"]
+  const text = expressions.map(expression => expression + " =>").join("\n")
+  const md = notebookToMarkdown(text, expressions.map((expression, line) => ({kind: "math", line, result: evaluateExpression(expression)})))
+  expect(md).toContain("\\max(1, 234) = 234")
+  expect(md).toContain("1234567890123456 - 1234567890123455 = 1")
+  expect(md).toContain("\\left(2^{3}\\right)^{2} = 64")
+  expect(md).toContain("\\arcsin(1)")
+  expect(md).toContain("\\sum_{x=1}^{3} (x + 1) = 9")
+  expect(md).toContain("5 \\bmod \\left(3 \\bmod 2\\right) = 0")
+})

@@ -9,6 +9,7 @@ export interface StaticSource {
   source: string
   answers: Record<number, string | { error: string; hint: string }>
   inline?: Record<string, string>
+  approximate?: number[]
   work?: Record<number, { label?: string; steps: string[]; approximate?: boolean }>
   /** Where names are defined, when `source` is an excerpt of a larger notebook. */
   scope?: string
@@ -50,10 +51,12 @@ export function renderPreview(demo: StaticSource, decimal: DecimalMark): Preview
     }
     const answer = demo.answers[index]
     const work = demo.work?.[index]
+    const approximate = demo.approximate?.includes(index) || work?.approximate
+    const relation = approximate ? '<span class="np-answer-relation" aria-label="Approximately">≈</span> ' : ""
     const answerHtml = (answer === undefined
       ? ""
       : typeof answer === "string"
-        ? `<span class="np-answer"><span class="np-answer-value">${escape(localizeNumberText(answer, decimal))}</span></span>`
+        ? `<span class="np-answer">${relation}<span class="np-answer-value">${escape(localizeNumberText(answer, decimal))}</span></span>`
         : `<span class="np-answer np-answer-error"><span class="np-answer-value">${escape(answer.error)}</span><span class="np-answer-hint">${escape(answer.hint)}</span></span>`)
       + (work ? workHtml(work, { decimal, variables, functions }) : "")
     const t = typesetLine(text, { decimal, variables, functions, styleSymbols: true })

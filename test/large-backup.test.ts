@@ -79,3 +79,12 @@ it("counts every invalid notebook while bounding retained labels in both importe
   expect(parseBackup(input)?.skippedNotebooks).toEqual(streamed.skippedNotebooks)
   expect(streamed.notebooks).toEqual([notebook])
 })
+
+it("reads an exported backup with more than 32 MiB of valid notebook bodies", async () => {
+  const text = "x".repeat(1_000_000)
+  const kept = Array.from({length: 34}, (_, i) => ({...notebook, id: `lab-${i}`, text}))
+  const blob = await backupBlob(kept, [], [])
+  expect(blob.size).toBeGreaterThan(MAX_IMPORT_BYTES)
+  const restored = await streamBackup(blob, async () => {})
+  expect(restored.notebooks).toEqual(kept)
+}, 60_000)

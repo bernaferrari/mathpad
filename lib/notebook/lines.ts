@@ -12,6 +12,7 @@ export interface LineOutcome {
 }
 
 export interface NotebookSnapshot {
+  notes?: ReturnType<typeof import("./symbol-notes").symbolNotes>
   variables: Record<string, unknown>
   functions: Record<string, CustomFunctionDefinition>
   lines: LineOutcome[]
@@ -53,8 +54,10 @@ export function lineKind(text: string): LineKind {
   if ((equal < 0 || (unbulleted[equal + 1] !== "=" && unbulleted[equal + 1] !== ">")) &&
       words.length >= 2 && words.every(isNoteToken)) {
     const plainWords = words.map((w) => w.replace(/[.,:;!?]+$/, ""))
-    if (!plainWords.some(word => ["in", "to", "as", "of", "until", "from", "ago"].includes(word)) &&
-        !/^what\s+is\b/i.test(phrase) && !isUnitName(plainWords[plainWords.length - 1])) return "note"
+    const conversion = plainWords.length === 3 &&
+      ["in", "to", "as"].includes(plainWords[1]) && isUnitName(plainWords[2])
+    const unitExpression = plainWords.length === 2 && isUnitName(plainWords[1])
+    if (!conversion && !unitExpression && !/^what\s+is\b/i.test(phrase)) return "note"
   }
   return "math"
 }

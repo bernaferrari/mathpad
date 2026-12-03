@@ -97,7 +97,7 @@ answer that depends on it move.
   detected from your language — in comma mode lists use `;`, answers use
   your style, and starter notebooks are written in it too
 - Works on phones (with a math key row), dark mode, offline, and stays in
-  sync across open tabs; no accessibility violations (axe-checked)
+  sync across open tabs. Playwright checks keyboard workflows and runs axe on key views.
 
 See [docs/LANGUAGE.md](./docs/LANGUAGE.md) for syntax and supported operations.
 The [usability study](./docs/USABILITY-TEST.md) includes tasks, scoring, and

@@ -1,3 +1,4 @@
+import { definitionLines } from "@/lib/math/scope-history"
 import { Extension } from "@tiptap/core"
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
@@ -45,17 +46,17 @@ function lineDefines(text: string): string | null {
 }
 
 /** Jump the caret to the line that defines `symbol` and scroll it into view. */
-export function focusSymbol(view: EditorView, symbol: string): boolean {
-  const target = symbol.toLowerCase()
-  let foundPos: number | null = null
-  view.state.doc.forEach((node, pos) => {
-    if (foundPos !== null) return
-    const def = lineDefines(node.textContent)
-    if (def && (def === symbol || def.toLowerCase() === target)) {
-      foundPos = pos + 1 + node.textContent.length
-    }
+export function focusSymbol(view: EditorView, symbol: string, kind: "variables" | "functions"): boolean {
+  const math = mathPluginKey.getState(view.state)
+  if (!math?.snapshot || !math.evaluation) return false
+  const definitions = definitionLines(math.evaluation.scopes)
+  const index = definitions[kind].get(kind === "functions" ? symbol.toLowerCase() : symbol)
+  if (index === undefined) return false
+  let foundPos = 0
+  view.state.doc.forEach((node, pos, line) => {
+    if (line === index) foundPos = pos + 1 + node.textContent.length
   })
-  if (foundPos === null) return false
+  if (!foundPos) return false
   const tr = view.state.tr
     .setSelection(TextSelection.create(view.state.doc, foundPos))
     .scrollIntoView()

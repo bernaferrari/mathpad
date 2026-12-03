@@ -425,14 +425,12 @@ export function factorAst(node: AstNode): AstNode {
       const out: number[] = [];
       let acc = 0;
       for (let k = poly.length - 1; k >= 1; k--) {
-        acc = k === poly.length - 1 ? poly[k] : poly[k] + acc * root;
-        if (rat.q !== 1) {
-          if (!Number.isInteger(acc / rat.q)) return null;
-          acc = acc / rat.q;
-        }
+        const next = (poly[k] + rat.p * acc) / rat.q;
+        if (!Number.isSafeInteger(next) || !Number.isSafeInteger(rat.p * acc)) return null;
+        acc = next;
         out.unshift(acc);
       }
-      return out;
+      return Number.isSafeInteger(rat.p * acc) && poly[0] + rat.p * acc === 0 ? out : null;
     };
     let multiplicity = 0;
     let quotient = current;
@@ -870,7 +868,7 @@ function precedence(n: AstNode): number {
     if (n.op === "^") return 3;
     return 1;
   }
-  if (n.type === "unary") return 2;
+  if (n.type === "unary" || n.type === "number" && n.value < 0) return 2;
   return 4;
 }
 
@@ -1070,7 +1068,7 @@ function integralRuleName(node: AstNode, v: string): string | null {
 
 // --- symbolicSolve ------------------------------------------------------------
 
-function peelOnce(L: AstNode, R: AstNode, v: string): { L: AstNode; R: AstNode; note: string; branch?: { L: AstNode; R: AstNode } } | null {
+function peelOnce(L: AstNode, R: AstNode, v: string): { L: AstNode; R: AstNode; note: string; condition?: string; principal?: true; branch?: { L: AstNode; R: AstNode } } | null {
   const f = fmt;
   const inL = dependsOn(L, v);
   if (!inL) return null;
@@ -1127,14 +1125,19 @@ function peelOnce(L: AstNode, R: AstNode, v: string): { L: AstNode; R: AstNode; 
   if (L.type === "call" && L.args.length === 1 && dependsOn(L.args[0], v)) {
     const inner = L.args[0];
     switch (L.name.toLowerCase()) {
-      case "sqrt": return { L: inner, R: bin("^", R, num(2)), note: "Square both sides" };
+      case "sqrt": {
+        const right = simplifyAst(R);
+        if (right.type === "number" && right.value < 0) throw new Error("No real solutions — a square root is nonnegative");
+        const condition = right.type === "number" ? undefined : `${f(right)} ≥ 0`;
+        return { L: inner, R: bin("^", R, num(2)), note: "Square both sides", condition };
+      }
       case "cbrt": return { L: inner, R: bin("^", R, num(3)), note: "Cube both sides" };
       case "exp": return { L: inner, R: call("ln", [R]), note: "Take the natural log of both sides" };
       case "ln": return { L: inner, R: call("exp", [R]), note: "Exponentiate both sides" };
       case "log": return { L: inner, R: bin("^", num(10), R), note: "Exponentiate both sides base 10" };
-      case "sin": return { L: inner, R: call("asin", [R]), note: "Apply arcsin to both sides" };
-      case "cos": return { L: inner, R: call("acos", [R]), note: "Apply arccos to both sides" };
-      case "tan": return { L: inner, R: call("atan", [R]), note: "Apply arctan to both sides" };
+      case "sin": return { L: inner, R: call("asin", [R]), note: "Apply arcsin to both sides on the principal branch", principal: true , condition: `−1 ≤ ${f(R)} ≤ 1` };
+      case "cos": return { L: inner, R: call("acos", [R]), note: "Apply arccos to both sides on the principal branch", principal: true , condition: `−1 ≤ ${f(R)} ≤ 1` };
+      case "tan": return { L: inner, R: call("atan", [R]), note: "Apply arctan to both sides on the principal branch", principal: true };
       case "abs": return { L: inner, R, note: "Drop absolute value (positive branch)", branch: { L: inner, R: un("-", R) } };
     }
   }
@@ -1172,7 +1175,7 @@ function collectIn(node: AstNode, v: string, maxDeg: number): Map<number, AstNod
   return res;
 }
 
-export function symbolicSolve(lhs: AstNode, rhs: AstNode, variable: string): { solutions: AstNode[]; steps: SymbolicStep[] } | null {
+export function symbolicSolve(lhs: AstNode, rhs: AstNode, variable: string): { solutions: AstNode[]; steps: SymbolicStep[]; notice?: string } | null {
   const steps: SymbolicStep[] = [];
   let L = lhs, R = rhs;
   if (!dependsOn(L, variable) && dependsOn(R, variable)) { const tmp = L; L = R; R = tmp; steps.push({ expr: eqStr(L, R), note: "Swap sides" }); }
@@ -1182,8 +1185,8 @@ export function symbolicSolve(lhs: AstNode, rhs: AstNode, variable: string): { s
   // Case A: single-occurrence peeling
   const count = countOccurrences(L, variable);
   if (!dependsOn(R, variable) && count === 1) {
-    type Branch = { L: AstNode; R: AstNode; steps: SymbolicStep[] };
-    let branches: Branch[] = [{ L, R, steps: [...steps] }];
+    type Branch = { L: AstNode; R: AstNode; steps: SymbolicStep[]; conditions: string[]; principal: boolean };
+    let branches: Branch[] = [{ L, R, steps: [...steps], conditions: [], principal: false }];
     const done: Branch[] = [];
     let guard = 0;
     while (branches.length && guard++ < 40) {
@@ -1192,9 +1195,15 @@ export function symbolicSolve(lhs: AstNode, rhs: AstNode, variable: string): { s
         if (b.L.type === "identifier" && b.L.name === variable) { done.push(b); continue }
         const step = peelOnce(b.L, b.R, variable);
         if (!step) { done.push(b); continue } // stuck — filtered below
-        const st: SymbolicStep = { expr: eqStr(step.L, step.R), note: step.note };
-        next.push({ L: step.L, R: step.R, steps: [...b.steps, st] });
-        if (step.branch) next.push({ L: step.branch.L, R: step.branch.R, steps: [...b.steps, st] });
+        const note = step.condition ? `${step.note} only when ${step.condition}` : step.note;
+        const st: SymbolicStep = { expr: eqStr(step.L, step.R), note };
+        const progress = {
+          steps: [...b.steps, st],
+          conditions: step.condition ? [...b.conditions, step.condition] : b.conditions,
+          principal: b.principal || !!step.principal,
+        };
+        next.push({ ...progress, L: step.L, R: step.R });
+        if (step.branch) next.push({ ...progress, ...step.branch });
       }
       branches = next;
     }
@@ -1203,7 +1212,13 @@ export function symbolicSolve(lhs: AstNode, rhs: AstNode, variable: string): { s
       const solutions = solved.map((b) => simplifyAst(b.R));
       const finalSteps = solved[0].steps;
       finalSteps.push({ expr: solutions.map(fmt).join(", "), note: "Simplify" });
-      return { solutions, steps: dedupeSteps(finalSteps).slice(0, 10) };
+      const conditions = solved.map(({ conditions }) => conditions.join(" and "));
+      const alternatives = [...new Set(conditions)];
+      const required = alternatives.length === 1 && alternatives[0] ? `Valid only when ${alternatives[0]}`
+        : alternatives.some(Boolean) ? "Check the conditions shown in the working" : "";
+      const principal = solved.some(b => b.principal) ? "Principal branch only" : "";
+      const notice = [principal, required].filter(Boolean).join(". ");
+      return { solutions, steps: dedupeSteps(finalSteps).slice(0, 10), ...(notice && { notice }) };
     }
   }
 
@@ -1463,14 +1478,27 @@ export function limitSymbolic(
     throw new Error(`Couldn't evaluate the limit at ${point}`);
   }
 
-  // finite point
+  // Extrapolate three geometrically spaced samples before treating their trend
+  // as evidence for a value. Falling error alone also occurs at a jump.
+  const extrapolate = (samples: number[]) => {
+    const [a, b, c] = samples;
+    if (![a, b, c].every(Number.isFinite)) return null;
+    const first = b - a, last = c - b;
+    if (last === 0) return c;
+    const ratio = last / first;
+    if (!Number.isFinite(ratio) || Math.abs(ratio) >= 0.8) return null;
+    return c + last * ratio / (1 - ratio);
+  };
+
   const approaches = (expr: AstNode, target: number, side: number) => {
     const scale = Math.max(1, Math.abs(point));
-    const offsets = [1e-5, 1e-7, 1e-9].map(h => point + side * scale * h);
-    if (offsets.some(x => x === point)) return false;
-    const errors = offsets.map(x => Math.abs(safeEval(evalNumeric, expr, x) - target));
-    return errors.every(Number.isFinite) && (errors[2] === 0 ||
-      errors[1] < errors[0] / 2 && errors[2] < errors[1] / 2);
+    const samples = [1e-7, 1e-9, 1e-11, 1e-13].map(h => safeEval(evalNumeric, expr, point + side * scale * h));
+    const estimate = extrapolate(samples.slice(1));
+    const previous = extrapolate(samples.slice(0, 3));
+    if (estimate === null || previous === null) return false;
+    // Scale by the nearby values at a zero so small nonzero jumps remain visible.
+    const tolerance = 1e-7 * Math.max(Math.abs(target), Math.abs(estimate), Math.abs(samples[2] - samples[3]));
+    return Math.abs(target - estimate) <= tolerance && Math.abs(previous - estimate) <= tolerance;
   };
   const direct = safeEval(evalNumeric, node, point);
   if (Number.isFinite(direct)) {
@@ -1553,6 +1581,11 @@ export function limitSymbolic(
     if (Math.abs(last2[1] - last2[0]) <= 1e-7 * Math.max(...last2.map(Math.abs))) {
       const snapped = snapRational(finite[finite.length - 1]);
       return snapped ? snapped.p / snapped.q : finite[finite.length - 1];
+    }
+    const estimate = extrapolate(vals.slice(-3)), previous = extrapolate(vals.slice(-4, -1));
+    if (estimate !== null && previous !== null &&
+        Math.abs(estimate - previous) <= 1e-7 * Math.max(Math.abs(estimate), Math.abs(previous))) {
+      return estimate;
     }
     // divergence check: magnitudes growing
     if (finite.length >= 3) {

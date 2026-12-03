@@ -29,14 +29,14 @@ interface Props {
   variables: Record<string, unknown>
   functions: Record<string, CustomFunctionDefinition>
   /** Descriptions written as comments on definition lines. */
-  notes?: Record<string, string>
+  notes?: import("@/lib/notebook/lines").NotebookSnapshot["notes"]
   onInsert: (code: string) => void
   onInsertText?: (text: string, caretOffset?: number) => void
   onHighlightSymbol?: (name: string | null) => void
-  onFocusSymbol?: (name: string) => void
+  onFocusSymbol?: (name: string, kind: "variables" | "functions") => void
   onBackup: () => void
   notebookSource?: string
-  graphFocus?: { name: string }
+  graphFocus?: import("@/lib/math/notebook.worker").GraphFocus
   plots?: PlotPayload[]
 }
 
@@ -114,15 +114,15 @@ export function SidePanel({
 function Values({
   variables,
   functions,
-  notes = {},
+  notes,
   onHighlight,
   onFocus,
 }: {
   variables: Record<string, unknown>
   functions: Record<string, CustomFunctionDefinition>
-  notes?: Record<string, string>
+  notes?: import("@/lib/notebook/lines").NotebookSnapshot["notes"]
   onHighlight?: (name: string | null) => void
-  onFocus?: (name: string) => void
+  onFocus?: (name: string, kind: "variables" | "functions") => void
 }) {
   const vars = Object.entries(variables)
   const fns = Object.values(functions)
@@ -155,13 +155,13 @@ function Values({
                   onMouseEnter={() => onHighlight?.(name)}
                   onFocus={() => onHighlight?.(name)}
                   onBlur={() => onHighlight?.(null)}
-                  onClick={() => onFocus?.(name)}
+                  onClick={() => onFocus?.(name, "variables")}
                   title={`Jump to ${name}`}
                   className="flex w-full items-center justify-between gap-4 py-2.5 pl-3.5 pr-10 text-left text-[13.5px] transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
                 >
                   <span className="flex min-w-0 items-baseline gap-2">
                     <MathName name={name} className="shrink-0" />
-                    {notes[name] && <span className="truncate text-[12.5px] text-muted-foreground">{notes[name]}</span>}
+                    {notes?.variables[name] && <span className="truncate text-[12.5px] text-muted-foreground">{notes.variables[name]}</span>}
                   </span>
                   <ValueText value={value} />
                 </button>
@@ -187,13 +187,13 @@ function Values({
                   onMouseEnter={() => onHighlight?.(f.name)}
                   onFocus={() => onHighlight?.(f.name)}
                   onBlur={() => onHighlight?.(null)}
-                  onClick={() => onFocus?.(f.name)}
+                  onClick={() => onFocus?.(f.name, "functions")}
                   title={`Jump to ${f.name}`}
                   className="block w-full px-3.5 py-2.5 text-left font-mono text-[13.5px] text-foreground transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none [overflow-wrap:anywhere]"
                 >
                   <FunctionText name={f.name} params={f.params} body={f.body} />
-                  {(notes[f.name] ?? notes[f.name.toLowerCase()]) && (
-                    <span className="mt-0.5 block truncate font-sans text-[12.5px] text-muted-foreground">{notes[f.name] ?? notes[f.name.toLowerCase()]}</span>
+                  {(notes?.functions[f.name.toLowerCase()]) && (
+                    <span className="mt-0.5 block truncate font-sans text-[12.5px] text-muted-foreground">{notes?.functions[f.name.toLowerCase()]}</span>
                   )}
                 </button>
               </li>

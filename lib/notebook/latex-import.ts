@@ -434,7 +434,7 @@ class Parser {
     if (name === "partial") return out("∂", P.atom)
     if (name === "nabla") return out("∇", P.atom)
     if (name === "to" || name === "rightarrow") return out("→", P.atom)
-    if (GREEK.has(name)) return out(name.toLowerCase(), P.atom)
+    if (GREEK.has(name)) return out(name, P.atom)
     if (name === "operatorname" || name === "mathrm" || name === "mathbf" || name === "mathit" || name === "text" || name === "textbf" || name === "textit" || name === "emph" || name === "texttt") {
       const inner = this.group()
       if (!inner.every(token => token.kind === "ident" || token.kind === "num" || token.kind === "under")) throw new UnsupportedLatex()
@@ -489,8 +489,9 @@ class Parser {
 
   parseFrac(): Out {
     const [numToks, denToks] = this.pairOfArgs()
-    const numStr = numToks.map((x) => x.text).join("")
-    const denStr = denToks.map((x) => x.text).join("")
+    const notation = (tokens: Tok[]) => tokens.map(token => token.kind === "cmd" && token.text === "partial" ? "∂" : token.text).join("")
+    const numStr = notation(numToks)
+    const denStr = notation(denToks)
     // derivative patterns: \frac{d}{dx}, \frac{d expr}{dx}, \frac{\partial}{\partial x}
     const derivMatch = denStr.match(/^d([a-zA-Z])$/) || denStr.match(/^∂([a-zA-Z])$/)
     // higher-order: \frac{d^2}{dx^2}(x^4) -> deriv(deriv(x^4, x), x)
@@ -730,7 +731,8 @@ class Parser {
 
     const matrixRows = rows.filter((r) => r.length).map((row) => `[${cellsOf(row).map(parseCell).join(", ")}]`)
     const matrix = `[${matrixRows.join(", ")}]`
-    if (env === "vmatrix" || env === "Vmatrix") return out(`det(${matrix})`, P.atom)
+    if (env === "vmatrix") return out(`det(${matrix})`, P.atom)
+    if (env === "Vmatrix") return out(`norm(${matrix}, "fro")`, P.atom)
     return out(matrix, P.atom)
   }
 }

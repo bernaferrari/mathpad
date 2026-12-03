@@ -227,10 +227,11 @@ test("the phone header shows the notebook name and the keypad reveals more keys"
   await page.goto("/app#template=welcome")
   const title = page.getByRole("heading", {level: 1, name: "Welcome to MathPad"})
   expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
-  await page.getByRole("button", {name: "More math keys", exact: true}).tap()
   const squareRoot = page.getByRole("button", {name: "Square root", exact: true})
   await expect(squareRoot).toBeInViewport({ratio: 0.95})
+  await expect(page.getByRole("button", {name: "Power", exact: true})).toBeInViewport({ratio: 0.95})
   await expect(page.getByRole("button", {name: "Solve an equation"})).not.toBeInViewport()
+  await page.getByRole("button", {name: "More math keys", exact: true}).tap()
   const more = page.getByRole("button", {name: "More math keys", exact: true})
   const first = page.getByRole("button", {name: "First math keys", exact: true})
   await expect(async () => {
@@ -475,4 +476,20 @@ test("short landscape editing keeps the calculation and undo visible", async ({p
   await expect(notebook.locator(".np-answer-value")).toHaveText("0.25")
   await expect(notebook.locator(".np-answer-value")).toBeInViewport({ratio: 0.95})
   await expect(page.getByRole("button", {name: "Undo"})).toBeInViewport({ratio: 0.95})
+})
+
+test("portrait shows the answer to the whole line and its menu has a named landmark", async ({page}) => {
+  await page.goto("/app#new")
+  const notebook = page.getByRole("textbox", {name: "Notebook", exact: true})
+  await notebook.tap()
+  await page.keyboard.insertText("12 + 34")
+  await notebook.evaluate(el => {
+    const editor = (el as HTMLElement & {editor: {commands: {setTextSelection: (position: number) => void}}}).editor
+    editor.commands.setTextSelection(3)
+  })
+  await page.getByRole("button", {name: "Show answer", exact: true}).tap()
+  await expect(notebook.locator(".np-answer-value")).toHaveText("46")
+  await expect(notebook.locator("p").first()).toContainText("12 + 34 =>")
+  await page.getByRole("button", {name: "More notebook actions"}).tap()
+  await expect(page.getByRole("region", {name: "Notebook actions"}).getByRole("menu")).toBeVisible()
 })

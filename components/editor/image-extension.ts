@@ -229,10 +229,11 @@ export function insertImageFiles(view: EditorView, files: File[], atPos?: number
   return prepareImageInsertion(view, atPos).insert(files)
 }
 
-export const ImageExtension = Extension.create({
+export const ImageExtension = Extension.create<{onImportFiles?: (files: File[]) => Promise<void> | undefined}>({
   name: "mathpad-image",
 
   addProseMirrorPlugins() {
+    const {onImportFiles} = this.options
     return [
       new Plugin<Anchors>({
         key: imagePluginKey,
@@ -262,11 +263,15 @@ export const ImageExtension = Extension.create({
             return true
           },
           handleDrop(view, event) {
-            const files = [...(event.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith("image/"))
-            if (files.length === 0) return false // notebooks/text files: the app imports them
+            const files = Array.from(event.dataTransfer?.files ?? [])
+            const pictures = files.filter(file => file.type.startsWith("image/"))
+            if (!pictures.length) return false // text-only drops are handled by the app
             event.preventDefault()
             const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos
-            void insertImageFiles(view, files, at)
+            const others = files.filter(file => !file.type.startsWith("image/"))
+            void insertImageFiles(view, pictures, at).then(() => {
+              if (others.length) return onImportFiles?.(others)
+            })
             return true
           },
         },

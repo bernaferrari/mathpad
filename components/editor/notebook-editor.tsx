@@ -96,7 +96,7 @@ export interface NotebookEditorHandle {
   /** Highlight definition & references for a symbol (from the Values panel). */
   highlightSymbol: (name: string | null) => void
   /** Jump to where a variable or function is defined. */
-  focusSymbol: (name: string) => void
+  focusSymbol: (name: string, kind: "variables" | "functions") => void
   /** Focus a specific line (0-based), optionally selecting a token or unfolding its work. */
   focusLine: (lineIndex: number, opts?: { offset?: number; selectLength?: number; toggleWork?: boolean; flash?: boolean }) => void
   /** Current line index and raw text under the caret (for Copy line as LaTeX). */
@@ -118,11 +118,12 @@ interface Props {
   initialText: string
   onChange: (text: string) => void
   onEvaluate: (snapshot: NotebookSnapshot) => void
+  onImportFiles?: (files: File[]) => Promise<void>
   onReady?: () => void
   /** Size to content (landing demo) instead of filling the page. */
   compact?: boolean
   /** A function's mini graph was clicked. */
-  onOpenGraph?: (name: string) => void
+  onOpenGraph?: (focus: import("@/lib/math/notebook.worker").GraphFocus) => void
   /** The caret moved to another line (0-based). */
   onCaretLine?: (index: number) => void
   onAnswerAvailable?: (available: boolean) => void
@@ -134,7 +135,7 @@ interface Props {
 }
 
 export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
-  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, onReady, compact = false, onOpenGraph, onCaretLine, onAnswerAvailable, fractionLayout = "stacked", initialViewMode, selectionGraphs = true }, ref) {
+  function NotebookEditor({ docKey, initialText, onChange, onEvaluate, onImportFiles, onReady, compact = false, onOpenGraph, onCaretLine, onAnswerAvailable, fractionLayout = "stacked", initialViewMode, selectionGraphs = true }, ref) {
     // Callbacks change every render; the editor reads them through refs.
     const onReadyRef = useRef(onReady)
     onReadyRef.current = onReady
@@ -144,6 +145,8 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
     const onEvaluateRef = useRef(onEvaluate)
     onChangeRef.current = onChange
     onEvaluateRef.current = onEvaluate
+    const onImportFilesRef = useRef(onImportFiles)
+    onImportFilesRef.current = onImportFiles
     const onOpenGraphRef = useRef(onOpenGraph)
     onOpenGraphRef.current = onOpenGraph
     const onCaretLineRef = useRef(onCaretLine)
@@ -212,7 +215,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         SuggestExtension.configure({ onChange: setSuggest }),
         GreekExtension,
         DiagramExtension,
-        ImageExtension,
+        ImageExtension.configure({onImportFiles: files => onImportFilesRef.current?.(files)}),
         NotebookViewExtension.configure({ mode: initialMode.current, fractions: initialFractions.current }),
         TypesetExtension,
         DependencyExtension,
@@ -312,8 +315,8 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
         highlightSymbol: (name: string | null) => {
           if (editor) setHighlightedSymbol(editor.view, name)
         },
-        focusSymbol: (name: string) => {
-          if (editor) focusSymbol(editor.view, name)
+        focusSymbol: (name, kind) => {
+          if (editor) focusSymbol(editor.view, name, kind)
         },
         focusLine: (lineIndex, opts) => {
           if (!editor) return

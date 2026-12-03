@@ -4,6 +4,8 @@
  */
 import { codeMask } from "../math/source"
 import type { ExactIntegers, ExactValue } from "../math/exact-value"
+import { exactEntryAt } from "../math/exact-collections"
+import { localizeNumberText } from "./locale"
 import { isWideInteger } from "../math/exact-scalar"
 import type { EvaluationResult } from "@/lib/calculator"
 import { fractionEqualsDecimal } from "../math/rational"
@@ -124,11 +126,11 @@ export function formatValue(value: unknown, unit?: string): string {
   return renderValue(value, unit, {items: 0, characters: 0, work: 0}, 0)
 }
 
-export function formatValueForCopy(value: unknown): string {
-  return renderValue(value, undefined, {items: 0, characters: 0, work: 0, deadline: performance.now() + 1000}, 0)
+export function formatValueForCopy(value: unknown, integers?: ExactIntegers): string {
+  return renderValue(value, undefined, {items: 0, characters: 0, work: 0, deadline: performance.now() + 1000, source: true}, 0, integers)
 }
 
-interface RenderBudget {items: number; characters: number; work: number; deadline?: number}
+interface RenderBudget {items: number; characters: number; work: number; deadline?: number; source?: true}
 
 function tick(budget: RenderBudget) {
   budget.work++
@@ -144,16 +146,18 @@ function renderValue(value: unknown, unit: string | undefined, budget: RenderBud
     return "…"
   }
   const child = (item: unknown, entry?: string | ExactIntegers) => renderValue(item, undefined, budget, depth+1, entry)
-  if (typeof exact === "string") return formatDecimal(BigInt(exact), 0)
-  if (isWideInteger(value)) return formatDecimal(BigInt(value.digits), 0)
+  const digits = typeof exact === "string" ? exact : isWideInteger(value) ? value.digits : undefined
+  if (digits !== undefined) return budget.source ? digits : formatDecimal(BigInt(digits), 0)
   if (typeof value === "number") {
+    if (budget.source && Number.isFinite(value)) return localizeNumberText(String(value))
     const u = formatUnit(unit)
     return u ? `${formatAmount(value, unit)} ${u}` : formatNumber(value)
   }
   if (typeof value === "boolean") return value ? "true" : "false"
   if (typeof value === "string") {
-    if (complete && (budget.characters += value.length) > 4_000_000) throw new Error("Export is too large. Split the notebook into smaller parts and try again.")
-    return !complete && value.length > 500 ? value.slice(0,497) + "…" : value
+    const text = budget.source && depth > 0 ? JSON.stringify(value) : value
+    if (complete && (budget.characters += text.length) > 4_000_000) throw new Error("Export is too large. Split the notebook into smaller parts and try again.")
+    return !complete && text.length > 500 ? text.slice(0,497) + "…" : text
   }
   if (value instanceof Date) {
     return value.toLocaleDateString("en-US", {
@@ -166,7 +170,17 @@ function renderValue(value: unknown, unit: string | undefined, budget: RenderBud
   if (value === null || value === undefined) return "—"
   if (Array.isArray(value)) {
     const sep = listSeparator()
-    const entry = (index: number) => exact?.[index]
+    const entry = (index: number) => typeof exact === "object" ? exact[index] : undefined
+    if (budget.source) {
+      return `[${value.map((item, i) => {
+        const rational = exactEntryAt(value, i)
+        if (rational && rational.denominator !== 1n && (typeof item !== "number" || !fractionEqualsDecimal([String(rational.numerator), String(rational.denominator)], String(item)))) {
+          tick(budget)
+          return `(${rational.numerator}/${rational.denominator})`
+        }
+        return child(item, entry(i) ?? (rational?.denominator === 1n ? String(rational.numerator) : undefined))
+      }).join(sep)}]`
+    }
     if (value.length > 0 && value.every(Array.isArray)) {
       const rows = complete ? value : value.slice(0, 8)
       // A column vector reads better as a transposed row: [1, 2, 3]ᵀ
@@ -188,9 +202,11 @@ function renderValue(value: unknown, unit: string | undefined, budget: RenderBud
   if (isObj(value)) {
     if (value.__custom_type === "display") return String(value.text)
     if (value.__custom_type === "quantity") {
+      if (budget.source) return `${localizeNumberText(String(value.val))} ${value.unit}`
       return `${formatAmount(value.val, value.unit)} ${formatUnit(value.unit)}`.trim()
     }
     if (value.__custom_type === "complex") {
+      if (budget.source) return `(${child(value.re)} + (${child(value.im)}) * i)`
       const re = cleanNumber(value.re)
       const im = cleanNumber(value.im)
       if (im === 0) return formatNumber(re)

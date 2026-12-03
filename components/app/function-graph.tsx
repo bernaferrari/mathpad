@@ -48,6 +48,19 @@ function ticks(min: number, max: number) {
 }
 
 /** Plots up to four one-input functions defined in the notebook. */
+function plotXBounds(plots: PlotPayload[]): [number, number] | undefined {
+  let min = Infinity, max = -Infinity
+  const include = (x: number) => {
+    if (Number.isFinite(x)) { min = Math.min(min, x); max = Math.max(max, x) }
+  }
+  for (const plot of plots) {
+    if (plot.bounds) { include(plot.bounds[0]); include(plot.bounds[1]); continue }
+    for (const point of plot.data) if (point.y !== null) include(point.x)
+    for (const [x1, , x2] of plot.segments ?? []) { include(x1); include(x2) }
+  }
+  return min <= max ? [min, max] : undefined
+}
+
 export function FunctionGraph({
   functions,
   variables,
@@ -58,11 +71,11 @@ export function FunctionGraph({
   functions: Record<string, CustomFunctionDefinition>
   variables: Record<string, unknown>
   source?: string
-  focus?: { name: string }
+  focus?: import("@/lib/math/notebook.worker").GraphFocus
   plots?: PlotPayload[]
 }) {
-  const [center, setCenter] = useState(0)
-  const [halfSpan, setHalfSpan] = useState(10)
+  const [pan, setPan] = useState<number>()
+  const [zoom, setZoom] = useState<number>()
   const [yManual, setYManual] = useState<{ center: number; halfSpan: number } | null>(null)
   const [pinned, setPinned] = useState<GraphFeature | null>(null)
   const [allFeatures, setAllFeatures] = useState(false)
@@ -72,10 +85,19 @@ export function FunctionGraph({
   const svgRef = useRef<SVGSVGElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
 
+  const focused = focus?.definition
+  const available = Object.values(focused ? {...functions, [focused.name.toLowerCase()]: focused} : functions).filter((f) => f.params.length === 1)
+  const explicitBounds = !available.length && plots.length ? plotXBounds(plots) : undefined
+  const defaultCenter = explicitBounds ? explicitBounds[0] / 2 + explicitBounds[1] / 2 : 0
+  const defaultHalfSpan = explicitBounds ? Math.max(0.01, (explicitBounds[1] / 2 - explicitBounds[0] / 2) * 1.08) : 10
+  const center = pan ?? defaultCenter
+  const halfSpan = zoom ?? defaultHalfSpan
+  const setCenter = (update: number | ((value: number) => number)) =>
+    setPan(previous => typeof update === "number" ? update : update(previous ?? defaultCenter))
+  const setHalfSpan = (update: number | ((value: number) => number)) =>
+    setZoom(previous => typeof update === "number" ? update : update(previous ?? defaultHalfSpan))
   const xMin = center - halfSpan
   const xMax = center + halfSpan
-  const available = Object.values(functions).filter((f) => f.params.length === 1)
-  const focused = available.find((fn) => fn.name === focus?.name)
   const defaults = focused ? [focused, ...available.filter((fn) => fn !== focused)] : available
   const names =
     chosen &&
@@ -136,7 +158,7 @@ export function FunctionGraph({
     }
     el.addEventListener("wheel", onWheel, { passive: false })
     return () => el.removeEventListener("wheel", onWheel)
-  }, [hasFunctions, hasPlots])
+  }, [hasFunctions, hasPlots, defaultHalfSpan])
 
   const request = useMemo<GraphRequest>(
     () => ({
@@ -144,12 +166,13 @@ export function FunctionGraph({
       functions,
       variables,
       source,
+      focus,
       functionNames: JSON.parse(selectedKey),
       min: xMin,
       max: xMax,
       samples: SAMPLES,
     }),
-    [functions, variables, source, selectedKey, xMin, xMax],
+    [functions, variables, source, focus, selectedKey, xMin, xMax],
   )
   const [result, setResult] = useState<{ request: GraphRequest; series: Series[]; error?: true }>()
   const scheduleSamples = useRef<((request: GraphRequest) => void) | null>(null)
@@ -304,6 +327,7 @@ export function FunctionGraph({
         .slice(0, FEATURE_LIMIT)
         .sort((a, b) => a.i - b.i)
         .map(({ f }) => f)
+  const currentPin = visibleFeatures.find(feature => samePoint(pinned, feature))
   const togglePin = (f: GraphFeature) => setPinned((prev) => (samePoint(prev, f) ? null : f))
   const fitY = () => setYManual(null)
   const tool = "size-11 text-muted-foreground hover:text-foreground"
@@ -455,11 +479,11 @@ export function FunctionGraph({
                       <circle key={s.name} cx={sx(sampledX)} cy={sy(y)} r={4.5} fill={s.color} stroke="var(--paper)" strokeWidth={2} />
                     )
                   })}
-                {pinned && (
+                {currentPin && (
                   <text
-                    x={Math.min(W - 6, Math.max(6, sx(pinned.x) + 10))}
-                    y={Math.max(16, sy(pinned.y) - 10)}
-                    textAnchor={sx(pinned.x) > W - 140 ? "end" : "start"}
+                    x={Math.min(W - 6, Math.max(6, sx(currentPin.x) + 10))}
+                    y={Math.max(16, sy(currentPin.y) - 10)}
+                    textAnchor={sx(currentPin.x) > W - 140 ? "end" : "start"}
                     fontSize={12}
                     fontWeight={500}
                     fill="var(--ink)"
@@ -468,7 +492,7 @@ export function FunctionGraph({
                     paintOrder="stroke"
                     className="select-none"
                   >
-                    {pinned.label}
+                    {currentPin.label}
                   </text>
                 )}
               </g>
@@ -555,8 +579,8 @@ export function FunctionGraph({
               label="Reset view"
               className={tool}
               onClick={() => {
-                setCenter(0)
-                setHalfSpan(10)
+                setPan(undefined)
+                setZoom(undefined)
                 setYManual(null)
                 setPinned(null)
                 setHoverX(null)

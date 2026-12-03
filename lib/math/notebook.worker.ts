@@ -7,7 +7,7 @@ import { ExecutionBudget } from "./limits"
 import { findFences, interpolate, type Interpolated } from "../notebook/diagrams"
 import { delocalize, type DecimalMark } from "../notebook/locale"
 import { sparklineBudget, cachedSparkline, type Sparkline } from "../notebook/sparkline"
-import { explanationScopes, ScopeReader, type ScopeHistory } from "./scope-history"
+import { explanationScopes, ScopeReader, type NotebookScope, type ScopeHistory } from "./scope-history"
 import { sampleSelection } from "../notebook/selection-graph"
 import type { SelectionGraphRequest } from "../notebook/selection-graph-types"
 
@@ -17,12 +17,17 @@ export interface NotebookRequest {
   decimal?: DecimalMark
   lines: {text: string; pos: number}[]
 }
+export interface GraphFocus {
+  line: number
+  definition: CustomFunctionDefinition
+}
 export interface GraphRequest {
   kind: "graph"
   source?: string
   functions: Record<string, CustomFunctionDefinition>
   variables: Record<string, unknown>
   functionNames?: string[]
+  focus?: GraphFocus
   min: number
   max: number
   samples: number
@@ -103,6 +108,22 @@ self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest | Selection
         functions = evaluated.doc.functions
       }
     }
+    const finalFunctions = functions
+    let focusedScope: NotebookScope | undefined
+    let focusedDefinition: CustomFunctionDefinition | undefined
+    if (request.focus && graphCache?.source === request.source && graphCache) {
+      const {definition, line} = request.focus
+      const name = definition.name.toLowerCase()
+      const lines = graphCache.engineCache.scopes.lines
+      const matchingLine = lines.findIndex(change => change.function?.[0] === name && change.function[1].body === definition.body)
+      const scopedLine = lines[line]?.function?.[1].body === definition.body ? line : matchingLine >= 0 ? matchingLine : line
+      const scoped = new ScopeReader(graphCache.engineCache.scopes).at(scopedLine)
+      if (scoped && lines[scopedLine]?.function?.[0] === name) {
+        focusedScope = scoped
+        focusedDefinition = scoped.functions[name]
+        functions = {...functions, [name]: focusedDefinition}
+      }
+    }
     const candidates = Object.values(functions).filter(f => f.params.length === 1)
     const selected = request.functionNames
       ? request.functionNames.slice(0, 4).flatMap(name => candidates.find(fn => fn.name === name) ?? [])
@@ -111,7 +132,8 @@ self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest | Selection
     const span = request.max - request.min
     const points = selected.map(fn => {
       const ys: (number | null)[] = []
-      const sample = graphFunctionSampler(fn.name, variables, functions, budget)
+      const scope = fn === focusedDefinition ? focusedScope : undefined
+      const sample = graphFunctionSampler(fn.name, scope?.variables ?? variables, scope?.functions ?? finalFunctions, budget)
       for (let i = 0; i <= intervals; i++) {
         const fraction = i / intervals
         const x = i === intervals ? request.max : Number.isFinite(span)

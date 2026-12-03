@@ -51,7 +51,7 @@ interface Props {
   onRename: (id: string, title: string) => boolean | void
   onDuplicate: (id: string) => void
   onMoveToFolder: (id: string, folder: string | undefined) => void
-  onRenameFolder: (from: string, to: string) => void
+  onRenameFolder: (from: string, to: string) => boolean
   onTemplates: () => void
   decimalPref: DecimalPreference
   onDecimalChange: (pref: DecimalPreference) => void
@@ -137,7 +137,7 @@ export function Sidebar({
         // A failed save keeps the input open — the typed name is the only copy.
         if (onRename(draft.notebookId, value) === false) return
       }
-      else onRenameFolder(draft.folder, value)
+      else if (!onRenameFolder(draft.folder, value)) return
     }
     setDraft(null)
   }

@@ -8,7 +8,7 @@
  * Anything it can't render faithfully returns null — the line stays as typed.
  */
 import { parseExpression, type AstNode, type SourceCalls, type SourceGroups, type SourceNumbers } from "../math/parse"
-import { mentionsIdentifier } from "../math/parser"
+import { indexedSeriesVariable } from "../math/parser"
 import { isUnitName } from "../math/units"
 import { hueStyle } from "./symbol-hue"
 import { trailingComment } from "./symbol-notes"
@@ -439,8 +439,7 @@ class Emitter {
     // sum(expr, i, a, b) / prod(expr, i, a, b): emit in source order so data-np-k stays aligned.
     // A defined second-argument variable only reads as sigma/pi when the body
     // mentions it — exactly the evaluator's own ambiguity rule.
-    if (!custom && (lower === "sum" || lower === "prod") && args.length === 4 && args[1].type === "identifier" &&
-        (!this.ctx.variables.has(args[1].name) || mentionsIdentifier(args[0], args[1].name))) {
+    if (!custom && indexedSeriesVariable(lower, args, name => this.ctx.variables.has(name))) {
       const e = a(0), v = a(1), lo = a(2), hi = a(3)
       const sym = lower === "sum" ? "∑" : "∏"
       return {

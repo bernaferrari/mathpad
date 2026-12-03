@@ -3,12 +3,15 @@
 import { ChevronDown, Plus, Search } from "lucide-react"
 import { useRef, useState } from "react"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
-import { searchExamples, type CheatExample } from "@/lib/notebook/cheatsheet"
+import { CHEATSHEET, searchExamples, type CheatExample } from "@/lib/notebook/cheatsheet"
 import { prepareExample } from "@/lib/notebook/example-insertion"
 import { getNumberStyle, localizeSource } from "@/lib/notebook/locale"
 import { SymbolPalette } from "./symbol-palette"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+
+const STARTER_NOTES = new Set(["25% off", "Convert distance", "Average"])
+const STARTER_EXAMPLES = CHEATSHEET.flatMap(section => section.examples).filter(example => STARTER_NOTES.has(example.note))
 
 export function ExampleBrowser({
   onInsert,
@@ -33,6 +36,7 @@ export function ExampleBrowser({
   const limitsRef = useRef<HTMLDetailsElement>(null)
   const storageRef = useRef<HTMLElement>(null)
   const [query, setQuery] = useState("")
+  const searching = query.trim().length > 0
   const sections = searchExamples(query)
   const resultCount = sections.reduce((count, section) => count + section.examples.length, 0)
   const names = Object.keys(variables)
@@ -151,9 +155,9 @@ export function ExampleBrowser({
 
       {!query.trim() && (names.length === 2 || Object.values(functions).some((f) => f.params.length === 1)) && (
         <section className="space-y-2">
-          <h3 className="px-0.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+          <h2 className="px-0.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
             For this notebook
-          </h3>
+          </h2>
           {names.length === 2 && (
             <div className="overflow-hidden rounded-xl bg-paper shadow-(--elevation-subtle)">
               {exampleRow({ code: `${names[0]} + ${names[1]} =>`, note: "Reuse values you've already named" })}
@@ -192,39 +196,34 @@ export function ExampleBrowser({
         </div>
       )}
 
-      {sections.map((section, index) => {
+      {!searching && (
+        <>
+          <ul aria-label="Popular examples" className="divide-y divide-border/60 overflow-hidden rounded-xl bg-paper shadow-(--elevation-subtle)">
+            {STARTER_EXAMPLES.map(example => <li key={example.code}>{exampleRow(example)}</li>)}
+          </ul>
+          {writingTools}
+        </>
+      )}
+
+      {sections.map(section => {
         const list = (
-          <ul className="divide-y divide-border/60 overflow-hidden rounded-xl bg-paper shadow-(--elevation-subtle)">
-            {section.examples.map((ex) => (
-              <li key={ex.code}>{exampleRow(ex)}</li>
-            ))}
+          <ul className="divide-y divide-border/60 overflow-hidden rounded-xl bg-paper">
+            {section.examples.map(example => <li key={example.code}>{exampleRow(example)}</li>)}
           </ul>
         )
-        return section.advanced && !query.trim() ? (
-          <details key={section.title} className="group rounded-xl bg-paper/70 px-3.5 shadow-(--elevation-subtle)">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
-              <span>{section.title}</span>
-              <span className="ml-auto flex items-center gap-2">
-                <span className="text-xs font-normal text-muted-foreground tabular-nums">{section.examples.length}</span>
-                <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-180" aria-hidden />
-              </span>
-            </summary>
-            <div className="-mx-3.5 border-t border-border/60">
-              <ul className="divide-y divide-border/60">
-                {section.examples.map((ex) => (
-                  <li key={ex.code}>{exampleRow(ex)}</li>
-                ))}
-              </ul>
-            </div>
-          </details>
-        ) : (
+        return searching ? (
           <section key={section.title} className="space-y-2">
-            <h3 className="px-0.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
-              {section.title}
-            </h3>
+            <h2 className="text-sm font-semibold text-foreground">{section.title}</h2>
             {list}
-            {index === 0 && !query.trim() && <div className="pt-2">{writingTools}</div>}
           </section>
+        ) : (
+          <details key={section.title} className="group rounded-xl bg-paper/70 px-3.5">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
+              {section.title}
+              <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-180" aria-hidden />
+            </summary>
+            <div className="-mx-3.5 border-t border-border/60">{list}</div>
+          </details>
         )
       })}
 
@@ -258,7 +257,7 @@ export function ExampleBrowser({
         aria-label="Saving and sharing"
         className="space-y-3 rounded-xl bg-paper p-3.5 shadow-(--elevation-subtle)"
       >
-        <h3 className="text-sm font-semibold text-foreground">Keep a copy of your work</h3>
+        <h2 className="text-sm font-semibold text-foreground">Keep a copy of your work</h2>
         <p className="text-xs leading-relaxed text-muted-foreground">
           Notebooks and photos stay in this browser, with no cloud sync. Clearing site data removes them. A backup includes all notebooks and local photos; share links carry notebook text only.
         </p>

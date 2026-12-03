@@ -1,6 +1,6 @@
 "use client"
 
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react"
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react"
 import dynamic from "next/dynamic"
 import type { NotebookEditorHandle } from "@/components/editor/notebook-editor"
 import type { NotebookSnapshot } from "@/lib/notebook/lines"
@@ -249,13 +249,13 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
   const lastSnapshot = useRef<NotebookSnapshot | null>(null)
   const sparkToRestore = useRef<HTMLElement | null>(null)
   const [graph, setGraph] = useState<{
-    name: string
+    focus: import("@/lib/math/notebook.worker").GraphFocus
     functions: NotebookSnapshot["functions"]
     variables: NotebookSnapshot["variables"]
     source: string
   } | null>(null)
-  const graphFocus = useMemo(() => (graph ? { name: graph.name } : undefined), [graph])
-  const openGraph = (name: string) => {
+  const openGraph = (focus: import("@/lib/math/notebook.worker").GraphFocus) => {
+    const name = focus.definition.name
     const snapshot = lastSnapshot.current
     if (!snapshot) return
     // The spark's own click never focuses it (its mousedown is prevented so the
@@ -263,7 +263,7 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
     sparkToRestore.current =
       root.current?.querySelector<HTMLElement>(`[aria-label="Open the graph of ${CSS.escape(name)}"]`) ?? null
     setGraph({
-      name,
+      focus,
       functions: snapshot.functions,
       variables: snapshot.variables,
       source: delocalize(editor.current?.getText() ?? initialRef.current, decimal),
@@ -420,16 +420,16 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
           initialFocus={() => document.querySelector<HTMLElement>('[data-slot="dialog-content"] [data-slot="dialog-close"]')}
           finalFocus={() => (sparkToRestore.current?.isConnected ? sparkToRestore.current : undefined)}
         >
-          <DialogTitle>Graph of {graph?.name ?? "function"}</DialogTitle>
+          <DialogTitle>Graph of {graph?.focus.definition.name ?? "function"}</DialogTitle>
           {/* The heavy graph mounts only while the dialog is open; closing the
               dialog is what unmounts it, so Escape/outside clicks all behave
               the same and focus returns to the spark that opened it. */}
-          {graphOpen && graph && graphFocus && (
+          {graphOpen && graph && (
             <FunctionGraph
               functions={graph.functions}
               variables={graph.variables}
               source={graph.source}
-              focus={graphFocus}
+              focus={graph.focus}
             />
           )}
         </DialogContent>

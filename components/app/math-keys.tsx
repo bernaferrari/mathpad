@@ -6,20 +6,19 @@ import { useTap } from "./use-tap"
 
 /** Keys that are awkward on phone keyboards. `caret` moves the cursor after insert. */
 const KEYS: { label: string; text: string; caret?: number; aria: string }[] = [
-  { label: "=>", text: " => ", aria: "Show answer" },
+  { label: "√", text: "sqrt()", caret: -1, aria: "Square root" },
+  { label: "^", text: "^", aria: "Power" },
+  { label: "×", text: " * ", aria: "Times" },
+  { label: "÷", text: " / ", aria: "Divide" },
+  { label: "π", text: "pi", aria: "Pi" },
+  { label: "(", text: "(", aria: "Open bracket" },
+  { label: ")", text: ")", aria: "Close bracket" },
+  { label: "θ", text: "theta", aria: "Theta" },
+  { label: "x²", text: "^2", aria: "Squared" },
+  { label: "%", text: "%", aria: "Percent" },
   { label: "=", text: " = ", aria: "Equals" },
   { label: "+", text: " + ", aria: "Plus" },
   { label: "−", text: " - ", aria: "Minus" },
-  { label: "×", text: " * ", aria: "Times" },
-  { label: "÷", text: " / ", aria: "Divide" },
-  { label: "^", text: "^", aria: "Power" },
-  { label: "(", text: "(", aria: "Open bracket" },
-  { label: ")", text: ")", aria: "Close bracket" },
-  { label: "√", text: "sqrt()", caret: -1, aria: "Square root" },
-  { label: "%", text: "%", aria: "Percent" },
-  { label: "π", text: "pi", aria: "Pi" },
-  { label: "θ", text: "theta", aria: "Theta" },
-  { label: "xⁿ", text: "^2", aria: "Squared" },
   { label: "d/dx", text: "deriv(, )", caret: -3, aria: "Derivative" },
   { label: "∫", text: "integrate(, 0, 1)", caret: -7, aria: "Integral" },
   { label: "solve", text: 'solve(" = 0", "x")', caret: -11, aria: "Solve an equation" },
@@ -39,7 +38,7 @@ export function LandscapeMathActions({onAnswer, onUndo}: {onAnswer: () => void; 
   )
 }
 
-export function MathKeys({ onKey, onUndo }: { onKey: (text: string, caret?: number) => void; onUndo: () => void }) {
+export function MathKeys({ onKey, onAnswer, onUndo }: { onKey: (text: string, caret?: number) => void; onAnswer: () => void; onUndo: () => void }) {
   const tap = useTap()
   const scroller = useRef<HTMLDivElement>(null)
   const [atEnd, setAtEnd] = useState(false)
@@ -76,6 +75,7 @@ export function MathKeys({ onKey, onUndo }: { onKey: (text: string, caret?: numb
         >
           <Undo2 className="size-4" aria-hidden />
         </button>
+        <button type="button" aria-label="Show answer" {...tap(onAnswer)} className={`${KEY_STYLE} font-mono`}>=&gt;</button>
         {KEYS.map((k) => (
           <button
             key={k.label}

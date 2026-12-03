@@ -220,7 +220,7 @@ function solveForRoots(
     if (power !== null && power > 0) {
       const coefficients = polynomialCoefficients(lhs.left, name, constant);
       if (coefficients?.length === 2 && coefficients[1] !== 0)
-        return {roots: [cleanRoot(-coefficients[0] / coefficients[1])], name};
+        return {roots: [-coefficients[0] / coefficients[1] || 0], name};
     }
   }
   if (lhs.type === "call" && lhs.args.length === 1 && rightConstant !== null &&
@@ -271,7 +271,7 @@ function solveForRoots(
       }
       const root = -rawC / rawB;
       if (!Number.isFinite(root) || root === 0 && rawC !== 0) throw new Error("The solution is outside the representable numeric range");
-      return {roots: [cleanRoot(root)], name};
+      return {roots: [root === 0 ? 0 : root], name};
     }
     if (rawB === 0) {
       if (rawC === 0) return {roots: [0], name};

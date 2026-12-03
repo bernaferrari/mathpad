@@ -148,10 +148,18 @@ describe("cross-tab broadcast", () => {
     const { broadcastNotebookChange, subscribeNotebookBroadcast } = await import("../lib/notebook/idb-storage")
     const received: string[] = []
     const unsubscribe = subscribeNotebookBroadcast(() => received.push("change"))
-    broadcastNotebookChange()
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    unsubscribe()
-    expect(received).toEqual(["change"])
+    const otherTab = new BroadcastChannel("mathpad-notebooks")
+    try {
+      const sent = new Promise(resolve => otherTab.addEventListener("message", resolve, {once: true}))
+      broadcastNotebookChange()
+      await sent
+      expect(received).toEqual([])
+      otherTab.postMessage({type: "notebooks-changed"})
+      await vi.waitFor(() => expect(received).toEqual(["change"]))
+    } finally {
+      unsubscribe()
+      otherTab.close()
+    }
   })
 
   it("writes mirrored revisions into IndexedDB for small notebooks too", async () => {
@@ -490,4 +498,17 @@ describe("photo garbage collection safety", () => {
     await session.startImageSession()
     expect(spy).not.toHaveBeenCalled()
   })
+})
+
+it("recovers an IDB body and the unreadable raw record together", async () => {
+  const store = await storage()
+  const text = "x".repeat(75_000)
+  const notebook = store.createNotebook({title: "Healthy", text})
+  await vi.waitFor(async () => expect(await blobKeys()).toHaveLength(1))
+  const key = "mathpad.notebooks.revision:v2:damaged"
+  localStorage.setItem(key, "damaged raw contents")
+  expect(() => store.listNotebooks()).toThrow()
+  const recovery = JSON.parse(await store.readRecoveryData())
+  expect(recovery.revisions[key]).toBe("damaged raw contents")
+  expect(recovery.indexedDB.blobs[notebook.revision!]).toBe(text)
 })

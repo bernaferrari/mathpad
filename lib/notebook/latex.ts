@@ -7,11 +7,12 @@
  */
 import type { Work } from "./explain"
 import { findFences } from "./diagrams"
-import { formatAnswerDetails } from "./format"
+import { formatAnswerDetails, formatValueForCopy } from "./format"
 import { GREEK } from "./greek"
 import { splitInlineMath, answerArrowIndex, isPictureLine, lineKind, parseImageLine, type LineOutcome } from "./lines"
-import { getNumberStyle } from "./locale"
+import { delocalize, getNumberStyle } from "./locale"
 import { parseExpression, type AstNode } from "../math/parse"
+import { mapCode } from "../math/source"
 import { isUnitName } from "../math/units"
 
 const TEX_FUNCS = new Set([
@@ -24,6 +25,7 @@ const P = { cmp: 1, add: 2, mul: 3, neg: 4, pow: 5, frac: 6, atom: 7 }
 
 interface LatexCtx {
   comma: boolean
+  source?: true
 }
 
 function escapeLatexText(text: string): string {
@@ -44,8 +46,13 @@ const GLYPH_TO_NAME: Record<string, string> = {}
 for (const [name, glyph] of Object.entries(GREEK)) GLYPH_TO_NAME[glyph] = name
 
 /** Display text (unicode operators, locale numbers, greek glyphs) -> engine syntax. */
-function normalizeDisplay(s: string, comma: boolean): string {
-  let out = s
+function normalizeDisplay(s: string, {comma, source}: LatexCtx): string {
+  if (source) return delocalize(s, comma ? "," : ".")
+  return mapCode(s, code => normalizeDisplayCode(code, comma))
+}
+
+function normalizeDisplayCode(code: string, comma: boolean): string {
+  let out = code
   // superscript runs after a base: 10²³ -> 10^23, x² -> x^2
   out = out.replace(/[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (run) => `^${[...run].map((c) => SUPERSCRIPT_DIGITS[c] ?? "").join("")}`)
   // unicode operators
@@ -150,8 +157,18 @@ function isUnitNode(node: AstNode): boolean {
 
 function astToLatex(node: AstNode, ctx: LatexCtx): Out {
   switch (node.type) {
-    case "number":
-      return { tex: fmtNum(node.value, ctx), prec: node.value < 0 ? P.neg : P.atom }
+    case "number": {
+      const spelling = node.literal?.replaceAll("_", "")
+      const [mantissa, exponent] = spelling?.toLowerCase().split("e") ?? []
+      const shown = mantissa?.replace(/^(\d+)(\.\d*)?$/, (_, integer: string, fraction: string | undefined) => {
+        if (!ctx.comma) return integer + (fraction ?? "")
+        const grouped = ctx.source ? integer : integer.replace(/\B(?=(\d{3})+(?!\d))/g, "\\,")
+        return grouped + (fraction ? `{,}${fraction.slice(1)}` : "")
+      })
+      const tex = shown === undefined ? fmtNum(node.value, ctx)
+        : exponent === undefined ? shown : `${shown} \\times 10^{${exponent.replace(/^\+/, "")}}`
+      return { tex, prec: node.value < 0 ? P.neg : exponent === undefined ? P.atom : P.mul }
+    }
     case "string":
       return { tex: `\\text{${escapeLatexText(node.value)}}`, prec: P.atom }
     case "identifier":
@@ -213,7 +230,7 @@ function binaryLatex(node: Extract<AstNode, { type: "binary" }>, ctx: LatexCtx):
   if (op === "^") {
     const base = astToLatex(node.left, ctx)
     const exp = astToLatex(node.right, ctx)
-    const baseTex = base.prec < P.atom && !(base.prec === P.pow || base.prec === P.frac)
+    const baseTex = base.prec < P.atom && base.prec !== P.frac
       ? `\\left(${base.tex}\\right)` : base.tex
     return { tex: `${baseTex}^{${exp.tex}}`, prec: P.pow }
   }
@@ -249,7 +266,7 @@ function binaryLatex(node: Extract<AstNode, { type: "binary" }>, ctx: LatexCtx):
   const prec = op === "+" || op === "-" ? P.add : op === "mod" || op === "%" ? P.mul : P.cmp
   const left = astToLatex(node.left, ctx)
   const right = astToLatex(node.right, ctx)
-  return { tex: `${parenIf(left, prec)} ${symbol} ${parenIf(right, prec + (op === "-" ? 1 : 0))}`, prec }
+  return { tex: `${parenIf(left, prec)} ${symbol} ${parenIf(right, prec + (["-", "mod", "%"].includes(op) ? 1 : 0))}`, prec }
 }
 
 function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out {
@@ -272,8 +289,8 @@ function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out
   if ((lower === "sum" || lower === "prod") && args.length === 4 && args[1].type === "identifier") {
     const sym = lower === "sum" ? "\\sum" : "\\prod"
     return {
-      tex: `${sym}_{${a(1).tex}=${a(2).tex}}^{${a(3).tex}} ${a(0).tex}`,
-      prec: P.mul,
+      tex: `${sym}_{${a(1).tex}=${a(2).tex}}^{${a(3).tex}} ${groupParenIf(a(0), P.mul + 1)}`,
+      prec: P.add,
     }
   }
 
@@ -340,13 +357,15 @@ function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out
 
   const inside = args.map((x) => astToLatex(x, ctx).tex).join(", ")
   if (TEX_FUNCS.has(lower)) {
+    const inverseTrig = {asin: "arcsin", acos: "arccos", atan: "arctan"}
+    const operator = inverseTrig[lower as keyof typeof inverseTrig] ?? lower
     const needsStretch = /\\frac|\\sum|\\int|\\begin\{/.test(inside)
     return {
-      tex: needsStretch ? `\\${lower}\\left(${inside}\\right)` : `\\${lower}(${inside})`,
+      tex: needsStretch ? `\\${operator}\\left(${inside}\\right)` : `\\${operator}(${inside})`,
       prec: P.atom,
     }
   }
-  const fn = name.length === 1 ? name : `\\operatorname{${name}}`
+  const fn = name.length === 1 ? name : `\\operatorname{${escapeLatexText(name)}}`
   return { tex: `${fn}(${inside})`, prec: P.atom }
 }
 
@@ -382,15 +401,15 @@ function segmentLatex(segment: string, ctx: LatexCtx): string {
   // function definition: f(x) = body — typeset LHS plainly, RHS via AST
   const fnDef = trimmed.match(/^([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=(?!=)\s*(.+)$/)
   const assign = !fnDef && trimmed.match(/^([a-zA-Z_]\w*)\s*=(?!=)\s*(.+)$/)
-  const normalized = normalizeDisplay(trimmed, ctx.comma)
+  const normalized = normalizeDisplay(trimmed, ctx)
   try {
     if (fnDef) {
-      const params = fnDef[2].split(",").map((p) => texIdent(p.trim(), false)).join(", ")
-      const rhs = astToLatex(parseExpression(normalizeDisplay(fnDef[3], ctx.comma)), ctx).tex
+      const params = normalizeDisplay(fnDef[2], {...ctx, source: true}).split(",").map((p) => texIdent(p.trim(), false)).join(", ")
+      const rhs = astToLatex(parseExpression(normalizeDisplay(fnDef[3], ctx)), ctx).tex
       return `${texIdent(fnDef[1], false)}(${params}) = ${rhs}`
     }
     if (assign) {
-      const rhs = astToLatex(parseExpression(normalizeDisplay(assign[2], ctx.comma)), ctx).tex
+      const rhs = astToLatex(parseExpression(normalizeDisplay(assign[2], ctx)), ctx).tex
       return `${texIdent(assign[1], false)} = ${rhs}`
     }
     return astToLatex(parseExpression(normalized), ctx).tex
@@ -401,7 +420,7 @@ function segmentLatex(segment: string, ctx: LatexCtx): string {
 
 /** Last-resort text translation so toLatex never throws on prose fragments. */
 function fallbackLatex(s: string, ctx: LatexCtx): string {
-  let out = normalizeDisplay(s, ctx.comma)
+  let out = normalizeDisplay(s, ctx)
   out = out.replace(/(?<!\\)%/g, "\\%")
   out = out.replace(/\^(\((?:[^()]|\([^()]*\))*\)|[-]?[\p{L}\p{N}_.]+)/gu, (_, e: string) => {
     const inner = e.startsWith("(") ? e.slice(1, -1) : e
@@ -454,16 +473,24 @@ export function toLatex(step: string): string {
   return segmentLatex(trimmed, ctx)
 }
 
+/** Typeset authored source without mistaking argument separators for groups. */
+export function sourceToLatex(source: string): string {
+  return segmentLatex(source, {comma: getNumberStyle().decimal === ",", source: true})
+}
+
 /** Convert a single notebook math line (and optional evaluated result) to LaTeX. */
 export function lineToLatex(line: string, outcome?: LineOutcome): string {
   const arrow = answerArrowIndex(line)
   const raw = (arrow === -1 ? line : line.slice(0, arrow)).trim()
-  const expr = toLatex(raw)
+  const expr = sourceToLatex(raw)
   if (arrow !== -1 && outcome?.result && outcome.result.type !== "error") {
     const {value, precision, notice} = formatAnswerDetails(raw, outcome.result, {complete: true})
     const relation = precision === "unqualified" ? "=" : "\\approx"
     const qualifier = notice ? ` \\quad\\text{${escapeLatexText(notice)}}` : ""
-    return `${expr} ${relation} ${toLatex(value)}${qualifier}`
+    const answer = Array.isArray(outcome.result.value)
+      ? sourceToLatex(formatValueForCopy(outcome.result.value, outcome.result.exactIntegers))
+      : toLatex(value)
+    return `${expr} ${relation} ${answer}${qualifier}`
   }
   return expr
 }
@@ -516,7 +543,7 @@ function proseToLatex(segment: string): string {
 function noteToLatex(text: string): string {
   // splitInlineMath never treats currency ($5, $12.50) as math, so amounts survive as prose.
   return splitInlineMath(text)
-    .map((part) => (part.kind === "math" ? `$${toLatex(part.text)}$` : proseToLatex(part.text)))
+    .map((part) => (part.kind === "math" ? `$${sourceToLatex(part.text)}$` : proseToLatex(part.text)))
     .join("")
 }
 

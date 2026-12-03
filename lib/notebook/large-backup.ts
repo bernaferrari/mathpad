@@ -6,21 +6,41 @@ import type {Notebook} from "./storage"
 
 const CHUNK_BYTES = 256 * 1024
 const MAX_ITEMS = 10_000
+// Restoring batches stages notebook bodies in memory before publishing them.
+const MAX_BACKUP_NOTEBOOK_CHARACTERS = 128 * 1024 * 1024
+
+function checkNotebookSize(notebook: Notebook, total: number): number {
+  const next = total + notebook.text.length + notebook.title.length + notebook.id.length
+  if (notebook.text.length > MAX_NOTEBOOK_CHARACTERS || next > MAX_BACKUP_NOTEBOOK_CHARACTERS)
+    throw new Error("The backup's notebooks are too large to store in one file safely")
+  return next
+}
 
 /** Build the existing JSON format a photo at a time, without one giant JSON string. */
 export async function backupBlob(notebooks: Notebook[], ids: Iterable<string>, missing: string[], now = new Date(), unverified: string[] = []): Promise<Blob> {
-  const parts: BlobPart[] = [`{"app":"mathpad","version":1,"exportedAt":${JSON.stringify(now.toISOString())},"notebooks":${JSON.stringify(notebooks)},"images":{`]
-  let first = true
-  for (const id of ids) {
+  if (notebooks.length > MAX_ITEMS) throw new Error("The backup has too many notebooks")
+  notebooks.reduce((total, notebook) => checkNotebookSize(notebook, total), 0)
+  const parts: BlobPart[] = [`{"app":"mathpad","version":1,"exportedAt":${JSON.stringify(now.toISOString())},"notebooks":[`]
+  notebooks.forEach((notebook, index) => {
+    const record = new Blob([`${index === 0 ? "" : ","}${JSON.stringify(notebook)}`])
+    if (record.size > MAX_IMPORT_BYTES - 1024) throw new Error("A notebook entry is too large to back up safely")
+    parts.push(record)
+  })
+  parts.push('],"images":{')
+  let imageCount = 0
+  for (const id of new Set(ids)) {
     const images = await exportImages([id], missing, unverified)
     const image = images[id]
     if (!image) continue
-    // A single token must fit the importer's bounded parser, including quotes.
-    if (image.data.length + 2 > MAX_IMPORT_BYTES) { missing.push(id); continue }
-    parts.push(new Blob([`${first ? "" : ","}${JSON.stringify(id)}:${JSON.stringify(image)}`]))
-    first = false
+    const record = new Blob([`${imageCount ? "," : ""}${JSON.stringify(id)}:${JSON.stringify(image)}`])
+    if (id.length > 512 || record.size > MAX_IMPORT_BYTES - 1024) { missing.push(id); continue }
+    if (++imageCount > MAX_ITEMS) throw new Error("The backup has too many images")
+    parts.push(record)
   }
-  parts.push(`}${missing.length ? `,"missingImages":${JSON.stringify([...new Set(missing)])}` : ""}}`)
+  const missingIds = [...new Set(missing)]
+  if (missingIds.length > MAX_ITEMS || missingIds.some(id => id.length > 512))
+    throw new Error("The backup has too many or invalid missing image IDs")
+  parts.push(`}${missingIds.length ? `,"missingImages":${JSON.stringify(missingIds)}` : ""}}`)
   return new Blob(parts, {type: "application/json"})
 }
 
@@ -90,9 +110,7 @@ async function scan(file: Blob, visitImage: ImageVisitor | undefined, maxRecordB
       if (++notebookCount > MAX_ITEMS) throw new Error("The backup has too many notebooks")
       const notebook = backupNotebook(value)
       if (notebook) {
-        notebookBytes += notebook.text.length + notebook.title.length + notebook.id.length
-        if (notebook.text.length > MAX_NOTEBOOK_CHARACTERS || notebookBytes > MAX_IMPORT_BYTES)
-          throw new Error("The backup's notebooks are too large to import safely")
+        notebookBytes = checkNotebookSize(notebook, notebookBytes)
         if (!visitImage) notebooks.push(notebook)
       } else if (!visitImage) recordSkippedNotebook(skippedNotebooks, value, notebookCount - 1)
     } else if (section === "images" && typeof key === "string") {

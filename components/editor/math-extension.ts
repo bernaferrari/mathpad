@@ -11,6 +11,7 @@ import type { DataFramePreview } from "@/lib/math/transport"
 import type { NotebookEvaluation, NotebookRequest } from "@/lib/math/notebook.worker"
 import { codeMask } from "@/lib/math/source"
 import { resolveUnit } from "@/lib/math/units"
+import { symbolNotes } from "@/lib/notebook/symbol-notes"
 import { ScopeReader, type ScopeHistory } from "@/lib/math/scope-history"
 import { explainLine } from "@/lib/notebook/explain"
 import { fencedLines } from "@/lib/notebook/diagrams"
@@ -36,7 +37,7 @@ interface MathOptions {
   onEvaluate: (snapshot: NotebookSnapshot) => void
   /** Clicking a function's mini graph opens the full graph. Absent where no
    *  graph exists (the landing page): the spark renders as a static picture. */
-  onOpenGraph?: (name: string) => void
+  onOpenGraph?: (focus: import("@/lib/math/notebook.worker").GraphFocus) => void
 }
 
 export interface EvaluatedSnapshot extends NotebookSnapshot { text: string; decimal: DecimalMark }
@@ -304,9 +305,16 @@ function build(
       const spark = evaluation?.sparklines[pos]
       if (spark) {
         decorations.push(
-          Decoration.widget(end, () => sparkEl(fn.name, spark, options.onOpenGraph ? () => options.onOpenGraph?.(fn.name) : undefined), {
+          Decoration.widget(end, (view, getPos) => sparkEl(fn.name, spark, options.onOpenGraph ? () => {
+            const position = getPos()
+            if (position === undefined) return
+            const line = view.state.doc.resolve(position).index(0)
+            const scopes = mathPluginKey.getState(view.state)?.evaluation?.scopes
+            const definition = scopes?.lines[line]?.function?.[1]
+            if (definition) options.onOpenGraph?.({line, definition})
+          } : undefined), {
             side: 1,
-            key: `s:${spark.path}`,
+            key: `s:${fn.name}:${spark.path}`,
             ignoreSelection: true,
           }),
         )
@@ -409,7 +417,7 @@ function build(
       decorations.push(
         Decoration.widget(end, () => inlinePlotEl(payload), {
           side: 2,
-          key: `p:${payload.kind ?? "line"}:${payload.data.length}:${payload.data[0]?.x ?? ""}:${payload.data.at(-1)?.x ?? ""}:${payload.segments?.length ?? 0}`,
+          key: `p:${JSON.stringify(payload)}`,
           ignoreSelection: true,
         }),
       )
@@ -450,7 +458,7 @@ function build(
     }
   })
 
-  const snapshot = evaluation ? {text: allLines.join("\n"), decimal: getNumberStyle().decimal, variables: processed.variables, functions: processed.functions, lines} : undefined
+  const snapshot = evaluation ? {text: allLines.join("\n"), decimal: getNumberStyle().decimal, variables: processed.variables, functions: processed.functions, lines, notes: symbolNotes(allLines, evaluation.scopes)} : undefined
   // Report after the transaction settles so React state updates are safe.
   if (evaluation && cache !== prev.cache) queueMicrotask(() =>
     options.onEvaluate({

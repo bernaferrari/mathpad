@@ -147,6 +147,6 @@ export class GroupedDataFrame {
       }
       results.push(res);
     }
-    return new DataFrame(results);
+    return new DataFrame(results, ["group", ...Object.entries(aggregations).map(([column, op]) => `${column}_${op}`)]);
   }
 }

@@ -8,9 +8,7 @@
  * definition, and the Values panel shows it beside the live value.
  */
 import { mapCode } from "../math/source"
-import { spellGreek } from "./greek"
-
-const DEFINITION = /^\s*([A-Za-z_Ͱ-Ͽ]\w*)\s*(?:\([^)]*\)\s*)?(?:=(?![=>])|:)/
+import { definitionLines, type ScopeHistory } from "../math/scope-history"
 
 /** Offset where a line's trailing comment starts (`//` or `#` in code), or -1. */
 export function commentStart(line: string): number {
@@ -31,15 +29,12 @@ export function trailingComment(line: string): string {
   return at < 0 ? "" : line.slice(at).replace(/^(\/\/|#)\s*/, "").trim()
 }
 
-export function symbolNotes(text: string): Record<string, string> {
-  const notes: Record<string, string> = Object.create(null)
-  for (const line of text.split("\n")) {
-    const definition = line.match(DEFINITION)
-    if (!definition) continue
-    const at = commentStart(line)
-    if (at < definition[0].length) continue
-    const note = trailingComment(line)
-    if (note) notes[spellGreek(definition[1])] = note
-  }
-  return notes
+export function symbolNotes(lines: string[], history: ScopeHistory) {
+  const definitions = definitionLines(history)
+  const notesFor = (indices: Map<string, number>) =>
+    Object.fromEntries([...indices].flatMap(([name, index]) => {
+      const text = trailingComment(lines[index] ?? "")
+      return text ? [[name, text]] : []
+    }))
+  return {variables: notesFor(definitions.variables), functions: notesFor(definitions.functions)}
 }

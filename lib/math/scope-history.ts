@@ -10,6 +10,16 @@ export interface ScopeChange {
 }
 /** One small record per processed line, rather than every accumulated binding. */
 export interface ScopeHistory { lines: ScopeChange[] }
+/** The last line that wrote each name, from the same execution used by Values. */
+export function definitionLines(history: ScopeHistory) {
+  const variables = new Map<string, number>(), functions = new Map<string, number>()
+  history.lines.forEach(({variable, function: definition}, index) => {
+    if (variable) variables.set(variable[0], index)
+    if (definition) functions.set(definition[0], index)
+  })
+  return {variables, functions}
+}
+
 export interface NotebookScope {
   variables: Record<string, unknown>
   functions: Record<string, CustomFunctionDefinition>

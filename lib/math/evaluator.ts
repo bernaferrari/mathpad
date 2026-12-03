@@ -25,7 +25,7 @@ import { literalAffineSlope } from "./polynomial";
 import { simplifyAst, expandAst, factorAst, formatSymbolicAst, differentiateAst, differentiateWithSteps, integrateWithSteps, symbolicSolve, taylorAst, limitSymbolic, type SymbolicStep } from "./symbolic-algebra";
 import { ExecutionBudget, ExecutionLimitError, PrecisionError } from "./limits";
 import { assertFiniteValue as checkFinite, compareValues } from "./values";
-import { builtinCallName, mentionsIdentifier, parseExpression as parseMathExpression, relativePercentOperand, tokenize, type AstNode } from "./parser";
+import { builtinCallName, indexedSeriesVariable, parseExpression as parseMathExpression, relativePercentOperand, tokenize, type AstNode } from "./parser";
 export type { AstNode } from "./parser";
 
 import { createSolver, findEquationSign } from "./solver";
@@ -673,6 +673,7 @@ export function evaluateAst(
               const solved = symbolicSolve(sides.lhs, sides.rhs, targetVar);
               if (solved) {
                 attachSymbolicSteps(ctx, solved.steps, true);
+                if (solved.notice && ctx.diagnostics) ctx.diagnostics.solutionNotice = solved.notice;
                 return solved.solutions.length === 1
                   ? formatSymbolicAst(solved.solutions[0])
                   : solved.solutions.map(formatSymbolicAst).join(", ");
@@ -765,13 +766,11 @@ export function evaluateAst(
         return formatSymbolicAst(out);
       }
 
-      if (!custom && (name === "sum" || name === "prod") && node.args.length === 4 &&
-          node.args[1].type === "identifier" &&
-          (readBinding(ctx.variables, node.args[1].name) === undefined || mentionsIdentifier(node.args[0], node.args[1].name))) {
-        const indexName = node.args[1].name;
+      const indexName = custom ? undefined : indexedSeriesVariable(name, node.args, variable => readBinding(ctx.variables, variable) !== undefined);
+      if (indexName !== undefined) {
         const from = toNum(evaluateAst(node.args[2], ctx, item), name);
         const to = toNum(evaluateAst(node.args[3], ctx, item), name);
-        if (!Number.isInteger(from) || !Number.isInteger(to))
+        if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to))
           throw new Error(`${name} bounds must be integers`);
         if (Math.abs(to - from) > 100_000) throw new Error(`${name} range too large`);
         if (to < from) return name === "sum" ? 0 : 1;
@@ -900,7 +899,7 @@ export function evaluateAst(
           lhsAst = parseExpression(src.slice(0, eqMatch.index).trim())
           rhsAst = parseExpression(src.slice(eqMatch.index + eqMatch[0].length).trim())
         } else {
-          const eq = node.args[0] as any
+          const eq = node.args[0]
           if (eq.type === "comparison" && eq.operands?.length === 2 && ["=", "=="].includes(eq.operators?.[0])) {
             lhsAst = eq.operands[0]
             rhsAst = eq.operands[1]
@@ -917,21 +916,35 @@ export function evaluateAst(
         if (!Number.isFinite(xMin) || !Number.isFinite(xMax) || xMin >= xMax ||
             !Number.isFinite(yMin) || !Number.isFinite(yMax) || yMin >= yMax)
           throw new Error("implicit range min must be less than max")
+        // A positive power and its base have the same zero set. Sampling the
+        // base preserves the sign across tangencies such as (x-y)^2 = 0.
+        const zeroBase = (expression: AstNode): AstNode => {
+          while (expression.type === "binary" && expression.op === "^" &&
+              expression.right.type === "number" && Number.isInteger(expression.right.value) &&
+              expression.right.value > 0) expression = expression.left
+          return expression
+        }
+        if (rhsAst.type === "number" && rhsAst.value === 0) lhsAst = zeroBase(lhsAst)
+        else if (lhsAst.type === "number" && lhsAst.value === 0) rhsAst = zeroBase(rhsAst)
+        const residual = (x: number, y: number): number => {
+          budget2.check()
+          const scoped = { ...ctx, variables: childBindings(ctx.variables, ["x", "y"], [x, y]) }
+          try {
+            const value = evalBinary("-", evaluateAst(lhsAst, scoped), evaluateAst(rhsAst, scoped))
+            return typeof value === "number" && Number.isFinite(value) ? value : NaN
+          } catch (error) {
+            if (error instanceof ExecutionLimitError) throw error
+            return NaN
+          }
+        }
         const gridN = 48
         const values: number[][] = []
         for (let row = 0; row <= gridN; row++) {
           const y = yMin + ((yMax - yMin) * row) / gridN
           const line: number[] = []
           for (let col = 0; col <= gridN; col++) {
-            budget2.check()
             const x = xMin + ((xMax - xMin) * col) / gridN
-            const scoped = { ...ctx, variables: childBindings(ctx.variables, ["x", "y"], [x, y]) }
-            try {
-              const l = evaluateAst(lhsAst, scoped)
-              const r = evaluateAst(rhsAst, scoped)
-              const d = evalBinary("-", l, r)
-              line.push(typeof d === "number" && Number.isFinite(d) ? d : NaN)
-            } catch { line.push(NaN) }
+            line.push(residual(x, y))
           }
           values.push(line)
         }
@@ -955,9 +968,27 @@ export function evaluateAst(
               // strict sign partition, zero counts as the non-negative side: a contour
               // through a single grid vertex still produces exactly 0, 2, or 4 crossings.
               if ((v1 < 0) === (v2 < 0)) continue
-              const t = v1 === v2 ? 0.5 : v1 / (v1 - v2)
               const [x1, y1] = pts[e], [x2, y2] = pts[(e + 1) % 4]
-              crossings.push([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t])
+              const at = (t: number) => [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t] as const
+              if (v1 === 0 || v2 === 0) {
+                crossings.push(v1 === 0 ? [x1, y1] : [x2, y2])
+                continue
+              }
+              let lo = 0, hi = 1, left = v1, right = v2
+              const tolerance = 1e-4 * Math.max(Math.abs(v1), Math.abs(v2))
+              // A sign change alone also brackets a pole or a jump. Keep an
+              // edge only when refinement finds a finite residual near zero.
+              for (let iteration = 0; iteration < 16; iteration++) {
+                const scale = Math.max(Math.abs(left), Math.abs(right))
+                const fraction = (left / scale) / (left / scale - right / scale)
+                const t = lo + (hi - lo) * Math.min(0.9, Math.max(0.1, fraction))
+                const [x, y] = at(t)
+                const value = residual(x, y)
+                if (!Number.isFinite(value)) break
+                if (Math.abs(value) <= tolerance) { crossings.push([x, y]); break }
+                if ((value < 0) === (left < 0)) { lo = t; left = value }
+                else { hi = t; right = value }
+              }
             }
             if (crossings.length === 2)
               segments.push([crossings[0][0], crossings[0][1], crossings[1][0], crossings[1][1]])
@@ -1303,7 +1334,8 @@ function evaluateParsedExpression(ast: AstNode, vars: Record<string, unknown>, f
   if (fastError) throw fastError.error;
 
   const notice = diagnostics.numericalRoots ? {notice: numericalRootNotice}
-    : diagnostics.periodic ? {notice: diagnostics.periodic as string} : {};
+    : diagnostics.solutionNotice ? {notice: diagnostics.solutionNotice}
+    : diagnostics.periodic ? {notice: diagnostics.periodic} : {};
   const diagSteps: Pick<EvaluationResult, "steps" | "stepEquations" | "method"> = {
     steps: diagnostics.steps ?? [],
     ...(diagnostics.stepEquations ? {stepEquations: true} : {}),

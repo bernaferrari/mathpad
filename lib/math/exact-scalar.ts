@@ -9,7 +9,7 @@ import {
 } from "./symbolic-scalar"
 import type { CustomFunctionDefinition } from "./types"
 import type { ExecutionBudget } from "./limits"
-import { builtinCallName, relativePercentOperand, type AstNode } from "./parser"
+import { builtinCallName, indexedSeriesVariable, relativePercentOperand, type AstNode } from "./parser"
 
 export type WideInteger = { __custom_type: "wide-integer"; digits: string }
 
@@ -159,6 +159,7 @@ export function exactExpression(
         }
 
         const bound = local ?? readBinding(variables, node.name)
+        if (indexedSeriesVariable(name, node.args, variable => localBinding(variable) !== undefined || readBinding(variables, variable) !== undefined)) return;
         if (bound === undefined && EXACT_COLLECTION_FUNCTIONS.has(name)) {
           const args = node.args.map(arg => rationalEntry(visit(arg, depth + 1)))
           if (args.every(value => value !== undefined)) return exactCollectionCall(name, args, budget)

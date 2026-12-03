@@ -240,7 +240,7 @@ test("notebook tools keep the title visible and return keyboard focus", async ({
   await page.goto("/app")
   const title = page.locator("main > header h1")
   const examples = page.getByRole("button", { name: "Examples", exact: true })
-  await expect(title).toHaveText("Welcome to MathPad")
+  await expect(title.locator("[data-notebook-title]")).toHaveText("Welcome to MathPad")
 
   for (const width of [1024, 1280]) {
     await page.setViewportSize({ width, height: 800 })

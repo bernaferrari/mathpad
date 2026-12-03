@@ -13,7 +13,7 @@ type Variables = Record<string, unknown>
 type Functions = Record<string, CustomFunctionDefinition>
 const MAX_BINDINGS = 512
 const MAX_NODES = 10_000
-const DYNAMIC_NAMES = new Set(["now", "today", "yesterday", "tomorrow", "solve", "linsolve", "deriv", "integrate"])
+const DYNAMIC_NAMES = new Set(["now", "today", "yesterday", "tomorrow", "solve", "linsolve", "deriv", "integrate", "limit", "taylor", "grad", "simplify", "expand", "factor", "plot", "parametric", "polar", "implicit"])
 
 /**
  * Use the evaluator's parser, including implicit multiplication and units. Unknown

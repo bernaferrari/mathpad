@@ -389,6 +389,13 @@ export function conversionUnitString(tokens: readonly Token[], start: number, co
   return out;
 }
 
+/** Indexed sums and products bind the second argument within their body. */
+export function indexedSeriesVariable(name: string, args: AstNode[], isBound: (name: string) => boolean): string | undefined {
+  if ((name !== "sum" && name !== "prod") || args.length !== 4 || args[1].type !== "identifier") return undefined;
+  const variable = args[1].name;
+  return !isBound(variable) || mentionsIdentifier(args[0], variable) ? variable : undefined;
+}
+
 export function mentionsIdentifier(node: AstNode, name: string): boolean {
   if (node.type === "identifier") return node.name === name;
   return Object.values(node).some((value) =>

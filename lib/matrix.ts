@@ -269,12 +269,12 @@ export class LinearAlgebra {
 
   static rref(m: Matrix): Matrix {
     this.validateMatrix(m, false);
-    let maxAbs = 0;
-    for (const row of m) for (const v of row) maxAbs = Math.max(maxAbs, Math.abs(v));
-    if (maxAbs === 0) return m.map((row) => row.map(() => 0));
-    // RREF is invariant under uniform non-zero scaling: normalize first so the
-    // elimination threshold is independent of the matrix's magnitude.
-    const a = m.map((row) => row.map((v) => v / maxAbs));
+    // Scaling an individual row preserves its span. A small independent row
+    // should get the same pivot tolerance as a large one.
+    const a = m.map((row) => {
+      const scale = row.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+      return scale === 0 ? row.slice() : row.map(value => value / scale);
+    });
     const rows = a.length, cols = a[0].length;
     const eps = 1e-12;
     let lead = 0;

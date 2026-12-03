@@ -23,14 +23,14 @@ function DropdownMenuContent({
   side = "bottom",
   sideOffset = 4,
   className,
+  landmarkLabel,
   ...props
-}: MenuPrimitive.Popup.Props &
+}: MenuPrimitive.Popup.Props & { landmarkLabel?: string } &
   Pick<
     MenuPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset"
   >) {
-  return (
-    <MenuPrimitive.Portal>
+  const positioner = (
       <MenuPrimitive.Positioner
         className="isolate z-50 outline-none"
         align={align}
@@ -44,6 +44,10 @@ function DropdownMenuContent({
           {...props}
         />
       </MenuPrimitive.Positioner>
+  )
+  return (
+    <MenuPrimitive.Portal>
+      {landmarkLabel ? <div role="region" aria-label={landmarkLabel}>{positioner}</div> : positioner}
     </MenuPrimitive.Portal>
   )
 }

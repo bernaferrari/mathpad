@@ -1,6 +1,6 @@
 import { fencedLines } from "./diagrams"
 import { formatAnswerDetails, friendlyError } from "./format"
-import { lineToLatex, toLatex } from "./latex"
+import { lineToLatex, sourceToLatex } from "./latex"
 import { answerArrowIndex, findInlineMath, isPictureLine, lineKind, type LineOutcome } from "./lines"
 
 /** Keep comments authored after the answer marker, but not markers inside quoted text. */
@@ -73,7 +73,7 @@ export function notebookToMarkdown(text: string, outcomes: LineOutcome[]): strin
       let converted = ""
       let pos = 0
       for (const span of spans) {
-        converted += prose.slice(pos, span.from) + `$${toLatex(span.expr)}$`
+        converted += prose.slice(pos, span.from) + `$${sourceToLatex(span.expr)}$`
         pos = span.to
       }
       out.push(converted + prose.slice(pos))

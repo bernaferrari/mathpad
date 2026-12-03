@@ -4,6 +4,10 @@ import { scrubbedNumber } from "@/lib/notebook/scrub"
 const plain = { altKey: false, shiftKey: false }
 
 describe("scrubbedNumber", () => {
+  it("retains small decimal and scientific scales", () => {
+    expect(scrubbedNumber("1e-6", 6, plain, ".")).toBe("2e-6")
+    expect(scrubbedNumber("0.00000049", 6, plain, ".")).toBe("0.00000050")
+  })
   it("steps whole numbers by one per 6 pixels", () => {
     expect(scrubbedNumber("7", 18, plain, ".")).toBe("10")
     expect(scrubbedNumber("7", -18, plain, ".")).toBe("4")
@@ -29,8 +33,8 @@ describe("scrubbedNumber", () => {
     expect(scrubbedNumber("1.5", -600, plain, ".")).toBe("0.0")
   })
   it("steps decimals by their typed precision", () => {
-    expect(scrubbedNumber("12.50", 6, plain, ".")).toBe("12.60")
-    expect(scrubbedNumber("0.25", -6, plain, ".")).toBe("0.15")
+    expect(scrubbedNumber("12.50", 6, plain, ".")).toBe("12.51")
+    expect(scrubbedNumber("0.25", -6, plain, ".")).toBe("0.24")
   })
   it("shift steps ten times faster, alt ten times finer", () => {
     expect(scrubbedNumber("7", 6, { altKey: false, shiftKey: true }, ".")).toBe("17")
@@ -42,7 +46,7 @@ describe("scrubbedNumber", () => {
     expect(scrubbedNumber("7", 6, { altKey: true, shiftKey: true }, ".")).toBe("8.0")
   })
   it("writes the decimal mark the number itself uses", () => {
-    expect(scrubbedNumber("12,50", 6, plain, ",")).toBe("12,60")
+    expect(scrubbedNumber("12,50", 6, plain, ",")).toBe("12,51")
     expect(scrubbedNumber("7", 6, plain, ",")).toBe("8")
     expect(scrubbedNumber("7", 6, { altKey: true, shiftKey: false }, ",")).toBe("7,1")
   })

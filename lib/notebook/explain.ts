@@ -12,7 +12,8 @@
 import { readExact, readMetadata } from "../math/bindings"
 import { isCompactExact, type ExactValue, type SymbolicFactor } from "../math/exact-value"
 import { isWideInteger } from "../math/exact-scalar"
-import { conversionTokenCount, tokenize } from "../math/parser"
+import { builtinCallName, conversionTokenCount, indexedSeriesVariable, tokenize } from "../math/parser"
+import { parseExpression } from "../math/parse"
 import { codeMask } from "../math/source"
 import { formatDecimal } from "./locale"
 import { answerArrowIndex } from "./lines"
@@ -117,6 +118,38 @@ function exactSource(exact: ExactValue): string {
 
 /** Replace variables with their values; arrays and unknown names stay as names. */
 function substitute(expr: string, scope: Record<string, unknown>, group = true, preserveApproximate = false): string {
+  const call = expr.match(CALL_RE)
+  if (call) {
+    try {
+      const ast = parseExpression(expr)
+      if (ast.type === "call") {
+        const name = builtinCallName(ast.name.toLowerCase())
+        const binder = ast.args[1]
+        const index = indexedSeriesVariable(name, ast.args, variable => Object.hasOwn(scope, variable))
+        const calculus = binder?.type === "identifier" && (
+          ["limit", "taylor", "grad"].includes(name) ||
+          name === "integrate" && ast.args.length !== 3 ||
+          name === "deriv" && ast.args.length === 3
+        )
+        const variable = index ?? (calculus ? binder.name : undefined)
+        if (variable !== undefined) {
+          const args = splitArgs(call[2])
+          const boundScope = {...scope}
+          delete boundScope[variable]
+          if (name === "grad") for (const arg of ast.args.slice(2)) {
+            if (arg.type === "identifier") delete boundScope[arg.name]
+          }
+          const substituted = args.map((arg, i) =>
+            i === 0 ? substitute(arg, boundScope, false, preserveApproximate)
+              : i === 1 || name === "grad" ? arg : substitute(arg, scope, false, preserveApproximate))
+          return substituted.every((arg, i) => arg === args[i]) ? expr : `${call[1]}(${substituted.join(", ")})`
+        }
+      }
+    } catch { return expr }
+  }
+  // An enclosing expression can contain several binders with different local
+  // scopes. Keep it as authored when a single substitution pass is ambiguous.
+  if (/\b(?:sum|prod|deriv|derivative|differentiate|diff|integrate|integral|antiderivative|limit|taylor|grad|solve|plot|implicit|polar|parametric)\s*\(/i.test(codeMask(expr))) return expr
   return replaceNames(expr, (name, called, nested) => {
     if (called) return name
     const v = scope[name]
@@ -248,6 +281,10 @@ export function explainLine(
   const approximate = answerPrecision(answer, result) !== "unqualified"
   if (roundedExact) push(exactSource(exact))
   if (steps[steps.length - 1] !== answer) steps.push(answer)
-  if (steps.length < 2) return null
+  if (steps.length < 2) return {
+    label: label && prettyName(label),
+    steps,
+    notes: ["The value is already written out"],
+  }
   return { label: label && prettyName(label), steps, ...(approximate ? { approximate: true } : {}) }
 }

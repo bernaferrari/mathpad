@@ -846,6 +846,8 @@ test("horizontal arrows cross a spaced fraction bridge in one key", async ({ pag
   await blankNotebook(page)
   await page.keyboard.type("12   /   34 =>")
   await expect(line(page, 0).locator(".np-active-notation mfrac")).toBeVisible()
+  // The first successful calculation dismisses onboarding above the editor.
+  await expect(page.getByRole("region", {name: "Getting started"})).toBeHidden()
   // Click just before the 3: the caret lands at the denominator's leading edge.
   const den = line(page, 0).locator(".np-active-notation mfrac > :nth-child(2) mn").first()
   const box = await den.boundingBox()
