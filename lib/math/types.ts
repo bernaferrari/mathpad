@@ -1,23 +1,29 @@
-import type { ExactIntegers, ExactValue } from "./exact-value";
-import type { AstNode } from "./parser";
-import type { ExecutionBudget } from "./limits";
+import type { ExactIntegers, ExactValue } from "./exact-value"
+import type { AstNode } from "./parser"
+import type { ExecutionBudget } from "./limits"
 /** Startup handshake shared by the notebook and graph worker clients. */
 export const WORKER_READY = "mathpad-worker-ready"
 
-export interface Step {latex: string; description: string}
-export interface AlgebraResult {result: string; steps: Step[]}
+export interface Step {
+  latex: string
+  description: string
+}
+export interface AlgebraResult {
+  result: string
+  steps: Step[]
+}
 
 export interface EvaluationResult {
-  value: any;
-  steps?: Step[];
-  stepEquations?: boolean;
-  notice?: string;
-  method?: "numerical-search";
-  unit?: string;
-  exactInteger?: string;
-  exactIntegers?: ExactIntegers;
-  exact?: ExactValue;
-  precision?: number;
+  value: any
+  steps?: Step[]
+  stepEquations?: boolean
+  notice?: string
+  method?: "numerical-search"
+  unit?: string
+  exactInteger?: string
+  exactIntegers?: ExactIntegers
+  exact?: ExactValue
+  precision?: number
   type:
     | "number"
     | "string"
@@ -30,34 +36,41 @@ export interface EvaluationResult {
     | "array"
     | "object"
     | "complex"
-    | "quantity";
+    | "quantity"
 }
 
 export interface CustomFunctionDefinition {
-  name: string;
-  params: string[];
-  body: string;
+  name: string
+  params: string[]
+  body: string
 }
 
 export interface Complex {
-  re: number;
-  im: number;
-  __custom_type: "complex";
+  re: number
+  im: number
+  __custom_type: "complex"
 }
 export interface Quantity {
-  val: number;
-  unit: string;
-  __custom_type: "quantity";
+  val: number
+  unit: string
+  __custom_type: "quantity"
 }
 
 export interface ExecutionContext {
-  variables: any;
-  diagnostics?: {numericalRoots?: boolean; rootSearch?: boolean; cancellation?: boolean; periodic?: string; solutionNotice?: string; steps?: Step[]; stepEquations?: boolean};
-  budget?: ExecutionBudget;
-  customFunctions?: any;
-  evaluateAst: (node: AstNode, ctx: ExecutionContext, item?: any) => any;
-  opsCount: number;
-  startTime: number;
-  depth: number;
+  variables: any
+  diagnostics?: {
+    numericalRoots?: boolean
+    rootSearch?: boolean
+    cancellation?: boolean
+    periodic?: string
+    solutionNotice?: string
+    steps?: Step[]
+    stepEquations?: boolean
+  }
+  budget?: ExecutionBudget
+  customFunctions?: any
+  evaluateAst: (node: AstNode, ctx: ExecutionContext, item?: any) => any
+  opsCount: number
+  startTime: number
+  depth: number
 }
-

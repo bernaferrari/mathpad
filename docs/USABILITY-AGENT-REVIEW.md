@@ -13,27 +13,27 @@ headless phone emulation. No human participants have been tested.
 
 ## Observed task outcomes before fixes
 
-| Task | Desktop Luna | Phone Luna |
-| --- | --- | --- |
-| First calculation | Starter total 50 was visible | One-click calculation returned 42 |
-| Change an input | Failed: clicking displayed quantity then replacing it merged lines | Created and edited a named value successfully |
-| Inspect working | Highlighted answer unfolded the calculation | First-answer guidance was understood |
-| Discover another feature | Found conversion example; result 3.1069 miles | Found average example; result 18; existing work remained |
-| Correct a typo | Used suggested sqrt fix; result 9 | Not separately tested |
-| Explain numerical limits | Found fixed currency rates and numerical solver limitations | Found syntax and accuracy disclosures |
-| Explain saving and photos | Downloaded a backup | Correctly identified browser-only saving and text-only share links |
-| Keep/restore work | Downloaded backup | Downloaded backup; located Import through All commands |
+| Task                      | Desktop Luna                                                       | Phone Luna                                                         |
+| ------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| First calculation         | Starter total 50 was visible                                       | One-click calculation returned 42                                  |
+| Change an input           | Failed: clicking displayed quantity then replacing it merged lines | Created and edited a named value successfully                      |
+| Inspect working           | Highlighted answer unfolded the calculation                        | First-answer guidance was understood                               |
+| Discover another feature  | Found conversion example; result 3.1069 miles                      | Found average example; result 18; existing work remained           |
+| Correct a typo            | Used suggested sqrt fix; result 9                                  | Not separately tested                                              |
+| Explain numerical limits  | Found fixed currency rates and numerical solver limitations        | Found syntax and accuracy disclosures                              |
+| Explain saving and photos | Downloaded a backup                                                | Correctly identified browser-only saving and text-only share links |
+| Keep/restore work         | Downloaded backup                                                  | Downloaded backup; located Import through All commands             |
 
 No elapsed-time or ease scores were collected; none are inferred.
 
 ## Findings and changes
 
-| Finding | Severity / evidence | Change and verification |
-| --- | --- | --- |
+| Finding                                                                                                      | Severity / evidence                                                                                | Change and verification                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Clicking a displayed number and pressing Backspace could delete a paragraph boundary instead of that number. | Blocker. Desktop screenshot `luna-desktop-change-number.png`; starter's quantity-edit task failed. | Number clicks now select the recorded source range. Browser regression replaces 4 with 5 while preserving price and obtaining total 62.5. Horizontal dragging remains covered. |
-| Phone header truncated the welcome notebook title. | Moderate. Phone screenshot `luna-mobile-welcome.png`. | Phone header now gives the title its own row; toolbar actions occupy a second row. Browser check requires the complete welcome title to fit. |
-| The horizontal keypad showed clipped controls with no cue that more keys were available. | Moderate. Phone observed keys extending beyond the visible toolbar. | Added a labeled More math keys control and a swipe label. The control scrolls to reveal the remaining keys; browser check reaches Pi. |
-| Numerical limits and photo/sharing information required scrolling through Examples. | Minor. Phone agent found the information, but noted the discovery burden. | Added Calculation limits and Saving and sharing shortcuts immediately below search. They reveal/focus the relevant content without changing notebooks. |
+| Phone header truncated the welcome notebook title.                                                           | Moderate. Phone screenshot `luna-mobile-welcome.png`.                                              | Phone header now gives the title its own row; toolbar actions occupy a second row. Browser check requires the complete welcome title to fit.                                   |
+| The horizontal keypad showed clipped controls with no cue that more keys were available.                     | Moderate. Phone observed keys extending beyond the visible toolbar.                                | Added a labeled More math keys control and a swipe label. The control scrolls to reveal the remaining keys; browser check reaches Pi.                                          |
+| Numerical limits and photo/sharing information required scrolling through Examples.                          | Minor. Phone agent found the information, but noted the discovery burden.                          | Added Calculation limits and Saving and sharing shortcuts immediately below search. They reveal/focus the relevant content without changing notebooks.                         |
 
 ## Evidence
 
@@ -57,7 +57,6 @@ Automated regression checks also cover the exact reported paths. Extending a
 text selection with Shift+ArrowRight can include a paragraph boundary; replacing
 that deliberately extended selection joins the selected paragraphs, as expected
 in a text editor. This was distinguished from the original incorrect caret placement.
-
 
 ## Performance follow-up
 

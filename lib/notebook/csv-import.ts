@@ -16,30 +16,40 @@ export function notebookFromCsv(fileName: string, source: string): { title: stri
   const [headers, ...rows] = parsed.data
   if (!headers || headers.length < 2 || !rows.length)
     throw new Error("CSV needs a header row, at least two columns, and a data row.")
-  if (headers.some(header => !header.trim()) || new Set(headers).size !== headers.length)
+  if (headers.some((header) => !header.trim()) || new Set(headers).size !== headers.length)
     throw new Error("CSV column names must be nonempty and unique.")
-  if (rows.some(row => row.length !== headers.length))
+  if (rows.some((row) => row.length !== headers.length))
     throw new Error("CSV rows must have the same number of cells as the header.")
   const csv = Papa.unparse([headers, ...rows])
   const assignment = `data = read_csv(${JSON.stringify(csv)})`
-  if (assignment.length > 99_000)
-    throw new Error("CSV is too large after quoting. Import a smaller selection.")
+  if (assignment.length > 99_000) throw new Error("CSV is too large after quoting. Import a smaller selection.")
   const title = notebookFromFile(fileName, "").title.replace(/[\r\n\u2028\u2029]/g, " ")
   const lines = [
-    `# ${title}`, "", "// CSV data stays in this notebook. Edit the calculations below.",
-    assignment, "", "// Preview the first 10 rows", "data.head(10) =>",
+    `# ${title}`,
+    "",
+    "// CSV data stays in this notebook. Edit the calculations below.",
+    assignment,
+    "",
+    "// Preview the first 10 rows",
+    "data.head(10) =>",
   ]
   const numericColumn = headers.findIndex((_, index) => {
-    const cells = rows.map(row => row[index].trim()).filter(Boolean)
-    return cells.length > 0 && cells.every(cell => Number.isFinite(Number(cell)))
+    const cells = rows.map((row) => row[index].trim()).filter(Boolean)
+    return cells.length > 0 && cells.every((cell) => Number.isFinite(Number(cell)))
   })
   if (numericColumn >= 0) {
-    lines.push("", "// Change the column name to analyze another measurement.",
+    lines.push(
+      "",
+      "// Change the column name to analyze another measurement.",
       `values = data.col(${JSON.stringify(headers[numericColumn])})`,
       "// Empty cells are excluded from these statistics.",
-      "len(values) =>", "mean(values) =>", "min(values) =>", "max(values) =>")
+      "len(values) =>",
+      "mean(values) =>",
+      "min(values) =>",
+      "max(values) =>",
+    )
   } else {
-    lines.push("", "// Use data.col(\"column name\") to select numeric values.")
+    lines.push("", '// Use data.col("column name") to select numeric values.')
   }
   return { title, text: lines.join("\n") }
 }

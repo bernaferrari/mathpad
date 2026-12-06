@@ -31,13 +31,15 @@ it("keeps exact entries in a mixed list without treating rounded entries as exac
 })
 
 it("retains entries through array arithmetic, selection, and matrix products", () => {
-  const { variables, functions } = parseDocument([
-    "v = [1e16, 1/7]",
-    "v += [1, 2/7]",
-    "row = take(v, 2)",
-    "m = matmul([[1e16 + 1, -1e16]], [[1], [1]])",
-    "f(list) = dot(list, [0, 7])",
-  ].join("\n"))
+  const { variables, functions } = parseDocument(
+    [
+      "v = [1e16, 1/7]",
+      "v += [1, 2/7]",
+      "row = take(v, 2)",
+      "m = matmul([[1e16 + 1, -1e16]], [[1], [1]])",
+      "f(list) = dot(list, [0, 7])",
+    ].join("\n"),
+  )
   expect(evaluateExpression("first(row) - 1e16", variables).value).toBe(1)
   expect(evaluateExpression("f(row)", variables, false, functions).value).toBe(3)
   expect(evaluateExpression("transpose(m)[0][0]", variables).value).toBe(1)
@@ -48,6 +50,6 @@ it("uses ordinary validation and approximate calculations when needed", () => {
     expect(evaluateExpression(expression).type).toBe("error")
   }
   expect(evaluateExpression("dot([exp(0.1), 0], [1, 1])").value).toBe(Math.exp(0.1))
-  const { variables, functions } = parseDocument("box(x) = [x, \"a\"]\nitems = box(exp(1e-30))")
+  const { variables, functions } = parseDocument('box(x) = [x, "a"]\nitems = box(exp(1e-30))')
   expect(evaluateExpression("items[0] / 3", variables, false, functions).exact).toBeUndefined()
 })

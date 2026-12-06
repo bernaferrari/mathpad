@@ -12,24 +12,31 @@ it("keeps standard deviations and medians finite when the result is representabl
 })
 
 it("calculates dataframe statistics without overflowing intermediate sums", () => {
-  const frame = new DataFrame([{ category: "a", amount: 1e308 }, { category: "a", amount: 1e308 }])
+  const frame = new DataFrame([
+    { category: "a", amount: 1e308 },
+    { category: "a", amount: 1e308 },
+  ])
   const stats = frame.describe().amount
   expect(stats.mean / 1e308).toBeCloseTo(1, 12)
   expect(stats.median / 1e308).toBeCloseTo(1, 12)
   expect(stats.std).toBe(0)
-  expect(frame.groupBy("category").agg({amount: "mean"}).data[0].amount_mean / 1e308).toBeCloseTo(1, 12)
-  const cancelled = new DataFrame([{g: "a", v: 1e308}, {g: "a", v: 1e308}, {g: "a", v: -1e308}])
-  expect(cancelled.groupBy("g").agg({v: "sum"}).data[0].v_sum / 1e308).toBeCloseTo(1, 12)
+  expect(frame.groupBy("category").agg({ amount: "mean" }).data[0].amount_mean / 1e308).toBeCloseTo(1, 12)
+  const cancelled = new DataFrame([
+    { g: "a", v: 1e308 },
+    { g: "a", v: 1e308 },
+    { g: "a", v: -1e308 },
+  ])
+  expect(cancelled.groupBy("g").agg({ v: "sum" }).data[0].v_sum / 1e308).toBeCloseTo(1, 12)
 })
 
 it("centers deviations before rounding a large mean", () => {
   expect(evaluateExpression("stdev([1e16, 1e16+2])").value).toBeCloseTo(1, 12)
   expect(evaluateExpression("variance([1e16, 1e16+2])").value).toBeCloseTo(1, 12)
-  expect(new DataFrame([{v: 1e16}, {v: 1e16 + 2}]).describe().v.std).toBeCloseTo(1, 12)
+  expect(new DataFrame([{ v: 1e16 }, { v: 1e16 + 2 }]).describe().v.std).toBeCloseTo(1, 12)
 })
 
 it("keeps correlation and regression accurate across large offsets and scales", () => {
-  const fit = evaluateExpression("linreg(x,y)", {x: [1e16, 1e16 + 2], y: [1, 2]})
+  const fit = evaluateExpression("linreg(x,y)", { x: [1e16, 1e16 + 2], y: [1, 2] })
   expect(fit.type, String(fit.value)).not.toBe("error")
   expect(fit.value.slope).toBeCloseTo(0.5, 12)
   expect(fit.value.r2).toBeCloseTo(1, 12)
@@ -50,6 +57,14 @@ it("keeps correlation and regression accurate across large offsets and scales", 
 })
 
 it("preserves the order of equal-key rows when sorting", () => {
-  const rows = [{key: 1, id: "a"}, {key: 1, id: "b"}, {key: 0, id: "c"}]
-  expect(evaluateExpression('sort(rows,"key")', {rows}).value.map((row: {id: string}) => row.id)).toEqual(["c", "a", "b"])
+  const rows = [
+    { key: 1, id: "a" },
+    { key: 1, id: "b" },
+    { key: 0, id: "c" },
+  ]
+  expect(evaluateExpression('sort(rows,"key")', { rows }).value.map((row: { id: string }) => row.id)).toEqual([
+    "c",
+    "a",
+    "b",
+  ])
 })

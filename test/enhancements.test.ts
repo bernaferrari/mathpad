@@ -88,10 +88,7 @@ describe("Visual math autocomplete metadata", () => {
   })
 
   it("annotates user variables and functions with glyphs and categories", () => {
-    const items = userSuggestions(
-      { radius: 5 },
-      { area: { name: "area", params: ["r"], body: "pi * r^2" } },
-    )
+    const items = userSuggestions({ radius: 5 }, { area: { name: "area", params: ["r"], body: "pi * r^2" } })
     expect(items.find((i) => i.label === "radius")?.category).toBe("Variable")
     expect(items.find((i) => i.label === "area")?.category).toBe("Function")
   })
@@ -106,9 +103,15 @@ describe("MathML symbol ink styling", () => {
       styleSymbols: true,
     })
     // Only the name being defined wears the definition accent; uses stay ink.
-    expect(line?.mathml).toContain(`<mi class="np-var np-def" data-np-name="y" style="${hueStyle("y")}" data-np-src="0:1">y</mi>`)
-    expect(line?.mathml).toContain(`<mi class="np-fn" data-np-name="f" style="${hueStyle("f")}" data-np-src="4:5">f</mi>`)
-    expect(line?.mathml).toContain(`<mi class="np-var" data-np-name="x" style="${hueStyle("x")}" data-np-src="6:7">x</mi>`)
+    expect(line?.mathml).toContain(
+      `<mi class="np-var np-def" data-np-name="y" style="${hueStyle("y")}" data-np-src="0:1">y</mi>`,
+    )
+    expect(line?.mathml).toContain(
+      `<mi class="np-fn" data-np-name="f" style="${hueStyle("f")}" data-np-src="4:5">f</mi>`,
+    )
+    expect(line?.mathml).toContain(
+      `<mi class="np-var" data-np-name="x" style="${hueStyle("x")}" data-np-src="6:7">x</mi>`,
+    )
     expect(line?.mathml).toContain('class="np-tunit" data-np-src="13:15">km</mi>')
 
     const frac = typesetLine("each = slices / friends =>", {

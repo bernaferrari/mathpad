@@ -35,52 +35,68 @@ function db(): Promise<IDBDatabase> {
     }
     req.onsuccess = () => {
       const database = req.result
-      database.onversionchange = () => { database.close(); dbPromise = null }
+      database.onversionchange = () => {
+        database.close()
+        dbPromise = null
+      }
       resolve(database)
     }
     req.onerror = () => reject(req.error)
     req.onblocked = () => reject(new Error("Notebook storage is busy in another tab."))
-  }).catch((error) => { dbPromise = null; throw error })
+  }).catch((error) => {
+    dbPromise = null
+    throw error
+  })
   return dbPromise
 }
 
 function tx<T>(stores: string[], mode: IDBTransactionMode, run: (tx: IDBTransaction) => IDBRequest<T>): Promise<T> {
-  return db().then((database) => new Promise<T>((resolve, reject) => {
-    const transaction = database.transaction(stores, mode)
-    let request: IDBRequest<T>
-    try {
-      request = run(transaction)
-    } catch (error) {
-      // A failure to even queue the requests must not leave an open transaction.
-      try { transaction.abort() } catch { /* Already finished. */ }
-      reject(error)
-      return
-    }
-    transaction.oncomplete = () => resolve(request.result)
-    // On abort the request may still be pending, when reading its error throws
-    // InvalidStateError — the transaction carries the real one. A request error
-    // that is not prevented always aborts the transaction, so onabort covers it.
-    transaction.onabort = () => reject(transaction.error ?? new Error("Notebook storage write failed"))
-  }))
+  return db().then(
+    (database) =>
+      new Promise<T>((resolve, reject) => {
+        const transaction = database.transaction(stores, mode)
+        let request: IDBRequest<T>
+        try {
+          request = run(transaction)
+        } catch (error) {
+          // A failure to even queue the requests must not leave an open transaction.
+          try {
+            transaction.abort()
+          } catch {
+            /* Already finished. */
+          }
+          reject(error)
+          return
+        }
+        transaction.oncomplete = () => resolve(request.result)
+        // On abort the request may still be pending, when reading its error throws
+        // InvalidStateError — the transaction carries the real one. A request error
+        // that is not prevented always aborts the transaction, so onabort covers it.
+        transaction.onabort = () => reject(transaction.error ?? new Error("Notebook storage write failed"))
+      }),
+  )
 }
 
 export async function idbLoadAll(): Promise<{ revisions: StoredRevisionRecord[]; blobs: Map<string, string> }> {
   const database = await db()
-  const rows = await new Promise<{ revisions: StoredRevisionRecord[]; blobs: Map<string, string> }>((resolve, reject) => {
-    const transaction = database.transaction([REVISIONS, BLOBS], "readonly")
-    const revisionsReq = transaction.objectStore(REVISIONS).getAll()
-    const blobKeysReq = transaction.objectStore(BLOBS).getAllKeys()
-    const blobValuesReq = transaction.objectStore(BLOBS).getAll()
-    transaction.oncomplete = () => {
-      const blobs = new Map<string, string>()
-      blobKeysReq.result.forEach((key, index) => {
-        if (typeof key === "string" && typeof blobValuesReq.result[index] === "string") blobs.set(key, blobValuesReq.result[index] as string)
-      })
-      resolve({ revisions: (revisionsReq.result ?? []) as StoredRevisionRecord[], blobs })
-    }
-    transaction.onabort = () => reject(transaction.error ?? new Error("Notebook storage read failed"))
-    transaction.onerror = () => reject(transaction.error ?? new Error("Notebook storage read failed"))
-  })
+  const rows = await new Promise<{ revisions: StoredRevisionRecord[]; blobs: Map<string, string> }>(
+    (resolve, reject) => {
+      const transaction = database.transaction([REVISIONS, BLOBS], "readonly")
+      const revisionsReq = transaction.objectStore(REVISIONS).getAll()
+      const blobKeysReq = transaction.objectStore(BLOBS).getAllKeys()
+      const blobValuesReq = transaction.objectStore(BLOBS).getAll()
+      transaction.oncomplete = () => {
+        const blobs = new Map<string, string>()
+        blobKeysReq.result.forEach((key, index) => {
+          if (typeof key === "string" && typeof blobValuesReq.result[index] === "string")
+            blobs.set(key, blobValuesReq.result[index] as string)
+        })
+        resolve({ revisions: (revisionsReq.result ?? []) as StoredRevisionRecord[], blobs })
+      }
+      transaction.onabort = () => reject(transaction.error ?? new Error("Notebook storage read failed"))
+      transaction.onerror = () => reject(transaction.error ?? new Error("Notebook storage read failed"))
+    },
+  )
   return rows
 }
 
@@ -131,7 +147,11 @@ function channel(): BroadcastChannel | null {
 
 /** Notify other tabs that the notebook library changed in IndexedDB. */
 export function broadcastNotebookChange(): void {
-  try { channel()?.postMessage({ type: "notebooks-changed" }) } catch { /* Broadcast is best-effort. */ }
+  try {
+    channel()?.postMessage({ type: "notebooks-changed" })
+  } catch {
+    /* Broadcast is best-effort. */
+  }
 }
 
 /** Cross-tab notification for IndexedDB writes, which raise no storage event. */
@@ -148,7 +168,9 @@ export async function requestPersistentStorage(): Promise<void> {
   try {
     if (typeof navigator !== "undefined" && navigator.storage && typeof navigator.storage.persist === "function")
       await navigator.storage.persist()
-  } catch { /* Persistence is a hint, not a requirement. */ }
+  } catch {
+    /* Persistence is a hint, not a requirement. */
+  }
 }
 
 /** Test hook: drop the cached database connection. */

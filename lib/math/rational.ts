@@ -5,7 +5,7 @@ export type Rational = { numerator: bigint; denominator: bigint }
 // using doubles, and very large intermediate values have a fixed cap.
 const MAX_DIGITS = 2048
 const LIMIT = 10n ** BigInt(MAX_DIGITS)
-export const abs = (value: bigint) => value < 0n ? -value : value
+export const abs = (value: bigint) => (value < 0n ? -value : value)
 export const integer = (numerator: bigint): Rational => ({ numerator, denominator: 1n })
 
 export function reduce(numerator: bigint, denominator: bigint): Rational {
@@ -55,8 +55,11 @@ export function fromLiteral(literal: string): Rational | undefined {
 export function fractionEqualsDecimal(fraction: ExactFraction, decimal: string): boolean {
   const negative = decimal.startsWith("-")
   const value = fromLiteral(negative ? decimal.slice(1) : decimal)
-  return value !== undefined && String(negative ? -value.numerator : value.numerator) === fraction[0] &&
+  return (
+    value !== undefined &&
+    String(negative ? -value.numerator : value.numerator) === fraction[0] &&
     String(value.denominator) === fraction[1]
+  )
 }
 
 export function power(base: Rational, exponent: bigint): Rational {
@@ -97,18 +100,21 @@ export function rationalRoot(value: Rational, degree: 2 | 3): Rational | undefin
   const n = perfectRoot(abs(value.numerator), degree)
   if (n === undefined) return
   const d = perfectRoot(value.denominator, degree)
-  if (d !== undefined)
-    return { numerator: value.numerator < 0n ? -n : n, denominator: d }
+  if (d !== undefined) return { numerator: value.numerator < 0n ? -n : n, denominator: d }
 }
 
 export function rationalBinary(op: string, left: Rational, right: Rational): Rational | undefined {
   const { numerator: a, denominator: b } = left
   const { numerator: c, denominator: d } = right
   switch (op) {
-    case "+": return reduce(a * d + b * c, b * d)
-    case "-": return reduce(a * d - b * c, b * d)
-    case "*": return multiplyRational(left, right)
-    case "/": return divideRational(left, right)
+    case "+":
+      return reduce(a * d + b * c, b * d)
+    case "-":
+      return reduce(a * d - b * c, b * d)
+    case "*":
+      return multiplyRational(left, right)
+    case "/":
+      return divideRational(left, right)
     case "^": {
       if (d === 1n) return power(left, c)
       // Keep the existing complex-power convention for negative bases.
@@ -122,8 +128,8 @@ export function rationalBinary(op: string, left: Rational, right: Rational): Rat
     case "mod": {
       if (c === 0n) throw new Error("Modulo by zero")
       const divisor = b * c
-      const rest = a * d % divisor
-      const remainder = rest !== 0n && (rest < 0n) !== (divisor < 0n) ? rest + divisor : rest
+      const rest = (a * d) % divisor
+      const remainder = rest !== 0n && rest < 0n !== divisor < 0n ? rest + divisor : rest
       return reduce(remainder, b * d)
     }
   }
@@ -134,18 +140,29 @@ export function compareRationals(op: string, left: Rational, right: Rational): b
   const a = left.numerator * right.denominator
   const b = right.numerator * left.denominator
   switch (op) {
-    case "==": return a === b
-    case "!=": return a !== b
-    case "<": return a < b
-    case "<=": return a <= b
-    case ">": return a > b
-    case ">=": return a >= b
-    default: return false
+    case "==":
+      return a === b
+    case "!=":
+      return a !== b
+    case "<":
+      return a < b
+    case "<=":
+      return a <= b
+    case ">":
+      return a > b
+    case ">=":
+      return a >= b
+    default:
+      return false
   }
 }
 
 /** Keep the numerical API and retain the digits of integers wider than it. */
-export function projectRational({ numerator, denominator }: Rational): { value: number; exactInteger?: string; fraction?: ExactFraction } {
+export function projectRational({ numerator, denominator }: Rational): {
+  value: number
+  exactInteger?: string
+  fraction?: ExactFraction
+} {
   if (denominator === 1n) {
     const value = Number(numerator)
     if (!Number.isFinite(value)) throw new Error("The result is too large to represent (overflow)")
@@ -155,21 +172,18 @@ export function projectRational({ numerator, denominator }: Rational): { value: 
   // Subnormal numbers all share the same step (2^-1074).
   const magnitude = abs(numerator)
   const guess = magnitude.toString(2).length - denominator.toString(2).length
-  const reachesGuess = guess >= 0
-    ? magnitude >= (denominator << BigInt(guess))
-    : (magnitude << BigInt(-guess)) >= denominator
+  const reachesGuess =
+    guess >= 0 ? magnitude >= denominator << BigInt(guess) : magnitude << BigInt(-guess) >= denominator
   const exponent = reachesGuess ? guess : guess - 1
   const step = Math.max(exponent - 52, -1074)
   const dividend = step < 0 ? magnitude << BigInt(-step) : magnitude
   const divisor = step > 0 ? denominator << BigInt(step) : denominator
   let significand = dividend / divisor
   const twiceRemainder = 2n * (dividend % divisor)
-  if (twiceRemainder > divisor || (twiceRemainder === divisor && significand % 2n !== 0n))
-    significand += 1n
+  if (twiceRemainder > divisor || (twiceRemainder === divisor && significand % 2n !== 0n)) significand += 1n
   const rounded = Number(significand) * 2 ** step
   const value = numerator < 0n ? -rounded : rounded
   if (!Number.isFinite(value)) throw new Error("The result is too large to represent (overflow)")
   if (value === 0) throw new Error("The result is too small to represent (underflow)")
   return { value, fraction: [String(numerator), String(denominator)] }
 }
-

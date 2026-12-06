@@ -44,9 +44,15 @@ export default function LandingPage() {
             <Logo />
           </Link>
           <nav aria-label="Main navigation" className="ml-8 hidden gap-1 text-sm text-muted-foreground md:flex">
-            <a href="#how" className="rounded-md px-3 py-2 transition-colors hover:text-foreground">How it works</a>
-            <a href="#features" className="rounded-md px-3 py-2 transition-colors hover:text-foreground">Features</a>
-            <a href="#subjects" className="rounded-md px-3 py-2 transition-colors hover:text-foreground">Subjects</a>
+            <a href="#how" className="rounded-md px-3 py-2 transition-colors hover:text-foreground">
+              How it works
+            </a>
+            <a href="#features" className="rounded-md px-3 py-2 transition-colors hover:text-foreground">
+              Features
+            </a>
+            <a href="#subjects" className="rounded-md px-3 py-2 transition-colors hover:text-foreground">
+              Subjects
+            </a>
           </nav>
           <div className="ml-auto flex items-center gap-1 sm:gap-1.5">
             <ThemeToggle />
@@ -66,11 +72,13 @@ export default function LandingPage() {
           <div className="mx-auto max-w-6xl px-5 pb-16 pt-5 sm:pb-24 sm:pt-12">
             <div className="grid items-end gap-3 sm:gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
               <h1 className="text-balance font-display text-[clamp(2.125rem,9.5vw,5.25rem)] sm:text-[clamp(2.75rem,7vw,5.25rem)] font-semibold leading-[0.98] tracking-[-0.025em] text-foreground">
-                Math that<br className="sm:hidden" />{" "}<span className="highlight-stroke">shows its work</span>.
+                Math that
+                <br className="sm:hidden" /> <span className="highlight-stroke">shows its work</span>.
               </h1>
               <div className="min-w-0 lg:pb-2">
                 <p className="max-w-[42ch] text-pretty text-sm leading-relaxed text-muted-foreground sm:text-lg">
-                  Write a calculation beside your notes. Change a number and open the answer to see how it was worked out.
+                  Write a calculation beside your notes. Change a number and open the answer to see how it was worked
+                  out.
                 </p>
                 <div className="mt-6 hidden flex-wrap items-center gap-x-6 gap-y-3 sm:flex">
                   <Link
@@ -138,17 +146,34 @@ export default function LandingPage() {
         <section id="features" className="scroll-mt-16 border-t border-border/70 bg-card/55 py-16 sm:py-24">
           <div className="mx-auto max-w-6xl space-y-12 px-5 sm:space-y-16">
             <FeatureRow
-              title={<>Type a word, <Muted>get the math.</Muted></>}
-              body={<>Autocomplete works like search. Type <b className="font-semibold text-foreground">root</b>, <b className="font-semibold text-foreground">integral</b> or <b className="font-semibold text-foreground">average</b> and pick what you meant. Names you define come first.</>}
+              title={
+                <>
+                  Type a word, <Muted>get the math.</Muted>
+                </>
+              }
+              body={
+                <>
+                  Autocomplete works like search. Type <b className="font-semibold text-foreground">root</b>,{" "}
+                  <b className="font-semibold text-foreground">integral</b> or{" "}
+                  <b className="font-semibold text-foreground">average</b> and pick what you meant. Names you define
+                  come first.
+                </>
+              }
             >
-              <figure>
+              <div role="img" aria-label="Autocomplete preview">
                 <SuggestMock />
-                <figcaption className="mt-2 text-center text-xs text-muted-foreground">Autocomplete preview</figcaption>
-              </figure>
+                <p aria-hidden className="mt-2 text-center text-xs text-muted-foreground">
+                  Autocomplete preview
+                </p>
+              </div>
             </FeatureRow>
 
             <FeatureRow
-              title={<><Muted>Units that</Muted> check themselves.</>}
+              title={
+                <>
+                  <Muted>Units that</Muted> check themselves.
+                </>
+              }
               body="Convert kilometres to miles or °F to °C, divide minutes by kilometres for a pace, and get a plain explanation when two quantities don’t mix."
             >
               <StaticNotebook
@@ -164,15 +189,22 @@ export default function LandingPage() {
             </FeatureRow>
 
             <FeatureRow
-              title={<>Copy it <Muted>anywhere.</Muted></>}
+              title={
+                <>
+                  Copy it <Muted>anywhere.</Muted>
+                </>
+              }
               body="Copy a calculation with its answers, paste a line or the whole notebook as LaTeX, download Markdown, or print with every step shown."
             >
-              <figure>
+              <div role="img" aria-label="Export menu preview">
                 <ExportMock />
-                <figcaption className="mt-2 text-center text-xs text-muted-foreground">Export menu preview</figcaption>
-              </figure>
+                <p aria-hidden className="mt-2 text-center text-xs text-muted-foreground">
+                  Export menu preview
+                </p>
+              </div>
             </FeatureRow>
 
+            <h2 className="sr-only">More features</h2>
             <ul className="grid gap-x-10 gap-y-8 border-t border-border/70 pt-10 sm:grid-cols-3">
               {MORE_FEATURES.map(({ icon: Icon, title, body }) => (
                 <li key={title}>
@@ -206,7 +238,10 @@ export default function LandingPage() {
                     href={`${site.appPath}#template=${t.id}`}
                     className="press group flex h-full flex-col overflow-hidden rounded-xl bg-paper shadow-(--elevation-subtle) transition-shadow hover:shadow-(--elevation-subtle-hover)"
                   >
-                    <div aria-hidden className="np-sheet pointer-events-none relative h-[7.25rem] overflow-hidden border-b border-border/60 px-4 pt-3">
+                    <div
+                      aria-hidden
+                      className="np-sheet pointer-events-none relative h-[7.25rem] overflow-hidden border-b border-border/60 px-4 pt-3"
+                    >
                       <div className="np-editor [mask-image:linear-gradient(to_right,black_82%,transparent)]">
                         <div className="np-paper np-compact np-card-excerpt">
                           {templateExcerpt(t.text).map((line, i) => (
@@ -225,7 +260,9 @@ export default function LandingPage() {
                         />
                       </span>
                       <span className="mt-1.5 font-semibold text-foreground">{t.title}</span>
-                      <span className="mt-0.5 text-pretty text-sm leading-relaxed text-muted-foreground">{t.description}</span>
+                      <span className="mt-0.5 text-pretty text-sm leading-relaxed text-muted-foreground">
+                        {t.description}
+                      </span>
                     </div>
                   </Link>
                 </li>
@@ -255,7 +292,7 @@ export default function LandingPage() {
             <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
               No account needed. Your notebooks and photos stay in this browser. You can back them up to a file anytime.
             </p>
-            <Link href={site.appPath} className={cn(buttonVariants({size: "lg", className: "press h-12"}))}>
+            <Link href={site.appPath} className={cn(buttonVariants({ size: "lg", className: "press h-12" }))}>
               Open my workspace <ArrowRight className="size-4" aria-hidden />
             </Link>
           </div>
@@ -318,7 +355,15 @@ function Muted({ children }: { children: React.ReactNode }) {
   return <span className="text-muted-foreground">{children}</span>
 }
 
-function FeatureRow({ title, body, children }: { title: React.ReactNode; body: React.ReactNode; children: React.ReactNode }) {
+function FeatureRow({
+  title,
+  body,
+  children,
+}: {
+  title: React.ReactNode
+  body: React.ReactNode
+  children: React.ReactNode
+}) {
   return (
     <div className="grid items-center gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
       <div className="min-w-0">
@@ -343,23 +388,42 @@ function SuggestMock() {
   return (
     <div aria-hidden className="mx-auto w-full max-w-[430px] select-none">
       <div className="np-sheet rounded-xl px-5 py-3 text-[17.9px] leading-8 text-[color:var(--ink)] shadow-(--elevation-paper) [font-family:'STIX_Two_Math','Cambria_Math','Latin_Modern_Math',math,serif]">
-        <span className="text-[color:var(--var-ink)]">side</span> = root<span className="ml-px inline-block h-5 w-px translate-y-1 animate-pulse bg-[color:var(--var-ink)]" />
+        <span className="text-[color:var(--var-ink)]">side</span> = root
+        <span className="ml-px inline-block h-5 w-px translate-y-1 animate-pulse bg-[color:var(--var-ink)]" />
       </div>
       <div className="ml-14 mt-2 overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-(--elevation-popover)">
         <ul className="p-1">
           {SUGGESTIONS.map((s, i) => (
-            <li key={s.label} className={i === 0 ? "flex items-center gap-2.5 rounded-lg bg-accent px-2 py-1.5" : "flex items-center gap-2.5 rounded-lg px-2 py-1.5"}>
-              <span className={i === 0 ? "flex h-6 min-w-8 items-center justify-center rounded-md bg-background/90 px-1 font-serif text-[12.5px] text-[color:var(--fn-ink)] shadow-xs" : "flex h-6 min-w-8 items-center justify-center rounded-md bg-muted/80 px-1 font-serif text-[12.5px] text-[color:var(--fn-ink)]"}>
+            <li
+              key={s.label}
+              className={
+                i === 0
+                  ? "flex items-center gap-2.5 rounded-lg bg-accent px-2 py-1.5"
+                  : "flex items-center gap-2.5 rounded-lg px-2 py-1.5"
+              }
+            >
+              <span
+                className={
+                  i === 0
+                    ? "flex h-6 min-w-8 items-center justify-center rounded-md bg-background/90 px-1 font-serif text-[12.5px] text-[color:var(--fn-ink)] shadow-xs"
+                    : "flex h-6 min-w-8 items-center justify-center rounded-md bg-muted/80 px-1 font-serif text-[12.5px] text-[color:var(--fn-ink)]"
+                }
+              >
                 {s.glyph}
               </span>
-              <span className="font-mono text-[13.5px]">{s.label}<span className="opacity-50">()</span></span>
+              <span className="font-mono text-[13.5px]">
+                {s.label}
+                <span className="opacity-50">()</span>
+              </span>
               <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">{s.detail}</span>
               <span className="hidden text-[10.5px] text-muted-foreground sm:inline">{s.category}</span>
             </li>
           ))}
         </ul>
         <div className="flex items-center justify-between gap-3 border-t bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-          <span className="font-mono">sqrt(81) <span className="opacity-60">→</span> <span className="font-semibold text-foreground">9</span></span>
+          <span className="font-mono">
+            sqrt(81) <span className="opacity-60">→</span> <span className="font-semibold text-foreground">9</span>
+          </span>
           <span>↵ insert · esc close</span>
         </div>
       </div>
@@ -406,11 +470,15 @@ function ExportMock() {
       </div>
       {/* …and where it lands */}
       <div className="relative mx-4 -mt-px rounded-b-xl border border-t-0 border-border bg-secondary/60 px-4 pb-3 pt-2.5">
-        <span className="font-mono text-[10.5px] uppercase tracking-[0.06em] text-muted-foreground">Pasted into main.tex</span>
+        <span className="font-mono text-[10.5px] uppercase tracking-[0.06em] text-muted-foreground">
+          Pasted into main.tex
+        </span>
         <pre className="mt-1 overflow-x-auto font-mono text-[12.5px] leading-6 text-foreground">
-          <span className="text-[color:var(--fn-ink)]">{"\\mathrm"}</span>{"{area} = "}
+          <span className="text-[color:var(--fn-ink)]">{"\\mathrm"}</span>
+          {"{area} = "}
           <span className="text-[color:var(--fn-ink)]">{"\\pi"}</span>{" "}
-          <span className="text-[color:var(--fn-ink)]">{"\\times"}</span>{" r^{2} = 78.5398"}
+          <span className="text-[color:var(--fn-ink)]">{"\\times"}</span>
+          {" r^{2} = 78.5398"}
         </pre>
       </div>
     </div>

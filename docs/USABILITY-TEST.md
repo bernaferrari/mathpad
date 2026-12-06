@@ -52,15 +52,15 @@ paths, unexpected actions, and the participant's own words.
 
 ## Measures and decision rules
 
-| Measure | Target before calling onboarding intuitive |
-| --- | --- |
-| First correct answer | At least 4/5 unassisted within 90 seconds |
-| Update the input | At least 4/5 unassisted within 60 seconds |
-| Find a conversion | At least 4/5 unassisted within 90 seconds |
-| Recover from the typo | At least 4/5 unassisted within 60 seconds |
-| Understand storage and sharing | All 5 can describe browser-only saving after exploring help |
-| Interpret answer precision | At least 4/5 can explain the rounded decimal and what numerical search implies |
-| Complete a backup | At least 4/5 unassisted within 90 seconds |
+| Measure                        | Target before calling onboarding intuitive                                     |
+| ------------------------------ | ------------------------------------------------------------------------------ |
+| First correct answer           | At least 4/5 unassisted within 90 seconds                                      |
+| Update the input               | At least 4/5 unassisted within 60 seconds                                      |
+| Find a conversion              | At least 4/5 unassisted within 90 seconds                                      |
+| Recover from the typo          | At least 4/5 unassisted within 60 seconds                                      |
+| Understand storage and sharing | All 5 can describe browser-only saving after exploring help                    |
+| Interpret answer precision     | At least 4/5 can explain the rounded decimal and what numerical search implies |
+| Complete a backup              | At least 4/5 unassisted within 90 seconds                                      |
 
 After each task ask, “How easy was that, from 1 (very difficult) to 7 (very easy)?”
 At the end ask: “What did you expect to work differently?”, “What would you use
@@ -90,8 +90,8 @@ in that space. This was an operator check.
 Copy one row per participant and task. Leave unobserved fields blank.
 
 | Participant ID / device | Task | Seconds | Unassisted / assisted / failed | Ease 1–7 | First path / quote | Hint supplied | Issue severity |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | | |
+| ----------------------- | ---- | ------- | ------------------------------ | -------- | ------------------ | ------------- | -------------- |
+|                         |      |         |                                |          |                    |               |                |
 
 Severity: critical = lost work or misleading result; major = blocked or requires
 help; minor = hesitation but self-recovery. Link each finding to a specific

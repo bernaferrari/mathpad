@@ -4,7 +4,7 @@
  */
 import { ExecutionBudget, ExecutionLimitError } from "../math/limits"
 import { sampleGraphGrid } from "./graph-samples"
-import {captureDependencies} from "../math/dependencies"
+import { captureDependencies } from "../math/dependencies"
 import { assertFiniteValue } from "../math/values"
 import { graphFunctionSampler, type CustomFunctionDefinition } from "@/lib/calculator"
 
@@ -14,7 +14,9 @@ export const SPARK_W = _W
 export const SPARK_H = _H
 export type { Sparkline } from "./sparkline-types"
 // Keep the worker bounded while allowing a coarse preview on slower devices.
-export function sparklineBudget() { return new ExecutionBudget(100_000, 1000) }
+export function sparklineBudget() {
+  return new ExecutionBudget(100_000, 1000)
+}
 
 const SAMPLES = 48
 const X_MIN = -5
@@ -33,8 +35,13 @@ export function dependencyKey(
 ): string {
   const stamp = captureDependencies(`${name}(0)`, variables, functions)
   if (!stamp) throw new ExecutionLimitError("Graph dependencies cannot be cached")
-  for (const [, value] of stamp.variables) value !== undefined && assertFiniteValue(value, true)
-  const key = JSON.stringify([stamp.functions, stamp.variables.map(([name, value, fraction]) => [name, typeof value, value, fraction])])
+  for (const [, value] of stamp.variables) {
+    if (value !== undefined) assertFiniteValue(value, true)
+  }
+  const key = JSON.stringify([
+    stamp.functions,
+    stamp.variables.map(([name, value, fraction]) => [name, typeof value, value, fraction]),
+  ])
   if (key.length > 100_000) throw new ExecutionLimitError("Graph dependencies are too large")
   return key
 }
@@ -53,8 +60,11 @@ export function cachedSparkline(
   budget = sparklineBudget(),
 ): Sparkline | null {
   let key: string
-  try { key = dependencyKey(name, variables, functions) }
-  catch { return sparkline(name, variables, functions, budget) }
+  try {
+    key = dependencyKey(name, variables, functions)
+  } catch {
+    return sparkline(name, variables, functions, budget)
+  }
   if (cache.has(key)) return cache.get(key)!
   const spark = sparkline(name, variables, functions, budget)
   if (budget.expired) return spark
@@ -77,8 +87,8 @@ export function sparkline(
   // Work in normalized coordinates so finite extremes never overflow the span,
   // and padding a large constant does not round back to that same constant.
   const scale = Math.max(...finite.map(Math.abs)) || 1
-  let lo = Math.min(...finite.map(y => y / scale))
-  let hi = Math.max(...finite.map(y => y / scale))
+  let lo = Math.min(...finite.map((y) => y / scale))
+  let hi = Math.max(...finite.map((y) => y / scale))
   if (hi === lo) {
     lo -= 1
     hi += 1

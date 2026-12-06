@@ -47,7 +47,14 @@ async function pizzaNotebook(page: Page) {
         ...(line ? { content: [{ type: "text", text: line }] } : {}),
       })),
     }
-    ;(el as any).editor.chain().command(({ tr }: any) => { tr.setMeta("addToHistory", false); return true }).setContent(doc).run()
+    ;(el as any).editor
+      .chain()
+      .command(({ tr }: any) => {
+        tr.setMeta("addToHistory", false)
+        return true
+      })
+      .setContent(doc)
+      .run()
   }, PIZZA)
   // cost = 43.5 and the fraction answer 4.8 mean the worker caught up.
   await expect(page.locator(".np-answer-value").nth(0)).toHaveText("43.5", { timeout: 10000 })
@@ -142,38 +149,54 @@ test("every caret offset of the fraction line keeps the answer and rows exactly 
   })
   await expect(page.locator(".np-paper > p").nth(LINE.pizzas).locator(".np-active-notation")).toBeVisible()
   const baseline = await measureGeometry(page)
-  const fraction = page.locator(".np-paper > p").nth(LINE.each).locator(".np-typeset :is(mfrac, .np-inline-division)").first()
-  const fractionSelector = await fraction.evaluate(el => el.matches("mfrac") ? "mfrac" : ".np-inline-division")
+  const fraction = page
+    .locator(".np-paper > p")
+    .nth(LINE.each)
+    .locator(".np-typeset :is(mfrac, .np-inline-division)")
+    .first()
+  const fractionSelector = await fraction.evaluate((el) => (el.matches("mfrac") ? "mfrac" : ".np-inline-division"))
 
   // Synchronously walk every caret offset of `each = slices / friends =>` in
   // one script: positions can't drift between measurements, and every single
   // one is checked — no round-trip blind spots.
-  const scan = await page.evaluate(({lineIndex, fractionSelector}) => {
-    const ed = (document.querySelector(".np-paper") as any).editor
-    let start = 1
-    ed.state.doc.forEach((_n: any, pos: number, index: number) => { if (index === lineIndex) start = pos + 1 })
-    const length = ed.state.doc.child(lineIndex).textContent.length
-    const out: { i: number; answers: { x: number; y: number }[]; rows: number[]; frac: boolean; proj: boolean; arrowW: number | null }[] = []
-    for (let i = 0; i <= length; i++) {
-      ed.commands.setTextSelection(start + i)
-      const answers = [...document.querySelectorAll(".np-answer")].map((a) => {
-        const r = a.getBoundingClientRect()
-        return { x: r.left, y: r.top + scrollY }
+  const scan = await page.evaluate(
+    ({ lineIndex, fractionSelector }) => {
+      const ed = (document.querySelector(".np-paper") as any).editor
+      let start = 1
+      ed.state.doc.forEach((_n: any, pos: number, index: number) => {
+        if (index === lineIndex) start = pos + 1
       })
-      const rows = [...document.querySelectorAll(".np-paper > p")].map((p) => p.getBoundingClientRect().top + scrollY)
-      const line = document.querySelectorAll(".np-paper > p")[lineIndex]
-      const arrow = line.querySelector(".np-result-arrow")
-      out.push({
-        i,
-        answers,
-        rows,
-        proj: !!line.querySelector(".np-active-notation"),
-        frac: !!line.querySelector(`.np-active-notation ${fractionSelector}`),
-        arrowW: arrow ? arrow.getBoundingClientRect().width : null,
-      })
-    }
-    return out
-  }, {lineIndex: LINE.each, fractionSelector})
+      const length = ed.state.doc.child(lineIndex).textContent.length
+      const out: {
+        i: number
+        answers: { x: number; y: number }[]
+        rows: number[]
+        frac: boolean
+        proj: boolean
+        arrowW: number | null
+      }[] = []
+      for (let i = 0; i <= length; i++) {
+        ed.commands.setTextSelection(start + i)
+        const answers = [...document.querySelectorAll(".np-answer")].map((a) => {
+          const r = a.getBoundingClientRect()
+          return { x: r.left, y: r.top + scrollY }
+        })
+        const rows = [...document.querySelectorAll(".np-paper > p")].map((p) => p.getBoundingClientRect().top + scrollY)
+        const line = document.querySelectorAll(".np-paper > p")[lineIndex]
+        const arrow = line.querySelector(".np-result-arrow")
+        out.push({
+          i,
+          answers,
+          rows,
+          proj: !!line.querySelector(".np-active-notation"),
+          frac: !!line.querySelector(`.np-active-notation ${fractionSelector}`),
+          arrowW: arrow ? arrow.getBoundingClientRect().width : null,
+        })
+      }
+      return out
+    },
+    { lineIndex: LINE.each, fractionSelector },
+  )
 
   let worst = { d: 0, i: -1, what: "" }
   const arrowWidths = new Set<number>()
@@ -193,15 +216,19 @@ test("every caret offset of the fraction line keeps the answer and rows exactly 
       if (d > worst.d) worst = { d, i: step.i, what: `row ${k} top` }
     })
   }
-  expect(worst.d, `max drift ${worst.d.toFixed(4)}px on ${worst.what} at caret offset ${worst.i}`).toBeLessThanOrEqual(0.25)
+  expect(worst.d, `max drift ${worst.d.toFixed(4)}px on ${worst.what} at caret offset ${worst.i}`).toBeLessThanOrEqual(
+    0.25,
+  )
   // The arrow's box never changes width — including the offset inside `=>`.
   expect(arrowWidths.size, `arrow widths seen: ${[...arrowWidths].join(", ")}`).toBe(1)
 
   // The document was never touched by the scan.
-  expect(await page.evaluate(() => {
-    const ed = (document.querySelector(".np-paper") as any).editor
-    return ed.state.doc.textBetween(0, ed.state.doc.content.size, "\n", "\n")
-  })).toBe(PIZZA)
+  expect(
+    await page.evaluate(() => {
+      const ed = (document.querySelector(".np-paper") as any).editor
+      return ed.state.doc.textBetween(0, ed.state.doc.content.size, "\n", "\n")
+    }),
+  ).toBe(PIZZA)
 })
 
 test("real keyboard traversal of the fraction line never moves its answer", async ({ page }) => {
@@ -211,7 +238,9 @@ test("real keyboard traversal of the fraction line never moves its answer", asyn
     const ed = (document.querySelector(".np-paper") as any).editor
     ed.commands.focus()
     let start = 1
-    ed.state.doc.forEach((_n: any, pos: number, index: number) => { if (index === lineIndex) start = pos + 1 })
+    ed.state.doc.forEach((_n: any, pos: number, index: number) => {
+      if (index === lineIndex) start = pos + 1
+    })
     ed.commands.setTextSelection(start)
   }, LINE.each)
   await expect(page.locator(".np-paper > p").nth(LINE.each).locator(".np-active-notation mfrac")).toBeVisible()
@@ -221,13 +250,20 @@ test("real keyboard traversal of the fraction line never moves its answer", asyn
   // slash is a one-key bridge now, so the caret reaches the exact source end
   // in fewer presses than characters — stop there, never into the next line.
   const length = "each = slices / friends =>".length
-  const caretInLine = () => page.evaluate((lineIndex) => {
-    const ed = (document.querySelector(".np-paper") as any).editor
-    const line = ed.state.doc.child(lineIndex)
-    let start = 1
-    ed.state.doc.forEach((_n: any, pos: number, index: number) => { if (index === lineIndex) start = pos + 1 })
-    return { caret: ed.state.selection.from - start, len: line.textContent.length, line: ed.state.selection.$from.index(0) }
-  }, LINE.each)
+  const caretInLine = () =>
+    page.evaluate((lineIndex) => {
+      const ed = (document.querySelector(".np-paper") as any).editor
+      const line = ed.state.doc.child(lineIndex)
+      let start = 1
+      ed.state.doc.forEach((_n: any, pos: number, index: number) => {
+        if (index === lineIndex) start = pos + 1
+      })
+      return {
+        caret: ed.state.selection.from - start,
+        len: line.textContent.length,
+        line: ed.state.selection.$from.index(0),
+      }
+    }, LINE.each)
   for (let step = 0; step < length; step++) {
     const at = await caretInLine()
     if (at.caret >= at.len) break
@@ -262,7 +298,9 @@ test("the caret overlay lies over the token the caret is inside", async ({ page 
     const ed = (document.querySelector(".np-paper") as any).editor
     ed.commands.focus()
     let start = 1
-    ed.state.doc.forEach((_n: any, pos: number, index: number) => { if (index === lineIndex) start = pos + 1 })
+    ed.state.doc.forEach((_n: any, pos: number, index: number) => {
+      if (index === lineIndex) start = pos + 1
+    })
     // Inside `friends` (starts at source offset 16 of the line).
     ed.commands.setTextSelection(start + 18)
   }, LINE.each)
@@ -274,7 +312,10 @@ test("the caret overlay lies over the token the caret is inside", async ({ page 
     const line = [...document.querySelectorAll(".np-paper > p")][lineIndex]
     const c = line.querySelector(".np-notation-caret")!.getBoundingClientRect()
     const leaf = line.querySelector("mfrac > *:nth-child(2) [data-slot-from]")!.getBoundingClientRect()
-    return { c: { x: c.left, y: c.top, b: c.bottom, h: c.height }, leaf: { x: leaf.left, r: leaf.right, y: leaf.top, b: leaf.bottom } }
+    return {
+      c: { x: c.left, y: c.top, b: c.bottom, h: c.height },
+      leaf: { x: leaf.left, r: leaf.right, y: leaf.top, b: leaf.bottom },
+    }
   }, LINE.each)
   expect(boxes.c.x).toBeGreaterThanOrEqual(boxes.leaf.x - 2)
   expect(boxes.c.x).toBeLessThanOrEqual(boxes.leaf.r + 2)
@@ -291,25 +332,38 @@ test("the caret beside the elided slash anchors to the operand beside it", async
   // Caret exactly before the `/` (offset 14) and exactly after it (offset 15):
   // no leaf owns those positions, but the projection must not drop — the caret
   // anchors to the trailing edge of `slices` or the leading edge of `friends`.
-  for (const [offset, edge] of [[14, "numerator"], [15, "denominator"]] as const) {
-    await page.evaluate(({ lineIndex, off }) => {
-      const ed = (document.querySelector(".np-paper") as any).editor
-      ed.commands.focus()
-      let start = 1
-      ed.state.doc.forEach((_n: any, pos: number, index: number) => { if (index === lineIndex) start = pos + 1 })
-      ed.commands.setTextSelection(start + off)
-    }, { lineIndex: LINE.each, off: offset })
+  for (const [offset, edge] of [
+    [14, "numerator"],
+    [15, "denominator"],
+  ] as const) {
+    await page.evaluate(
+      ({ lineIndex, off }) => {
+        const ed = (document.querySelector(".np-paper") as any).editor
+        ed.commands.focus()
+        let start = 1
+        ed.state.doc.forEach((_n: any, pos: number, index: number) => {
+          if (index === lineIndex) start = pos + 1
+        })
+        ed.commands.setTextSelection(start + off)
+      },
+      { lineIndex: LINE.each, off: offset },
+    )
     const line = page.locator(".np-paper > p").nth(LINE.each)
     await expect(line.locator(".np-active-notation mfrac")).toBeVisible()
-    const boxes = await page.evaluate(({ lineIndex, operand }) => {
-      const line = [...document.querySelectorAll(".np-paper > p")][lineIndex]
-      const caret = line.querySelector(".np-notation-caret")
-      if (!caret) return null
-      const cr = caret.getBoundingClientRect()
-      const operandIndex = operand === "numerator" ? 1 : 2
-      const leaf = line.querySelector(`mfrac > *:nth-child(${operandIndex}) [data-slot-from]`)!.getBoundingClientRect()
-      return { caretX: cr.left, caretVisible: cr.height > 0, leafL: leaf.left, leafR: leaf.right }
-    }, { lineIndex: LINE.each, operand: edge })
+    const boxes = await page.evaluate(
+      ({ lineIndex, operand }) => {
+        const line = [...document.querySelectorAll(".np-paper > p")][lineIndex]
+        const caret = line.querySelector(".np-notation-caret")
+        if (!caret) return null
+        const cr = caret.getBoundingClientRect()
+        const operandIndex = operand === "numerator" ? 1 : 2
+        const leaf = line
+          .querySelector(`mfrac > *:nth-child(${operandIndex}) [data-slot-from]`)!
+          .getBoundingClientRect()
+        return { caretX: cr.left, caretVisible: cr.height > 0, leafL: leaf.left, leafR: leaf.right }
+      },
+      { lineIndex: LINE.each, operand: edge },
+    )
     expect(boxes, `no caret geometry at offset ${offset}`).not.toBeNull()
     expect(boxes!.caretVisible).toBe(true)
     const target = edge === "numerator" ? boxes!.leafR : boxes!.leafL
@@ -377,10 +431,12 @@ test("app: focus/selection interactions keep rows steady while work still opens 
   for (const d of drift(before.answers, closed.answers)) expect(d).toBeLessThanOrEqual(0.25)
 
   // The document itself was never touched by any of it.
-  expect(await page.evaluate(() => {
-    const ed = (document.querySelector(".np-paper") as any).editor
-    return ed.state.doc.textBetween(0, ed.state.doc.content.size, "\n", "\n")
-  })).toBe(PIZZA)
+  expect(
+    await page.evaluate(() => {
+      const ed = (document.querySelector(".np-paper") as any).editor
+      return ed.state.doc.textBetween(0, ed.state.doc.content.size, "\n", "\n")
+    }),
+  ).toBe(PIZZA)
 })
 
 for (const width of [1280, 375, 320]) {
@@ -395,20 +451,21 @@ for (const width of [1280, 375, 320]) {
     const count = await tabs.count()
     expect(count).toBeGreaterThanOrEqual(4)
 
-    const measure = () => page.evaluate(() => {
-      const panel = document.querySelector<HTMLElement>(".np-demo-sheet:not([hidden])")!.getBoundingClientRect()
-      const win = document.querySelector(".np-app-window")!.getBoundingClientRect()
-      const how = document.getElementById("how")?.getBoundingClientRect()
-      // The hint area: the shared grid inside the window footer.
-      const hint = document.querySelector("[data-demo-hint]")?.getBoundingClientRect()
-      return {
-        panel: { y: panel.top + scrollY, h: panel.height },
-        win: { y: win.top + scrollY, h: win.height },
-        howY: how ? how.top + scrollY : null,
-        hintY: hint ? hint.top + scrollY : null,
-        hintH: hint ? hint.height : null,
-      }
-    })
+    const measure = () =>
+      page.evaluate(() => {
+        const panel = document.querySelector<HTMLElement>(".np-demo-sheet:not([hidden])")!.getBoundingClientRect()
+        const win = document.querySelector(".np-app-window")!.getBoundingClientRect()
+        const how = document.getElementById("how")?.getBoundingClientRect()
+        // The hint area: the shared grid inside the window footer.
+        const hint = document.querySelector("[data-demo-hint]")?.getBoundingClientRect()
+        return {
+          panel: { y: panel.top + scrollY, h: panel.height },
+          win: { y: win.top + scrollY, h: win.height },
+          howY: how ? how.top + scrollY : null,
+          hintY: hint ? hint.top + scrollY : null,
+          hintH: hint ? hint.height : null,
+        }
+      })
 
     const initial = await measure()
     // EVERY tab must immediately match the initial geometry — no round trips.
@@ -438,7 +495,10 @@ test("the demo sheet grows as lines are added", async ({ page }) => {
   await page.goto("/")
   const panel = page.getByRole("tabpanel")
   await expect(panel.locator(".ProseMirror")).toBeVisible({ timeout: 15000 })
-  const measurePanel = () => page.evaluate(() => document.querySelector<HTMLElement>(".np-demo-sheet:not([hidden])")!.getBoundingClientRect().height)
+  const measurePanel = () =>
+    page.evaluate(
+      () => document.querySelector<HTMLElement>(".np-demo-sheet:not([hidden])")!.getBoundingClientRect().height,
+    )
   const beforeGrow = await measurePanel()
   await page.evaluate(() => {
     const ed = (document.querySelector(".np-demo-sheet:not([hidden]) .np-paper") as any).editor
@@ -512,7 +572,14 @@ test("deep fractions stay compact and the innermost digit edits exactly", async 
         ...(line ? { content: [{ type: "text", text: line }] } : {}),
       })),
     }
-    ;(el as any).editor.chain().command(({ tr }: any) => { tr.setMeta("addToHistory", false); return true }).setContent(doc).run()
+    ;(el as any).editor
+      .chain()
+      .command(({ tr }: any) => {
+        tr.setMeta("addToHistory", false)
+        return true
+      })
+      .setContent(doc)
+      .run()
   }, source)
   await expect(page.locator(".np-answer-value").nth(0)).toHaveText("1.625", { timeout: 10000 })
   await expect(page.locator(".np-answer-value").nth(1)).toHaveText("2.0833", { timeout: 10000 })
@@ -547,13 +614,17 @@ test("deep fractions stay compact and the innermost digit edits exactly", async 
   // place before the keystroke, never a race against the evaluation settle.
   await expect(page.locator(".np-paper > p").nth(0).locator(".np-notation-selected")).toBeVisible()
   await page.keyboard.type("3")
-  const src = await page.evaluate(() => (document.querySelector(".np-paper") as any).editor.state.doc.child(0).textContent)
+  const src = await page.evaluate(
+    () => (document.querySelector(".np-paper") as any).editor.state.doc.child(0).textContent,
+  )
   expect(src).toBe("ratio = 1 + 1/(1 + 1/(1 + 1/(1 + 1/3))) =>")
   await expect(page.locator(".np-answer-value").nth(0)).toHaveText("1.6364", { timeout: 10000 })
 
   // Narrow viewport: nothing spills horizontally.
   await page.setViewportSize({ width: 375, height: 800 })
   await page.waitForTimeout(300)
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
   expect(overflow).toBeLessThanOrEqual(1)
 })

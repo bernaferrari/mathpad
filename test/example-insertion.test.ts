@@ -21,7 +21,9 @@ it("renames case-insensitive function calls consistently", () => {
 })
 it("preserves labels, strings, notes, method names, and image paths", () => {
   const source = 'data = 2\n{data: data}\n"data"\n// data\nframe.data\n![data](local:data)'
-  expect(prepareExample(source, ["data"]).code).toBe('data_2 = 2\n{data: data_2}\n"data"\n// data\nframe.data\n![data](local:data)')
+  expect(prepareExample(source, ["data"]).code).toBe(
+    'data_2 = 2\n{data: data_2}\n"data"\n// data\nframe.data\n![data](local:data)',
+  )
 })
 it("rewrites chart interpolations without changing chart labels", () => {
   const source = 'a = 30\n```mermaid\npie title a\n "a" : ${a}\n```'
@@ -31,9 +33,21 @@ it("leaves examples without definitions alone", () => {
   expect(prepareExample("price + qty =>", ["price", "qty"]).code).toBe("price + qty =>")
 })
 it("finds common task descriptions without requiring a function name", () => {
-  expect(searchExamples("convert temperature").flatMap((s) => s.examples).some((e) => e.code.includes("68 F"))).toBe(true)
-  expect(searchExamples("equation").flatMap((s) => s.examples).some((e) => e.code.includes("solve("))).toBe(true)
-  expect(searchExamples("standard deviation").flatMap((s) => s.examples).some((e) => e.code.includes("stdev("))).toBe(true)
+  expect(
+    searchExamples("convert temperature")
+      .flatMap((s) => s.examples)
+      .some((e) => e.code.includes("68 F")),
+  ).toBe(true)
+  expect(
+    searchExamples("equation")
+      .flatMap((s) => s.examples)
+      .some((e) => e.code.includes("solve(")),
+  ).toBe(true)
+  expect(
+    searchExamples("standard deviation")
+      .flatMap((s) => s.examples)
+      .some((e) => e.code.includes("stdev(")),
+  ).toBe(true)
 })
 
 it("algebra examples solve for x even when the notebook has already defined x", async () => {
@@ -42,9 +56,9 @@ it("algebra examples solve for x even when the notebook has already defined x", 
   const examples = searchExamples("solve for x").flatMap((s) => s.examples)
   expect(examples.length).toBeGreaterThan(0)
   for (const example of examples) {
-    const result = evaluateExpression(example.code.replace(/\s*=>\s*$/, ""), {x: 99})
+    const result = evaluateExpression(example.code.replace(/\s*=>\s*$/, ""), { x: 99 })
     expect(result.type).not.toBe("error")
-    expect(explainLine(example.code, {x: 99}, {}, result)?.equations).toBe(true)
+    expect(explainLine(example.code, { x: 99 }, {}, result)?.equations).toBe(true)
   }
 })
 it("accepts a question mark on a task search", () => {
@@ -52,6 +66,7 @@ it("accepts a question mark on a task search", () => {
 })
 
 it("renames implicit multiplication references without rewriting scientific literals", () => {
-  expect(prepareExample("x = 3\ne = 9\n2x + e + 1e-3 =>", ["x", "e"]).code)
-    .toBe("x_2 = 3\ne_2 = 9\n2x_2 + e_2 + 1e-3 =>")
+  expect(prepareExample("x = 3\ne = 9\n2x + e + 1e-3 =>", ["x", "e"]).code).toBe(
+    "x_2 = 3\ne_2 = 9\n2x_2 + e_2 + 1e-3 =>",
+  )
 })

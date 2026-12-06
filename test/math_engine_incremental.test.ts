@@ -32,7 +32,9 @@ describe("MathEngine incremental cache", () => {
     } finally {
       clock.mockRestore()
     }
-    const errors = [...first.doc.errors.values(), ...first.doc.results.values()].map(result => typeof result === "string" ? result : result.value)
+    const errors = [...first.doc.errors.values(), ...first.doc.results.values()].map((result) =>
+      typeof result === "string" ? result : result.value,
+    )
     expect(errors.join(" ")).toMatch(/Time limit exceeded/)
     expect(engine.process(doc, first.cache).doc).toEqual(new MathEngine().process(doc).doc)
     expect(first.cache.limited).toBe(true)
@@ -42,7 +44,10 @@ describe("MathEngine incremental cache", () => {
 
   it("retries after a shared operation budget is exhausted", () => {
     const original = ExecutionBudget.prototype.check
-    const check = vi.spyOn(ExecutionBudget.prototype, "check").mockImplementation(function (this: ExecutionBudget, cost = 1) {
+    const check = vi.spyOn(ExecutionBudget.prototype, "check").mockImplementation(function (
+      this: ExecutionBudget,
+      cost = 1,
+    ) {
       this.operations = this.maxOperations
       original.call(this, cost)
     })
@@ -66,12 +71,15 @@ describe("MathEngine incremental cache", () => {
     expect(new MathEngine().process(fakeDoc([line])).cache.limited).toBe(true)
   })
 
-  it.each(["1/0 =>", "x = first([])", 'x = "Time limit exceeded"'])("keeps ordinary domain errors and text cacheable: %s", (line) => {
-    const doc = fakeDoc([line])
-    const first = new MathEngine().process(doc)
-    expect(first.cache.limited).toBe(false)
-    expect(new MathEngine().process(doc, first.cache).cache).toBe(first.cache)
-  })
+  it.each(["1/0 =>", "x = first([])", 'x = "Time limit exceeded"'])(
+    "keeps ordinary domain errors and text cacheable: %s",
+    (line) => {
+      const doc = fakeDoc([line])
+      const first = new MathEngine().process(doc)
+      expect(first.cache.limited).toBe(false)
+      expect(new MathEngine().process(doc, first.cache).cache).toBe(first.cache)
+    },
+  )
 
   it("reuses prefix variables when only a suffix line changes", () => {
     const engine = new MathEngine({
@@ -154,9 +162,23 @@ describe("MathEngine incremental cache", () => {
 it("keeps cached and fresh evaluations identical through a deterministic edit sequence", () => {
   const lines = ["x = 2", "a = f(x)", "a =>", "f(t) = t * 2", "// note"]
   let cached = new MathEngine().process(fakeDoc(lines))
-  const choices = ["x = 3", "a = f(x)", "a =>", "f(t) = t * 4", "// note", "x = missing", "x == 3 =>", "f(t) =", "end", "x += 2"]
+  const choices = [
+    "x = 3",
+    "a = f(x)",
+    "a =>",
+    "f(t) = t * 4",
+    "// note",
+    "x = missing",
+    "x == 3 =>",
+    "f(t) =",
+    "end",
+    "x += 2",
+  ]
   let seed = 12345
-  const random = () => { seed = (1664525 * seed + 1013904223) >>> 0; return seed }
+  const random = () => {
+    seed = (1664525 * seed + 1013904223) >>> 0
+    return seed
+  }
   for (let i = 0; i < 150; i++) {
     lines[random() % lines.length] = choices[random() % choices.length]
     const doc = fakeDoc(lines)
@@ -172,8 +194,11 @@ it("preserves the rest of a multiline function after an inline comment", () => {
   expect([...doc.results.values()][0].value).toBe(5)
 })
 
-it.each(["f(x, x) = x", "f(x,) = x", "f(2) = 3"])("surfaces malformed function parameters without crashing the notebook: %s", (line) => {
-  const { doc } = new MathEngine().process(fakeDoc([line, "2 + 2 =>"]))
-  expect(doc.errors.size).toBe(1)
-  expect([...doc.results.values()][0].value).toBe(4)
-})
+it.each(["f(x, x) = x", "f(x,) = x", "f(2) = 3"])(
+  "surfaces malformed function parameters without crashing the notebook: %s",
+  (line) => {
+    const { doc } = new MathEngine().process(fakeDoc([line, "2 + 2 =>"]))
+    expect(doc.errors.size).toBe(1)
+    expect([...doc.results.values()][0].value).toBe(4)
+  },
+)

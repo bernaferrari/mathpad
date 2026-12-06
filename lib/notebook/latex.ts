@@ -18,8 +18,21 @@ import { mapCode } from "../math/source"
 import { isUnitName } from "../math/units"
 
 const TEX_FUNCS = new Set([
-  "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh",
-  "ln", "log", "exp", "det", "min", "max",
+  "sin",
+  "cos",
+  "tan",
+  "asin",
+  "acos",
+  "atan",
+  "sinh",
+  "cosh",
+  "tanh",
+  "ln",
+  "log",
+  "exp",
+  "det",
+  "min",
+  "max",
 ])
 
 // Precedence — mirrors mathml.ts so brackets appear only where needed.
@@ -41,16 +54,25 @@ function escapeLatexText(text: string): string {
 // --- display-string normalization ---------------------------------------------
 
 const SUPERSCRIPT_DIGITS: Record<string, string> = {
-  "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4",
-  "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9", "⁻": "-",
+  "⁰": "0",
+  "¹": "1",
+  "²": "2",
+  "³": "3",
+  "⁴": "4",
+  "⁵": "5",
+  "⁶": "6",
+  "⁷": "7",
+  "⁸": "8",
+  "⁹": "9",
+  "⁻": "-",
 }
 const GLYPH_TO_NAME: Record<string, string> = {}
 for (const [name, glyph] of Object.entries(GREEK)) GLYPH_TO_NAME[glyph] = name
 
 /** Display text (unicode operators, locale numbers, greek glyphs) -> engine syntax. */
-function normalizeDisplay(s: string, {comma, source}: LatexCtx): string {
+function normalizeDisplay(s: string, { comma, source }: LatexCtx): string {
   if (source) return delocalize(s, comma ? "," : ".")
-  return mapCode(s, code => normalizeDisplayCode(code, comma))
+  return mapCode(s, (code) => normalizeDisplayCode(code, comma))
 }
 
 function normalizeDisplayCode(code: string, comma: boolean): string {
@@ -81,7 +103,10 @@ function fmtNum(value: number, ctx: LatexCtx): string {
   if (abs >= 1e15 || (abs !== 0 && abs < 1e-6)) {
     const exp = Math.floor(Math.log10(abs))
     const mantissa = value / 10 ** exp
-    const m = Math.abs(mantissa - Math.round(mantissa)) < 1e-12 ? String(Math.round(mantissa)) : String(Number(mantissa.toPrecision(12)))
+    const m =
+      Math.abs(mantissa - Math.round(mantissa)) < 1e-12
+        ? String(Math.round(mantissa))
+        : String(Number(mantissa.toPrecision(12)))
     return `${m.replace(".", ctx.comma ? "{,}" : ".")} \\times 10^{${exp}}`
   }
   let str = String(value)
@@ -132,7 +157,7 @@ function texIdent(name: string, asUnit: boolean): string {
 /** Compound unit text (m/s^2, kg*m/s^2) -> \mathrm{m}/\mathrm{s}^{2} */
 function texUnitString(unit: string): string {
   return unit
-    .split(/(\*|\·|\/|\(|\))/)
+    .split(/(\*|·|\/|\(|\))/)
     .map((part) => {
       if (part === "*" || part === "·") return " \\cdot "
       if (part === "/") return "/"
@@ -148,7 +173,10 @@ function texUnitString(unit: string): string {
 
 // --- the AST emitter ---------------------------------------------------------------
 
-interface Out { tex: string; prec: number }
+interface Out {
+  tex: string
+  prec: number
+}
 
 const parenIf = (o: Out, min: number) => (o.prec < min ? `\\left(${o.tex}\\right)` : o.tex)
 const groupParenIf = (o: Out, min: number) => (o.prec < min ? `(${o.tex})` : o.tex)
@@ -167,8 +195,12 @@ function astToLatex(node: AstNode, ctx: LatexCtx): Out {
         const grouped = ctx.source ? integer : integer.replace(/\B(?=(\d{3})+(?!\d))/g, "\\,")
         return grouped + (fraction ? `{,}${fraction.slice(1)}` : "")
       })
-      const tex = shown === undefined ? fmtNum(node.value, ctx)
-        : exponent === undefined ? shown : `${shown} \\times 10^{${exponent.replace(/^\+/, "")}}`
+      const tex =
+        shown === undefined
+          ? fmtNum(node.value, ctx)
+          : exponent === undefined
+            ? shown
+            : `${shown} \\times 10^{${exponent.replace(/^\+/, "")}}`
       return { tex, prec: node.value < 0 ? P.neg : exponent === undefined ? P.atom : P.mul }
     }
     case "string":
@@ -188,7 +220,15 @@ function astToLatex(node: AstNode, ctx: LatexCtx): Out {
       return { tex: `${parenIf(inner, P.atom)}!`, prec: P.frac }
     }
     case "comparison": {
-      const OPS: Record<string, string> = { "==": "=", "=": "=", "!=": "\\neq", "<=": "\\le", ">=": "\\ge", "<": "<", ">": ">" }
+      const OPS: Record<string, string> = {
+        "==": "=",
+        "=": "=",
+        "!=": "\\neq",
+        "<=": "\\le",
+        ">=": "\\ge",
+        "<": "<",
+        ">": ">",
+      }
       const parts: string[] = []
       node.operands.forEach((operand, i) => {
         if (i) parts.push(` ${OPS[node.operators[i - 1]] ?? node.operators[i - 1]} `)
@@ -209,7 +249,10 @@ function astToLatex(node: AstNode, ctx: LatexCtx): Out {
       return callLatex(node, ctx)
     case "array": {
       const rows = node.elements
-      if (rows.length > 0 && rows.every((r) => r.type === "array" && r.elements.length === (rows[0] as any).elements.length)) {
+      if (
+        rows.length > 0 &&
+        rows.every((r) => r.type === "array" && r.elements.length === (rows[0] as any).elements.length)
+      ) {
         const body = rows
           .map((r) => (r as any).elements.map((c: AstNode) => astToLatex(c, ctx).tex).join(" & "))
           .join(" \\\\ ")
@@ -232,16 +275,14 @@ function binaryLatex(node: Extract<AstNode, { type: "binary" }>, ctx: LatexCtx):
   if (op === "^") {
     const base = astToLatex(node.left, ctx)
     const exp = astToLatex(node.right, ctx)
-    const baseTex = base.prec < P.atom && base.prec !== P.frac
-      ? `\\left(${base.tex}\\right)` : base.tex
+    const baseTex = base.prec < P.atom && base.prec !== P.frac ? `\\left(${base.tex}\\right)` : base.tex
     return { tex: `${baseTex}^{${exp.tex}}`, prec: P.pow }
   }
   if (op === "*") {
     const left = astToLatex(node.left, ctx)
     const right = astToLatex(node.right, ctx)
     // quantity: 5 km, 5 m^2 (unit power on the right)
-    const rightIsUnitPower =
-      node.right.type === "binary" && node.right.op === "^" && isUnitNode(node.right.left)
+    const rightIsUnitPower = node.right.type === "binary" && node.right.op === "^" && isUnitNode(node.right.left)
     const adjacentUnit = isUnitNode(node.right) && !!(node.right as any).unit
     if (node.left.type === "number" && adjacentUnit)
       return { tex: `${left.tex}\\,${texIdent((node.right as any).name, true)}`, prec: P.mul }
@@ -260,15 +301,27 @@ function binaryLatex(node: Extract<AstNode, { type: "binary" }>, ctx: LatexCtx):
     return { tex: `${parenIf(left, P.mul)} \\times ${parenIf(right, P.neg)}`, prec: P.mul }
   }
   const OPS: Record<string, string> = {
-    "+": "+", "-": "-", mod: "\\bmod", "%": "\\bmod",
-    "==": "=", "=": "=", "!=": "\\neq", "<=": "\\le", ">=": "\\ge", "<": "<", ">": ">",
+    "+": "+",
+    "-": "-",
+    mod: "\\bmod",
+    "%": "\\bmod",
+    "==": "=",
+    "=": "=",
+    "!=": "\\neq",
+    "<=": "\\le",
+    ">=": "\\ge",
+    "<": "<",
+    ">": ">",
   }
   const symbol = OPS[op]
   if (!symbol) throw new Error(`unsupported op ${op}`)
   const prec = op === "+" || op === "-" ? P.add : op === "mod" || op === "%" ? P.mul : P.cmp
   const left = astToLatex(node.left, ctx)
   const right = astToLatex(node.right, ctx)
-  return { tex: `${parenIf(left, prec)} ${symbol} ${parenIf(right, prec + (["-", "mod", "%"].includes(op) ? 1 : 0))}`, prec }
+  return {
+    tex: `${parenIf(left, prec)} ${symbol} ${parenIf(right, prec + (["-", "mod", "%"].includes(op) ? 1 : 0))}`,
+    prec,
+  }
 }
 
 function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out {
@@ -282,7 +335,8 @@ function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out
   if (lower === "nthroot" && args.length === 2) return { tex: `\\sqrt[${a(1).tex}]{${a(0).tex}}`, prec: P.atom }
   if (lower === "abs" && args.length === 1) return { tex: `\\left|${a(0).tex}\\right|`, prec: P.atom }
   if (lower === "norm" && args.length === 1) return { tex: `\\left\\|${a(0).tex}\\right\\|`, prec: P.atom }
-  if (lower === "norm" && args.length === 2) return { tex: `\\left\\|${a(0).tex}\\right\\|_{${a(1).tex}}`, prec: P.atom }
+  if (lower === "norm" && args.length === 2)
+    return { tex: `\\left\\|${a(0).tex}\\right\\|_{${a(1).tex}}`, prec: P.atom }
   if (lower === "ncr" && args.length === 2) return { tex: `\\binom{${a(0).tex}}{${a(1).tex}}`, prec: P.atom }
   if (lower === "floor" && args.length === 1) return { tex: `\\left\\lfloor ${a(0).tex} \\right\\rfloor`, prec: P.atom }
   if (lower === "ceil" && args.length === 1) return { tex: `\\left\\lceil ${a(0).tex} \\right\\rceil`, prec: P.atom }
@@ -313,7 +367,13 @@ function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out
     let point = a(2).tex
     const pointNode = args[2]
     if (pointNode.type === "identifier" && /^(infinity|inf|∞)$/.test(pointNode.name)) point = "\\infty"
-    if (pointNode.type === "unary" && pointNode.op === "-" && pointNode.expr.type === "identifier" && /^(infinity|inf|∞)$/.test(pointNode.expr.name)) point = "-\\infty"
+    if (
+      pointNode.type === "unary" &&
+      pointNode.op === "-" &&
+      pointNode.expr.type === "identifier" &&
+      /^(infinity|inf|∞)$/.test(pointNode.expr.name)
+    )
+      point = "-\\infty"
     let dir = ""
     if (args.length === 4 && args[3].type === "string") {
       const d = args[3].value
@@ -324,8 +384,7 @@ function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out
   }
 
   // grad(expr, x, y) — nabla
-  if (lower === "grad" && args.length >= 2)
-    return { tex: `\\nabla \\left(${a(0).tex}\\right)`, prec: P.mul }
+  if (lower === "grad" && args.length >= 2) return { tex: `\\nabla \\left(${a(0).tex}\\right)`, prec: P.mul }
 
   // taylor(expr, x, center, order)
   if (lower === "taylor" && args.length >= 2)
@@ -342,8 +401,7 @@ function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out
   if (lower === "piecewise" && args.length >= 3) {
     const rows: string[] = []
     const pairs = Math.floor(args.length / 2)
-    for (let k = 0; k < pairs; k++)
-      rows.push(`${a(2 * k).tex} & \\text{if } ${a(2 * k + 1).tex}`)
+    for (let k = 0; k < pairs; k++) rows.push(`${a(2 * k).tex} & \\text{if } ${a(2 * k + 1).tex}`)
     if (args.length % 2 === 1) rows.push(`${a(args.length - 1).tex} & \\text{otherwise}`)
     return { tex: `\\begin{cases} ${rows.join(" \\\\ ")} \\end{cases}`, prec: P.atom }
   }
@@ -352,14 +410,17 @@ function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out
   if (lower === "solve" && args[0]?.type === "string") {
     const eqTex = equationLatex(args[0].value, ctx)
     if (eqTex) {
-      const rest = args.slice(1).map((x) => `, ${astToLatex(x, ctx).tex}`).join("")
+      const rest = args
+        .slice(1)
+        .map((x) => `, ${astToLatex(x, ctx).tex}`)
+        .join("")
       return { tex: `\\operatorname{solve}\\left(${eqTex}${rest}\\right)`, prec: P.atom }
     }
   }
 
   const inside = args.map((x) => astToLatex(x, ctx).tex).join(", ")
   if (TEX_FUNCS.has(lower)) {
-    const inverseTrig = {asin: "arcsin", acos: "arccos", atan: "arctan"}
+    const inverseTrig = { asin: "arcsin", acos: "arccos", atan: "arctan" }
     const operator = inverseTrig[lower as keyof typeof inverseTrig] ?? lower
     const needsStretch = /\\frac|\\sum|\\int|\\begin\{/.test(inside)
     return {
@@ -380,7 +441,13 @@ function equationLatex(eq: string, ctx: LatexCtx): string | null {
     const ch = eq[i]
     if ("([{".includes(ch)) depth++
     else if (")]}".includes(ch)) depth--
-    else if (ch === "=" && depth === 0 && eq[i + 1] !== "=" && eq[i + 1] !== ">" && !["=", "!", "<", ">"].includes(eq[i - 1] ?? "")) {
+    else if (
+      ch === "=" &&
+      depth === 0 &&
+      eq[i + 1] !== "=" &&
+      eq[i + 1] !== ">" &&
+      !["=", "!", "<", ">"].includes(eq[i - 1] ?? "")
+    ) {
       pos = i
       break
     }
@@ -406,7 +473,10 @@ function segmentLatex(segment: string, ctx: LatexCtx): string {
   const normalized = normalizeDisplay(trimmed, ctx)
   try {
     if (fnDef) {
-      const params = normalizeDisplay(fnDef[2], {...ctx, source: true}).split(",").map((p) => texIdent(p.trim(), false)).join(", ")
+      const params = normalizeDisplay(fnDef[2], { ...ctx, source: true })
+        .split(",")
+        .map((p) => texIdent(p.trim(), false))
+        .join(", ")
       const rhs = astToLatex(parseExpression(normalizeDisplay(fnDef[3], ctx)), ctx).tex
       return `${texIdent(fnDef[1], false)}(${params}) = ${rhs}`
     }
@@ -465,8 +535,7 @@ export function toLatex(step: string): string {
   if (!trimmed) return ""
   // "x = 3 or x = 2" — words between solutions
   const orParts = splitTopLevelOr(trimmed)
-  if (orParts.length > 1)
-    return orParts.map((p) => segmentLatex(p, ctx)).join(" \\quad\\text{or}\\quad ")
+  if (orParts.length > 1) return orParts.map((p) => segmentLatex(p, ctx)).join(" \\quad\\text{or}\\quad ")
   // system solutions: "x = 1, y = 2, z = 3"
   if (SYSTEM_RE.test(trimmed)) {
     const parts = trimmed.split(/,\s*(?=[a-zA-Z_]\w*\s*=)/)
@@ -477,7 +546,7 @@ export function toLatex(step: string): string {
 
 /** Typeset authored source without mistaking argument separators for groups. */
 export function sourceToLatex(source: string): string {
-  return segmentLatex(source, {comma: getNumberStyle().decimal === ",", source: true})
+  return segmentLatex(source, { comma: getNumberStyle().decimal === ",", source: true })
 }
 
 /** Convert a single notebook math line (and optional evaluated result) to LaTeX. */
@@ -486,7 +555,7 @@ export function lineToLatex(line: string, outcome?: LineOutcome): string {
   const raw = (arrow === -1 ? line : line.slice(0, arrow)).trim()
   const expr = sourceToLatex(raw)
   if (arrow !== -1 && outcome?.result && outcome.result.type !== "error") {
-    const {value, precision, notice} = formatAnswerDetails(raw, outcome.result, {complete: true})
+    const { value, precision, notice } = formatAnswerDetails(raw, outcome.result, { complete: true })
     const relation = precision === "unqualified" ? "=" : "\\approx"
     const qualifier = notice ? ` \\quad\\text{${escapeLatexText(notice)}}` : ""
     const answer = Array.isArray(outcome.result.value)
@@ -571,7 +640,9 @@ export function notebookToLatex(title: string, text: string, outcomes: LineOutco
     if (mathBuffer.length === 1) {
       body.push(`\\[\n  ${mathBuffer[0]}\n\\]`)
     } else {
-      body.push(`\\begin{align*}\n${mathBuffer.map((l) => `  ${l.replace(/ = /, " &= ")}`).join(" \\\\\n")}\n\\end{align*}`)
+      body.push(
+        `\\begin{align*}\n${mathBuffer.map((l) => `  ${l.replace(/ = /, " &= ")}`).join(" \\\\\n")}\n\\end{align*}`,
+      )
     }
     mathBuffer = []
   }

@@ -1,6 +1,13 @@
 import { factorKey, type MonomialFactor, type SymbolicFactor } from "./exact-value"
 import {
-  abs, addRational, integer, projectRational, rationalBinary, rationalRoot, reduce, type Rational,
+  abs,
+  addRational,
+  integer,
+  projectRational,
+  rationalBinary,
+  rationalRoot,
+  reduce,
+  type Rational,
 } from "./rational"
 import { PrecisionError } from "./limits"
 import { boundsOf } from "./symbolic-bounds"
@@ -10,21 +17,29 @@ interface SymbolicTerm {
   factor: SymbolicFactor
 }
 
-export interface Symbolic { terms: SymbolicTerm[] }
+export interface Symbolic {
+  terms: SymbolicTerm[]
+}
 export type Scalar = Rational | Symbolic
 const MAX_TERMS = 8
 const MAX_RADICAND = 1_000_000
 const MAX_CONSTANT_POWER = 32
 
-const monomial = (fields: Partial<Omit<MonomialFactor, "kind">> = {}): MonomialFactor =>
-  ({ kind: "monomial", piPower: 0, ePower: 0, square: 1, cube: 1, ...fields })
+const monomial = (fields: Partial<Omit<MonomialFactor, "kind">> = {}): MonomialFactor => ({
+  kind: "monomial",
+  piPower: 0,
+  ePower: 0,
+  square: 1,
+  cube: 1,
+  ...fields,
+})
 const IDENTITY = monomial()
 const identityKey = factorKey(IDENTITY)
 const isIdentity = (factor: SymbolicFactor) =>
   factor.kind === "monomial" && factor.piPower === 0 && factor.ePower === 0 && factor.square === 1 && factor.cube === 1
 const term = (coefficient: Rational, factor: SymbolicFactor = IDENTITY): SymbolicTerm => ({ coefficient, factor })
 export const isRational = (value: Scalar): value is Rational => "numerator" in value
-const terms = (value: Scalar) => isRational(value) ? [term(value)] : value.terms
+const terms = (value: Scalar) => (isRational(value) ? [term(value)] : value.terms)
 const single = (coefficient: Rational, factor: SymbolicFactor): Scalar =>
   coefficient.numerator === 0n || isIdentity(factor) ? coefficient : { terms: [term(coefficient, factor)] }
 
@@ -46,15 +61,17 @@ function normalize(input: SymbolicTerm[], maxTerms = MAX_TERMS): Scalar | undefi
   const rational = grouped.get(identityKey)
   if (grouped.size === 1 && rational) return rational.coefficient
   // Stable ordering makes both equality and cached dependency comparisons cheap.
-  return { terms: [...grouped.keys()].sort().map(key => grouped.get(key)!) }
+  return { terms: [...grouped.keys()].sort().map((key) => grouped.get(key)!) }
 }
 
 export function negateExact(value: Scalar): Scalar {
   if (isRational(value)) return { ...value, numerator: -value.numerator }
-  return { terms: value.terms.map(item => ({
-    ...item,
-    coefficient: { ...item.coefficient, numerator: -item.coefficient.numerator },
-  })) }
+  return {
+    terms: value.terms.map((item) => ({
+      ...item,
+      coefficient: { ...item.coefficient, numerator: -item.coefficient.numerator },
+    })),
+  }
 }
 
 function gcd(a: number, b: number): number {
@@ -87,21 +104,21 @@ function productTerm(a: SymbolicTerm, b: SymbolicTerm): SymbolicTerm | undefined
   const square = (a.factor.square / shared) * (b.factor.square / shared)
   if (square > MAX_RADICAND) return
   const cubeProduct = a.factor.cube * b.factor.cube
-  const cube = a.factor.cube === 1 || b.factor.cube === 1
-    ? { radicand: cubeProduct, outside: 1 }
-    : splitRoot(cubeProduct, 3)
+  const cube =
+    a.factor.cube === 1 || b.factor.cube === 1 ? { radicand: cubeProduct, outside: 1 } : splitRoot(cubeProduct, 3)
   if (cube.radicand > MAX_RADICAND) return
   return term(reduce(n * BigInt(shared * cube.outside), d), monomial({ piPower, ePower, square, cube: cube.radicand }))
 }
 
 function multiplyExact(left: Scalar, right: Scalar): Scalar | undefined {
   const products: SymbolicTerm[] = []
-  for (const a of terms(left)) for (const b of terms(right)) {
-    if (a.coefficient.numerator === 0n || b.coefficient.numerator === 0n) continue
-    const product = productTerm(a, b)
-    if (!product) return
-    products.push(product)
-  }
+  for (const a of terms(left))
+    for (const b of terms(right)) {
+      if (a.coefficient.numerator === 0n || b.coefficient.numerator === 0n) continue
+      const product = productTerm(a, b)
+      if (!product) return
+      products.push(product)
+    }
   return normalize(products)
 }
 
@@ -113,8 +130,10 @@ function proportionalRatio(left: Scalar, right: Symbolic): Rational | undefined 
   const ratio = reduce(first.numerator * other.denominator, first.denominator * other.numerator)
   const matches = left.terms.every(({ coefficient }, i) => {
     const rhs = right.terms[i].coefficient
-    return coefficient.numerator * rhs.denominator * ratio.denominator ===
+    return (
+      coefficient.numerator * rhs.denominator * ratio.denominator ===
       rhs.numerator * coefficient.denominator * ratio.numerator
+    )
   })
   // An identical symbolic sum can only be cancelled after proving it is nonzero.
   if (matches && signOfExact(right) !== 0) return ratio
@@ -133,7 +152,10 @@ function divideExact(left: Scalar, right: Scalar): Scalar | undefined {
   const root = splitRoot(cube * cube, 3)
   if (root.radicand > MAX_RADICAND) return
   const inverse = reduce(coefficient.denominator * BigInt(root.outside), coefficient.numerator * BigInt(square * cube))
-  return multiplyExact(left, single(inverse, monomial({ piPower: -piPower, ePower: -ePower, square, cube: root.radicand })))
+  return multiplyExact(
+    left,
+    single(inverse, monomial({ piPower: -piPower, ePower: -ePower, square, cube: root.radicand })),
+  )
 }
 
 export function rootExact(value: Scalar, degree: 2 | 3): Scalar | undefined {
@@ -144,7 +166,9 @@ export function rootExact(value: Scalar, degree: 2 | 3): Scalar | undefined {
     const { piPower, ePower, square, cube } = factor
     if (square !== 1 || cube !== 1 || piPower % degree !== 0 || ePower % degree !== 0) return
     const root = rootExact(coefficient, degree)
-    return root && multiplyExact(root, single(integer(1n), monomial({ piPower: piPower / degree, ePower: ePower / degree })))
+    return (
+      root && multiplyExact(root, single(integer(1n), monomial({ piPower: piPower / degree, ePower: ePower / degree })))
+    )
   }
   if (degree === 2 && value.numerator < 0n) return
   const rational = rationalRoot(value, degree)
@@ -168,18 +192,26 @@ function powerMonomial(value: SymbolicTerm & { factor: MonomialFactor }, exponen
   const square = exponent % 2n === 0n ? 1 : factor.square
   const power = rationalBinary("^", coefficient, integer(exponent))
   if (!power) return
-  const outside = BigInt(factor.square) ** (exponent / 2n) *
-    BigInt(factor.cube) ** (exponent / 3n) * BigInt(cube.outside)
-  return single(reduce(power.numerator * outside, power.denominator),
-    monomial({ piPower, ePower, square, cube: cube.radicand }))
+  const outside =
+    BigInt(factor.square) ** (exponent / 2n) * BigInt(factor.cube) ** (exponent / 3n) * BigInt(cube.outside)
+  return single(
+    reduce(power.numerator * outside, power.denominator),
+    monomial({ piPower, ePower, square, cube: cube.radicand }),
+  )
 }
 
 function isEulerNumber(value: Scalar): boolean {
   if (isRational(value) || value.terms.length !== 1) return false
   const [{ coefficient, factor }] = value.terms
-  return coefficient.numerator === 1n && coefficient.denominator === 1n &&
-    factor.kind === "monomial" && factor.ePower === 1 &&
-    factor.piPower === 0 && factor.square === 1 && factor.cube === 1
+  return (
+    coefficient.numerator === 1n &&
+    coefficient.denominator === 1n &&
+    factor.kind === "monomial" &&
+    factor.ePower === 1 &&
+    factor.piPower === 0 &&
+    factor.square === 1 &&
+    factor.cube === 1
+  )
 }
 
 export function exactBinary(op: string, left: Scalar, right: Scalar): Scalar | undefined {
@@ -192,10 +224,14 @@ export function exactBinary(op: string, left: Scalar, right: Scalar): Scalar | u
   }
   if (isRational(left) && isRational(right)) return rationalBinary(op, left, right)
   switch (op) {
-    case "+": return normalize([...terms(left), ...terms(right)])
-    case "-": return normalize([...terms(left), ...terms(negateExact(right))])
-    case "*": return multiplyExact(left, right)
-    case "/": return divideExact(left, right)
+    case "+":
+      return normalize([...terms(left), ...terms(right)])
+    case "-":
+      return normalize([...terms(left), ...terms(negateExact(right))])
+    case "*":
+      return multiplyExact(left, right)
+    case "/":
+      return divideExact(left, right)
     case "^": {
       if (!isRational(right) || right.denominator !== 1n || abs(right.numerator) > 64n) return
       const magnitude = abs(right.numerator)
@@ -218,9 +254,13 @@ export function exactBinary(op: string, left: Scalar, right: Scalar): Scalar | u
 
 /** Prime-factor expansion of a positive rational, keeping the search bounded. */
 function logTerms(value: Rational, scale = integer(1n)): SymbolicTerm[] | undefined {
-  if (value.numerator <= 0n || value.numerator > BigInt(MAX_RADICAND) || value.denominator > BigInt(MAX_RADICAND)) return
+  if (value.numerator <= 0n || value.numerator > BigInt(MAX_RADICAND) || value.denominator > BigInt(MAX_RADICAND))
+    return
   const output: SymbolicTerm[] = []
-  for (const [valuePart, sign] of [[value.numerator, 1n], [value.denominator, -1n]]) {
+  for (const [valuePart, sign] of [
+    [value.numerator, 1n],
+    [value.denominator, -1n],
+  ]) {
     let remaining = Number(valuePart)
     for (let prime = 2; prime * prime <= remaining; prime++) {
       let count = 0
@@ -228,7 +268,8 @@ function logTerms(value: Rational, scale = integer(1n)): SymbolicTerm[] | undefi
         remaining /= prime
         count++
       }
-      if (count) output.push(term(reduce(sign * BigInt(count) * scale.numerator, scale.denominator), { kind: "log", prime }))
+      if (count)
+        output.push(term(reduce(sign * BigInt(count) * scale.numerator, scale.denominator), { kind: "log", prime }))
     }
     if (remaining > 1)
       output.push(term(reduce(sign * scale.numerator, scale.denominator), { kind: "log", prime: remaining }))
@@ -271,9 +312,10 @@ export function expExact(value: Scalar): Scalar | undefined {
     }
     if (factor.kind !== "log" || abs(exponent.numerator) > 64n) return
     const power = BigInt(factor.prime) ** abs(exponent.numerator)
-    coefficient = exponent.numerator < 0n
-      ? reduce(coefficient.numerator, coefficient.denominator * power)
-      : reduce(coefficient.numerator * power, coefficient.denominator)
+    coefficient =
+      exponent.numerator < 0n
+        ? reduce(coefficient.numerator, coefficient.denominator * power)
+        : reduce(coefficient.numerator * power, coefficient.denominator)
   }
   return single(coefficient, monomial({ ePower }))
 }
@@ -286,8 +328,8 @@ export function signOfDifference(left: Scalar, right: Scalar): -1 | 0 | 1 {
 
 export function signOfExact(value: Scalar): -1 | 0 | 1 {
   if (isRational(value)) return value.numerator < 0n ? -1 : value.numerator > 0n ? 1 : 0
-  if (value.terms.every(item => item.coefficient.numerator > 0n)) return 1
-  if (value.terms.every(item => item.coefficient.numerator < 0n)) return -1
+  if (value.terms.every((item) => item.coefficient.numerator > 0n)) return 1
+  if (value.terms.every((item) => item.coefficient.numerator < 0n)) return -1
   const { low, high } = boundsOf(value)
   if (low.numerator > 0n) return 1
   if (high.numerator < 0n) return -1
@@ -296,8 +338,7 @@ export function signOfExact(value: Scalar): -1 | 0 | 1 {
 
 export function approximateSymbolic(value: Symbolic): number {
   const { low, high } = boundsOf(value)
-  if (low.numerator <= 0n && high.numerator >= 0n)
-    throw new PrecisionError()
+  if (low.numerator <= 0n && high.numerator >= 0n) throw new PrecisionError()
   const sum = addRational(low, high)
   const width = addRational(high, { ...low, numerator: -low.numerator })
   if (width.numerator * sum.denominator * 10n ** 14n > abs(sum.numerator) * width.denominator)
@@ -308,7 +349,7 @@ export function approximateSymbolic(value: Symbolic): number {
 function sineOfPiMultiple(angle: Rational): Scalar | undefined {
   const d = angle.denominator
   const period = 2n * d
-  let n = (angle.numerator % period + period) % period
+  let n = ((angle.numerator % period) + period) % period
   const sign = n > d ? -1n : 1n
   if (n > d) n -= d
   if (2n * n > d) n = d - n
@@ -327,7 +368,14 @@ export function trigExact(name: "sin" | "cos" | "tan", value: Scalar): Scalar | 
   } else {
     if (value.terms.length !== 1) return
     const [{ coefficient, factor }] = value.terms
-    if (factor.kind !== "monomial" || factor.piPower !== 1 || factor.ePower !== 0 || factor.square !== 1 || factor.cube !== 1) return
+    if (
+      factor.kind !== "monomial" ||
+      factor.piPower !== 1 ||
+      factor.ePower !== 0 ||
+      factor.square !== 1 ||
+      factor.cube !== 1
+    )
+      return
     angle = coefficient
   }
   if (name === "sin") return sineOfPiMultiple(angle)

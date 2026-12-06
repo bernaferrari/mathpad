@@ -10,9 +10,7 @@ import { notebookView } from "./notebook-view-mode"
 export const latexPastePluginKey = new PluginKey("mathpad-latex-paste")
 
 function paragraphs(schema: any, text: string): PMNode[] {
-  return text.split("\n").map((line) =>
-    schema.nodes.paragraph.create(null, line ? schema.text(line) : null),
-  )
+  return text.split("\n").map((line) => schema.nodes.paragraph.create(null, line ? schema.text(line) : null))
 }
 
 export const LatexPasteExtension = Extension.create({
@@ -59,14 +57,20 @@ export const LatexPasteExtension = Extension.create({
                   let current: string
                   try {
                     current = view.state.doc.textBetween(from, insertedTo, "\n", "\n")
-                  } catch { return }
+                  } catch {
+                    return
+                  }
                   if (current !== converted) return // edited since — leave it alone
                   const rawClean = raw.replace(/\n$/, "")
                   const tr2 = view.state.tr
                   if (!rawClean.includes("\n")) {
                     tr2.insertText(rawClean, from, insertedTo)
                   } else {
-                    tr2.replace(from, insertedTo, new Slice(Fragment.fromArray(paragraphs(view.state.schema, rawClean)), 1, 1))
+                    tr2.replace(
+                      from,
+                      insertedTo,
+                      new Slice(Fragment.fromArray(paragraphs(view.state.schema, rawClean)), 1, 1),
+                    )
                   }
                   view.dispatch(tr2.scrollIntoView())
                 },

@@ -2,16 +2,16 @@
 
 A notebook is plain lines. Each line is one of:
 
-| Line | Meaning |
-|---|---|
-| `# Title` | Heading. The first `# ` line names the notebook. |
-| `## Section` | Section heading |
-| `// anything` | A note — ignored by the math |
+| Line                        | Meaning                                                   |
+| --------------------------- | --------------------------------------------------------- |
+| `# Title`                   | Heading. The first `# ` line names the notebook.          |
+| `## Section`                | Section heading                                           |
+| `// anything`               | A note — ignored by the math                              |
 | `The answer should be = 42` | An unmarked note, including a word-only phrase before `=` |
-| `x = 5` | Give a name a value (no answer shown) |
-| `x * 2 =>` | Show the answer after `=>` |
-| `total = a + b =>` | Assign **and** show |
-| `f(x) = x^2 + 1` | Define a function |
+| `x = 5`                     | Give a name a value (no answer shown)                     |
+| `x * 2 =>`                  | Show the answer after `=>`                                |
+| `total = a + b =>`          | Assign **and** show                                       |
+| `f(x) = x^2 + 1`            | Define a function                                         |
 
 Lines run top to bottom: a name must be defined above the line that uses it.
 Anything MathPad can't do confidently is shown as an error with a hint — it
@@ -36,16 +36,16 @@ mark. Numerical searches may miss other roots, as indicated next to the answer.
 The formatting toolbar (and Google Docs shortcuts) writes plain text into the
 line, so Source view, share links and exports keep it:
 
-| Write | Shows | Shortcut |
-|---|---|---|
-| `**words**` | **bold** | ⌘/Ctrl B |
-| `*words*` | *italic* | ⌘/Ctrl I |
-| `` `words` `` | `code` | ⌘/Ctrl E |
-| `-> words <-` | centered line | ⌘/Ctrl Shift E |
-| `-> words ->` | right-aligned line | ⌘/Ctrl Shift R |
-| `# `, `## ` | title, heading | ⌘/Ctrl Alt 1, 2 (0 for normal text) |
-| `- words` | bullet | ⌘/Ctrl Shift 8 |
-| `// words` | note | ⌘/Ctrl / |
+| Write         | Shows              | Shortcut                            |
+| ------------- | ------------------ | ----------------------------------- |
+| `**words**`   | **bold**           | ⌘/Ctrl B                            |
+| `*words*`     | _italic_           | ⌘/Ctrl I                            |
+| `` `words` `` | `code`             | ⌘/Ctrl E                            |
+| `-> words <-` | centered line      | ⌘/Ctrl Shift E                      |
+| `-> words ->` | right-aligned line | ⌘/Ctrl Shift R                      |
+| `# `, `## `   | title, heading     | ⌘/Ctrl Alt 1, 2 (0 for normal text) |
+| `- words`     | bullet             | ⌘/Ctrl Shift 8                      |
+| `// words`    | note               | ⌘/Ctrl /                            |
 
 Arrows go after any `#`, `##`, `//` or `- ` (`# -> Lab report <-`) and are
 hidden except on the line you're editing. Bold, italic, code and alignment
@@ -275,7 +275,6 @@ The preview shows the names that will be inserted. Solving examples specify a
 target variable explicitly, so a previously defined `x` does not prevent solving
 for `x` in the example.
 
-
 Functions and variables take effect on their definition line and the lines below.
 Redefining `f` never changes answers above the redefinition. Built-in function
 names are reserved: `sin(x) = 0.5` is an equation, not a replacement for `sin`.
@@ -305,7 +304,6 @@ carry a notice because the search can miss roots. If it finds none, it reports
 that limit.
 Derivatives are numerical and must agree across several step sizes and from both
 sides; corners and unstable estimates report an error.
-
 
 Integration samples the function on independent grids and checks convergence;
 it reports an error when those checks fail. Sampling cannot guarantee accuracy:

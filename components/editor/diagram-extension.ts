@@ -131,6 +131,7 @@ function diagramEl(
   else
     void renderer.render(source, maxWidth, fontFamily, `np-d${++idCounter}-`).then((r) => {
       if (!r.retryable) remember(key, r)
+      if (!el.isConnected) return
       paint(el, r, maxWidth)
     })
   return el
@@ -150,7 +151,13 @@ function findLineStart(view: EditorView, lineIndex: number): number | null {
   return found
 }
 
-function build(state: EditorState, prevInterpolated?: Map<string, { source: string; problems: { expr: string; message: string }[] }>): { decorations: DecorationSet; interpolated: Map<string, { source: string; problems: { expr: string; message: string }[] }> } {
+function build(
+  state: EditorState,
+  prevInterpolated?: Map<string, { source: string; problems: { expr: string; message: string }[] }>,
+): {
+  decorations: DecorationSet
+  interpolated: Map<string, { source: string; problems: { expr: string; message: string }[] }>
+} {
   const lines = docLines(state.doc)
   const fences = findFences(lines)
   const nextInterpolated = new Map<string, { source: string; problems: { expr: string; message: string }[] }>()
@@ -169,11 +176,16 @@ function build(state: EditorState, prevInterpolated?: Map<string, { source: stri
     const to = lineEnd(fence.end)
     const editing = caret >= from && caret <= to - 1
     // Reuse the last successful interpolation while the worker is recomputing
-    // during typing so ${expr} diagrams never flash "Calculating…" on keystrokes.
-    const resolved = math?.evaluation?.diagrams?.[fence.start]
-      ?? prevInterpolated?.get(fence.source)
-      ?? interpolate(fence.source, () => ({ error: "Calculating…" }))
+    // during typing (including while editing inside a ${expr} fence) so
+    // diagrams never flash "Calculating…" on keystrokes.
+    const lineKey = `line:${fence.start}`
+    const resolved =
+      math?.evaluation?.diagrams?.[fence.start] ??
+      prevInterpolated?.get(fence.source) ??
+      prevInterpolated?.get(lineKey) ??
+      interpolate(fence.source, () => ({ error: "Calculating…" }))
     nextInterpolated.set(fence.source, resolved)
+    nextInterpolated.set(lineKey, resolved)
     const { source, problems } = resolved
 
     for (let i = fence.start; i <= fence.end; i++) {
@@ -182,8 +194,12 @@ function build(state: EditorState, prevInterpolated?: Map<string, { source: stri
       decorations.push(Decoration.node(starts[i], lineEnd(i), { class: cls }))
     }
 
-    const widget = (v: EditorView) => diagramEl(v, source, problems, editing || !fence.closed ? { line: fence.start } : null)
-    const destroy = (node: Node) => { zoomCleanups.get(node)?.(); zoomCleanups.delete(node) }
+    const widget = (v: EditorView) =>
+      diagramEl(v, source, problems, editing || !fence.closed ? { line: fence.start } : null)
+    const destroy = (node: Node) => {
+      zoomCleanups.get(node)?.()
+      zoomCleanups.delete(node)
+    }
     const key = `d:${editing || !fence.closed ? "edit" : "view"}:${source}:${problems.map((p) => `${p.expr}:${p.message}`).join(",")}`
     decorations.push(
       editing || !fence.closed
@@ -216,11 +232,21 @@ function activeFenceStarts(state: EditorState, fences: Fence[], starts: number[]
     .join(",")
 }
 
-function buildState(state: EditorState, prevInterpolated?: Map<string, { source: string; problems: { expr: string; message: string }[] }>): DiagramState {
+function buildState(
+  state: EditorState,
+  prevInterpolated?: Map<string, { source: string; problems: { expr: string; message: string }[] }>,
+): DiagramState {
   const mode = notebookView(state)
   if (mode === "source") {
     // Source mode shows the fence and its contents as literal typed text.
-    return { decorations: DecorationSet.empty, fences: [], activeFenceStarts: "", diagramsRef: null, interpolated: prevInterpolated ?? new Map(), mode }
+    return {
+      decorations: DecorationSet.empty,
+      fences: [],
+      activeFenceStarts: "",
+      diagramsRef: null,
+      interpolated: prevInterpolated ?? new Map(),
+      mode,
+    }
   }
   const lines = docLines(state.doc)
   const fences = findFences(lines)

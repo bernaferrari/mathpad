@@ -69,7 +69,9 @@ describe("latexToMathPad", () => {
     expect(ev(latexToMathPad("\\begin{vmatrix} 1 & 2 \\\\ 3 & 4 \\end{vmatrix}")).value).toBe(-2)
   })
   it("converts cases to piecewise", () => {
-    expect(latexToMathPad("\\begin{cases} x^2 & x \\ge 0 \\\\ -x & \\text{otherwise} \\end{cases}")).toBe("piecewise(x^2, x >= 0, -x)")
+    expect(latexToMathPad("\\begin{cases} x^2 & x \\ge 0 \\\\ -x & \\text{otherwise} \\end{cases}")).toBe(
+      "piecewise(x^2, x >= 0, -x)",
+    )
   })
   it("converts binomials, abs, and trig powers", () => {
     expect(latexToMathPad("\\binom{5}{2}")).toBe("nCr(5, 2)")
@@ -105,8 +107,9 @@ describe("convertPastedLatex", () => {
   it("keeps matrix separators inside a display or alignment row", () => {
     const matrix = String.raw`\begin{bmatrix}1 & 2 \\ 3 & 4\end{bmatrix}`
     expect(convertPastedLatex(`$$${matrix}$$`)).toBe("[[1, 2], [3, 4]]")
-    expect(convertPastedLatex(String.raw`\begin{align}A &= ${matrix} \\ x &= 2\end{align}`))
-      .toBe("A = [[1, 2], [3, 4]]\nx = 2")
+    expect(convertPastedLatex(String.raw`\begin{align}A &= ${matrix} \\ x &= 2\end{align}`)).toBe(
+      "A = [[1, 2], [3, 4]]\nx = 2",
+    )
   })
 
   it("converts ChatGPT-style mixed prose and display math", () => {
@@ -255,7 +258,9 @@ describe("second-audit importer fixes", () => {
     expect((evaluateExpression(latexToMathPad("\\int_0^1 x^2\\,\\mathrm{d}x")) as any).value).toBeCloseTo(1 / 3, 9)
   })
   it("normalizes CRLF line endings in documents and pastes", () => {
-    const doc = texDocumentToNotebook("\\documentclass{article}\r\n\\begin{document}\r\n\\begin{equation}\r\nx^2 + 1\r\n\\end{equation}\r\n\\end{document}")
+    const doc = texDocumentToNotebook(
+      "\\documentclass{article}\r\n\\begin{document}\r\n\\begin{equation}\r\nx^2 + 1\r\n\\end{equation}\r\n\\end{document}",
+    )
     expect(doc.text).toContain("x^2 + 1")
     expect(doc.text).not.toContain("\r")
     const pasted = convertPastedLatex("\\frac{a}{b}\r\n\\sqrt{x}")

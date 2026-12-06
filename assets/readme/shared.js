@@ -27,4 +27,8 @@ for (const line of document.querySelectorAll(".line > math, .graph-head > math:f
 }
 
 // The render script waits for this before taking the screenshot.
-document.fonts.ready.then(() => requestAnimationFrame(() => { document.body.dataset.ready = "1" }))
+document.fonts.ready.then(() =>
+  requestAnimationFrame(() => {
+    document.body.dataset.ready = "1"
+  }),
+)

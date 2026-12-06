@@ -12,7 +12,10 @@ export function mapCode(source: string, rewrite: (code: string, offset: number) 
     if (quoted) {
       for (i++; i < source.length; i++) {
         if (source[i] === "\\") i++
-        else if (source[i] === ch) { i++; break }
+        else if (source[i] === ch) {
+          i++
+          break
+        }
       }
     } else {
       while (i < source.length && source[i] !== "\n") i++

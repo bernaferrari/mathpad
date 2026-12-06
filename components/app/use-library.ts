@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { UNTITLED_NOTEBOOK,
+import {
+  UNTITLED_NOTEBOOK,
   createNotebook,
   deleteNotebook,
   getActiveNotebookId,
@@ -17,11 +18,11 @@ import { UNTITLED_NOTEBOOK,
   type Notebook,
 } from "@/lib/notebook/storage"
 import { subscribeNotebookBroadcast } from "@/lib/notebook/idb-storage"
-import {startImageSession} from "@/lib/notebook/image-session"
+import { startImageSession } from "@/lib/notebook/image-session"
 import { NotebookAutosave } from "@/lib/notebook/autosave"
 import { readSharedFromHash } from "@/lib/notebook/share"
 import { localizeSource } from "@/lib/notebook/locale"
-import {referencedImageIds, remapNotebookImages} from "@/lib/notebook/backup"
+import { referencedImageIds, remapNotebookImages } from "@/lib/notebook/backup"
 import { templateById, WELCOME } from "@/lib/notebook/templates"
 
 const SAVE_DELAY_MS = 400
@@ -44,19 +45,23 @@ export function useLibrary() {
   const [ready, setReady] = useState(false)
   // Read inside callbacks without re-creating them on every switch.
   const activeIdRef = useRef<string | null>(null)
-  activeIdRef.current = activeId
   const [autosave] = useState(() => new NotebookAutosave())
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [shareLinkError, setShareLinkError] = useState(false)
   const [bootRevision, setBootRevision] = useState(0)
   const reportError = useCallback((error: unknown) => {
-    setSaveError(error instanceof Error ? error.message : "Your notebook couldn't be saved. Download your edits and retry.")
+    setSaveError(
+      error instanceof Error ? error.message : "Your notebook couldn't be saved. Download your edits and retry.",
+    )
   }, [])
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const notebooksRef = useRef(notebooks)
-  notebooksRef.current = notebooks
+  useEffect(() => {
+    activeIdRef.current = activeId
+    notebooksRef.current = notebooks
+  }, [activeId, notebooks])
   const getSnapshot = useCallback(() => autosave.snapshot(notebooksRef.current), [autosave])
   const refresh = useCallback(() => {
     const latest = listNotebooks()
@@ -71,12 +76,14 @@ export function useLibrary() {
     try {
       const saved = autosave.flush()
       const latest = refresh()
-      const durable = saved ? latest.find(n => n.revision === saved.revision) ?? saved : null
+      const durable = saved ? (latest.find((n) => n.revision === saved.revision) ?? saved) : null
       if (durable && durable.id !== activeIdRef.current) {
         activeIdRef.current = durable.id
         setActiveId(durable.id)
         setActiveNotebookId(durable.id)
-        toast("Concurrent edits preserved as a separate notebook", {description: "Both tabs’ versions are in your notebook list."})
+        toast("Concurrent edits preserved as a separate notebook", {
+          description: "Both tabs’ versions are in your notebook list.",
+        })
       }
       setSaveError(null)
       setSaving(false)
@@ -84,7 +91,18 @@ export function useLibrary() {
     } catch (error) {
       setSaving(false)
       const draft = autosave.pending
-      if (draft) setNotebooks((all) => all.map(nb => nb.id === draft.id ? {...nb, text: draft.text, title: notebookTitle(draft.text, draft.base ?? { text: nb.text, title: nb.title })} : nb))
+      if (draft)
+        setNotebooks((all) =>
+          all.map((nb) =>
+            nb.id === draft.id
+              ? {
+                  ...nb,
+                  text: draft.text,
+                  title: notebookTitle(draft.text, draft.base ?? { text: nb.text, title: nb.title }),
+                }
+              : nb,
+          ),
+        )
       reportError(error)
       return false
     }
@@ -98,7 +116,9 @@ export function useLibrary() {
         activeIdRef.current = id
         setActiveId(id)
         setNotebooks(listNotebooks())
-      } catch (error) { reportError(error) }
+      } catch (error) {
+        reportError(error)
+      }
     },
     [flush, reportError],
   )
@@ -111,7 +131,10 @@ export function useLibrary() {
       try {
         releaseImages = await startImageSession()
         await hydrateNotebookStorage()
-        if (cancelled) { releaseImages(); return }
+        if (cancelled) {
+          releaseImages()
+          return
+        }
         // Everything the app reads from the URL lives in the #fragment:
         // #nb=… (share link), #template=projectile, #new. Changing the query
         // string would make Next remount the page; the fragment never does.
@@ -128,11 +151,15 @@ export function useLibrary() {
         }
         const template = templateById(hash.get("template") ?? "")
         if (!invalidShare && !id && template) {
-          id = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) }).id
+          id = createNotebook({
+            title: titleFromText(template.text) ?? template.title,
+            text: localizeSource(template.text),
+          }).id
         } else if (!invalidShare && !id && hash.has("new")) {
           id = blankNotebook().id
         }
-        if (!invalidShare && window.location.hash) history.replaceState(null, "", window.location.pathname + window.location.search)
+        if (!invalidShare && window.location.hash)
+          history.replaceState(null, "", window.location.pathname + window.location.search)
         const all = listNotebooks()
         id ??= getActiveNotebookId()
         if (!id || !all.some((n) => n.id === id)) id = all[0]?.id ?? null
@@ -143,7 +170,10 @@ export function useLibrary() {
         setSaveError(null)
         setReady(true)
       } catch (error) {
-        if (!cancelled) { reportError(error); setReady(true) }
+        if (!cancelled) {
+          reportError(error)
+          setReady(true)
+        }
       }
     })()
     return () => {
@@ -178,7 +208,10 @@ export function useLibrary() {
           nb = createNotebook({ title: shared.title, text })
           toast.success(`“${shared.title}” was added to your notebooks`)
         } else if (template) {
-          nb = createNotebook({ title: titleFromText(template.text) ?? template.title, text: localizeSource(template.text) })
+          nb = createNotebook({
+            title: titleFromText(template.text) ?? template.title,
+            text: localizeSource(template.text),
+          })
         } else if (hash.has("new")) {
           nb = blankNotebook()
         }
@@ -187,10 +220,15 @@ export function useLibrary() {
         setNotebooks(listNotebooks())
         setActiveNotebookId(nb.id)
         setActiveId(nb.id)
-      } catch (error) { reportError(error) }
+      } catch (error) {
+        reportError(error)
+      }
     }
     window.addEventListener("hashchange", onHash)
-    return () => { revision++; window.removeEventListener("hashchange", onHash) }
+    return () => {
+      revision++
+      window.removeEventListener("hashchange", onHash)
+    }
   }, [ready, flush, reportError])
 
   // Another tab changed the library: pick it up (the list, and the open
@@ -200,8 +238,8 @@ export function useLibrary() {
       if (autosave.pending) return // our own unsaved edits win
       try {
         const all = listNotebooks()
-        const previous = notebooksRef.current.find(n => n.id === activeIdRef.current)
-        const ownRevision = previous && all.find(n => n.revision === previous.revision)
+        const previous = notebooksRef.current.find((n) => n.id === activeIdRef.current)
+        const ownRevision = previous && all.find((n) => n.revision === previous.revision)
         if (ownRevision && ownRevision.id !== previous!.id) {
           // A simultaneous sibling won the original id. Follow this editor's own
           // durable revision into its conflict copy instead of swapping its text.
@@ -211,11 +249,14 @@ export function useLibrary() {
         }
         setNotebooks(all)
         const current = all.find((n) => n.id === activeIdRef.current)
-        if (current && current.text !== notebooksRef.current.find((n) => n.id === current.id)?.text) { setEditorRevision((n) => n + 1) }
-        else if (current) return
+        if (current && current.text !== notebooksRef.current.find((n) => n.id === current.id)?.text) {
+          setEditorRevision((n) => n + 1)
+        } else if (current) return
         else if (all[0]) open(all[0].id) // deleted elsewhere
         else setBootRevision((n) => n + 1)
-      } catch (error) { reportError(error) }
+      } catch (error) {
+        reportError(error)
+      }
     }
     const onStorage = (e: StorageEvent) => {
       if (e.key !== null && !e.key.startsWith(LIBRARY_KEY)) return
@@ -236,11 +277,19 @@ export function useLibrary() {
   }, [open, autosave, reportError])
 
   // Save before the tab goes away — or this view unmounts.
-  useEffect(() => () => { flush() }, [flush])
+  useEffect(
+    () => () => {
+      flush()
+    },
+    [flush],
+  )
   useEffect(() => {
     const onHide = () => flush()
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") flush()
+    }
     window.addEventListener("pagehide", onHide)
-    document.addEventListener("visibilitychange", onHide)
+    document.addEventListener("visibilitychange", onVisibilityChange)
     const onUnload = (event: BeforeUnloadEvent) => {
       if (autosave.pending && !flush()) {
         event.preventDefault()
@@ -250,7 +299,7 @@ export function useLibrary() {
     window.addEventListener("beforeunload", onUnload)
     return () => {
       window.removeEventListener("pagehide", onHide)
-      document.removeEventListener("visibilitychange", onHide)
+      document.removeEventListener("visibilitychange", onVisibilityChange)
       window.removeEventListener("beforeunload", onUnload)
     }
   }, [flush, autosave])
@@ -260,7 +309,12 @@ export function useLibrary() {
       if (!activeId) return
       {
         const base = notebooksRef.current.find((n) => n.id === activeId)
-        autosave.queue(activeId, text, base?.revision, base ? { text: base.text, title: base.title, explicitTitle: base.explicitTitle } : undefined)
+        autosave.queue(
+          activeId,
+          text,
+          base?.revision,
+          base ? { text: base.text, title: base.title, explicitTitle: base.explicitTitle } : undefined,
+        )
       }
       setSaving(true)
       if (timer.current) clearTimeout(timer.current)
@@ -307,7 +361,9 @@ export function useLibrary() {
         updateNotebook(id, { text, title })
         refresh()
         return text
-      } catch (error) { reportError(error) }
+      } catch (error) {
+        reportError(error)
+      }
     },
     [flush, refresh, reportError, autosave],
   )
@@ -323,7 +379,9 @@ export function useLibrary() {
         refresh()
         open(nb.id)
         toast(`Duplicated “${source.title}”`)
-      } catch (error) { reportError(error) }
+      } catch (error) {
+        reportError(error)
+      }
     },
     [flush, refresh, open, reportError],
   )
@@ -337,16 +395,22 @@ export function useLibrary() {
       const moved: string[] = []
       try {
         for (const notebook of listNotebooks()) {
-          if (notebook.folder === from && updateNotebook(notebook.id, { folder: next }, notebook.revision)) moved.push(notebook.title)
+          if (notebook.folder === from && updateNotebook(notebook.id, { folder: next }, notebook.revision))
+            moved.push(notebook.title)
         }
         refresh()
         return true
       } catch (error) {
-        try { refresh() } catch { /* Report the original write failure. */ }
+        try {
+          refresh()
+        } catch {
+          /* Report the original write failure. */
+        }
         reportError(error)
-        if (moved.length) toast.error(`Folder rename partially completed. Moved ${moved.length} to “${next}”`, {
-          description: moved.join(", "),
-        })
+        if (moved.length)
+          toast.error(`Folder rename partially completed. Moved ${moved.length} to “${next}”`, {
+            description: moved.join(", "),
+          })
         return false
       }
     },
@@ -356,8 +420,12 @@ export function useLibrary() {
   const moveToFolder = useCallback(
     (id: string, folder: string | undefined) => {
       if (!flush()) return
-      try { updateNotebook(id, { folder }); refresh() }
-      catch (error) { reportError(error) }
+      try {
+        updateNotebook(id, { folder })
+        refresh()
+      } catch (error) {
+        reportError(error)
+      }
     },
     [flush, refresh, reportError],
   )
@@ -370,7 +438,9 @@ export function useLibrary() {
         refresh()
         open(nb.id)
         return nb
-      } catch (error) { reportError(error) }
+      } catch (error) {
+        reportError(error)
+      }
     },
     [flush, refresh, open, reportError],
   )
@@ -397,12 +467,16 @@ export function useLibrary() {
                   const restored = createNotebook({ title: removed.title, text: removed.text, folder: removed.folder })
                   refresh()
                   open(restored.id)
-                } catch (error) { reportError(error) }
+                } catch (error) {
+                  reportError(error)
+                }
               },
             },
           })
         }
-      } catch (error) { reportError(error) }
+      } catch (error) {
+        reportError(error)
+      }
     },
     [activeId, flush, open, refresh, reportError],
   )
@@ -429,5 +503,26 @@ export function useLibrary() {
     setShareLinkError(false)
   }
 
-  return { ready, getSnapshot, editorRevision, notebooks, saving, saveError, shareLinkError, dismissShareLinkError, retrySave, active, open, create, rename, duplicate, renameFolder, moveToFolder, remove, saveText, flush, reload }
+  return {
+    ready,
+    getSnapshot,
+    editorRevision,
+    notebooks,
+    saving,
+    saveError,
+    shareLinkError,
+    dismissShareLinkError,
+    retrySave,
+    active,
+    open,
+    create,
+    rename,
+    duplicate,
+    renameFolder,
+    moveToFolder,
+    remove,
+    saveText,
+    flush,
+    reload,
+  }
 }

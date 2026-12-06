@@ -50,7 +50,14 @@ const WORD = /[\p{L}\p{N}_]/u
 const isWord = (ch: string | undefined) => ch !== undefined && WORD.test(ch)
 const isSpace = (ch: string | undefined) => ch === undefined || /\s/.test(ch)
 
-interface Run { start: number; length: number; left: number; right: number; canOpen: boolean; canClose: boolean }
+interface Run {
+  start: number
+  length: number
+  left: number
+  right: number
+  canOpen: boolean
+  canClose: boolean
+}
 
 /**
  * Emphasis and code spans within text[from, to). A CommonMark-lite delimiter
@@ -102,7 +109,11 @@ export function inlineSpans(text: string, from = 0, to = text.length): InlineSpa
           const use = opener.right >= 2 && run.left >= 2 ? 2 : 1
           const openEnd = opener.start + opener.right
           const closeStart = run.start + (run.length - run.left)
-          spans.push({ mark: use === 2 ? "bold" : "italic", open: [openEnd - use, openEnd], close: [closeStart, closeStart + use] })
+          spans.push({
+            mark: use === 2 ? "bold" : "italic",
+            open: [openEnd - use, openEnd],
+            close: [closeStart, closeStart + use],
+          })
           opener.right -= use
           run.left -= use
         }
@@ -149,7 +160,9 @@ export function plainText(text: string, from = 0): string {
 
 /** Emphasis/code markers removed (alignment kept) — for telling prose from math. */
 export function stripInlineMarks(text: string): string {
-  const ranges = inlineSpans(text).flatMap((s) => [s.open, s.close]).sort((a, b) => a[0] - b[0])
+  const ranges = inlineSpans(text)
+    .flatMap((s) => [s.open, s.close])
+    .sort((a, b) => a[0] - b[0])
   let out = ""
   let cursor = 0
   for (const [a, b] of ranges) {

@@ -25,7 +25,12 @@ export default defineConfig({
         // beside the page; nav-format.spec.ts covers the floating default.
         storageState: {
           cookies: [],
-          origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: "mathpad:notebook-list-pinned", value: "1" }] }],
+          origins: [
+            {
+              origin: `http://localhost:${PORT}`,
+              localStorage: [{ name: "mathpad:notebook-list-pinned", value: "1" }],
+            },
+          ],
         },
       },
       testIgnore: /mobile\.spec\.ts/,

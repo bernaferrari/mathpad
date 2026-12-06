@@ -47,10 +47,16 @@ export function QuickStart({
       /* Optional guidance preference. */
     }
   }, [])
+  const autoCompleted = !dismissed && step !== "example" && step !== "answered" && hasCalculation
   useEffect(() => {
-    if (!dismissed && step !== "example" && step !== "answered" && hasCalculation) finish()
-  }, [dismissed, step, hasCalculation, finish])
-  if (dismissed) return null
+    if (!autoCompleted) return
+    try {
+      localStorage.setItem(COMPLETE_KEY, "1")
+    } catch {
+      /* Optional guidance preference. */
+    }
+  }, [autoCompleted])
+  if (dismissed || autoCompleted) return null
   return (
     <section
       aria-label="Getting started"
@@ -59,13 +65,25 @@ export function QuickStart({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-display text-base font-semibold tracking-[-0.01em] text-foreground sm:text-lg">
-            {step === "answered" ? "Answer shortcut" :
-              tried ? (hasEditedAnswer ? "You’ve got it" : "Change a number") :
-              step === "own" ? "Write your own calculation" : "Try your first calculation"}
+            {step === "answered"
+              ? "Answer shortcut"
+              : tried
+                ? hasEditedAnswer
+                  ? "You’ve got it"
+                  : "Change a number"
+                : step === "own"
+                  ? "Write your own calculation"
+                  : "Try your first calculation"}
           </h2>
           <p className="mt-1 max-w-[54ch] text-pretty text-sm leading-relaxed text-muted-foreground">
             {step === "answered" ? (
-              <>The <code>=&gt;</code> asks for the answer.<span className="hidden sm:inline"> You can also press <kbd>⌘/Ctrl ↵</kbd>.</span></>
+              <>
+                The <code>=&gt;</code> asks for the answer.
+                <span className="hidden sm:inline">
+                  {" "}
+                  You can also press <kbd>⌘/Ctrl ↵</kbd>.
+                </span>
+              </>
             ) : tried ? (
               hasEditedAnswer ? (
                 "Your answer follows your changes. Keep writing, or explore an example for what you want to calculate next."
@@ -74,9 +92,19 @@ export function QuickStart({
               )
             ) : (
               <>
-                <span className="hidden sm:inline">{step === "own" ? "Type a calculation below, then select Show answer." : "Try an example or type a calculation of your own."}</span>
+                <span className="hidden sm:inline">
+                  {step === "own"
+                    ? "Type a calculation below, then select Show answer."
+                    : "Try an example or type a calculation of your own."}
+                </span>
                 <span className="sm:hidden">
-                  {step === "welcome" && !canAnswer ? "Try an example or type a calculation of your own." : <>Use the <code>=&gt;</code> key to show the answer.</>}
+                  {step === "welcome" && !canAnswer ? (
+                    "Try an example or type a calculation of your own."
+                  ) : (
+                    <>
+                      Use the <code>=&gt;</code> key to show the answer.
+                    </>
+                  )}
                 </span>
               </>
             )}
@@ -114,7 +142,7 @@ export function QuickStart({
           <Button
             className="press hidden min-w-28 px-4 sm:inline-flex sm:min-h-9"
             disabled={!canAnswer}
-            onMouseDown={event => event.preventDefault()}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               if (onAnswer()) setStep("answered")
             }}

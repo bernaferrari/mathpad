@@ -25,7 +25,11 @@ export const CHEATSHEET: CheatSection[] = [
       { code: "2^10 =>", note: "Powers" },
       { code: "sqrt(81) =>", note: "Square root", keywords: ["√", "root"] },
       { code: "1/2 + 1/3 =>", note: "Add fractions", keywords: ["fraction", "notation", "typeset"] },
-      { code: "(1+2)/(3+3) =>", note: "Use a fraction template", keywords: ["fraction", "structure", "snippet", "tab"] },
+      {
+        code: "(1+2)/(3+3) =>",
+        note: "Use a fraction template",
+        keywords: ["fraction", "structure", "snippet", "tab"],
+      },
       { code: "17 % 5 =>", note: "Remainder" },
       { code: "round(3.14159, 2) =>", note: "Round to 2 decimals" },
     ],
@@ -106,12 +110,32 @@ export const CHEATSHEET: CheatSection[] = [
     advanced: true,
     examples: [
       { code: "deriv(x^2, 3) =>", note: "Slope at x = 3", keywords: ["derivative", "differentiate"] },
-      { code: "deriv(sin(3x), x) =>", note: "Symbolic derivative — click the answer for the chain rule steps", keywords: ["derivative", "symbolic", "chain rule"] },
-      { code: "limit(sin(x) / x, x, 0) =>", note: "Limit — click the answer for L'Hôpital steps", keywords: ["limit", "lhopital"] },
+      {
+        code: "deriv(sin(3x), x) =>",
+        note: "Symbolic derivative — click the answer for the chain rule steps",
+        keywords: ["derivative", "symbolic", "chain rule"],
+      },
+      {
+        code: "limit(sin(x) / x, x, 0) =>",
+        note: "Limit — click the answer for L'Hôpital steps",
+        keywords: ["limit", "lhopital"],
+      },
       { code: "taylor(sin(x), x, 0, 5) =>", note: "Taylor series around 0", keywords: ["taylor", "series"] },
-      { code: "integrate(x^2, 0, 1) =>", note: "Numerical area; split intervals around narrow peaks that sampling may miss", keywords: ["integral", "integration"] },
-      { code: "grad(x^2 * y, x, y) =>", note: "Gradient vector of partial derivatives", keywords: ["gradient", "nabla"] },
-      { code: "solve(v = u + a * t, t) =>", note: "Rearrange a formula symbolically", keywords: ["solve", "rearrange", "algebra"] },
+      {
+        code: "integrate(x^2, 0, 1) =>",
+        note: "Numerical area; split intervals around narrow peaks that sampling may miss",
+        keywords: ["integral", "integration"],
+      },
+      {
+        code: "grad(x^2 * y, x, y) =>",
+        note: "Gradient vector of partial derivatives",
+        keywords: ["gradient", "nabla"],
+      },
+      {
+        code: "solve(v = u + a * t, t) =>",
+        note: "Rearrange a formula symbolically",
+        keywords: ["solve", "rearrange", "algebra"],
+      },
     ],
   },
   {
@@ -120,19 +144,39 @@ export const CHEATSHEET: CheatSection[] = [
     examples: [
       { code: "det([[1, 2], [3, 4]]) =>", note: "Determinant", keywords: ["matrix", "linear algebra"] },
       { code: "inv([[4, 1], [2, 3]]) =>", note: "Inverse matrix" },
-      { code: "rref([[1, 2, 5], [3, 4, 11]]) =>", note: "Reduced row echelon form — row reduction", keywords: ["rref", "gauss", "elimination"] },
+      {
+        code: "rref([[1, 2, 5], [3, 4, 11]]) =>",
+        note: "Reduced row echelon form — row reduction",
+        keywords: ["rref", "gauss", "elimination"],
+      },
       { code: "rank([[1, 2], [2, 4]]) =>", note: "Rank — number of independent rows", keywords: ["rank"] },
       { code: "trace([[1, 2], [3, 4]]) =>", note: "Trace — sum of the diagonal", keywords: ["trace"] },
-      { code: "norm([3, 4]) =>", note: "Vector length; also matrix norms with norm(A, 1) or norm(A, \"inf\")", keywords: ["norm", "length", "magnitude"] },
-      { code: "eigenvalues([[2, 1], [1, 2]]) =>", note: "Eigenvalues of a square matrix", keywords: ["eigen", "eigenvalues", "spectrum"] },
+      {
+        code: "norm([3, 4]) =>",
+        note: 'Vector length; also matrix norms with norm(A, 1) or norm(A, "inf")',
+        keywords: ["norm", "length", "magnitude"],
+      },
+      {
+        code: "eigenvalues([[2, 1], [1, 2]]) =>",
+        note: "Eigenvalues of a square matrix",
+        keywords: ["eigen", "eigenvalues", "spectrum"],
+      },
     ],
   },
   {
     title: "Tables & CSV",
     advanced: true,
     examples: [
-      { code: 'dataframe([["score"], [60], [90]]).filter(score >= 70) =>', note: "Filter rows in a table", keywords: ["data", "dataframe"] },
-      { code: 'read_csv("name,score\\nAna,90\\nBo,80").col("score") =>', note: "Read CSV text and select a numeric column. Import your own .csv file from the notebook menu", keywords: ["import", "data"] },
+      {
+        code: 'dataframe([["score"], [60], [90]]).filter(score >= 70) =>',
+        note: "Filter rows in a table",
+        keywords: ["data", "dataframe"],
+      },
+      {
+        code: 'read_csv("name,score\\nAna,90\\nBo,80").col("score") =>',
+        note: "Read CSV text and select a numeric column. Import your own .csv file from the notebook menu",
+        keywords: ["import", "data"],
+      },
     ],
   },
   {
@@ -147,10 +191,34 @@ export const CHEATSHEET: CheatSection[] = [
 
 /** Search the task description as well as syntax, so users needn't know a function name. */
 export function searchExamples(query: string): CheatSection[] {
-  const filler = new Set(["how", "do", "i", "what", "is", "a", "an", "the", "of", "in", "to", "for", "calculate", "find"])
-  const words = query.toLowerCase().trim().replace(/[?!]+$/, "").split(/\s+/).filter((word) => word && !filler.has(word))
-  return CHEATSHEET.map((section) => ({ ...section, examples: section.examples.filter((example) => {
-    const text = `${section.title} ${(section.keywords ?? []).join(" ")} ${example.note} ${example.code} ${(example.keywords ?? []).join(" ")}`.toLowerCase()
-    return words.every((word) => text.includes(word))
-  }) })).filter((section) => section.examples.length > 0)
+  const filler = new Set([
+    "how",
+    "do",
+    "i",
+    "what",
+    "is",
+    "a",
+    "an",
+    "the",
+    "of",
+    "in",
+    "to",
+    "for",
+    "calculate",
+    "find",
+  ])
+  const words = query
+    .toLowerCase()
+    .trim()
+    .replace(/[?!]+$/, "")
+    .split(/\s+/)
+    .filter((word) => word && !filler.has(word))
+  return CHEATSHEET.map((section) => ({
+    ...section,
+    examples: section.examples.filter((example) => {
+      const text =
+        `${section.title} ${(section.keywords ?? []).join(" ")} ${example.note} ${example.code} ${(example.keywords ?? []).join(" ")}`.toLowerCase()
+      return words.every((word) => text.includes(word))
+    }),
+  })).filter((section) => section.examples.length > 0)
 }

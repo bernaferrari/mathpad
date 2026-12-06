@@ -13,6 +13,7 @@ export interface LineOutcome {
 }
 
 export interface NotebookSnapshot {
+  text?: string
   notes?: ReturnType<typeof import("./symbol-notes").symbolNotes>
   variables: Record<string, unknown>
   functions: Record<string, CustomFunctionDefinition>
@@ -42,7 +43,7 @@ export function lineKind(text: string): LineKind {
     // grammatical prose lead-in to the reference (even inside quotes, like
     // They said "${range}" seconds), where the words before it are plainly prose.
     const lead = t.slice(0, t.indexOf("${"))
-    const proseLead = /^(?:[-*]\s+)?(?:\p{L}[\p{L}'’\-]*[.,:;!?]?\s+)+["'“‘]?\s*$/u
+    const proseLead = /^(?:[-*]\s+)?(?:\p{L}[\p{L}'’-]*[.,:;!?]?\s+)+["'“‘]?\s*$/u
     if (codeMask(t).includes("${") || proseLead.test(lead)) return "note"
   }
   // Prose sentences carrying `$...$` inline math stay notes; a line that is
@@ -50,24 +51,28 @@ export function lineKind(text: string): LineKind {
   const inlineMath = findInlineMath(t)
   if (inlineMath.length) {
     let stripped = t
-    for (const span of [...inlineMath].reverse()) stripped = stripped.slice(0, span.from) + " " + stripped.slice(span.to)
+    for (const span of [...inlineMath].reverse())
+      stripped = stripped.slice(0, span.from) + " " + stripped.slice(span.to)
     if (/\p{L}/u.test(stripped.replace(/[\s.,;:!?()'"]/g, ""))) return "note"
   }
   const bare = t.replace(/\s+\$$/u, "").replace(/^[-*]\s+(?=[\p{L}*`])/u, "")
   // **Bold**, *italic* and `code` words read as prose; their markers never
   // count as math (`2*x*3` has no emphasis — see inline-format).
   const unbulleted = stripInlineMarks(bare)
-  if (unbulleted !== bare && answerArrowIndex(t) === -1 && /^[\p{L}][\p{L}'’\-]*[.,:;!?]?$/u.test(unbulleted.trim())) return "note"
+  if (unbulleted !== bare && answerArrowIndex(t) === -1 && /^[\p{L}][\p{L}'’-]*[.,:;!?]?$/u.test(unbulleted.trim()))
+    return "note"
   const equal = unbulleted.indexOf("=")
   const phrase = (equal < 0 ? unbulleted.replace(/[.!?]$/u, "") : unbulleted.slice(0, equal)).trim()
   const words = phrase.toLowerCase().split(/\s+/u)
-  const isNoteToken = (word: string) =>
-    /^[\p{L}][\p{L}'’\-]*[,:;.!?]?$/u.test(word)
-  if ((equal < 0 || (unbulleted[equal + 1] !== "=" && unbulleted[equal + 1] !== ">")) &&
-      words.length >= 2 && words.every(isNoteToken)) {
+  const isNoteToken = (word: string) => /^[\p{L}][\p{L}'’-]*[,:;.!?]?$/u.test(word)
+  if (
+    (equal < 0 || (unbulleted[equal + 1] !== "=" && unbulleted[equal + 1] !== ">")) &&
+    words.length >= 2 &&
+    words.every(isNoteToken)
+  ) {
     const plainWords = words.map((w) => w.replace(/[.,:;!?]+$/, ""))
-    const conversion = plainWords.length === 3 &&
-      ["in", "to", "as"].includes(plainWords[1]) && isUnitName(plainWords[2])
+    const conversion =
+      plainWords.length === 3 && ["in", "to", "as"].includes(plainWords[1]) && isUnitName(plainWords[2])
     const unitExpression = plainWords.length === 2 && isUnitName(plainWords[1])
     if (!conversion && !unitExpression && !/^what\s+is\b/i.test(phrase)) return "note"
   }
@@ -111,8 +116,11 @@ export function parseImageLine(text: string): ImageLine | null {
   if (/^https:\/\//i.test(src)) {
     try {
       const url = new URL(src)
-      if (url.protocol === "https:" && url.hostname && !url.username && !url.password) return { alt, src, kind: "remote" }
-    } catch { /* Malformed shared text stays editable instead of crashing. */ }
+      if (url.protocol === "https:" && url.hostname && !url.username && !url.password)
+        return { alt, src, kind: "remote" }
+    } catch {
+      /* Malformed shared text stays editable instead of crashing. */
+    }
   }
   return null
 }
@@ -146,7 +154,10 @@ export function findInlineMath(text: string): InlineMathSpan[] {
       const ch = text[close]
       if (ch === "\n" || ch === "\r") break
       if (ch === "$") {
-        if (text[close - 1] !== " " && !/\d/.test(text[close + 1] ?? "")) { found = close; break }
+        if (text[close - 1] !== " " && !/\d/.test(text[close + 1] ?? "")) {
+          found = close
+          break
+        }
         break
       }
       close++

@@ -31,21 +31,22 @@ it("shows symbolic substitutions and the exact expression in worked answers", ()
   const { variables } = parseDocument("r = sqrt(2)")
   const result = evaluateExpression("pi * r", variables)
   const work = explainLine("pi * r =>", variables, {}, result)
-  expect(work?.steps.filter(step => step === "π × sqrt(2)")).toHaveLength(1)
+  expect(work?.steps.filter((step) => step === "π × sqrt(2)")).toHaveLength(1)
   expect(work?.approximate).toBe(true)
   expect(workToLatex(work!)).toContain("\\sqrt{2}")
   expect(workToLatex(work!)).toContain("\\pi")
 })
 
 it("keeps symbols inside pure notebook-defined functions", () => {
-  const { variables, functions } = parseDocument("r = sqrt(2)\narea(x) = pi * x^2\nscale(x) = r * x\nnested(x) = scale(x) + area(x)")
+  const { variables, functions } = parseDocument(
+    "r = sqrt(2)\narea(x) = pi * x^2\nscale(x) = r * x\nnested(x) = scale(x) + area(x)",
+  )
   expect(evaluateExpression("area(r) / pi", variables, false, functions).value).toBe(2)
   expect(evaluateExpression("scale(r)", variables, false, functions).value).toBe(2)
   expect(evaluateExpression("nested(r) - 2pi", variables, false, functions).value).toBe(2)
   const shadowed = parseDocument("r = sqrt(2)\nf(r) = r^2")
   expect(evaluateExpression("f(3)", shadowed.variables, false, shadowed.functions).value).toBe(9)
 })
-
 
 it("checks symbolic ordering and recovers a small residual from π", () => {
   expect(evaluateExpression("sqrt(2) < 1.4142135623730951").value).toBe(1)
@@ -97,7 +98,6 @@ it("retains domain errors and the numerical path for other operations", () => {
   expect(evaluateExpression("log(3, 2)").value).toBeCloseTo(Math.log2(3), 13)
   expect(evaluateExpression("exp(0.25)").value).toBe(Math.exp(0.25))
 })
-
 
 it("includes cube roots and prime logs in working and standard LaTeX", () => {
   const root = evaluateExpression("2cbrt(2)")

@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useState } from "react"
 import { ChevronRight, Undo2 } from "lucide-react"
 import { useTap } from "./use-tap"
 
@@ -24,30 +24,41 @@ const KEYS: { label: string; text: string; caret?: number; aria: string }[] = [
   { label: "solve", text: 'solve(" = 0", "x")', caret: -11, aria: "Solve an equation" },
 ]
 
-const KEY_STYLE = "press grid size-11 shrink-0 place-items-center rounded-lg bg-paper text-foreground shadow-(--elevation-subtle) active:bg-accent"
+const KEY_STYLE =
+  "press grid size-11 shrink-0 place-items-center rounded-lg bg-paper text-foreground shadow-(--elevation-subtle) active:bg-accent"
 
-export function LandscapeMathActions({onAnswer, onUndo}: {onAnswer: () => void; onUndo: () => void}) {
+export function LandscapeMathActions({ onAnswer, onUndo }: { onAnswer: () => void; onUndo: () => void }) {
   const tap = useTap()
   return (
     <div className="no-print np-landscape-math-actions" aria-label="Math keys" role="group">
       <button type="button" aria-label="Undo" title="Undo" {...tap(onUndo)} className={KEY_STYLE}>
         <Undo2 className="size-4" aria-hidden />
       </button>
-      <button type="button" aria-label="Show answer" {...tap(onAnswer)} className={`${KEY_STYLE} font-mono`}>=&gt;</button>
+      <button type="button" aria-label="Show answer" {...tap(onAnswer)} className={`${KEY_STYLE} font-mono`}>
+        =&gt;
+      </button>
     </div>
   )
 }
 
-export function MathKeys({ onKey, onAnswer, onUndo }: { onKey: (text: string, caret?: number) => void; onAnswer: () => void; onUndo: () => void }) {
+export function MathKeys({
+  onKey,
+  onAnswer,
+  onUndo,
+}: {
+  onKey: (text: string, caret?: number) => void
+  onAnswer: () => void
+  onUndo: () => void
+}) {
   const tap = useTap()
-  const scroller = useRef<HTMLDivElement>(null)
   const [atEnd, setAtEnd] = useState(false)
-  const scrollKeys = () => {
-    const el = scroller.current
+  const scrollKeys = (button: HTMLElement) => {
+    const el = button.previousElementSibling as HTMLDivElement | null
     if (!el) return
     const bounds = el.getBoundingClientRect()
-    const next = Array.from(el.querySelectorAll("button"))
-      .find(key => key.getBoundingClientRect().right > bounds.right + 1)
+    const next = Array.from(el.querySelectorAll("button")).find(
+      (key) => key.getBoundingClientRect().right > bounds.right + 1,
+    )
     const gap = el.firstElementChild
       ? el.firstElementChild.getBoundingClientRect().left - bounds.left + el.scrollLeft
       : 0
@@ -57,7 +68,6 @@ export function MathKeys({ onKey, onAnswer, onUndo }: { onKey: (text: string, ca
   return (
     <div className="no-print flex shrink-0 items-start border-t border-border/70 bg-card/95 backdrop-blur-sm sm:hidden">
       <div
-        ref={scroller}
         role="group"
         aria-label="Math keys"
         onScroll={(event) => {
@@ -66,16 +76,12 @@ export function MathKeys({ onKey, onAnswer, onUndo }: { onKey: (text: string, ca
         }}
         className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] [scrollbar-width:none]"
       >
-        <button
-          type="button"
-          aria-label="Undo"
-          title="Undo"
-          {...tap(onUndo)}
-          className={KEY_STYLE}
-        >
+        <button type="button" aria-label="Undo" title="Undo" {...tap(onUndo)} className={KEY_STYLE}>
           <Undo2 className="size-4" aria-hidden />
         </button>
-        <button type="button" aria-label="Show answer" {...tap(onAnswer)} className={`${KEY_STYLE} font-mono`}>=&gt;</button>
+        <button type="button" aria-label="Show answer" {...tap(onAnswer)} className={`${KEY_STYLE} font-mono`}>
+          =&gt;
+        </button>
         {KEYS.map((k) => (
           <button
             key={k.label}

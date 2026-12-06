@@ -79,7 +79,11 @@ export function SidePanel({
             </TabsTrigger>
           ))}
         </TabsList>
-        <IconButton label="Close panel" className="size-9 shrink-0 text-muted-foreground hover:text-foreground" onClick={onClose}>
+        <IconButton
+          label="Close panel"
+          className="size-9 shrink-0 text-muted-foreground hover:text-foreground"
+          onClick={onClose}
+        >
           <X className="size-4" />
         </IconButton>
       </div>
@@ -94,7 +98,13 @@ export function SidePanel({
           />
         </TabsContent>
         <TabsContent value="graph">
-          <FunctionGraph functions={functions} variables={variables} source={notebookSource} focus={graphFocus} plots={plots} />
+          <FunctionGraph
+            functions={functions}
+            variables={variables}
+            source={notebookSource}
+            focus={graphFocus}
+            plots={plots}
+          />
         </TabsContent>
         <TabsContent value="cheatsheet">
           <ExampleBrowser
@@ -161,7 +171,9 @@ function Values({
                 >
                   <span className="flex min-w-0 items-baseline gap-2">
                     <MathName name={name} className="shrink-0" />
-                    {notes?.variables[name] && <span className="truncate text-[12.5px] text-muted-foreground">{notes.variables[name]}</span>}
+                    {notes?.variables[name] && (
+                      <span className="truncate text-[12.5px] text-muted-foreground">{notes.variables[name]}</span>
+                    )}
                   </span>
                   <ValueText value={value} />
                 </button>
@@ -192,8 +204,10 @@ function Values({
                   className="block w-full px-3.5 py-2.5 text-left font-mono text-[13.5px] text-foreground transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none [overflow-wrap:anywhere]"
                 >
                   <FunctionText name={f.name} params={f.params} body={f.body} />
-                  {(notes?.functions[f.name.toLowerCase()]) && (
-                    <span className="mt-0.5 block truncate font-sans text-[12.5px] text-muted-foreground">{notes?.functions[f.name.toLowerCase()]}</span>
+                  {notes?.functions[f.name.toLowerCase()] && (
+                    <span className="mt-0.5 block truncate font-sans text-[12.5px] text-muted-foreground">
+                      {notes?.functions[f.name.toLowerCase()]}
+                    </span>
                   )}
                 </button>
               </li>
@@ -203,8 +217,8 @@ function Values({
       )}
       <p className="px-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
         <span className="pointer-coarse:hidden">Hover a name to see where it’s used · click to jump to it.</span>
-        <span className="hidden pointer-coarse:inline">Tap a name to jump to where it’s defined.</span>{" "}
-        Describe a value with a comment on its line: <code className="font-mono">v = 20 m/s // launch speed</code>.
+        <span className="hidden pointer-coarse:inline">Tap a name to jump to where it’s defined.</span> Describe a value
+        with a comment on its line: <code className="font-mono">v = 20 m/s // launch speed</code>.
       </p>
     </div>
   )
@@ -243,7 +257,12 @@ function CopyValue({ name, value }: { name: string; value: unknown }) {
 /** A value as the notebook shows it: matrices as matrices, the rest as text. */
 function ValueText({ value }: { value: unknown }) {
   const text = formatValue(value)
-  const matrix = typesetAnswer(value, text, { decimal: getNumberStyle().decimal, variables: new Set(), functions: new Set() }, (entry) => formatValue(entry))
+  const matrix = typesetAnswer(
+    value,
+    text,
+    { decimal: getNumberStyle().decimal, variables: new Set(), functions: new Set() },
+    (entry) => formatValue(entry),
+  )
   if (matrix && Array.isArray(value)) {
     return (
       <span
@@ -253,13 +272,19 @@ function ValueText({ value }: { value: unknown }) {
       />
     )
   }
-  return <span className="min-w-0 text-right font-sans text-[13.5px] font-medium text-foreground tabular-nums [overflow-wrap:anywhere]">{text}</span>
+  return (
+    <span className="min-w-0 text-right font-sans text-[13.5px] font-medium text-foreground tabular-nums [overflow-wrap:anywhere]">
+      {text}
+    </span>
+  )
 }
 
 /** `f(x) = x² − 5x + 6` in the notebook's notation, or its source when it can't be drawn. */
 function FunctionText({ name, params, body }: { name: string; params: string[]; body: string }) {
   const source = `${name}(${params.join(", ")}) = ${body}`
-  const ml = body.includes("\n") ? null : typesetStep(source, { decimal: getNumberStyle().decimal, variables: new Set(), functions: new Set([name]) })
+  const ml = body.includes("\n")
+    ? null
+    : typesetStep(source, { decimal: getNumberStyle().decimal, variables: new Set(), functions: new Set([name]) })
   if (!ml) {
     return (
       <>
@@ -267,6 +292,11 @@ function FunctionText({ name, params, body }: { name: string; params: string[]; 
       </>
     )
   }
-  return <span aria-label={source} className="np-typeset np-answer-math !p-0 font-sans" dangerouslySetInnerHTML={{ __html: `<math>${ml}</math>` }} />
+  return (
+    <span
+      aria-label={source}
+      className="np-typeset np-answer-math !p-0 font-sans"
+      dangerouslySetInnerHTML={{ __html: `<math>${ml}</math>` }}
+    />
+  )
 }
-

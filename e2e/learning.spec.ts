@@ -44,7 +44,7 @@ test("solve() shows the algebra step by step", async ({ page }) => {
   await expect(work.locator("math").last()).toContainText(/x\s*=\s*4/)
 })
 
-test("a numerical root assignment shows that the search may miss other roots", async ({page}) => {
+test("a numerical root assignment shows that the search may miss other roots", async ({ page }) => {
   await blankNotebook(page)
   await page.keyboard.type('root = solve("x^3 - 5 = 0") =>')
   await expect(page.locator(".np-answer-value")).toHaveText("1.71 · Numerical search may miss other roots")
@@ -61,15 +61,15 @@ test("functions get a mini graph that opens the full graph", async ({ page }) =>
   await expect(page.getByRole("img", { name: "Graph of f" })).toBeVisible()
 })
 
-test("large function values produce finite mini and full graph coordinates", async ({page}) => {
+test("large function values produce finite mini and full graph coordinates", async ({ page }) => {
   await blankNotebook(page)
   await page.keyboard.type("huge(x) = 1e308 * sin(x)")
   await page.keyboard.press("Escape")
-  const spark = line(page, 0).getByRole("button", {name: "Open the graph of huge"})
+  const spark = line(page, 0).getByRole("button", { name: "Open the graph of huge" })
   await expect(spark).toBeVisible()
   expect(await spark.locator("path").getAttribute("d")).not.toMatch(/NaN|Infinity/)
   await spark.click()
-  const graph = page.getByRole("img", {name: "Graph of huge"})
+  const graph = page.getByRole("img", { name: "Graph of huge" })
   await expect(graph.locator("path")).toHaveCount(1)
   const path = await graph.locator("path").getAttribute("d")
   expect(path).toMatch(/^M/)
@@ -86,11 +86,17 @@ for (const colorScheme of ["light", "dark"] as const) {
       test(`${name} has no accessibility violations`, async ({ page }) => {
         await page.goto(url)
         await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${colorScheme}\\b`))
-        await expect(page.getByRole("heading", {level: 1})).toBeVisible()
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
         if (name === "notebook") await expect(page.locator("button.np-answer").first()).toBeVisible()
         const results = await new AxeBuilder({ page }).analyze()
         expect(
-          results.violations.map((v) => `${v.id}: ${v.help} → ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`),
+          results.violations.map(
+            (v) =>
+              `${v.id}: ${v.help} → ${v.nodes
+                .slice(0, 3)
+                .map((n) => n.target.join(" "))
+                .join(" | ")}`,
+          ),
         ).toEqual([])
       })
     }
@@ -138,14 +144,14 @@ test("comparisons answer true/false and matrices show their values", async ({ pa
   await expect(line(page, 3).locator(".np-answer-value mtable")).toHaveCount(1)
 })
 
-test("graph ignores horizontal wheel input and samples continuously on the same worker", async ({page}) => {
+test("graph ignores horizontal wheel input and samples continuously on the same worker", async ({ page }) => {
   await blankNotebook(page)
   await page.keyboard.type("f(x) = x")
-  const spark = page.getByRole("button", {name: "Open the graph of f"})
+  const spark = page.getByRole("button", { name: "Open the graph of f" })
   await expect(spark).toBeVisible()
   await page.evaluate(() => {
-    const traffic = {requests: 0, workers: 0}
-    Object.assign(window, {graphTraffic: traffic})
+    const traffic = { requests: 0, workers: 0 }
+    Object.assign(window, { graphTraffic: traffic })
     const workers = new WeakSet<Worker>()
     const send = Worker.prototype.postMessage
     Worker.prototype.postMessage = function (this: Worker, ...args: Parameters<typeof send>) {
@@ -159,31 +165,36 @@ test("graph ignores horizontal wheel input and samples continuously on the same 
       Reflect.apply(send, this, args)
     } as typeof send
   })
-  const traffic = () => page.evaluate(() => Reflect.get(window, "graphTraffic") as {requests: number; workers: number})
+  const traffic = () =>
+    page.evaluate(() => Reflect.get(window, "graphTraffic") as { requests: number; workers: number })
   await spark.click()
-  const graph = page.getByRole("img", {name: "Graph of f"})
+  const graph = page.getByRole("img", { name: "Graph of f" })
   await expect(graph.locator("path")).toHaveCount(1)
-  expect(await traffic()).toEqual({requests: 1, workers: 1})
+  expect(await traffic()).toEqual({ requests: 1, workers: 1 })
 
-  await graph.dispatchEvent("wheel", {deltaX: 100, deltaY: 0})
+  await graph.dispatchEvent("wheel", { deltaX: 100, deltaY: 0 })
   await page.waitForTimeout(120)
-  expect(await traffic()).toEqual({requests: 1, workers: 1})
+  expect(await traffic()).toEqual({ requests: 1, workers: 1 })
 
-  await graph.dispatchEvent("wheel", {deltaY: -100})
-  await expect.poll(traffic).toEqual({requests: 2, workers: 1})
+  await graph.dispatchEvent("wheel", { deltaY: -100 })
+  await expect.poll(traffic).toEqual({ requests: 2, workers: 1 })
   const bounds = await graph.boundingBox()
   expect(bounds).not.toBeNull()
-  const x = bounds!.x + 30, y = bounds!.y + bounds!.height / 2
+  const x = bounds!.x + 30,
+    y = bounds!.y + bounds!.height / 2
   await page.mouse.move(x, y)
   await page.mouse.down()
   try {
-    const duringDrag = await graph.evaluate(async (svg, {x, y}) => {
-      for (let i = 1; i <= 20; i++) {
-        svg.dispatchEvent(new PointerEvent("pointermove", {bubbles: true, clientX: x + i * 3, clientY: y}))
-        await new Promise(resolve => setTimeout(resolve, 20))
-      }
-      return Reflect.get(window, "graphTraffic") as {requests: number; workers: number}
-    }, {x, y})
+    const duringDrag = await graph.evaluate(
+      async (svg, { x, y }) => {
+        for (let i = 1; i <= 20; i++) {
+          svg.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x + i * 3, clientY: y }))
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+        return Reflect.get(window, "graphTraffic") as { requests: number; workers: number }
+      },
+      { x, y },
+    )
     expect(duringDrag.requests).toBeGreaterThan(3)
     expect(duringDrag.workers).toBe(1)
   } finally {

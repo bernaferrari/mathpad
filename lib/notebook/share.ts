@@ -1,4 +1,4 @@
-import {convertSource, getNumberStyle, type DecimalMark} from "./locale"
+import { convertSource, getNumberStyle, type DecimalMark } from "./locale"
 /**
  * Share links carry the whole notebook in the URL fragment (`#nb=…`), so
  * nothing is uploaded: the fragment never reaches a server.
@@ -14,7 +14,7 @@ export interface SharedNotebook {
 
 const PARAM = "nb"
 const MAX_SHARED_BYTES = 1_000_000
-const MAX_PAYLOAD_LENGTH = Math.ceil(MAX_SHARED_BYTES * 4 / 3) + 1
+const MAX_PAYLOAD_LENGTH = Math.ceil((MAX_SHARED_BYTES * 4) / 3) + 1
 const TOO_LARGE = "This notebook is too large for a share link. Download it or make a backup instead."
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -44,10 +44,15 @@ async function pipe(bytes: Uint8Array, stream: GenericTransformStream) {
       }
       chunks.push(value)
     }
-  } finally { reader.releaseLock() }
+  } finally {
+    reader.releaseLock()
+  }
   const out = new Uint8Array(length)
   let offset = 0
-  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length }
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.length
+  }
   return out
 }
 
@@ -55,8 +60,11 @@ export async function encodeNotebook(nb: SharedNotebook): Promise<string> {
   const json = new TextEncoder().encode(JSON.stringify({ t: nb.title, x: nb.text, d: nb.decimal }))
   if (json.length > MAX_SHARED_BYTES) throw new Error(TOO_LARGE)
   if (typeof CompressionStream !== "undefined") {
-    try { return "1" + toBase64Url(await pipe(json, new CompressionStream("deflate-raw"))) }
-    catch { /* Some browsers expose CompressionStream without raw deflate. */ }
+    try {
+      return "1" + toBase64Url(await pipe(json, new CompressionStream("deflate-raw")))
+    } catch {
+      /* Some browsers expose CompressionStream without raw deflate. */
+    }
   }
   return "0" + toBase64Url(json)
 }

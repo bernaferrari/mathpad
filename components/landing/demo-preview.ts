@@ -53,16 +53,19 @@ export function renderPreview(demo: StaticSource, decimal: DecimalMark): Preview
     const work = demo.work?.[index]
     const approximate = demo.approximate?.includes(index) || work?.approximate
     const relation = approximate ? '<span class="np-answer-relation" aria-label="Approximately">≈</span> ' : ""
-    const answerHtml = (answer === undefined
-      ? ""
-      : typeof answer === "string"
-        ? `<span class="np-answer">${relation}<span class="np-answer-value">${escapeHtml(localizeNumberText(answer, decimal))}</span></span>`
-        : `<span class="np-answer np-answer-error"><span class="np-answer-value">${escapeHtml(answer.error)}</span><span class="np-answer-hint">${escapeHtml(answer.hint)}</span></span>`)
-      + (work ? workHtml(work, { decimal, variables, functions }) : "")
+    const answerHtml =
+      (answer === undefined
+        ? ""
+        : typeof answer === "string"
+          ? `<span class="np-answer">${relation}<span class="np-answer-value">${escapeHtml(localizeNumberText(answer, decimal))}</span></span>`
+          : `<span class="np-answer np-answer-error"><span class="np-answer-value">${escapeHtml(answer.error)}</span><span class="np-answer-hint">${escapeHtml(answer.hint)}</span></span>`) +
+      (work ? workHtml(work, { decimal, variables, functions }) : "")
     const t = typesetLine(text, { decimal, variables, functions, styleSymbols: true })
     if (!t) return { html: escapeHtml(text) + answerHtml }
     const math = t.mathml.replace(/data-np-k="(\d+)"/g, (_, k) =>
-      t.numbers[Number(k)] ? `class="np-num" data-np-num="" data-np-k="${k}" data-np-off="${t.numbers[Number(k)].start}"` : "",
+      t.numbers[Number(k)]
+        ? `class="np-num" data-np-num="" data-np-k="${k}" data-np-off="${t.numbers[Number(k)].start}"`
+        : "",
     )
     const rest = escapeHtml(text.slice(t.replaces)).replace(
       "=&gt;",
@@ -81,12 +84,17 @@ export function renderPreviews(): DemoPreviews {
   ) as DemoPreviews
 }
 
-function workHtml(work: { label?: string; steps: string[]; approximate?: boolean }, notation: { decimal: DecimalMark; variables: Set<string>; functions: Set<string> }): string {
+function workHtml(
+  work: { label?: string; steps: string[]; approximate?: boolean },
+  notation: { decimal: DecimalMark; variables: Set<string>; functions: Set<string> },
+): string {
   const rows = work.steps.map((step, i) => {
     const math = typesetStep(step, notation)
     const rhs = math
       ? `<math>${math}</math>`
-      : typeset(step).map((seg) => (seg.sup ? `<sup>${escapeHtml(seg.text)}</sup>` : escapeHtml(seg.text))).join("")
+      : typeset(step)
+          .map((seg) => (seg.sup ? `<sup>${escapeHtml(seg.text)}</sup>` : escapeHtml(seg.text)))
+          .join("")
     const relation = work.approximate && i === work.steps.length - 1 ? "≈" : "="
     const lhs = i === 0 ? (work.label ? `${escapeHtml(work.label)} =` : "") : relation
     const final = i === work.steps.length - 1 ? " np-work-final" : ""
@@ -103,6 +111,9 @@ export function templateExcerpt(text: string, count = 3): PreviewLine[] {
   const math = text.split("\n").filter((l) => lineKind(l) === "math" && !l.trimStart().startsWith("```"))
   const formula = (l: string) => /[a-zA-Z_]\w*\s*(?:\([^)]*\))?\s*=[^=>]*[a-zA-Z(]/.test(l.replace(/=>.*$/, ""))
   const picked = [...math.filter(formula), ...math.filter((l) => !formula(l))].slice(0, count)
-  const source = math.filter((l) => picked.includes(l)).map((l) => l.replace(/\s*=>.*$/, "")).join("\n")
+  const source = math
+    .filter((l) => picked.includes(l))
+    .map((l) => l.replace(/\s*=>.*$/, ""))
+    .join("\n")
   return renderPreview({ source, answers: {}, scope: text }, ".")
 }

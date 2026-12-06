@@ -65,14 +65,15 @@ export function SuggestPopup({
   }
   const selected = view.items[view.index]
   const answer = selected?.exampleResult ?? null
-  const context = selected?.example && answer ? (
-    <span className="font-mono">
-      {selected.example} <span className="opacity-60">→</span>{" "}
-      <span className="font-semibold text-foreground">{answer}</span>
-    </span>
-  ) : selected?.kind === "variable" || selected?.kind === "your-function" ? (
-    "From your notebook"
-  ) : null
+  const context =
+    selected?.example && answer ? (
+      <span className="font-mono">
+        {selected.example} <span className="opacity-60">→</span>{" "}
+        <span className="font-semibold text-foreground">{answer}</span>
+      </span>
+    ) : selected?.kind === "variable" || selected?.kind === "your-function" ? (
+      "From your notebook"
+    ) : null
   // Say what the key will actually do. A whole word only gains its brackets
   // (Enter starts a new line there), so the hint names Tab and the brackets.
   const whole = selected?.label === view.query
@@ -108,13 +109,15 @@ export function SuggestPopup({
       style={{
         left,
         width,
-        ...(placeAbove
-          ? { bottom: window.innerHeight - view.top + 6 }
-          : { top: view.bottom + 6 }),
+        ...(placeAbove ? { bottom: window.innerHeight - view.top + 6 } : { top: view.bottom + 6 }),
       }}
       // Keep focus (and the phone keyboard) in the editor, without blocking scrollbar drags.
-      onMouseDown={(e) => { if ((e.target as HTMLElement | null)?.tagName !== "UL") e.preventDefault() }}
-      onPointerDown={(e) => { if ((e.target as HTMLElement | null)?.tagName !== "UL") e.preventDefault() }}
+      onMouseDown={(e) => {
+        if ((e.target as HTMLElement | null)?.tagName !== "UL") e.preventDefault()
+      }}
+      onPointerDown={(e) => {
+        if ((e.target as HTMLElement | null)?.tagName !== "UL") e.preventDefault()
+      }}
     >
       <ul id="np-suggest-list" role="listbox" aria-label="Suggestions" className="max-h-72 overflow-y-auto p-1">
         {view.items.map((s, i) => {
@@ -129,10 +132,7 @@ export function SuggestPopup({
               aria-selected={active}
               onPointerMove={(e) => onRowPointerMove(e, i)}
               {...tap(() => onPick(i))}
-              className={cn(
-                "flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5",
-                active && "bg-accent",
-              )}
+              className={cn("flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5", active && "bg-accent")}
             >
               <span
                 aria-hidden
@@ -150,9 +150,7 @@ export function SuggestPopup({
               </span>
               <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">{s.detail}</span>
               {s.category && (
-                <span className="hidden shrink-0 text-[10.5px] text-muted-foreground/75 sm:inline">
-                  {s.category}
-                </span>
+                <span className="hidden shrink-0 text-[10.5px] text-muted-foreground/75 sm:inline">{s.category}</span>
               )}
               {view.items.length > 1 && i < 9 && (
                 <kbd
@@ -162,7 +160,8 @@ export function SuggestPopup({
                     active ? "bg-background/70" : "bg-muted/50",
                   )}
                 >
-                  {PICK_KEY}{i + 1}
+                  {PICK_KEY}
+                  {i + 1}
                 </kbd>
               )}
             </li>

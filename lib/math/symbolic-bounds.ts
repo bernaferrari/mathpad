@@ -5,8 +5,10 @@ import type { Symbolic } from "./symbolic-scalar"
 
 // Decimal prefixes from Calcula. The true constants are between each
 // truncated prefix and that prefix plus one unit in its last place.
-const PI = "314159265358979323846264338327950288419716939937510582097494459230781640628620899862803482534211706798214808651328230664709384460955058223172535940812848111745028410270193"
-const E = "271828182845904523536028747135266249775724709369995957496696762772407663035354759457138217852516642742746639193200305992181741359662904357290033429526059563073813232862794"
+const PI =
+  "314159265358979323846264338327950288419716939937510582097494459230781640628620899862803482534211706798214808651328230664709384460955058223172535940812848111745028410270193"
+const E =
+  "271828182845904523536028747135266249775724709369995957496696762772407663035354759457138217852516642742746639193200305992181741359662904357290033429526059563073813232862794"
 const defaultPrecision = new DecimalIntervals(64)
 
 export function constantBounds(constant: "pi" | "e", context: DecimalIntervals): DecimalInterval {
@@ -17,7 +19,7 @@ export function constantBounds(constant: "pi" | "e", context: DecimalIntervals):
 const logsByContext = new WeakMap<DecimalIntervals, Map<number, DecimalInterval>>()
 function logBounds(prime: number, context: DecimalIntervals): DecimalInterval {
   let logs = logsByContext.get(context)
-  if (!logs) logsByContext.set(context, logs = new Map())
+  if (!logs) logsByContext.set(context, (logs = new Map()))
   const cached = logs.get(prime)
   if (cached) return cached
   const bounds = context.log(context.ratio(BigInt(prime), 1n))

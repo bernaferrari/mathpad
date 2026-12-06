@@ -20,7 +20,8 @@ import { isCompactGlyph, tokenOffset } from "@/lib/notebook/token-offset"
 export type RenderLine = (source: string) => TypesetLine | null
 
 /** Elements that make a line worth projecting — editable structured math. */
-const STRUCTURED = /<(mfrac|msup|msub|msqrt|mroot|mtable|msubsup|munderover|munder|mover)\b|class="(?:np-group|np-inline-division)"/
+const STRUCTURED =
+  /<(mfrac|msup|msub|msqrt|mroot|mtable|msubsup|munderover|munder|mover)\b|class="(?:np-group|np-inline-division)"/
 
 /** Parses as a plain identifier, collides with nothing a student types. */
 const SENTINEL = "qqnpqq"
@@ -265,7 +266,7 @@ function caretLeaf<T extends SlotLeaf>(candidates: T[], caret: number): T | unde
   const start = candidates.find((l) => l.from === caret)
   return (
     candidates.find((l) => l.from < caret && caret < l.to) ??
-    (end?.el.matches('mo[fence="true"][form="prefix"]') && start ? start : end ?? start)
+    (end?.el.matches('mo[fence="true"][form="prefix"]') && start ? start : (end ?? start))
   )
 }
 
@@ -455,8 +456,9 @@ export function activeNotation(text: string, from: number, to: number, render: R
       // a fully selected fraction/power subtree. A selected character of real
       // syntax with no paint over it is invisible ink — the projection must
       // not hide its deletion, so unpainted structural spans never count.
-      const containers = leaves.filter((l) => l.el.matches(CALL_STRUCTURE) ||
-        (/^(mfrac|msup)$/i.test(l.el.localName) && !isLeaf(l.el)))
+      const containers = leaves.filter(
+        (l) => l.el.matches(CALL_STRUCTURE) || (/^(mfrac|msup)$/i.test(l.el.localName) && !isLeaf(l.el)),
+      )
       const containerCovered = (c: SlotLeaf) => {
         if (!(c.from >= from && c.to <= to)) return false
         if (c.el.matches(CALL_STRUCTURE)) return true // Its span is the whole written call.
@@ -465,7 +467,9 @@ export function activeNotation(text: string, from: number, to: number, render: R
       }
       const markedContainers = containers.filter(containerCovered)
       // Outermost first: a nested covered container is part of its parent.
-      const topContainers = markedContainers.filter((c) => !markedContainers.some((o) => o !== c && o.el.contains(c.el)))
+      const topContainers = markedContainers.filter(
+        (c) => !markedContainers.some((o) => o !== c && o.el.contains(c.el)),
+      )
       const inMarkedContainer = (l: SlotLeaf) => topContainers.some((c) => c.el.contains(l.el))
       // Only an operator alone inside a structure is never a selection.
       if (topContainers.length === 0) {
@@ -512,8 +516,11 @@ export function activeNotation(text: string, from: number, to: number, render: R
         const paintAfter = coverage.subarray(pos - from + 1).some(Boolean)
         if (!(paintBefore && paintAfter)) return null
       }
-      if (topContainers.length === 0 && anchors.length === 0 &&
-          !leaves.some((l) => isLeaf(l.el) && l.el.classList.contains("np-notation-selected"))) {
+      if (
+        topContainers.length === 0 &&
+        anchors.length === 0 &&
+        !leaves.some((l) => isLeaf(l.el) && l.el.classList.contains("np-notation-selected"))
+      ) {
         // Nothing painted at all — the honest selection is the native one.
         return null
       }
@@ -533,24 +540,26 @@ export function activeNotation(text: string, from: number, to: number, render: R
 
   // The overlay is allocated once the paint count is known: one highlight
   // element per partial range, so nothing ever boxes across operands.
-  element.appendChild((() => {
-    const overlay = document.createElement("span")
-    overlay.className = "np-notation-ink"
-    overlay.setAttribute("aria-hidden", "true")
-    const count = ink.selection?.length ?? 0
-    for (let i = 0; i < count; i++) {
-      const sel = document.createElement("span")
-      sel.className = "np-notation-selink"
-      overlay.appendChild(sel)
-    }
-    const caretEl = document.createElement("span")
-    caretEl.className = "np-notation-caret"
-    overlay.appendChild(caretEl)
-    return overlay
-  })())
+  element.appendChild(
+    (() => {
+      const overlay = document.createElement("span")
+      overlay.className = "np-notation-ink"
+      overlay.setAttribute("aria-hidden", "true")
+      const count = ink.selection?.length ?? 0
+      for (let i = 0; i < count; i++) {
+        const sel = document.createElement("span")
+        sel.className = "np-notation-selink"
+        overlay.appendChild(sel)
+      }
+      const caretEl = document.createElement("span")
+      caretEl.className = "np-notation-caret"
+      overlay.appendChild(caretEl)
+      return overlay
+    })(),
+  )
 
   inkByWidget.set(element, ink)
-    return { element, replaces: realReplaces, mathml: t.mathml }
+  return { element, replaces: realReplaces, mathml: t.mathml }
 }
 
 interface Hit {
@@ -593,7 +602,8 @@ export function horizontalSlotTarget(
     // Commit movement inside a projected token before an evaluation repaint
     // can overwrite the browser's still-pending selectionchange.
     const next = from + direction
-    const lo = Math.min(from, next), hi = Math.max(from, next)
+    const lo = Math.min(from, next),
+      hi = Math.max(from, next)
     const token = entries.find((l) => l.leaf && l.from <= lo && hi <= l.to && l.el.matches("mi,mn"))
     if (token) {
       const value = token.el.textContent ?? ""
@@ -635,7 +645,7 @@ export function clickOffsetInProjection(span: HTMLElement, e: MouseEvent): Hit {
   if (symbol) return symbol
   const leaves = leavesOf(span).filter((l) => l.leaf)
   const hit = (e.target as Element | null)?.closest<HTMLElement>("[data-slot-from]")
-  const hitEntry = hit ? leaves.find((l) => l.el === hit) ?? null : null
+  const hitEntry = hit ? (leaves.find((l) => l.el === hit) ?? null) : null
   if (hitEntry) {
     if (e.detail >= 2) return { from: hitEntry.from, to: hitEntry.to }
     const rect = hit!.getBoundingClientRect()
@@ -675,16 +685,23 @@ export function callSymbolHit(span: HTMLElement, e: MouseEvent): Hit | null {
   if (!(target instanceof Element) || !span.contains(target)) return null
   let call: Element | null = null
   if (target.matches(".np-series > munderover > mo[largeop]")) call = target.closest(".np-series")
-  else if (target.matches("msqrt,mroot") && target.firstElementChild &&
-      e.clientX < target.firstElementChild.getBoundingClientRect().left) call = target
+  else if (
+    target.matches("msqrt,mroot") &&
+    target.firstElementChild &&
+    e.clientX < target.firstElementChild.getBoundingClientRect().left
+  )
+    call = target
   if (!call) return null
 
-  const raw = call.getAttribute("data-np-src")?.split(":") ??
-    [call.getAttribute("data-slot-from"), call.getAttribute("data-slot-to")]
+  const raw = call.getAttribute("data-np-src")?.split(":") ?? [
+    call.getAttribute("data-slot-from"),
+    call.getAttribute("data-slot-to"),
+  ]
   if (raw.length !== 2 || raw.some((v) => v === null)) return null
   const [from, to] = raw.map(Number)
   return Number.isInteger(from) && Number.isInteger(to) && from >= 0 && from < to
-    ? { from, to: e.detail >= 2 ? to : from } : null
+    ? { from, to: e.detail >= 2 ? to : from }
+    : null
 }
 
 /** The innermost structure with a vertical neighbour wins; otherwise leave the key to the editor. */
@@ -760,11 +777,14 @@ export function verticalSlotTarget(span: HTMLElement, caret: number, direction: 
       const [limits, body] = [...par.children] as (Element | undefined)[]
       const lower = limits?.children[1]
       const upper = limits?.children[2]
-      const target = p === body
-        ? (direction === "up" ? upper : lower?.lastElementChild)
-        : (direction === "up" && lower?.contains(source.el)) || (direction === "down" && upper?.contains(source.el))
-          ? body
-          : null
+      const target =
+        p === body
+          ? direction === "up"
+            ? upper
+            : lower?.lastElementChild
+          : (direction === "up" && lower?.contains(source.el)) || (direction === "down" && upper?.contains(source.el))
+            ? body
+            : null
       if (target) {
         const at = placeIn(target)
         if (at !== null) return at

@@ -1,16 +1,23 @@
-import {afterEach, expect, it, vi} from "vitest"
-import {evaluateExpression as evaluate} from "../lib/calculator"
-import {explainLine} from "../lib/notebook/explain"
-import {formatAnswer, formatValue} from "../lib/notebook/format"
-import {resolveNumberStyle, setNumberStyle} from "../lib/notebook/locale"
+import { afterEach, expect, it, vi } from "vitest"
+import { evaluateExpression as evaluate } from "../lib/calculator"
+import { explainLine } from "../lib/notebook/explain"
+import { formatAnswer, formatValue } from "../lib/notebook/format"
+import { resolveNumberStyle, setNumberStyle } from "../lib/notebook/locale"
 
 afterEach(() => setNumberStyle(resolveNumberStyle(".", "en-US")))
 
 it.each([
-  ["-5 km", -5, "km"], ["-5 h", -5, "h"], ["2^2 km", 4, "km"],
-  ["3! m", 6, "m"], ["5% km", 0.05, "km"], ["2 * -5 km", -10, "km"],
-  ["-10 C in F", 14, "F"], ["-40 F in C", -40, "C"], ["-2 h in min", -120, "min"],
-  ["3 kg * 2 usd/kg", 6, "usd"], ["2 hr * 10 eur/hr", 20, "eur"],
+  ["-5 km", -5, "km"],
+  ["-5 h", -5, "h"],
+  ["2^2 km", 4, "km"],
+  ["3! m", 6, "m"],
+  ["5% km", 0.05, "km"],
+  ["2 * -5 km", -10, "km"],
+  ["-10 C in F", 14, "F"],
+  ["-40 F in C", -40, "C"],
+  ["-2 h in min", -120, "min"],
+  ["3 kg * 2 usd/kg", 6, "usd"],
+  ["2 hr * 10 eur/hr", 20, "eur"],
   ["(30 C - 20 C) in F", 18, "deltaF"],
 ] as const)("evaluates quantity %s", (source, value, unit) => {
   const result = evaluate(source)
@@ -30,13 +37,13 @@ it.each([
   ["10 / area of circle radius 2", 0, 10 / (4 * Math.PI)],
   ["100 / 20% tip on 50", 0, 10],
 ] as const)("keeps argument and phrase boundaries in %s", (source, x, expected) => {
-  expect(evaluate(source, {x}).value).toBeCloseTo(expected)
+  expect(evaluate(source, { x }).value).toBeCloseTo(expected)
 })
 
 it("uses inches only for literals and reads plain angles as radians", () => {
   expect(evaluate("5 in cm").value).toBeCloseTo(12.7)
   expect(evaluate("asin(0.5) in deg").value).toBeCloseTo(30)
-  expect(evaluate("width in cm", {width: 5}).value).toMatch(/no unit/)
+  expect(evaluate("width in cm", { width: 5 }).value).toMatch(/no unit/)
   expect(evaluate("(2 + 3) in cm").value).toMatch(/no unit/)
 })
 
@@ -51,7 +58,7 @@ it.each([
   ["x^x = 27", [3]],
   ["(x-2000)*(x-3000)*(x-1) = 0", [1, 2000, 3000]],
   ["(x - 0.005)(x - 0.007)(x-5) = 0", [0.005, 0.007, 5]],
-  ["(x - 1/3)^2 * (x + 1) = 0", [-1, 1/3]],
+  ["(x - 1/3)^2 * (x + 1) = 0", [-1, 1 / 3]],
 ] as const)("finds and qualifies numerical roots for %s", (equation, expected) => {
   const result = solve(equation)
   const roots = Array.isArray(result.value) ? result.value : [result.value]
@@ -59,7 +66,9 @@ it.each([
   roots.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 9))
   // A degree-n polynomial with n distinct roots found is complete; anything
   // else from a numerical search keeps the caveat.
-  const complete = ["x^3 - 3x + 1 = 0", "(x-2000)*(x-3000)*(x-1) = 0", "(x - 0.005)(x - 0.007)(x-5) = 0"].includes(equation)
+  const complete = ["x^3 - 3x + 1 = 0", "(x-2000)*(x-3000)*(x-1) = 0", "(x - 0.005)(x - 0.007)(x-5) = 0"].includes(
+    equation,
+  )
   if (complete) expect(formatAnswer("", result)).not.toContain("may miss other roots")
   else expect(formatAnswer("", result)).toContain("may miss other roots")
 })
@@ -83,13 +92,13 @@ it("distinguishes repeated decimal roots, decimal singularities and compact vari
 })
 
 it("keeps row fields available without exposing internal list-item fields", () => {
-  expect(evaluate("map([1 m, 2 m], it * val)", {val: 2}).value.map((v: {val: number}) => v.val)).toEqual([2, 4])
-  expect(evaluate("map([[1,2],[3,4]], sum(it) * length)", {length: 5}).value).toEqual([15, 35])
-  expect(evaluate('map([{val: 5}], val)', {val: 2}).value).toEqual([5])
+  expect(evaluate("map([1 m, 2 m], it * val)", { val: 2 }).value.map((v: { val: number }) => v.val)).toEqual([2, 4])
+  expect(evaluate("map([[1,2],[3,4]], sum(it) * length)", { length: 5 }).value).toEqual([15, 35])
+  expect(evaluate("map([{val: 5}], val)", { val: 2 }).value).toEqual([5])
 })
 
 it("orders compatible quantities and returns all tied modes", () => {
-  expect(evaluate("sort([3 m, 10 cm, 2 m])").value.map((v: {val: number}) => v.val)).toEqual([10, 2, 3])
+  expect(evaluate("sort([3 m, 10 cm, 2 m])").value.map((v: { val: number }) => v.val)).toEqual([10, 2, 3])
   expect(evaluate('sort([2, "a", 1])').type).toBe("error")
   expect(evaluate("mode([1,1,2,2])").value).toEqual([1, 2])
 })
@@ -106,9 +115,13 @@ it("keeps the distinction between near integers and exact integers in answers", 
 
 it("keeps the conversion unit and arithmetic grouping in working", () => {
   const quantity = evaluate("5 km").value
-  expect(explainLine("d in m =>", {d: quantity, m: 3}, {}, evaluate("d in m", {d: quantity}))?.steps).toContain("(5 km) in m")
-  expect(explainLine("max(n, 3) =>", {n: 5600}, {}, evaluate("max(n, 3)", {n: 5600}))?.steps).toContain("max(5600, 3)")
-  expect(explainLine("n^2 =>", {n: 1.5e20}, {}, evaluate("n^2", {n: 1.5e20}))?.steps).toContain("(1.5 × 10²⁰)^2")
+  expect(explainLine("d in m =>", { d: quantity, m: 3 }, {}, evaluate("d in m", { d: quantity }))?.steps).toContain(
+    "(5 km) in m",
+  )
+  expect(explainLine("max(n, 3) =>", { n: 5600 }, {}, evaluate("max(n, 3)", { n: 5600 }))?.steps).toContain(
+    "max(5600, 3)",
+  )
+  expect(explainLine("n^2 =>", { n: 1.5e20 }, {}, evaluate("n^2", { n: 1.5e20 }))?.steps).toContain("(1.5 × 10²⁰)^2")
 })
 
 it("formats Arabic locale answers with digits the calculator can read", () => {
@@ -117,29 +130,35 @@ it("formats Arabic locale answers with digits the calculator can read", () => {
   expect(evaluate(formatValue(1.5)).value).toBe(1.5)
 })
 
-it("evaluates recursion and solver samples without reading unrelated bindings", ({onTestFinished}) => {
+it("evaluates recursion and solver samples without reading unrelated bindings", ({ onTestFinished }) => {
   // Count binding reads and evaluator operations independently of host scheduling.
   const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now())
   onTestFinished(() => clock.mockRestore())
   let reads = 0
   const scope = Object.create(null)
-  for (let i = 0; i < 2000; i++) Object.defineProperty(scope, `v${i}`, {enumerable: true, get: () => { reads++; return i }})
+  for (let i = 0; i < 2000; i++)
+    Object.defineProperty(scope, `v${i}`, {
+      enumerable: true,
+      get: () => {
+        reads++
+        return i
+      },
+    })
   const functions = {
-    fib: {name: "fib", params: ["n"], body: "if(n < 2, n, fib(n - 1) + fib(n - 2))"},
-    f: {name: "f", params: ["t"], body: "t"},
+    fib: { name: "fib", params: ["n"], body: "if(n < 2, n, fib(n - 1) + fib(n - 2))" },
+    f: { name: "f", params: ["t"], body: "t" },
   }
   expect(evaluate("fib(18)", scope, false, functions).value).toBe(2584)
   expect(evaluate('solve("x^3 + f(x) = 20")', scope, false, functions).type).toBe("number")
   expect(reads).toBe(0)
 })
 
-it.each([
-  'solve("exp(x) = 0", "x", -1000)',
-  'solve("exp(-x^2) = 0", "x", 100)',
-  'solve("exp(x) = 0")',
-])("rejects an underflow plateau as a root in %s", source => {
-  expect(evaluate(source).type).toBe("error")
-})
+it.each(['solve("exp(x) = 0", "x", -1000)', 'solve("exp(-x^2) = 0", "x", 100)', 'solve("exp(x) = 0")'])(
+  "rejects an underflow plateau as a root in %s",
+  (source) => {
+    expect(evaluate(source).type).toBe("error")
+  },
+)
 
 it("keeps very close quadratic roots distinct in the value, display and guess selection", () => {
   const equation = "x^2 - 2.0000000000001x + 1.0000000000001 = 0"
@@ -152,6 +171,6 @@ it("keeps very close quadratic roots distinct in the value, display and guess se
 it("converts signed inch literals without treating computed numbers as inches", () => {
   expect(evaluate("-5 in cm").value).toBeCloseTo(-12.7)
   expect(evaluate("+5 in cm").value).toBeCloseTo(12.7)
-  expect(evaluate("-width in cm", {width: 5}).value).toMatch(/no unit/)
+  expect(evaluate("-width in cm", { width: 5 }).value).toMatch(/no unit/)
   expect(evaluate("-(2 + 3) in cm").value).toMatch(/no unit/)
 })

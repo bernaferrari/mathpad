@@ -12,8 +12,17 @@ import { fractionEqualsDecimal } from "../math/rational"
 import { formatDecimal, getNumberStyle, listSeparator } from "./locale"
 
 const SUPERSCRIPT: Record<string, string> = {
-  "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
-  "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
+  "-": "⁻",
+  "0": "⁰",
+  "1": "¹",
+  "2": "²",
+  "3": "³",
+  "4": "⁴",
+  "5": "⁵",
+  "6": "⁶",
+  "7": "⁷",
+  "8": "⁸",
+  "9": "⁹",
 }
 
 /** Round away float noise (0.1 + 0.2, sin(pi)) and normalize -0. */
@@ -59,7 +68,7 @@ function formatSignificant(n: number, precision: number, useGrouping = true): st
   const decimals = Math.max(0, precision - 1 - Math.floor(Math.log10(abs || 1)))
   if (abs !== 0 && (abs >= 1e15 || abs < 1e-6 || decimals > 20)) {
     const [mantissa, exponent] = n.toExponential(precision - 1).split("e")
-    const shownExponent = String(Number(exponent)).replace(/./g, c => SUPERSCRIPT[c] ?? c)
+    const shownExponent = String(Number(exponent)).replace(/./g, (c) => SUPERSCRIPT[c] ?? c)
     return `${formatDecimal(Number(mantissa), precision - 1)} × 10${shownExponent}`
   }
   return formatDecimal(n, decimals, 0, useGrouping)
@@ -75,24 +84,40 @@ function distinguishNumbers(values: unknown[], displayed: string[], tick: () => 
     groups.set(displayed[index], group)
   })
   for (const group of groups.values()) {
-    const originals = group.map(index => values[index] as number)
+    const originals = group.map((index) => values[index] as number)
     if (new Set(originals).size < 2) continue
     for (let precision = 5; precision <= 17; precision++) {
       // Don't display a non-integer as an exact-looking integer when this
       // extra precision is needed to distinguish it from a nearby result.
-      if (originals.some(n => !Number.isInteger(n) && Number.isInteger(Number(n.toPrecision(precision))))) continue
-      const candidates = originals.map(n => { tick(); return formatSignificant(n, precision) })
+      if (originals.some((n) => !Number.isInteger(n) && Number.isInteger(Number(n.toPrecision(precision))))) continue
+      const candidates = originals.map((n) => {
+        tick()
+        return formatSignificant(n, precision)
+      })
       if (new Set(candidates).size !== new Set(originals).size) continue
-      group.forEach((index, i) => { displayed[index] = candidates[i] })
+      group.forEach((index, i) => {
+        displayed[index] = candidates[i]
+      })
       break
     }
   }
 }
 
 const UNIT_LABELS: Record<string, string> = {
-  usd: "USD", eur: "EUR", gbp: "GBP", jpy: "JPY", brl: "BRL",
-  deltaC: "Δ°C", deltaF: "Δ°F", deltaK: "ΔK",
-  c: "°C", f: "°F", C: "°C", F: "°F", celsius: "°C", fahrenheit: "°F",
+  usd: "USD",
+  eur: "EUR",
+  gbp: "GBP",
+  jpy: "JPY",
+  brl: "BRL",
+  deltaC: "Δ°C",
+  deltaF: "Δ°F",
+  deltaK: "ΔK",
+  c: "°C",
+  f: "°F",
+  C: "°C",
+  F: "°F",
+  celsius: "°C",
+  fahrenheit: "°F",
 }
 
 export function formatUnit(unit: string | undefined): string {
@@ -100,13 +125,23 @@ export function formatUnit(unit: string | undefined): string {
   if (Object.hasOwn(UNIT_LABELS, unit)) return UNIT_LABELS[unit]
   if (Object.hasOwn(UNIT_LABELS, unit.toLowerCase())) return UNIT_LABELS[unit.toLowerCase()]
   // Compound dimensional units display ohm as Ω and unicode power suffixes.
-  return unit.replace(/\bohm\b/g, "Ω").replace(/\^(\-?\d+)/g, (_m, digits) =>
-    String(digits).replace(/./g, (ch) => SUPERSCRIPTS[ch] ?? ch))
+  return unit
+    .replace(/\bohm\b/g, "Ω")
+    .replace(/\^(-?\d+)/g, (_m, digits) => String(digits).replace(/./g, (ch) => SUPERSCRIPTS[ch] ?? ch))
 }
 
 const SUPERSCRIPTS: Record<string, string> = {
-  "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵",
-  "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "-": "⁻",
+  "0": "⁰",
+  "1": "¹",
+  "2": "²",
+  "3": "³",
+  "4": "⁴",
+  "5": "⁵",
+  "6": "⁶",
+  "7": "⁷",
+  "8": "⁸",
+  "9": "⁹",
+  "-": "⁻",
 }
 
 export function formatAmount(value: number, unit?: string, useGrouping = true): string {
@@ -123,14 +158,26 @@ function isObj(v: unknown): v is Record<string, any> {
 
 /** Format any engine value (recursively for arrays). */
 export function formatValue(value: unknown, unit?: string): string {
-  return renderValue(value, unit, {items: 0, characters: 0, work: 0}, 0)
+  return renderValue(value, unit, { items: 0, characters: 0, work: 0 }, 0)
 }
 
 export function formatValueForCopy(value: unknown, integers?: ExactIntegers): string {
-  return renderValue(value, undefined, {items: 0, characters: 0, work: 0, deadline: performance.now() + 1000, source: true}, 0, integers)
+  return renderValue(
+    value,
+    undefined,
+    { items: 0, characters: 0, work: 0, deadline: performance.now() + 1000, source: true },
+    0,
+    integers,
+  )
 }
 
-interface RenderBudget {items: number; characters: number; work: number; deadline?: number; source?: true}
+interface RenderBudget {
+  items: number
+  characters: number
+  work: number
+  deadline?: number
+  source?: true
+}
 
 function tick(budget: RenderBudget) {
   budget.work++
@@ -138,14 +185,21 @@ function tick(budget: RenderBudget) {
     throw new Error("Export took too long. Split the notebook into smaller parts and try again.")
 }
 
-function renderValue(value: unknown, unit: string | undefined, budget: RenderBudget, depth: number, exact?: string | ExactIntegers): string {
+function renderValue(
+  value: unknown,
+  unit: string | undefined,
+  budget: RenderBudget,
+  depth: number,
+  exact?: string | ExactIntegers,
+): string {
   const complete = budget.deadline !== undefined
   tick(budget)
   if (++budget.items > (complete ? 100_000 : 128) || depth > (complete ? 100 : 8)) {
     if (complete) throw new Error("The answer is too large or deeply nested to export in full.")
     return "…"
   }
-  const child = (item: unknown, entry?: string | ExactIntegers) => renderValue(item, undefined, budget, depth+1, entry)
+  const child = (item: unknown, entry?: string | ExactIntegers) =>
+    renderValue(item, undefined, budget, depth + 1, entry)
   const digits = typeof exact === "string" ? exact : isWideInteger(value) ? value.digits : undefined
   if (digits !== undefined) return budget.source ? digits : formatDecimal(BigInt(digits), 0)
   if (typeof value === "number") {
@@ -156,8 +210,9 @@ function renderValue(value: unknown, unit: string | undefined, budget: RenderBud
   if (typeof value === "boolean") return value ? "true" : "false"
   if (typeof value === "string") {
     const text = budget.source && depth > 0 ? JSON.stringify(value) : value
-    if (complete && (budget.characters += text.length) > 4_000_000) throw new Error("Export is too large. Split the notebook into smaller parts and try again.")
-    return !complete && text.length > 500 ? text.slice(0,497) + "…" : text
+    if (complete && (budget.characters += text.length) > 4_000_000)
+      throw new Error("Export is too large. Split the notebook into smaller parts and try again.")
+    return !complete && text.length > 500 ? text.slice(0, 497) + "…" : text
   }
   if (value instanceof Date) {
     return value.toLocaleDateString("en-US", {
@@ -170,16 +225,23 @@ function renderValue(value: unknown, unit: string | undefined, budget: RenderBud
   if (value === null || value === undefined) return "—"
   if (Array.isArray(value)) {
     const sep = listSeparator()
-    const entry = (index: number) => typeof exact === "object" ? exact[index] : undefined
+    const entry = (index: number) => (typeof exact === "object" ? exact[index] : undefined)
     if (budget.source) {
-      return `[${value.map((item, i) => {
-        const rational = exactEntryAt(value, i)
-        if (rational && rational.denominator !== 1n && (typeof item !== "number" || !fractionEqualsDecimal([String(rational.numerator), String(rational.denominator)], String(item)))) {
-          tick(budget)
-          return `(${rational.numerator}/${rational.denominator})`
-        }
-        return child(item, entry(i) ?? (rational?.denominator === 1n ? String(rational.numerator) : undefined))
-      }).join(sep)}]`
+      return `[${value
+        .map((item, i) => {
+          const rational = exactEntryAt(value, i)
+          if (
+            rational &&
+            rational.denominator !== 1n &&
+            (typeof item !== "number" ||
+              !fractionEqualsDecimal([String(rational.numerator), String(rational.denominator)], String(item)))
+          ) {
+            tick(budget)
+            return `(${rational.numerator}/${rational.denominator})`
+          }
+          return child(item, entry(i) ?? (rational?.denominator === 1n ? String(rational.numerator) : undefined))
+        })
+        .join(sep)}]`
     }
     if (value.length > 0 && value.every(Array.isArray)) {
       const rows = complete ? value : value.slice(0, 8)
@@ -190,13 +252,20 @@ function renderValue(value: unknown, unit: string | undefined, budget: RenderBud
           const row = entry(i)
           if (typeof row === "object" && row[0] !== undefined) column[i] = row[0]
         })
-        return `${child(rows.map(row => row[0]), column)}ᵀ${rows.length < value.length ? ` (${value.length} rows)` : ""}`
+        return `${child(
+          rows.map((row) => row[0]),
+          column,
+        )}ᵀ${rows.length < value.length ? ` (${value.length} rows)` : ""}`
       }
       return `[${rows.map((row, i) => child(row, entry(i))).join(sep)}${rows.length < value.length ? `${sep}… ${value.length} rows` : ""}]`
     }
     const entries = complete ? value : value.slice(0, 8)
     const shown = entries.map((v, i) => child(v, entry(i)))
-    distinguishNumbers(entries.map((v, i) => entry(i) === undefined ? v : undefined), shown, complete ? () => tick(budget) : undefined)
+    distinguishNumbers(
+      entries.map((v, i) => (entry(i) === undefined ? v : undefined)),
+      shown,
+      complete ? () => tick(budget) : undefined,
+    )
     return `[${shown.join(sep)}${entries.length < value.length ? `${sep}… ${value.length} items` : ""}]`
   }
   if (isObj(value)) {
@@ -221,10 +290,12 @@ function renderValue(value: unknown, unit: string | undefined, budget: RenderBud
     // Results like linreg's carry helper functions; show only the values.
     const allEntries = Object.entries(value).filter(([, v]) => typeof v !== "function")
     const entries = complete ? allEntries : allEntries.slice(0, 6)
-    if (complete) for (const [key] of entries) {
-      budget.characters += key.length
-      if (budget.characters > 4_000_000) throw new Error("Export is too large. Split the notebook into smaller parts and try again.")
-    }
+    if (complete)
+      for (const [key] of entries) {
+        budget.characters += key.length
+        if (budget.characters > 4_000_000)
+          throw new Error("Export is too large. Split the notebook into smaller parts and try again.")
+      }
     return `{ ${entries.map(([k, v]) => `${k}: ${child(v)}`).join(listSeparator())} }`
   }
   return String(value)
@@ -237,7 +308,7 @@ export function formatResult(result: EvaluationResult): string {
   if (result.type === "table" && Array.isArray(result.value) && !result.value.every(Array.isArray)) {
     return `table · ${result.value.length} rows`
   }
-  return renderValue(result.value, result.unit, {items: 0, characters: 0, work: 0}, 0, result.exactIntegers)
+  return renderValue(result.value, result.unit, { items: 0, characters: 0, work: 0 }, 0, result.exactIntegers)
 }
 
 /**
@@ -258,22 +329,34 @@ export function isComparison(expr: string): boolean {
 }
 
 /** The same answer text is used for on-screen results and exported notebooks. */
-function formatAnswerValue(expression: string, result: EvaluationResult, options: {complete?: boolean; deadline?: number} = {}): string {
+function formatAnswerValue(
+  expression: string,
+  result: EvaluationResult,
+  options: { complete?: boolean; deadline?: number } = {},
+): string {
   const asked = expression.replace(/^\s*[a-zA-Z_]\w*\s*=(?!=)/, "")
   if (isComparison(asked) && (result.value === 0 || result.value === 1 || typeof result.value === "boolean"))
     return result.value ? "true" : "false"
   if (!options.complete || result.exactInteger !== undefined) return formatResult(result)
   if (result.type === "dataframe") return `${formatResult(result)} (table contents omitted)`
   if (result.type === "plot") return "graph (visualization omitted)"
-  return renderValue(result.value, result.unit, {items: 0, characters: 0, work: 0, deadline: options.deadline ?? performance.now() + 1000}, 0, result.exactIntegers)
+  return renderValue(
+    result.value,
+    result.unit,
+    { items: 0, characters: 0, work: 0, deadline: options.deadline ?? performance.now() + 1000 },
+    0,
+    result.exactIntegers,
+  )
 }
 
 /** Read the number as printed, including locale grouping and scientific exponents. */
 function answerDecimal(shown: string): string {
   const ungrouped = shown.replace(/[\s\u061c\u200e\u200f]/g, "").replace("−", "-")
   const decimal = getNumberStyle().decimal === "," ? ungrouped.replace(",", ".") : ungrouped.replace(/,/g, "")
-  return decimal.replace(/×10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)$/, (_, exponent: string) =>
-    "e" + exponent.replace(/./g, digit => digit === "⁻" ? "-" : String("⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(digit))),
+  return decimal.replace(
+    /×10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)$/,
+    (_, exponent: string) =>
+      "e" + exponent.replace(/./g, (digit) => (digit === "⁻" ? "-" : String("⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(digit)))),
   )
 }
 
@@ -299,14 +382,22 @@ export function answerPrecision(value: string, result: EvaluationResult): Answer
   return "unqualified"
 }
 
-export function formatAnswerDetails(expression: string, result: EvaluationResult, options: {complete?: boolean; deadline?: number} = {}) {
+export function formatAnswerDetails(
+  expression: string,
+  result: EvaluationResult,
+  options: { complete?: boolean; deadline?: number } = {},
+) {
   const value = formatAnswerValue(expression, result, options)
   const precision = answerPrecision(value, result)
   const notice = result.notice ?? (precision === "numerical-search" ? "Numerical search" : undefined)
-  return {value, precision, notice, text: notice ? `${value} · ${notice}` : value}
+  return { value, precision, notice, text: notice ? `${value} · ${notice}` : value }
 }
 
-export function formatAnswer(expression: string, result: EvaluationResult, options: {complete?: boolean; deadline?: number} = {}): string {
+export function formatAnswer(
+  expression: string,
+  result: EvaluationResult,
+  options: { complete?: boolean; deadline?: number } = {},
+): string {
   return formatAnswerDetails(expression, result, options).text
 }
 

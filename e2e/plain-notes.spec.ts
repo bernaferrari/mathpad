@@ -1,6 +1,6 @@
-import {expect, test} from "@playwright/test"
+import { expect, test } from "@playwright/test"
 
-test("unmarked prose stays readable and does not interfere with assignments", async ({page}) => {
+test("unmarked prose stays readable and does not interfere with assignments", async ({ page }) => {
   await page.goto("/app#new")
   const editor = page.locator(".np-paper[contenteditable]")
   await editor.click()
@@ -13,7 +13,7 @@ test("unmarked prose stays readable and does not interfere with assignments", as
   await expect(editor.locator(".np-answer-value")).toHaveText(["42", "4"])
 })
 
-test("typing an interpolation sentence never flickers to math", async ({page}) => {
+test("typing an interpolation sentence never flickers to math", async ({ page }) => {
   await page.goto("/app#template=projectile")
   const editor = page.locator(".np-paper[contenteditable]")
   await expect(editor).toBeVisible()
@@ -49,7 +49,9 @@ test("typing an interpolation sentence never flickers to math", async ({page}) =
     })
     expect(caret).toBe(expected.length)
     // The document bytes are exactly what was typed.
-    const text = await page.evaluate(() => (document.querySelector(".np-paper") as any).editor.state.doc.lastChild.textContent)
+    const text = await page.evaluate(
+      () => (document.querySelector(".np-paper") as any).editor.state.doc.lastChild.textContent,
+    )
     expect(text).toBe(expected)
   }
   await assertNoteState(sentence)

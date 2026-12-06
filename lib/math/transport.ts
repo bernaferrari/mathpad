@@ -12,7 +12,8 @@ export interface DataFramePreview {
 /** Preserve sharing and bound the data cloned back into the UI. Methods remain inside the worker. */
 export function transport(value: unknown): any {
   const seen = new WeakMap<object, any>()
-  let entries = 0, characters = 0
+  let entries = 0,
+    characters = 0
   const countText = (length: number) => {
     characters += length
     if (characters > 4_000_000) throw new ExecutionLimitError("Calculation display text is too large")
@@ -30,19 +31,24 @@ export function transport(value: unknown): any {
         return `${text.slice(0, 199)}…`
       }
       const columns = value.columns.slice(0, 10)
-      const rows = value.data.slice(0, 10).map(row => columns.map(column => {
-        const cell = Object.hasOwn(row, column) ? row[column] : null
-        if (cell == null) return "—"
-        if (["string", "number", "boolean"].includes(typeof cell)) return short(String(cell))
-        return "[nested value]"
-      }))
+      const rows = value.data.slice(0, 10).map((row) =>
+        columns.map((column) => {
+          const cell = Object.hasOwn(row, column) ? row[column] : null
+          if (cell == null) return "—"
+          if (["string", "number", "boolean"].includes(typeof cell)) return short(String(cell))
+          return "[nested value]"
+        }),
+      )
       const preview: DataFramePreview = {
-        columns: columns.map(short), rows, totalRows: value.length,
-        totalColumns: value.columns.length, truncatedText,
+        columns: columns.map(short),
+        rows,
+        totalRows: value.length,
+        totalColumns: value.columns.length,
+        truncatedText,
       }
       // Use the ordinary clone path so previews consume the same text and
       // entry budgets as every other worker response.
-      const display = copy({__custom_type: "display", text: value.toString(), preview})
+      const display = copy({ __custom_type: "display", text: value.toString(), preview })
       seen.set(value, display)
       return display
     }
@@ -54,16 +60,23 @@ export function transport(value: unknown): any {
     }
     if (Array.isArray(value) && value.length > 1_000_000 - entries)
       throw new ExecutionLimitError("Calculation display is too large")
-    const output: any = Array.isArray(value) ? new Array(value.length) : Object.create(null)
+    let output: any
+    if (Array.isArray(value)) {
+      output = []
+      output.length = value.length
+    } else {
+      output = Object.create(null)
+    }
     seen.set(value, output)
     // Avoid allocating an Object.entries array for the whole result before
     // checking its size. Property names are cloned by postMessage too.
-    for (const key in value) if (Object.hasOwn(value, key)) {
-      const item = value[key]
-      if (typeof item === "function") continue
-      countText(key.length)
-      output[key] = copy(item)
-    }
+    for (const key in value)
+      if (Object.hasOwn(value, key)) {
+        const item = value[key]
+        if (typeof item === "function") continue
+        countText(key.length)
+        output[key] = copy(item)
+      }
     return output
   }
   return copy(value)

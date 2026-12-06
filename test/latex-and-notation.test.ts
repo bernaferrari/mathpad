@@ -188,7 +188,6 @@ describe("currency-safe notes and compound units", () => {
   })
 })
 
-
 describe("second-audit latex export fixes", () => {
   it("exports norm as \\|...\\| with optional subscript", () => {
     expect(toLatex("norm([3, 4])")).toBe("\\left\\|\\left[3, 4\\right]\\right\\|")

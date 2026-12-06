@@ -20,6 +20,7 @@ it("can refine an approximate named operand after its definition was evaluated",
 
 it("reports unresolved cancellation at the bounded precision limit", () => {
   expect(evaluateExpression("(exp(0.125) + 1e-180 - exp(0.125)) / 1e-180")).toMatchObject({
-    type: "error", value: expect.stringMatching(/precision/i),
+    type: "error",
+    value: expect.stringMatching(/precision/i),
   })
 })

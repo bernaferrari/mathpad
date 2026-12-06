@@ -109,13 +109,22 @@ describe("eigenvalues", () => {
 describe("rref/rank scale invariance", () => {
   it("does not wipe pivots on hugely scaled matrices", () => {
     const r = ev("rref([[1e13, 0], [0, 1e13]])").value
-    expect(r).toEqual([[1, 0], [0, 1]])
+    expect(r).toEqual([
+      [1, 0],
+      [0, 1],
+    ])
     expect(ev("rank([[1e13, 0], [0, 1e13]])").value).toBe(2)
   })
   it("handles tiny scales and zero matrices", () => {
-    expect(ev("rref([[1e-12, 0], [0, 1e-12]])").value).toEqual([[1, 0], [0, 1]])
+    expect(ev("rref([[1e-12, 0], [0, 1e-12]])").value).toEqual([
+      [1, 0],
+      [0, 1],
+    ])
     expect(ev("rank([[1e-12, 0], [0, 1e-12]])").value).toBe(2)
-    expect(ev("rref([[0, 0], [0, 0]])").value).toEqual([[0, 0], [0, 0]])
+    expect(ev("rref([[0, 0], [0, 0]])").value).toEqual([
+      [0, 0],
+      [0, 0],
+    ])
     expect(ev("rank([[0, 0], [0, 0]])").value).toBe(0)
   })
 })

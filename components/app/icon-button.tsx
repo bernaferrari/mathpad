@@ -14,7 +14,15 @@ type Props = ComponentProps<typeof Button> & {
 }
 
 /** Icon-only button with a tooltip. Spreads props so it can sit inside menu triggers. */
-export function IconButton({ label, shortcut, className, children, variant = "ghost", size = "icon", ...props }: Props) {
+export function IconButton({
+  label,
+  shortcut,
+  className,
+  children,
+  variant = "ghost",
+  size = "icon",
+  ...props
+}: Props) {
   return (
     <Tooltip>
       <TooltipTrigger

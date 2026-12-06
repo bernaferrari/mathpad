@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 import { createPortal } from "react-dom"
 import { MathWorkerClient } from "@/lib/math/worker-client"
 import { prettyName } from "@/lib/notebook/greek"
@@ -25,6 +25,39 @@ const hueStyle = (name: string) => ({ ["--np-h" as string]: symbolHue(name) }) a
 const W = 288
 const H = 132
 const PAD = { l: 10, r: 10, t: 12, b: 12 }
+
+function computeSelectionPlot(graph: SelectionGraph | null | undefined) {
+  if (
+    !graph ||
+    graph.points.length < 2 ||
+    !Number.isFinite(graph.min) ||
+    !Number.isFinite(graph.max) ||
+    graph.max === graph.min
+  )
+    return null
+  const [ylo, yhi, low, high] = yWindow(graph.points)
+  const n = graph.points.length - 1
+  const sx = (i: number) => PAD.l + ((W - PAD.l - PAD.r) * i) / n
+  const xOf = (x: number) => PAD.l + ((W - PAD.l - PAD.r) * (x - graph.min)) / (graph.max - graph.min)
+  const sy = (y: number) => PAD.t + ((H - PAD.t - PAD.b) * (yhi - y)) / (yhi - ylo)
+  let d = ""
+  let pen = false
+  graph.points.forEach((y, i) => {
+    // Off-window values are clipped, and a jump across a pole lifts the pen.
+    if (y === null || y < ylo - (yhi - ylo) || y > yhi + (yhi - ylo)) {
+      pen = false
+      return
+    }
+    const prev = graph.points[i - 1]
+    if (pen && prev !== null && prev !== undefined && Math.abs(y - prev) > (yhi - ylo) * 0.9) pen = false
+    d += `${pen ? "L" : "M"}${sx(i).toFixed(1)} ${Math.max(-4, Math.min(H + 4, sy(y))).toFixed(1)}`
+    pen = true
+  })
+  const zeroY = ylo < 0 && yhi > 0 ? sy(0) : null
+  const zeroX = graph.min < 0 && graph.max > 0 ? xOf(0) : null
+  const current = graph.current ? { x: xOf(graph.current.x), y: sy(graph.current.y) } : null
+  return { d, ylo, yhi, low, high, sx, sy, zeroY, zeroX, current, n }
+}
 
 function short(n: number): string {
   if (!Number.isFinite(n)) return ""
@@ -75,28 +108,40 @@ function getSelectionClient() {
  * scope above the line, the input's units, its current value marked.
  */
 export function SelectionGraphCard({ anchor, onClose }: { anchor: SelectionGraphAnchor; onClose: () => void }) {
-  const key = JSON.stringify(anchor.request)
+  const { request } = anchor
+  const key = JSON.stringify(request)
   const [pickedVar, setPickedVar] = useState<{ key: string; name: string } | null>(null)
   const variable = pickedVar?.key === key ? pickedVar.name : undefined
-  const [graph, setGraph] = useState<SelectionGraph | null | undefined>(undefined)
-  const [hover, setHover] = useState<number | null>(null)
+  const reqKey = `${key}|${variable ?? ""}`
+  const [graphState, setGraphState] = useState<{ reqKey: string; data: SelectionGraph | null } | null>(null)
+  const graph = graphState?.reqKey === reqKey ? graphState.data : undefined
+  const [hoverState, setHoverState] = useState<{ reqKey: string; index: number | null } | null>(null)
+  const hover = hoverState?.reqKey === reqKey ? hoverState.index : null
+  const setHover = useCallback(
+    (update: number | null | ((prev: number | null) => number | null)) => {
+      setHoverState((prev) => {
+        const current = prev?.reqKey === reqKey ? prev.index : null
+        const next = typeof update === "function" ? update(current) : update
+        return { reqKey, index: next }
+      })
+    },
+    [reqKey],
+  )
   const [placeAbove, setPlaceAbove] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let active = true
-    setGraph(undefined)
-    setHover(null)
     const listener = (g: SelectionGraph | null) => {
-      if (active) setGraph(g)
+      if (active) setGraphState({ reqKey, data: g })
     }
     activeSelectionListener = listener
-    getSelectionClient().request({ kind: "selection", ...anchor.request, ...(variable ? { variable } : {}) })
+    getSelectionClient().request({ kind: "selection", ...request, ...(variable ? { variable } : {}) })
     return () => {
       active = false
       if (activeSelectionListener === listener) activeSelectionListener = null
     }
-  }, [key, variable])
+  }, [reqKey, request, variable])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose()
@@ -109,31 +154,7 @@ export function SelectionGraphCard({ anchor, onClose }: { anchor: SelectionGraph
     setPlaceAbove(anchor.bottom + 8 + h > window.innerHeight && anchor.top - 8 - h > 0)
   }, [anchor.bottom, anchor.top, graph])
 
-  const plot = useMemo(() => {
-    if (!graph || graph.points.length < 2 || !Number.isFinite(graph.min) || !Number.isFinite(graph.max) || graph.max === graph.min) return null
-    const [ylo, yhi, low, high] = yWindow(graph.points)
-    const n = graph.points.length - 1
-    const sx = (i: number) => PAD.l + ((W - PAD.l - PAD.r) * i) / n
-    const xOf = (x: number) => PAD.l + ((W - PAD.l - PAD.r) * (x - graph.min)) / (graph.max - graph.min)
-    const sy = (y: number) => PAD.t + ((H - PAD.t - PAD.b) * (yhi - y)) / (yhi - ylo)
-    let d = ""
-    let pen = false
-    graph.points.forEach((y, i) => {
-      // Off-window values are clipped, and a jump across a pole lifts the pen.
-      if (y === null || y < ylo - (yhi - ylo) || y > yhi + (yhi - ylo)) {
-        pen = false
-        return
-      }
-      const prev = graph.points[i - 1]
-      if (pen && prev !== null && prev !== undefined && Math.abs(y - prev) > (yhi - ylo) * 0.9) pen = false
-      d += `${pen ? "L" : "M"}${sx(i).toFixed(1)} ${Math.max(-4, Math.min(H + 4, sy(y))).toFixed(1)}`
-      pen = true
-    })
-    const zeroY = ylo < 0 && yhi > 0 ? sy(0) : null
-    const zeroX = graph.min < 0 && graph.max > 0 ? xOf(0) : null
-    const current = graph.current ? { x: xOf(graph.current.x), y: sy(graph.current.y) } : null
-    return { d, ylo, yhi, low, high, sx, sy, zeroY, zeroX, current, n }
-  }, [graph])
+  const plot = useMemo(() => computeSelectionPlot(graph), [graph])
 
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     if (!graph || !plot) return
@@ -161,35 +182,55 @@ export function SelectionGraphCard({ anchor, onClose }: { anchor: SelectionGraph
       role="figure"
       aria-label={graph ? `Graph of ${anchor.request.expression} as ${name} changes` : "Graphing selection"}
       className="np-selection-graph fixed z-40 overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-(--elevation-popover)"
-      style={{ left, width, ...(placeAbove ? { bottom: window.innerHeight - anchor.top + 6 } : { top: anchor.bottom + 6 }) }}
+      style={{
+        left,
+        width,
+        ...(placeAbove ? { bottom: window.innerHeight - anchor.top + 6 } : { top: anchor.bottom + 6 }),
+      }}
       // Keep the selection (and focus) in the editor.
       onMouseDown={(e) => e.preventDefault()}
+      onBlur={(e) => {
+        if (!document.hasFocus()) return
+        const next = e.relatedTarget
+        if (next instanceof Element && (ref.current?.contains(next) || next.closest(".np-editor"))) return
+        onClose()
+      }}
     >
       <div className="flex h-9 items-center gap-1 px-2.5 text-[12px] text-muted-foreground">
-        {out ? <span className="np-sg-name" style={hueStyle(anchor.output!)}>{out}</span> : <span>It</span>}{" "}
+        {out ? (
+          <span className="np-sg-name" style={hueStyle(anchor.output!)}>
+            {out}
+          </span>
+        ) : (
+          <span>It</span>
+        )}{" "}
         <span>as</span>{" "}
         {graph.candidates.length > 1 ? (
           <span role="radiogroup" aria-label="Input" className="flex gap-0.5">
-            {graph.candidates.map((c) => (
-              <button
-                key={c}
-                type="button"
-                role="radio"
-                aria-checked={c === graph.variable}
-                aria-label={`Vary ${prettyName(c)}`}
-                onClick={() => setPickedVar({ key, name: c })}
-                style={hueStyle(c)}
-                className={cn(
-                  "np-sg-name h-6 min-w-6 rounded-md px-1.5 text-[13px] transition-colors",
-                  c === graph.variable ? "np-sg-chip-on" : "opacity-55 hover:bg-muted hover:opacity-100",
-                )}
-              >
-                {prettyName(c)}
-              </button>
-            )).flatMap((chip, i) => (i ? [" ", chip] : [chip]))}
+            {graph.candidates
+              .map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  role="radio"
+                  aria-checked={c === graph.variable}
+                  aria-label={`Vary ${prettyName(c)}`}
+                  onClick={() => setPickedVar({ key, name: c })}
+                  style={hueStyle(c)}
+                  className={cn(
+                    "np-sg-name h-6 min-w-6 rounded-md px-1.5 text-[13px] transition-colors",
+                    c === graph.variable ? "np-sg-chip-on" : "opacity-55 hover:bg-muted hover:opacity-100",
+                  )}
+                >
+                  {prettyName(c)}
+                </button>
+              ))
+              .flatMap((chip, i) => (i ? [" ", chip] : [chip]))}
           </span>
         ) : (
-          <span className="np-sg-name" style={hueStyle(graph.variable)}>{name}</span>
+          <span className="np-sg-name" style={hueStyle(graph.variable)}>
+            {name}
+          </span>
         )}{" "}
         <span>changes</span>
       </div>
@@ -241,32 +282,58 @@ export function SelectionGraphCard({ anchor, onClose }: { anchor: SelectionGraph
                 <circle cx={plot.sx(hover)} cy={plot.sy(hoverY)} r={3.5} className="np-sg-hover" />
               </>
             )}
-            <text x={W - 6} y={Math.max(10, plot.sy(plot.high) - 3)} textAnchor="end" className="np-sg-tick">{short(plot.high)}</text>
-            <text x={W - 6} y={Math.min(H - 3, plot.sy(plot.low) + 11)} textAnchor="end" className="np-sg-tick">{short(plot.low)}</text>
+            <text x={W - 6} y={Math.max(10, plot.sy(plot.high) - 3)} textAnchor="end" className="np-sg-tick">
+              {short(plot.high)}
+            </text>
+            <text x={W - 6} y={Math.min(H - 3, plot.sy(plot.low) + 11)} textAnchor="end" className="np-sg-tick">
+              {short(plot.low)}
+            </text>
           </>
         )}
       </svg>
       <div className="flex h-7 items-center justify-between gap-2 border-t border-border/60 px-2.5 text-[11px] tabular-nums text-muted-foreground">
         {graph && hoverX !== null ? (
           <span className="truncate">
-            <span className="np-sg-name" style={hueStyle(graph.variable)}>{name}</span> = {short(hoverX)}{unit(graph.xUnit)}
+            <span className="np-sg-name" style={hueStyle(graph.variable)}>
+              {name}
+            </span>{" "}
+            = {short(hoverX)}
+            {unit(graph.xUnit)}
             <span className="opacity-60"> → </span>
-            <span className="font-medium text-foreground">{hoverY == null ? "undefined" : `${short(hoverY)}${unit(graph.yUnit)}`}</span>
+            <span className="font-medium text-foreground">
+              {hoverY == null ? "undefined" : `${short(hoverY)}${unit(graph.yUnit)}`}
+            </span>
           </span>
         ) : graph?.current ? (
           <span className="truncate">
-            Now <span className="np-sg-name" style={hueStyle(graph.variable)}>{name}</span> = {short(graph.current.x)}{unit(graph.xUnit)}
+            Now{" "}
+            <span className="np-sg-name" style={hueStyle(graph.variable)}>
+              {name}
+            </span>{" "}
+            = {short(graph.current.x)}
+            {unit(graph.xUnit)}
             <span className="opacity-60"> → </span>
-            <span className="font-medium text-foreground">{short(graph.current.y)}{unit(graph.yUnit)}</span>
+            <span className="font-medium text-foreground">
+              {short(graph.current.y)}
+              {unit(graph.yUnit)}
+            </span>
           </span>
         ) : (
           <span className="truncate">
-            {window.matchMedia("(hover: none)").matches ? "Touch the curve to read it" : "Point at the curve to read it"}
+            {window.matchMedia("(hover: none)").matches
+              ? "Touch the curve to read it"
+              : "Point at the curve to read it"}
           </span>
         )}
-        {hoverX === null && <span className="shrink-0 opacity-70">
-          <span className="np-sg-name" style={hueStyle(graph.variable)}>{name}</span> {short(graph.min)} to {short(graph.max)}{unit(graph.xUnit)}
-        </span>}
+        {hoverX === null && (
+          <span className="shrink-0 opacity-70">
+            <span className="np-sg-name" style={hueStyle(graph.variable)}>
+              {name}
+            </span>{" "}
+            {short(graph.min)} to {short(graph.max)}
+            {unit(graph.xUnit)}
+          </span>
+        )}
       </div>
     </div>,
     document.body,

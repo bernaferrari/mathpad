@@ -94,7 +94,11 @@ export const GreekExtension = Extension.create({
               if (newFromLine === prev.caretFromLine && newToLine === prev.caretToLine)
                 return { ...prev, caretFromLine: newFromLine, caretToLine: newToLine }
               const indices = new Set<number>()
-              for (let i = Math.min(prev.caretFromLine, prev.caretToLine); i <= Math.max(prev.caretFromLine, prev.caretToLine); i++)
+              for (
+                let i = Math.min(prev.caretFromLine, prev.caretToLine);
+                i <= Math.max(prev.caretFromLine, prev.caretToLine);
+                i++
+              )
                 if (i >= 0) indices.add(i)
               for (let i = Math.min(newFromLine, newToLine); i <= Math.max(newFromLine, newToLine); i++)
                 if (i >= 0) indices.add(i)
@@ -119,8 +123,7 @@ export const GreekExtension = Extension.create({
             const lines: string[] = []
             newState.doc.forEach((n) => lines.push(n.textContent))
             const fenced = fencedLines(lines)
-            const fenceChanged =
-              fenced.size !== prev.fenced.size || [...fenced].some((i) => !prev.fenced.has(i))
+            const fenceChanged = fenced.size !== prev.fenced.size || [...fenced].some((i) => !prev.fenced.has(i))
             if (fenceChanged) return fullBuild(newState)
 
             let decorations = prev.decorations.map(tr.mapping, tr.doc)
@@ -132,7 +135,10 @@ export const GreekExtension = Extension.create({
             newState.doc.forEach((node, pos, index) => {
               const end = pos + node.nodeSize
               for (const [ts, te] of touched) {
-                if (ts <= end && te >= pos) { indices.add(index); break }
+                if (ts <= end && te >= pos) {
+                  indices.add(index)
+                  break
+                }
               }
             })
             const caretFromLine = lineIndexAt(newState.doc, newState.selection.from)

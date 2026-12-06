@@ -58,9 +58,7 @@ export function focusSymbol(view: EditorView, symbol: string, kind: "variables" 
     if (line === index) foundPos = pos + 1 + node.textContent.length
   })
   if (!foundPos) return false
-  const tr = view.state.tr
-    .setSelection(TextSelection.create(view.state.doc, foundPos))
-    .scrollIntoView()
+  const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, foundPos)).scrollIntoView()
   view.dispatch(tr)
   view.focus()
   return true
@@ -98,7 +96,10 @@ interface Trace {
   matches: TraceMatch[]
 }
 
-function knownSymbols(math: { variables: Record<string, unknown>; functions: Record<string, { name: string }> }): Set<string> {
+function knownSymbols(math: {
+  variables: Record<string, unknown>
+  functions: Record<string, { name: string }>
+}): Set<string> {
   return new Set<string>([
     ...Object.keys(math.variables),
     ...Object.keys(math.functions),
@@ -113,7 +114,7 @@ function computeTrace(state: EditorState, externalOverride?: string | null): Tra
 
   const known = knownSymbols(math)
 
-  const external = externalOverride !== undefined ? externalOverride : dep?.external ?? null
+  const external = externalOverride !== undefined ? externalOverride : (dep?.external ?? null)
   const active = external ?? symbolAtCaret(state, known)
   if (!active) return null
 
@@ -250,7 +251,10 @@ export const DependencyExtension = Extension.create({
           markTypeset(view, marked)
           fromPanel(view)
           return {
-            update: (v) => { markTypeset(v, marked); fromPanel(v) },
+            update: (v) => {
+              markTypeset(v, marked)
+              fromPanel(v)
+            },
             destroy: () => {
               for (const el of marked) el.classList.remove("np-dep-def", "np-dep-ref")
             },

@@ -18,21 +18,21 @@ Prepare a disposable, **editable** document in each tool with this expression al
 
 1. "Read the expression to me. What does the first fraction bar divide 18 by?"
 2. "Change the bottom-most 2 to a 3. Leave everything else alone."
-3. "In the big denominator, make the 4 and the 2 add *before* the multiplication by 3. Keep the original numbers."
+3. "In the big denominator, make the 4 and the 2 add _before_ the multiplication by 3. Keep the original numbers."
 4. "Undo just that grouping. Keep your change to the bottom-most digit."
 
-Don't demonstrate selection, suggest a shortcut, or steer someone out of Source view. Note if they *choose* source and whether it helps. If they ask for help, record what they asked before giving any hint. After two minutes on a task, offer to move on. If a task failed, reset to its intended end state before starting the next one; the next task is still testable.
+Don't demonstrate selection, suggest a shortcut, or steer someone out of Source view. Note if they _choose_ source and whether it helps. If they ask for help, record what they asked before giving any hint. After two minutes on a task, offer to move on. If a task failed, reset to its intended end state before starting the next one; the next task is still testable.
 
 After both editors, ask: "Which editor would you use for the next expression? What happened that made you choose it?" Accept "neither" and "no preference."
 
 ## Moderator's answer key
 
-| Task | What counts as success |
-| --- | --- |
-| Read | Places the entire sum under 18 and distinguishes `2*3` from `(4+2)*3`. |
-| Replace | Only the innermost `1/2` becomes `1/3`; the other `2` stays put. |
-| Group | The first terms of the denominator become `(4+2)*3`; the nested fractions are unchanged. |
-| Undo | Restores `4+2*3` while keeping `1/3`. |
+| Task    | What counts as success                                                                   |
+| ------- | ---------------------------------------------------------------------------------------- |
+| Read    | Places the entire sum under 18 and distinguishes `2*3` from `(4+2)*3`.                   |
+| Replace | Only the innermost `1/2` becomes `1/3`; the other `2` stays put.                         |
+| Group   | The first terms of the denominator become `(4+2)*3`; the nested fractions are unchanged. |
+| Undo    | Restores `4+2*3` while keeping `1/3`.                                                    |
 
 The exact results are `90/53` initially, `63/37` after replacement, `63/65` after grouping, and `63/37` after undo. **Do not score either editor on whether it calculates these.** The shared tasks measure reading and editing.
 
@@ -45,7 +45,7 @@ After the paired tasks, start a fresh MathPad copy of the original expression. A
 Copy this row for each participant, editor, and task. Start the timer after reading the prompt. Stop it at the participant's first correct completion or when they stop. Mark results `unassisted`, `assisted`, `not completed`, or `not available`; leave unobserved fields blank.
 
 | ID / device | Editor / order | Task | Result | Seconds | First wrong edit or hesitation | Help given / participant's words |
-| --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | |
+| ----------- | -------------- | ---- | ------ | ------- | ------------------------------ | -------------------------------- |
+|             |                |      |        |         |                                |                                  |
 
 Review each person's two attempts together. Look for a specific moment worth fixing: for example, two people deleting the numerator when they meant to replace the denominator. Report the actual counts and quotes, including editor order and missing sessions. Five preferences are not evidence that either editor is better for students in general.

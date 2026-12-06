@@ -5,7 +5,15 @@
 // (see app/offline-worker.js). A visitor on the previous direct worker has
 // neither and keeps the legacy discovery install below.
 const CACHE = self.MATHPAD_BUILD ? `mathpad-shell-${self.MATHPAD_BUILD}` : "mathpad-v2"
-const SHELL = ["/", "/app", "/manifest.webmanifest", "/icons/icon.svg", "/fonts/libertinus-math-letters.woff2", "/pwa-icon/192", "/pwa-icon/512"]
+const SHELL = [
+  "/",
+  "/app",
+  "/manifest.webmanifest",
+  "/icons/icon.svg",
+  "/fonts/libertinus-math-letters.woff2",
+  "/pwa-icon/192",
+  "/pwa-icon/512",
+]
 // Hashed asset paths this build ships; they must survive runtime eviction.
 const required = new Set(self.MATHPAD_ASSETS || [])
 // Keep a bounded recent working set of hashed assets across deployments.
@@ -23,31 +31,35 @@ function touch(request) {
 }
 
 function store(key, response, isStatic) {
-  writes = writes.catch(() => {}).then(async () => {
-    const cache = await caches.open(CACHE)
-    await cache.put(key, response)
-    if (isStatic) {
-      touch(key)
-      // Required hashed chunks are counted but never evicted: evicting one
-      // would strand the offline shell. Everything else is LRU fair game,
-      // down to the usual bound (or the required set itself, if larger).
-      const limit = Math.max(MAX_STATIC_ASSETS, required.size)
-      const assets = (await cache.keys()).filter(request => new URL(request.url).pathname.includes("/_next/static/"))
-      assets.sort((a, b) => (recent.get(a.url) ?? 0) - (recent.get(b.url) ?? 0))
-      let excess = assets.length - limit
-      for (const old of assets) {
-        if (excess <= 0) break
-        // Only the canonical precache keys are protected: entries whose URL
-        // carries a query (e.g. runtime re-puts of worker requests) are
-        // duplicates, and shielding them would grow the cache without bound.
-        const oldUrl = new URL(old.url)
-        if (!oldUrl.search && required.has(oldUrl.pathname)) continue
-        await cache.delete(old)
-        recent.delete(old.url)
-        excess -= 1
+  writes = writes
+    .catch(() => {})
+    .then(async () => {
+      const cache = await caches.open(CACHE)
+      await cache.put(key, response)
+      if (isStatic) {
+        touch(key)
+        // Required hashed chunks are counted but never evicted: evicting one
+        // would strand the offline shell. Everything else is LRU fair game,
+        // down to the usual bound (or the required set itself, if larger).
+        const limit = Math.max(MAX_STATIC_ASSETS, required.size)
+        const assets = (await cache.keys()).filter((request) =>
+          new URL(request.url).pathname.includes("/_next/static/"),
+        )
+        assets.sort((a, b) => (recent.get(a.url) ?? 0) - (recent.get(b.url) ?? 0))
+        let excess = assets.length - limit
+        for (const old of assets) {
+          if (excess <= 0) break
+          // Only the canonical precache keys are protected: entries whose URL
+          // carries a query (e.g. runtime re-puts of worker requests) are
+          // duplicates, and shielding them would grow the cache without bound.
+          const oldUrl = new URL(old.url)
+          if (!oldUrl.search && required.has(oldUrl.pathname)) continue
+          await cache.delete(old)
+          recent.delete(old.url)
+          excess -= 1
+        }
       }
-    }
-  })
+    })
   return writes.catch(() => {})
 }
 
@@ -104,7 +116,9 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("mathpad-") && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k.startsWith("mathpad-") && k !== CACHE).map((k) => caches.delete(k))),
+      )
       .then(() => self.clients.claim()),
   )
 })
@@ -112,7 +126,10 @@ self.addEventListener("activate", (event) => {
 // Cache storage is optional. Its quota or permission failures must not hide a
 // successful network response; writes still need to outlive the fetch handler.
 function cached(key) {
-  return caches.open(CACHE).then((cache) => cache.match(key)).catch(() => undefined)
+  return caches
+    .open(CACHE)
+    .then((cache) => cache.match(key))
+    .catch(() => undefined)
 }
 
 function network(event, key, allowCache = true) {
@@ -157,8 +174,8 @@ self.addEventListener("fetch", (event) => {
     const allowCache = !(self.registration && self.registration.waiting)
     event.respondWith(
       network(event, key, allowCache)
-        .then(async response => response.status >= 500 ? await cached(key) || response : response)
-        .catch(async () => await cached(key) || await cached("/app") || Response.error()),
+        .then(async (response) => (response.status >= 500 ? (await cached(key)) || response : response))
+        .catch(async () => (await cached(key)) || (await cached("/app")) || Response.error()),
     )
     return
   }

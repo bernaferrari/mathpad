@@ -20,18 +20,26 @@ export function inlinePlotEl(plot: PlotPayload) {
     }
   }
   if (plot.segments) {
-    for (const [x1, y1, x2, y2] of plot.segments) { xs.push(x1, x2); ys.push(y1, y2) }
+    for (const [x1, y1, x2, y2] of plot.segments) {
+      xs.push(x1, x2)
+      ys.push(y1, y2)
+    }
   }
   if (!xs.length || !ys.length) {
     el.textContent = "Empty plot"
     return el
   }
-  let xMin = Math.min(...xs), xMax = Math.max(...xs)
-  let yMin = Math.min(...ys), yMax = Math.max(...ys)
+  let xMin = Math.min(...xs),
+    xMax = Math.max(...xs)
+  let yMin = Math.min(...ys),
+    yMax = Math.max(...ys)
   if (plot.bounds) [xMin, xMax, yMin, yMax] = plot.bounds
   const padX = Math.max((xMax - xMin) * 0.06, 1e-9)
   const padY = Math.max((yMax - yMin) * 0.1, 1e-9)
-  xMin -= padX; xMax += padX; yMin -= padY; yMax += padY
+  xMin -= padX
+  xMax += padX
+  yMin -= padY
+  yMax += padY
 
   const sx = (x: number) => ((x - xMin) / (xMax - xMin)) * PLOT_W
   const sy = (y: number) => PLOT_H - ((y - yMin) / (yMax - yMin)) * PLOT_H
@@ -51,7 +59,9 @@ export function inlinePlotEl(plot: PlotPayload) {
   const fmt = (value: number, step: number) => {
     const places = Math.max(0, 1 - Math.floor(Math.log10(step || 1)))
     if (value !== 0 && (Math.abs(value) < 1e-6 || Math.abs(value) >= 1e15 || places > 12))
-      return String(Number(value.toPrecision(Math.min(17, Math.max(4, places + Math.floor(Math.log10(Math.abs(value))) + 1)))))
+      return String(
+        Number(value.toPrecision(Math.min(17, Math.max(4, places + Math.floor(Math.log10(Math.abs(value))) + 1)))),
+      )
     return String(Number(value.toFixed(Math.min(12, places))))
   }
 
@@ -60,36 +70,72 @@ export function inlinePlotEl(plot: PlotPayload) {
   const yStep = (yMax - yMin) / 3
   for (let i = 1; i < 4; i++) {
     const tx = xMin + xStep * i
-    svg.appendChild(mk("line", { x1: String(sx(tx)), x2: String(sx(tx)), y1: "0", y2: String(PLOT_H), stroke: "var(--grid)" }))
-    const label = mk("text", { x: String(sx(tx)), y: String(PLOT_H - 4), "font-size": "9", "text-anchor": "middle", fill: "var(--ink-soft)" })
+    svg.appendChild(
+      mk("line", { x1: String(sx(tx)), x2: String(sx(tx)), y1: "0", y2: String(PLOT_H), stroke: "var(--grid)" }),
+    )
+    const label = mk("text", {
+      x: String(sx(tx)),
+      y: String(PLOT_H - 4),
+      "font-size": "9",
+      "text-anchor": "middle",
+      fill: "var(--ink-soft)",
+    })
     label.textContent = fmt(tx, xStep)
     svg.appendChild(label)
   }
   for (let i = 1; i < 3; i++) {
     const ty = yMin + yStep * i
-    svg.appendChild(mk("line", { x1: "0", x2: String(PLOT_W), y1: String(sy(ty)), y2: String(sy(ty)), stroke: "var(--grid)" }))
+    svg.appendChild(
+      mk("line", { x1: "0", x2: String(PLOT_W), y1: String(sy(ty)), y2: String(sy(ty)), stroke: "var(--grid)" }),
+    )
     const label = mk("text", { x: "4", y: String(sy(ty) - 3), "font-size": "9", fill: "var(--ink-soft)" })
     label.textContent = fmt(ty, yStep)
     svg.appendChild(label)
   }
   // Axes
   if (yMin < 0 && yMax > 0)
-    svg.appendChild(mk("line", { x1: "0", x2: String(PLOT_W), y1: String(sy(0)), y2: String(sy(0)), stroke: "var(--ink-soft)", "stroke-opacity": "0.5" }))
+    svg.appendChild(
+      mk("line", {
+        x1: "0",
+        x2: String(PLOT_W),
+        y1: String(sy(0)),
+        y2: String(sy(0)),
+        stroke: "var(--ink-soft)",
+        "stroke-opacity": "0.5",
+      }),
+    )
   if (xMin < 0 && xMax > 0)
-    svg.appendChild(mk("line", { x1: String(sx(0)), x2: String(sx(0)), y1: "0", y2: String(PLOT_H), stroke: "var(--ink-soft)", "stroke-opacity": "0.5" }))
+    svg.appendChild(
+      mk("line", {
+        x1: String(sx(0)),
+        x2: String(sx(0)),
+        y1: "0",
+        y2: String(PLOT_H),
+        stroke: "var(--ink-soft)",
+        "stroke-opacity": "0.5",
+      }),
+    )
 
   const ink = "var(--var-ink)"
   if (plot.kind === "implicit" && plot.segments) {
     for (const [x1, y1, x2, y2] of plot.segments) {
-      svg.appendChild(mk("line", {
-        x1: String(sx(x1)), y1: String(sy(y1)), x2: String(sx(x2)), y2: String(sy(y2)),
-        stroke: ink, "stroke-width": "1.75",
-      }))
+      svg.appendChild(
+        mk("line", {
+          x1: String(sx(x1)),
+          y1: String(sy(y1)),
+          x2: String(sx(x2)),
+          y2: String(sy(y2)),
+          stroke: ink,
+          "stroke-width": "1.75",
+        }),
+      )
     }
   } else if (plot.kind === "scatter" || plot.chartType === "scatter") {
     for (const p of plot.data) {
       if (p.y === null) continue
-      svg.appendChild(mk("circle", { cx: String(sx(p.x)), cy: String(sy(p.y)), r: "3", fill: ink, "fill-opacity": "0.85" }))
+      svg.appendChild(
+        mk("circle", { cx: String(sx(p.x)), cy: String(sy(p.y)), r: "3", fill: ink, "fill-opacity": "0.85" }),
+      )
     }
   } else {
     const segments: string[] = []
@@ -112,7 +158,16 @@ export function inlinePlotEl(plot: PlotPayload) {
     }
     if (run.length) segments.push(run.join(" "))
     for (const pts of segments)
-      svg.appendChild(mk("polyline", { points: pts, fill: "none", stroke: ink, "stroke-width": "2", "stroke-linejoin": "round", "stroke-linecap": "round" }))
+      svg.appendChild(
+        mk("polyline", {
+          points: pts,
+          fill: "none",
+          stroke: ink,
+          "stroke-width": "2",
+          "stroke-linejoin": "round",
+          "stroke-linecap": "round",
+        }),
+      )
   }
 
   const readout = document.createElement("span")
@@ -127,7 +182,7 @@ export function inlinePlotEl(plot: PlotPayload) {
     if (!matrix) return
     const pixel = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
     if (pixel.x < 0 || pixel.x > PLOT_W || pixel.y < 0 || pixel.y > PLOT_H) return
-    showPoint(xMin + pixel.x / PLOT_W * (xMax - xMin), yMin + (1 - pixel.y / PLOT_H) * (yMax - yMin))
+    showPoint(xMin + (pixel.x / PLOT_W) * (xMax - xMin), yMin + (1 - pixel.y / PLOT_H) * (yMax - yMin))
   })
   svg.addEventListener("pointerleave", () => readout.classList.remove("np-inline-plot-readout-on"))
 
@@ -150,7 +205,7 @@ export function inlinePlotEl(plot: PlotPayload) {
   }
   inspect.addEventListener("focus", inspectPoint)
   inspect.addEventListener("input", inspectPoint)
-  inspect.addEventListener("keydown", event => event.stopPropagation())
+  inspect.addEventListener("keydown", (event) => event.stopPropagation())
   inspect.addEventListener("blur", () => readout.classList.remove("np-inline-plot-readout-on"))
   frame.appendChild(inspect)
   el.appendChild(frame)

@@ -5,7 +5,13 @@
  * its value, with the notebook's own point marked — "what if L were
  * different?" answered by a glance.
  */
-import { evaluateExpression, graphSampler, parseExpression, type AstNode, type CustomFunctionDefinition } from "@/lib/calculator"
+import {
+  evaluateExpression,
+  graphSampler,
+  parseExpression,
+  type AstNode,
+  type CustomFunctionDefinition,
+} from "@/lib/calculator"
 import { readBinding } from "../math/bindings"
 import { ExecutionBudget } from "../math/limits"
 import { sampleGraphGrid } from "./graph-samples"
@@ -35,7 +41,8 @@ function identifiers(node: AstNode, out: string[] = []): string[] {
     if (Array.isArray(value)) {
       for (const item of value) {
         if (item && typeof item === "object" && "type" in item) identifiers(item as AstNode, out)
-        else if (item && typeof item === "object" && "value" in item) identifiers((item as { value: AstNode }).value, out)
+        else if (item && typeof item === "object" && "value" in item)
+          identifiers((item as { value: AstNode }).value, out)
       }
     } else if (value && typeof value === "object" && "type" in value) identifiers(value as AstNode, out)
   }

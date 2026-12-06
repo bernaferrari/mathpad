@@ -17,11 +17,14 @@ it("does not alter Greek names inside text or comments", () => {
   expect(greekify(source)).toBe(String.raw`θ + 'theta' + "a\"theta" // theta`)
   expect(findGreek(source)).toEqual([[0, 5, "θ"]])
 })
-it.each(["'a>b'", String.raw`"a\" > b"`, "1 // x > 2", "{flag: 1 > 0}"])("does not label text or nested comparisons as a boolean expression: %s", (source) => {
-  expect(isComparison(source)).toBe(false)
-})
+it.each(["'a>b'", String.raw`"a\" > b"`, "1 // x > 2", "{flag: 1 > 0}"])(
+  "does not label text or nested comparisons as a boolean expression: %s",
+  (source) => {
+    expect(isComparison(source)).toBe(false)
+  },
+)
 it("typesets arrows inside strings and keeps comments out of draggable numbers", () => {
-  const context = {decimal: "." as const, variables: new Set<string>()}
+  const context = { decimal: "." as const, variables: new Set<string>() }
   const quoted = typesetLine('"A => B" =>', context)!
   expect(quoted.mathml).toContain("A =&gt; B")
   const result = typesetLine("2 + 3 // 456", context)!
@@ -29,11 +32,11 @@ it("typesets arrows inside strings and keeps comments out of draggable numbers",
 })
 it("keeps quoted operators and variable names intact in shown work", () => {
   expect(prettyMath('"x*y + theta"')).toBe('"x*y + theta"')
-  const work = explainLine('"x => theta" =>', {x: 5}, {}, {type: "string", value: "x => theta"})!
+  const work = explainLine('"x => theta" =>', { x: 5 }, {}, { type: "string", value: "x => theta" })!
   expect(work.steps[0]).toBe('"x => theta"')
 })
 it("does not interpret a comparison as an assignment in shown work", () => {
-  const work = explainLine("x == 2 =>", {x: 2}, {}, {type: "number", value: 1})!
+  const work = explainLine("x == 2 =>", { x: 2 }, {}, { type: "number", value: 1 })!
   expect(work.label).toBeUndefined()
   expect(work.steps.at(-1)).toBe("true")
 })
@@ -41,7 +44,7 @@ it("does not interpret a comparison as an assignment in shown work", () => {
 it("treats JavaScript property names as ordinary identifier labels", () => {
   expect(greekify("constructor + toString")).toBe("constructor + toString")
   expect(findGreek("constructor + toString")).toEqual([])
-  const result = typesetLine("constructor + 2", {decimal: ".", variables: new Set(["constructor"])})!
+  const result = typesetLine("constructor + 2", { decimal: ".", variables: new Set(["constructor"]) })!
   expect(result.mathml).toContain("<mi>constructor</mi>")
 })
 
@@ -51,7 +54,12 @@ it("preserves scientific exponent signs in shown work", () => {
   expect(prettyMath("1e - 3")).toBe("1e − 3")
 })
 it("does not split quoted commas when expanding a function call", () => {
-  const work = explainLine('f("a,b", 3) =>', {}, {f: {name: "f", params: ["text", "x"], body: "x * 2"}}, {type: "number", value: 6})!
+  const work = explainLine(
+    'f("a,b", 3) =>',
+    {},
+    { f: { name: "f", params: ["text", "x"], body: "x * 2" } },
+    { type: "number", value: 6 },
+  )!
   expect(work.steps[1]).toBe("3 × 2")
 })
 

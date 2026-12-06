@@ -1,5 +1,5 @@
-import {describe, expect, it} from "vitest"
-import {evaluateExpression} from "../lib/calculator"
+import { describe, expect, it } from "vitest"
+import { evaluateExpression } from "../lib/calculator"
 
 function cdf(expression: string): number {
   const result = evaluateExpression(expression)

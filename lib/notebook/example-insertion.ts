@@ -32,22 +32,31 @@ export function prepareExample(code: string, existingNames: Iterable<string>): P
     replacements.set(name, next)
   }
   if (!replacements.size) return { code, renamed: [] }
-  const functionReplacements = new Map(Array.from(replacements).filter(([name]) => functionNames.has(name.toLowerCase())).map(([name, next]) => [name.toLowerCase(), next]))
-  const rewrite = (source: string) => mapCode(source, (part) => part.replace(SOURCE_TOKENS, (name, offset: number) => {
-    if (/^\d/.test(name)) return name
-    const before = part.slice(0, offset)
-    const after = part.slice(offset + name.length)
-    // Methods and record keys are labels, not references to notebook values.
-    if (/\.\s*$/.test(before) || (/^\s*:/.test(after) && /[{,]\s*$/.test(before))) return name
-    return replacements.get(name) ?? functionReplacements.get(name.toLowerCase()) ?? name
-  }))
+  const functionReplacements = new Map(
+    Array.from(replacements)
+      .filter(([name]) => functionNames.has(name.toLowerCase()))
+      .map(([name, next]) => [name.toLowerCase(), next]),
+  )
+  const rewrite = (source: string) =>
+    mapCode(source, (part) =>
+      part.replace(SOURCE_TOKENS, (name, offset: number) => {
+        if (/^\d/.test(name)) return name
+        const before = part.slice(0, offset)
+        const after = part.slice(offset + name.length)
+        // Methods and record keys are labels, not references to notebook values.
+        if (/\.\s*$/.test(before) || (/^\s*:/.test(after) && /[{,]\s*$/.test(before))) return name
+        return replacements.get(name) ?? functionReplacements.get(name.toLowerCase()) ?? name
+      }),
+    )
   return {
-    code: lines.map((line, index) => {
-      if (isPictureLine(line)) return line
-      // Only interpolations in diagram source refer to notebook math.
-      if (fenced.has(index)) return line.replace(/\$\{([^}]+)\}/g, (_, expr: string) => `\${${rewrite(expr)}}`)
-      return rewrite(line)
-    }).join("\n"),
+    code: lines
+      .map((line, index) => {
+        if (isPictureLine(line)) return line
+        // Only interpolations in diagram source refer to notebook math.
+        if (fenced.has(index)) return line.replace(/\$\{([^}]+)\}/g, (_, expr: string) => `\${${rewrite(expr)}}`)
+        return rewrite(line)
+      })
+      .join("\n"),
     renamed: Array.from(replacements, ([from, to]) => ({ from, to })),
   }
 }

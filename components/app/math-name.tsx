@@ -24,5 +24,10 @@ export function MathName({ name, params, className }: { name: string; params?: s
   }, [name, params])
   if (!mathml) return <span className={className}>{params ? `${name}(${params.join(", ")})` : prettyName(name)}</span>
   // Symbols carry their own hue chips, exactly as on the page.
-  return <span className={`np-typeset np-math-name ${className ?? ""}`} dangerouslySetInnerHTML={{ __html: `<math>${mathml}</math>` }} />
+  return (
+    <span
+      className={`np-typeset np-math-name ${className ?? ""}`}
+      dangerouslySetInnerHTML={{ __html: `<math>${mathml}</math>` }}
+    />
+  )
 }

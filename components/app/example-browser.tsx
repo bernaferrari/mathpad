@@ -11,7 +11,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
 const STARTER_NOTES = new Set(["25% off", "Convert distance", "Average"])
-const STARTER_EXAMPLES = CHEATSHEET.flatMap(section => section.examples).filter(example => STARTER_NOTES.has(example.note))
+const STARTER_EXAMPLES = CHEATSHEET.flatMap((section) => section.examples).filter((example) =>
+  STARTER_NOTES.has(example.note),
+)
 
 export function ExampleBrowser({
   onInsert,
@@ -78,22 +80,32 @@ export function ExampleBrowser({
       <details className="group px-3.5 sm:border-t sm:border-border/60">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
           How to write math
-          <ChevronDown className="size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180" aria-hidden />
+          <ChevronDown
+            className="size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180"
+            aria-hidden
+          />
         </summary>
         <div className="space-y-2.5 border-t border-border/60 pb-3.5 pt-3 text-xs leading-relaxed text-muted-foreground">
           <p>
-            End a calculation with <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">=&gt;</code> to show its answer. Select the answer to see the work.
+            End a calculation with{" "}
+            <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">=&gt;</code> to show its
+            answer. Select the answer to see the work.
           </p>
           <p>
-            Use <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">price = 12</code> to name a value, then reuse it below. Write{" "}
-            <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">==</code> to compare two values.
+            Use <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">price = 12</code> to name a
+            value, then reuse it below. Write{" "}
+            <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">==</code> to compare two
+            values.
           </p>
           <p>
-            Write notes as words, or start any note with <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">//</code>. Start headings with{" "}
-            <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">#</code>. Press Enter for a new line.
+            Write notes as words, or start any note with{" "}
+            <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">//</code>. Start headings with{" "}
+            <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">#</code>. Press Enter for a new
+            line.
           </p>
           <p>
-            Type <code>fraction</code> then press Tab to insert a fraction template. Use Tab or the arrow keys to move between the numerator and denominator.
+            Type <code>fraction</code> then press Tab to insert a fraction template. Use Tab or the arrow keys to move
+            between the numerator and denominator.
           </p>
           <p>
             {getNumberStyle().decimal === ","
@@ -198,17 +210,24 @@ export function ExampleBrowser({
 
       {!searching && (
         <>
-          <ul aria-label="Popular examples" className="divide-y divide-border/60 overflow-hidden rounded-xl bg-paper shadow-(--elevation-subtle)">
-            {STARTER_EXAMPLES.map(example => <li key={example.code}>{exampleRow(example)}</li>)}
+          <ul
+            aria-label="Popular examples"
+            className="divide-y divide-border/60 overflow-hidden rounded-xl bg-paper shadow-(--elevation-subtle)"
+          >
+            {STARTER_EXAMPLES.map((example) => (
+              <li key={example.code}>{exampleRow(example)}</li>
+            ))}
           </ul>
           {writingTools}
         </>
       )}
 
-      {sections.map(section => {
+      {sections.map((section) => {
         const list = (
           <ul className="divide-y divide-border/60 overflow-hidden rounded-xl bg-paper">
-            {section.examples.map(example => <li key={example.code}>{exampleRow(example)}</li>)}
+            {section.examples.map((example) => (
+              <li key={example.code}>{exampleRow(example)}</li>
+            ))}
           </ul>
         )
         return searching ? (
@@ -220,7 +239,10 @@ export function ExampleBrowser({
           <details key={section.title} className="group rounded-xl bg-paper/70 px-3.5">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
               {section.title}
-              <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-180" aria-hidden />
+              <ChevronDown
+                className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-180"
+                aria-hidden
+              />
             </summary>
             <div className="-mx-3.5 border-t border-border/60">{list}</div>
           </details>
@@ -230,22 +252,38 @@ export function ExampleBrowser({
       <details ref={limitsRef} className="group rounded-xl bg-paper px-3.5 shadow-(--elevation-subtle)">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
           Limits and accuracy
-          <ChevronDown className="size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180" aria-hidden />
+          <ChevronDown
+            className="size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180"
+            aria-hidden
+          />
         </summary>
         <div className="space-y-2.5 border-t border-border/60 pb-3.5 pt-3 text-xs leading-relaxed text-muted-foreground">
           <p>
-            Basic arithmetic keeps fractions and decimals exact when you reuse named values, including entries in lists and small matrices. For example, <code>sqrt(1/9)</code> stays <code>1/3</code>. Supported formulas keep π, e, roots, and logarithms symbolic. Try storing <code>e^3</code> in a variable and taking its natural log. Open a rounded answer to see its exact form when it fits. MathPad retries supported calculations with more digits when nearly equal values cancel. Calculus and non-polynomial equation solving use numerical approximations, and a solver may miss roots.
+            Basic arithmetic keeps fractions and decimals exact when you reuse named values, including entries in lists
+            and small matrices. For example, <code>sqrt(1/9)</code> stays <code>1/3</code>. Supported formulas keep π,
+            e, roots, and logarithms symbolic. Try storing <code>e^3</code> in a variable and taking its natural log.
+            Open a rounded answer to see its exact form when it fits. MathPad retries supported calculations with more
+            digits when nearly equal values cancel. Calculus and non-polynomial equation solving use numerical
+            approximations, and a solver may miss roots.
           </p>
           <p>
-            Trigonometric functions use radians. You can also write <code className="text-foreground">sin(30 deg)</code>. Currency conversions use fixed example rates, not live rates.
+            Trigonometric functions use radians. You can also write <code className="text-foreground">sin(30 deg)</code>
+            . Currency conversions use fixed example rates, not live rates.
           </p>
           <p>
-            Only supported units and operations calculate. Import a local CSV file (up to 80 KB) from the notebook menu to get a table preview and editable statistics. Use unique column headers and at least two columns. Remote CSV files and network requests are unavailable. Very large calculations stop at an execution limit.
+            Only supported units and operations calculate. Import a local CSV file (up to 80 KB) from the notebook menu
+            to get a table preview and editable statistics. Use unique column headers and at least two columns. Remote
+            CSV files and network requests are unavailable. Very large calculations stop at an execution limit.
           </p>
           <p>
-            Local photos can be PNG, JPEG, GIF, or WebP, up to 20 MB and 16 megapixels. Unverifiable photos in older backups are kept for recovery.
+            Local photos can be PNG, JPEG, GIF, or WebP, up to 20 MB and 16 megapixels. Unverifiable photos in older
+            backups are kept for recovery.
           </p>
-          <Button variant="link" className="min-h-10 px-0 text-xs text-muted-foreground hover:text-foreground" onClick={backToExamples}>
+          <Button
+            variant="link"
+            className="min-h-10 px-0 text-xs text-muted-foreground hover:text-foreground"
+            onClick={backToExamples}
+          >
             Back to examples
           </Button>
         </div>
@@ -259,12 +297,17 @@ export function ExampleBrowser({
       >
         <h2 className="text-sm font-semibold text-foreground">Keep a copy of your work</h2>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Notebooks and photos stay in this browser, with no cloud sync. Clearing site data removes them. A backup includes all notebooks and local photos; share links carry notebook text only.
+          Notebooks and photos stay in this browser, with no cloud sync. Clearing site data removes them. A backup
+          includes all notebooks and local photos; share links carry notebook text only.
         </p>
         <Button variant="outline" className="min-h-10 w-full bg-background/60 hover:bg-accent/60" onClick={onBackup}>
           Download a backup
         </Button>
-        <Button variant="link" className="min-h-10 px-0 text-xs text-muted-foreground hover:text-foreground" onClick={backToExamples}>
+        <Button
+          variant="link"
+          className="min-h-10 px-0 text-xs text-muted-foreground hover:text-foreground"
+          onClick={backToExamples}
+        >
           Back to examples
         </Button>
       </section>

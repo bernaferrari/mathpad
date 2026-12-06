@@ -46,10 +46,19 @@ function parse(text: string): Parsed {
   const kind = lineKind(text)
   let block: BlockType = "text"
   let prefix = 0
-  if (kind === "heading") { block = "title"; prefix = t.match(/^#\s+/)?.[0].length ?? 0 }
-  else if (kind === "subheading") { block = "heading"; prefix = t.match(/^##\s+/)?.[0].length ?? 0 }
-  else if (kind === "note" && t.startsWith("//")) { block = "note"; prefix = t.match(/^\/\/[ \t]?/)?.[0].length ?? 2 }
-  else if (kind === "note" && /^[-*]\s+\S/.test(t)) { block = "bullet"; prefix = t.match(/^[-*]\s+/)?.[0].length ?? 0 }
+  if (kind === "heading") {
+    block = "title"
+    prefix = t.match(/^#\s+/)?.[0].length ?? 0
+  } else if (kind === "subheading") {
+    block = "heading"
+    prefix = t.match(/^##\s+/)?.[0].length ?? 0
+  } else if (kind === "note" && t.startsWith("//")) {
+    block = "note"
+    prefix = t.match(/^\/\/[ \t]?/)?.[0].length ?? 2
+  } else if (kind === "note" && /^[-*]\s+\S/.test(t)) {
+    block = "bullet"
+    prefix = t.match(/^[-*]\s+/)?.[0].length ?? 0
+  }
   const bodyFrom = indent + prefix
   const aligned = kind === "math" ? null : splitAlignment(text, bodyFrom)
   const end = text.trimEnd().length
@@ -135,16 +144,21 @@ export function toggleMark(text: string, mark: InlineMark, from: number, to: num
   const spans = inlineSpans(text, lo, hi)
   const inside = spans
     .filter((s) => s.mark === mark && s.open[1] <= a && b <= s.close[0])
-    .sort((x, y) => (x.close[0] - x.open[1]) - (y.close[0] - y.open[1]))[0]
+    .sort((x, y) => x.close[0] - x.open[1] - (y.close[0] - y.open[1]))[0]
   if (inside) {
     const len = inside.open[1] - inside.open[0]
-    const out = text.slice(0, inside.open[0]) + text.slice(inside.open[1], inside.close[0]) + text.slice(inside.close[1])
+    const out =
+      text.slice(0, inside.open[0]) + text.slice(inside.open[1], inside.close[0]) + text.slice(inside.close[1])
     const map = (pos: number) =>
-      pos <= inside.open[0] ? pos
-        : pos <= inside.open[1] ? inside.open[0]
-        : pos <= inside.close[0] ? pos - len
-        : pos <= inside.close[1] ? inside.close[0] - len
-        : pos - 2 * len
+      pos <= inside.open[0]
+        ? pos
+        : pos <= inside.open[1]
+          ? inside.open[0]
+          : pos <= inside.close[0]
+            ? pos - len
+            : pos <= inside.close[1]
+              ? inside.close[0] - len
+              : pos - 2 * len
     return { text: out, from: map(from), to: map(to) }
   }
 

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { ArrowUpRight, Download, RotateCcw } from "lucide-react"
 import { localizeSource } from "@/lib/notebook/locale"
-import { holdImageSession } from "@/lib/notebook/image-session"
+import { holdImageSession } from "@/lib/notebook/image-lock"
 import { cn } from "@/lib/utils"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEMOS, type DemoId, type DemoPreviews } from "./demos"
@@ -22,6 +22,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
   const [pendulumVariables, setPendulumVariables] = useState<Record<string, unknown> | null>(null)
   // Each demo's visitor draft survives tab switches; an empty page is a draft too.
   const drafts = useRef<Partial<Record<DemoId, string>>>({})
+  const [activeDraft, setActiveDraft] = useState<string | undefined>(undefined)
   const opening = useRef(false)
   const demo = DEMOS.find((d) => d.id === activeId) ?? DEMOS[0]
   const featured = demo.id === "pendulum"
@@ -31,10 +32,13 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
   useEffect(() => {
     let release: (() => void) | undefined
     let cancelled = false
-    void holdImageSession().then((acquired) => {
-      if (cancelled) acquired()
-      else release = acquired
-    }, () => {})
+    void holdImageSession().then(
+      (acquired) => {
+        if (cancelled) acquired()
+        else release = acquired
+      },
+      () => {},
+    )
     return () => {
       cancelled = true
       release?.()
@@ -42,13 +46,16 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
   }, [])
 
   const select = (id: DemoId) => {
+    setActionError(null)
     setActiveId(id)
     const draft = drafts.current[id]
+    setActiveDraft(draft)
     const source = localizeSource(DEMOS.find((d) => d.id === id)?.source ?? "")
     setEdited(draft !== undefined && draft !== source)
   }
 
   const download = async () => {
+    setActionError(null)
     try {
       if (!notebook.current) throw new Error("The example is still opening")
       const text = await notebook.current.withAnswers()
@@ -87,8 +94,8 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
     <section aria-label="Interactive example" className="min-w-0">
       <Tabs
         value={activeId}
-        onValueChange={value => {
-          const next = DEMOS.find(item => item.id === value)
+        onValueChange={(value) => {
+          const next = DEMOS.find((item) => item.id === value)
           if (next) select(next.id)
         }}
         className="np-app-window min-w-0 gap-0 overflow-hidden rounded-2xl bg-card shadow-(--demo-shadow)"
@@ -98,7 +105,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
           aria-label="Example notebooks"
           className="grid h-auto w-full min-w-0 grid-cols-3 justify-start gap-0 border-b border-border/60 px-1 py-0 min-[350px]:grid-cols-5 sm:flex sm:gap-1 sm:px-5"
         >
-          {DEMOS.map(item => (
+          {DEMOS.map((item) => (
             <TabsTrigger
               key={item.id}
               value={item.id}
@@ -109,7 +116,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
           ))}
         </TabsList>
 
-        {DEMOS.map(item => (
+        {DEMOS.map((item) => (
           <TabsContent
             key={item.id}
             value={item.id}
@@ -117,7 +124,12 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
             className="np-sheet np-demo-sheet px-4 py-3 sm:px-12 sm:py-8"
           >
             {item.id === activeId && (
-              <div className={cn(featured && "lg:mx-auto lg:grid lg:max-w-3xl lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-center lg:gap-10")}>
+              <div
+                className={cn(
+                  featured &&
+                    "lg:mx-auto lg:grid lg:max-w-3xl lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-center lg:gap-10",
+                )}
+              >
                 <div className="min-w-0">
                   <LiveNotebook
                     key={activeId}
@@ -126,7 +138,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
                     label={`${demo.title} example notebook`}
                     source={demo.source}
                     previews={previews[activeId]}
-                    draft={drafts.current[activeId]}
+                    draft={activeDraft}
                     onEvaluate={featured ? (snapshot) => setPendulumVariables(snapshot.variables) : undefined}
                     onChange={(text) => {
                       drafts.current[activeId] = text
@@ -134,9 +146,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
                     }}
                   />
                 </div>
-                {featured && (
-                  <Pendulum variables={pendulumVariables} />
-                )}
+                {featured && <Pendulum variables={pendulumVariables} />}
               </div>
             )}
           </TabsContent>
@@ -149,7 +159,11 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
         <div className="flex flex-col gap-1 border-t border-border/60 px-4 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5">
           <div data-demo-hint className="grid min-w-0 text-[13px] leading-relaxed text-muted-foreground">
             {DEMOS.map((d) => (
-              <p key={d.id} aria-hidden={d.id !== activeId || undefined} className={cn("col-start-1 row-start-1", d.id !== activeId && "invisible")}>
+              <p
+                key={d.id}
+                aria-hidden={d.id !== activeId || undefined}
+                className={cn("col-start-1 row-start-1", d.id !== activeId && "invisible")}
+              >
                 {d.hint}
               </p>
             ))}
@@ -161,6 +175,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
               type="button"
               onClick={() => {
                 delete drafts.current[activeId]
+                setActiveDraft(undefined)
                 notebook.current?.reset()
                 setEdited(false)
               }}
@@ -184,8 +199,10 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
             <button
               type="button"
               onClick={() => void open()}
-              className={cn("press inline-flex min-h-11 items-center gap-1 rounded-md px-2.5 text-[12.5px] font-medium",
-                edited ? "bg-primary text-primary-foreground hover:bg-primary/90" : "text-foreground hover:bg-accent")}
+              className={cn(
+                "press inline-flex min-h-11 items-center gap-1 rounded-md px-2.5 text-[12.5px] font-medium",
+                edited ? "bg-primary text-primary-foreground hover:bg-primary/90" : "text-foreground hover:bg-accent",
+              )}
             >
               Keep this notebook <ArrowUpRight className="size-3.5" aria-hidden />
             </button>

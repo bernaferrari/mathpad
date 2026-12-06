@@ -9,14 +9,17 @@ describe("calculus with large finite values", () => {
   })
 
   it("reports unresolved slopes when every numeric probe rounds to the same nonzero value", () => {
-    expect(() => derivative(x => 1e20 + Math.sin(x), 0)).toThrow(/precision/i)
-    const functions = {f: {name: "f", params: ["x"], body: "10^20 + sin(x)"}}
-    expect(evaluateExpression("deriv(f, 0)", {}, false, functions)).toMatchObject({type: "error", value: expect.stringMatching(/precision/i)})
-    expect(evaluateExpression("deriv(1e308, 1)")).toMatchObject({type: "number", value: 0})
+    expect(() => derivative((x) => 1e20 + Math.sin(x), 0)).toThrow(/precision/i)
+    const functions = { f: { name: "f", params: ["x"], body: "10^20 + sin(x)" } }
+    expect(evaluateExpression("deriv(f, 0)", {}, false, functions)).toMatchObject({
+      type: "error",
+      value: expect.stringMatching(/precision/i),
+    })
+    expect(evaluateExpression("deriv(1e308, 1)")).toMatchObject({ type: "number", value: 0 })
   })
 
   it("integrates a large function with a corner", () => {
-    expect(integral(x => 1e308 * Math.abs(x - 0.3), 0, 1) / 1e308).toBeCloseTo(0.29, 9)
+    expect(integral((x) => 1e308 * Math.abs(x - 0.3), 0, 1) / 1e308).toBeCloseTo(0.29, 9)
   })
 
   it("keeps tiny representable constants", () => {

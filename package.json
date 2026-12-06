@@ -2,16 +2,18 @@
   "name": "mathpad",
   "version": "0.1.0",
   "private": true,
+  "description": "A math notebook for students: write math like on paper, see the answer and the work. Open source, private, works offline.",
+  "license": "MIT",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "tsc --noEmit && oxlint",
+    "lint": "tsc --noEmit && oxlint --deny-warnings",
     "format": "oxfmt --write",
     "format:check": "oxfmt --check",
     "test": "vitest run",
     "e2e": "playwright test",
-    "check:release": "pnpm lint && pnpm test --allowOnly=false && pnpm e2e --forbid-only --workers=2",
+    "check:release": "pnpm lint && pnpm format:check && pnpm test --allowOnly=false && pnpm e2e --forbid-only --workers=2",
     "readme:images": "node scripts/render-readme-images.mjs"
   },
   "dependencies": {
@@ -56,7 +58,5 @@
     "tw-animate-css": "1.4.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
-  },
-  "description": "A math notebook for students: write math like on paper, see the answer and the work. Open source, private, works offline.",
-  "license": "MIT"
+  }
 }

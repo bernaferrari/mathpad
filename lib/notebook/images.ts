@@ -24,8 +24,14 @@ function db(): Promise<IDBDatabase> {
     req.onupgradeneeded = () => req.result.createObjectStore(STORE)
     req.onsuccess = () => {
       const database = req.result
-      if (blocked) { database.close(); return }
-      database.onversionchange = () => { database.close(); dbPromise = null }
+      if (blocked) {
+        database.close()
+        return
+      }
+      database.onversionchange = () => {
+        database.close()
+        dbPromise = null
+      }
       resolve(database)
     }
     req.onerror = () => reject(req.error)
@@ -33,28 +39,47 @@ function db(): Promise<IDBDatabase> {
       blocked = true
       reject(new Error("Image storage is busy in another tab. Close that tab and retry."))
     }
-  }).catch((error) => { dbPromise = null; throw error })
+  }).catch((error) => {
+    dbPromise = null
+    throw error
+  })
   return dbPromise
 }
 
 function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  return db().then((database) => new Promise<T>((resolve, reject) => {
-    const transaction = database.transaction(STORE, mode)
-    const request = run(transaction.objectStore(STORE))
-    // Request success precedes commit; quota failures may still abort the transaction.
-    transaction.oncomplete = () => resolve(request.result)
-    transaction.onabort = () => reject(request.error ?? transaction.error ?? new Error("The image couldn't be saved. Retry or free browser storage."))
-    transaction.onerror = () => reject(request.error ?? transaction.error ?? new Error("Image storage failed"))
-  }))
+  return db().then(
+    (database) =>
+      new Promise<T>((resolve, reject) => {
+        const transaction = database.transaction(STORE, mode)
+        const request = run(transaction.objectStore(STORE))
+        // Request success precedes commit; quota failures may still abort the transaction.
+        transaction.oncomplete = () => resolve(request.result)
+        transaction.onabort = () =>
+          reject(
+            request.error ??
+              transaction.error ??
+              new Error("The image couldn't be saved. Retry or free browser storage."),
+          )
+        transaction.onerror = () => reject(request.error ?? transaction.error ?? new Error("Image storage failed"))
+      }),
+  )
 }
 
-interface BinaryImage {format: "mathpad-image-v1"; type: string; bytes: ArrayBuffer}
+interface BinaryImage {
+  format: "mathpad-image-v1"
+  type: string
+  bytes: ArrayBuffer
+}
 async function binaryImage(blob: Blob): Promise<BinaryImage> {
-  return {format: "mathpad-image-v1", type: blob.type, bytes: await blob.arrayBuffer()}
+  return { format: "mathpad-image-v1", type: blob.type, bytes: await blob.arrayBuffer() }
 }
 function canRetryBinary(error: unknown): boolean {
-  return !!error && typeof error === "object" && "name" in error &&
+  return (
+    !!error &&
+    typeof error === "object" &&
+    "name" in error &&
     (error.name === "UnknownError" || error.name === "DataCloneError" || error.name === "NotReadableError")
+  )
 }
 
 /** An IndexedDB add is atomic across tabs and cannot overwrite an existing photo. */
@@ -66,9 +91,17 @@ async function addImage(id: string, blob: Blob): Promise<boolean> {
     if (error && typeof error === "object" && "name" in error && error.name === "ConstraintError") return false
     if (canRetryBinary(error)) {
       const encoded = await binaryImage(blob)
-      try { await tx("readwrite", store => store.add(encoded, id)); return true }
-      catch (retryError) {
-        if (retryError && typeof retryError === "object" && "name" in retryError && retryError.name === "ConstraintError") return false
+      try {
+        await tx("readwrite", (store) => store.add(encoded, id))
+        return true
+      } catch (retryError) {
+        if (
+          retryError &&
+          typeof retryError === "object" &&
+          "name" in retryError &&
+          retryError.name === "ConstraintError"
+        )
+          return false
         throw retryError
       }
     }
@@ -80,7 +113,7 @@ export async function getImage(id: string): Promise<Blob | undefined> {
   const stored = await tx("readonly", (s) => s.get(id) as IDBRequest<Blob | BinaryImage | undefined>)
   if (stored === undefined || stored instanceof Blob) return stored
   if (stored?.format === "mathpad-image-v1" && stored.bytes instanceof ArrayBuffer && typeof stored.type === "string")
-    return new Blob([stored.bytes], {type: stored.type})
+    return new Blob([stored.bytes], { type: stored.type })
   throw new Error("This saved photo couldn't be read. Restore it from a backup.")
 }
 
@@ -96,58 +129,67 @@ interface ImageURL {
 const urls = new Map<string, ImageURL>()
 
 /** A shared object URL leased to a widget. Release even if loading is still pending. */
-export function acquireImageURL(id: string): {url: Promise<string | null>; release: () => void} {
+export function acquireImageURL(id: string): { url: Promise<string | null>; release: () => void } {
   let entry = urls.get(id)
   if (!entry) {
-    const created: ImageURL = {users: 0, url: null, promise: Promise.resolve(null)}
-    created.promise = getImage(id).then(async blob => {
-      if (!blob) {
-        // Missing entries must not mask a photo restored later while a widget
-        // still holds the original lease.
+    const created: ImageURL = { users: 0, url: null, promise: Promise.resolve(null) }
+    created.promise = getImage(id)
+      .then(async (blob) => {
+        if (!blob) {
+          // Missing entries must not mask a photo restored later while a widget
+          // still holds the original lease.
+          if (urls.get(id) === created) urls.delete(id)
+          return null
+        }
+        if (created.users === 0) return null
+        await assertSafeImage(blob)
+        if (created.users === 0) return null
+        created.url = URL.createObjectURL(blob)
+        return created.url
+      })
+      .catch((error) => {
         if (urls.get(id) === created) urls.delete(id)
-        return null
-      }
-      if (created.users === 0) return null
-      await assertSafeImage(blob)
-      if (created.users === 0) return null
-      created.url = URL.createObjectURL(blob)
-      return created.url
-    }).catch(error => {
-      if (urls.get(id) === created) urls.delete(id)
-      throw error
-    })
+        throw error
+      })
     urls.set(id, created)
     entry = created
   }
   entry.users++
   const held = entry
   let released = false
-  return {url: held.promise, release() {
-    if (released) return
-    released = true
-    if (--held.users > 0) return
-    if (urls.get(id) === held) urls.delete(id)
-    if (held.url) URL.revokeObjectURL(held.url)
-  }}
+  return {
+    url: held.promise,
+    release() {
+      if (released) return
+      released = true
+      if (--held.users > 0) return
+      if (urls.get(id) === held) urls.delete(id)
+      if (held.url) URL.revokeObjectURL(held.url)
+    },
+  }
 }
 
 function newImageId() {
-  const id = typeof crypto !== "undefined" && crypto.randomUUID
-    ? crypto.randomUUID()
-    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  const id =
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   return `img-${id}`
 }
 
 async function downscale(file: Blob): Promise<Blob> {
   let bitmap: ImageBitmap
-  try { bitmap = await createImageBitmap(file) }
-  catch { throw new Error("This photo couldn't be decoded. Try a different image.") }
+  try {
+    bitmap = await createImageBitmap(file)
+  } catch {
+    throw new Error("This photo couldn't be decoded. Try a different image.")
+  }
   let canvas: HTMLCanvasElement
   try {
     const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
     // A picker-provided File can lose its backing resource when WebKit clears
     // the input. Store an independent Blob rather than the transient File.
-    if (scale === 1 && file.size < 400_000) return new Blob([await file.arrayBuffer()], {type: file.type})
+    if (scale === 1 && file.size < 400_000) return new Blob([await file.arrayBuffer()], { type: file.type })
     canvas = document.createElement("canvas")
     canvas.width = Math.round(bitmap.width * scale)
     canvas.height = Math.round(bitmap.height * scale)
@@ -210,7 +252,12 @@ export async function saveImageFiles(files: Blob[], stillNeeded: () => boolean =
         const store = transaction.objectStore(STORE)
         const requests = ids.map((id, i) => store.add(stored[i], id))
         transaction.oncomplete = () => resolve()
-        transaction.onabort = () => reject(transaction.error ?? requests.find(request => request.error)?.error ?? new Error("The images couldn't be saved. Retry or free browser storage."))
+        transaction.onabort = () =>
+          reject(
+            transaction.error ??
+              requests.find((request) => request.error)?.error ??
+              new Error("The images couldn't be saved. Retry or free browser storage."),
+          )
       })
       return ids
     } catch (error) {
@@ -244,7 +291,8 @@ export function base64ToBlob(data: string, type: string): Blob {
   for (let offset = 0; offset < normalized.length; offset += chunkLength) {
     const end = Math.min(offset + chunkLength, normalized.length)
     const part = normalized.slice(offset, end)
-    if (end < normalized.length && part.includes("=")) throw new DOMException("Invalid base64 padding", "InvalidCharacterError")
+    if (end < normalized.length && part.includes("="))
+      throw new DOMException("Invalid base64 padding", "InvalidCharacterError")
     const binary = atob(part)
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
@@ -254,15 +302,24 @@ export function base64ToBlob(data: string, type: string): Blob {
 }
 
 /** Images for a backup (only the ids given — the ones notebooks use). */
-export async function exportImages(ids: Iterable<string>, missing: string[] = [], unverified: string[] = []): Promise<Record<string, BackupImage>> {
+export async function exportImages(
+  ids: Iterable<string>,
+  missing: string[] = [],
+  unverified: string[] = [],
+): Promise<Record<string, BackupImage>> {
   const out: Record<string, BackupImage> = Object.create(null)
   for (const id of ids) {
     try {
       const blob = await getImage(id)
-      if (!blob) { missing.push(id); continue }
-      if (!await verifyImage(blob)) unverified.push(id)
+      if (!blob) {
+        missing.push(id)
+        continue
+      }
+      if (!(await verifyImage(blob))) unverified.push(id)
       out[id] = { type: blob.type || "image/png", data: await blobToBase64(blob) }
-    } catch { missing.push(id) } // Keep notebook text and other photos in the backup.
+    } catch {
+      missing.push(id)
+    } // Keep notebook text and other photos in the backup.
   }
   return out
 }
@@ -285,21 +342,24 @@ async function contentImageId(blob: Blob): Promise<string> {
   hash.update(new TextEncoder().encode(blob.type))
   for (let offset = 0; offset < blob.size; offset += IMAGE_IO_CHUNK_SIZE)
     hash.update(new Uint8Array(await blob.slice(offset, offset + IMAGE_IO_CHUNK_SIZE).arrayBuffer()))
-  return `import-${Array.from(hash.digest(), b => b.toString(16).padStart(2, "0")).join("")}`
+  return `import-${Array.from(hash.digest(), (b) => b.toString(16).padStart(2, "0")).join("")}`
 }
 
 /** Restore images without letting an id collision change an existing notebook's photo. */
-export async function importImages(images: Record<string, BackupImage>, verify = false): Promise<{ added: number; ids: Map<string, string>; unverified: string[] }> {
+export async function importImages(
+  images: Record<string, BackupImage>,
+  verify = false,
+): Promise<{ added: number; ids: Map<string, string>; unverified: string[] }> {
   let added = 0
   const ids = new Map<string, string>()
   const unverified: string[] = []
   for (const [id, img] of Object.entries(images)) {
     const blob = base64ToBlob(img.data, img.type)
-    if (verify && !await verifyImage(blob)) unverified.push(id)
+    if (verify && !(await verifyImage(blob))) unverified.push(id)
     // An absent requested ID may already be referenced by another notebook's
     // missing photo. Only reuse it when existing bytes establish its identity.
     const original = await getImage(id)
-    if (original && await sameImage(blob, original)) {
+    if (original && (await sameImage(blob, original))) {
       ids.set(id, id)
       continue
     }
@@ -308,7 +368,7 @@ export async function importImages(images: Record<string, BackupImage>, verify =
         if (await addImage(target, blob)) return "added" as const
         const existing = await getImage(target)
         if (!existing) continue // Storage was cleared between the add and read.
-        return await sameImage(blob, existing) ? "same" as const : "conflict" as const
+        return (await sameImage(blob, existing)) ? ("same" as const) : ("conflict" as const)
       }
       throw new Error("Image storage changed while importing. Retry the import.")
     }
@@ -316,7 +376,8 @@ export async function importImages(images: Record<string, BackupImage>, verify =
     // and does not bind the backup's unrelated, potentially missing ID.
     const target = await contentImageId(blob)
     const result = await place(target)
-    if (result === "conflict") throw new Error("An imported image id conflicts with a different photo. Nothing was overwritten.")
+    if (result === "conflict")
+      throw new Error("An imported image id conflicts with a different photo. Nothing was overwritten.")
     if (result === "added") added++
     ids.set(id, target)
   }

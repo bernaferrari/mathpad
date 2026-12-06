@@ -23,8 +23,12 @@ function replaceLine(tr: Transaction, lineStart: number, before: string, after: 
   let head = 0
   while (head < before.length && head < after.length && before[head] === after[head]) head++
   let tail = 0
-  while (tail < before.length - head && tail < after.length - head &&
-    before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++
+  while (
+    tail < before.length - head &&
+    tail < after.length - head &&
+    before[before.length - 1 - tail] === after[after.length - 1 - tail]
+  )
+    tail++
   const from = lineStart + head
   const to = lineStart + before.length - tail
   const insert = after.slice(head, after.length - tail)
@@ -64,7 +68,8 @@ export function applyFormat(editor: Editor, action: FormatAction): boolean {
     replaceLine(tr, starts[i] + 1, text, edit.text)
     if (i === first) selFrom = { line: i, offset: edit.from }
     // A later line keeps the caret's distance from its end.
-    if (i === last) selTo = { line: i, offset: i === first ? edit.to : Math.max(0, edit.text.length - (text.length - selTo.offset)) }
+    if (i === last)
+      selTo = { line: i, offset: i === first ? edit.to : Math.max(0, edit.text.length - (text.length - selTo.offset)) }
   }
   if (!tr.docChanged) return true
   const after = linePositions(tr.doc)

@@ -30,7 +30,14 @@ async function fixtureNotebook(page: Page) {
         ...(line ? { content: [{ type: "text", text: line }] } : {}),
       })),
     }
-    ;(el as any).editor.chain().command(({ tr }: any) => { tr.setMeta("addToHistory", false); return true }).setContent(doc).run()
+    ;(el as any).editor
+      .chain()
+      .command(({ tr }: any) => {
+        tr.setMeta("addToHistory", false)
+        return true
+      })
+      .setContent(doc)
+      .run()
   }, FIXTURE)
   // A calculation's answer means the worker caught up.
   await expect(page.locator(".np-answer-value").first()).toHaveText("8", { timeout: 10000 })
@@ -59,8 +66,16 @@ test("source view shows the whole notebook literally and stays fully editable", 
     ed.commands.setTextSelection({ from: anchor, to: anchor + 2 })
   })
   const before = await page.evaluate(() => ({
-    sel: { from: (document.querySelector(".np-paper") as any).editor.state.selection.from, to: (document.querySelector(".np-paper") as any).editor.state.selection.to },
-    doc: (document.querySelector(".np-paper") as any).editor.state.doc.textBetween(0, (document.querySelector(".np-paper") as any).editor.state.doc.content.size, "\n", "\n"),
+    sel: {
+      from: (document.querySelector(".np-paper") as any).editor.state.selection.from,
+      to: (document.querySelector(".np-paper") as any).editor.state.selection.to,
+    },
+    doc: (document.querySelector(".np-paper") as any).editor.state.doc.textBetween(
+      0,
+      (document.querySelector(".np-paper") as any).editor.state.doc.content.size,
+      "\n",
+      "\n",
+    ),
   }))
 
   // Choose Source via the desktop View radio.
@@ -71,13 +86,31 @@ test("source view shows the whole notebook literally and stays fully editable", 
   await expect(page.locator(".np-paper")).toHaveAttribute("data-notebook-view", "source")
   // Same selection, byte-identical document — the switch edits nothing.
   const after = await page.evaluate(() => ({
-    sel: { from: (document.querySelector(".np-paper") as any).editor.state.selection.from, to: (document.querySelector(".np-paper") as any).editor.state.selection.to },
-    doc: (document.querySelector(".np-paper") as any).editor.state.doc.textBetween(0, (document.querySelector(".np-paper") as any).editor.state.doc.content.size, "\n", "\n"),
+    sel: {
+      from: (document.querySelector(".np-paper") as any).editor.state.selection.from,
+      to: (document.querySelector(".np-paper") as any).editor.state.selection.to,
+    },
+    doc: (document.querySelector(".np-paper") as any).editor.state.doc.textBetween(
+      0,
+      (document.querySelector(".np-paper") as any).editor.state.doc.content.size,
+      "\n",
+      "\n",
+    ),
   }))
   expect(after).toEqual(before)
 
   // Nothing rendered remains.
-  for (const selector of [".np-typeset", ".np-greek", ".np-diagram", ".np-image", ".np-raw-hidden", ".np-bullet-marker", ".np-work", ".np-spark", ".np-inline-plot"]) {
+  for (const selector of [
+    ".np-typeset",
+    ".np-greek",
+    ".np-diagram",
+    ".np-image",
+    ".np-raw-hidden",
+    ".np-bullet-marker",
+    ".np-work",
+    ".np-spark",
+    ".np-inline-plot",
+  ]) {
     await expect(page.locator(selector)).toHaveCount(0)
   }
 
@@ -162,9 +195,9 @@ test("printing from source renders the work during the print and restores source
   await expect(page.locator(".np-paper")).toHaveAttribute("data-notebook-view", "source")
 
   await page.evaluate(() => {
-    (window as any).printSnapshot = null
+    ;(window as any).printSnapshot = null
     window.print = () => {
-      (window as any).printSnapshot = {
+      ;(window as any).printSnapshot = {
         work: document.querySelectorAll(".np-work").length,
         view: document.querySelector(".np-paper")?.getAttribute("data-notebook-view"),
         answers: document.querySelectorAll("button.np-answer").length,

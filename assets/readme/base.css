@@ -5,7 +5,6 @@
  */
 @import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..800,0..100;1,9..144,300..800,0..100&family=Geist:wght@400..700&family=Noto+Sans+Math&family=JetBrains+Mono:wght@400;500&display=block");
 
-
 :root {
   --desk: oklch(0.955 0.009 82);
   --desk-deep: oklch(0.925 0.014 80);
@@ -31,8 +30,7 @@
   --note-ink: oklch(0.5 0.045 60);
   --rule: oklch(0.88 0.012 82);
   --shadow:
-    0 0 0 1px oklch(0.22 0.02 255 / 0.07),
-    0 2px 4px oklch(0.22 0.02 255 / 0.04),
+    0 0 0 1px oklch(0.22 0.02 255 / 0.07), 0 2px 4px oklch(0.22 0.02 255 / 0.04),
     0 30px 70px -30px oklch(0.22 0.05 255 / 0.28);
   --icon-tile: #20283a;
   --icon-glyph: #faf7f0;
@@ -63,16 +61,19 @@
   --note-ink: oklch(0.76 0.04 70);
   --rule: oklch(0.3 0.008 70);
   --shadow:
-    0 0 0 1px oklch(0.98 0.01 85 / 0.08),
-    inset 0 1px 0 oklch(1 0 0 / 0.04),
-    0 30px 70px -28px oklch(0 0 0 / 0.75);
+    0 0 0 1px oklch(0.98 0.01 85 / 0.08), inset 0 1px 0 oklch(1 0 0 / 0.04), 0 30px 70px -28px oklch(0 0 0 / 0.75);
   --icon-tile: #f4f1ea;
   --icon-glyph: #20283a;
 }
 
-* { box-sizing: border-box; margin: 0; padding: 0; }
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
 
-html, body {
+html,
+body {
   background: var(--desk);
   color: var(--ink);
   font-family: Geist, system-ui, sans-serif;
@@ -91,20 +92,35 @@ html, body {
 }
 
 /* ---- Brand ---- */
-.brand { display: flex; align-items: center; gap: 14px; }
-.brand svg { display: block; border-radius: 22%; }
-.brand .icon-tile { fill: var(--icon-tile); }
-.brand .icon-glyph { stroke: var(--icon-glyph); }
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.brand svg {
+  display: block;
+  border-radius: 22%;
+}
+.brand .icon-tile {
+  fill: var(--icon-tile);
+}
+.brand .icon-glyph {
+  stroke: var(--icon-glyph);
+}
 .wordmark {
   font-family: Fraunces, serif;
-  font-variation-settings: "SOFT" 50, "opsz" 72;
+  font-variation-settings:
+    "SOFT" 50,
+    "opsz" 72;
   font-weight: 640;
   letter-spacing: -0.02em;
 }
 
 .headline {
   font-family: Fraunces, serif;
-  font-variation-settings: "SOFT" 30, "opsz" 144;
+  font-variation-settings:
+    "SOFT" 30,
+    "opsz" 144;
   font-weight: 620;
   letter-spacing: -0.035em;
   line-height: 0.98;
@@ -137,27 +153,59 @@ html, body {
   box-shadow: var(--shadow);
 }
 
-.np { font-size: 22px; line-height: 1.25; color: var(--ink); }
-.np .line { display: flex; align-items: center; gap: 0.32em; min-height: 46px; white-space: nowrap; }
-.np .line.tall { min-height: 80px; }
+.np {
+  font-size: 22px;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.np .line {
+  display: flex;
+  align-items: center;
+  gap: 0.32em;
+  min-height: 46px;
+  white-space: nowrap;
+}
+.np .line.tall {
+  min-height: 80px;
+}
 .np .h1 {
   font-family: Fraunces, serif;
-  font-variation-settings: "SOFT" 30, "opsz" 48;
+  font-variation-settings:
+    "SOFT" 30,
+    "opsz" 48;
   font-weight: 650;
   font-size: 30px;
   letter-spacing: -0.02em;
   margin-bottom: 6px;
 }
-.np .h1 .hash { color: var(--ink-faint); font-weight: 400; margin-right: 0.18em; }
-.np .comment { font-size: 16px; color: var(--ink-soft); font-family: Geist, sans-serif; min-height: 30px; }
+.np .h1 .hash {
+  color: var(--ink-faint);
+  font-weight: 400;
+  margin-right: 0.18em;
+}
+.np .comment {
+  font-size: 16px;
+  color: var(--ink-soft);
+  font-family: Geist, sans-serif;
+  min-height: 30px;
+}
 
 /* Noto Sans Math: a sans face with a real OpenType MATH table, so fractions,
  * radicals and stretchy brackets still lay out properly. */
-math { font-family: "Noto Sans Math", "STIX Two Math", math; font-size: 1.08em; }
+math {
+  font-family: "Noto Sans Math", "STIX Two Math", math;
+  font-size: 1.08em;
+}
 /* Fractions at full size: numerator and denominator as big as the line,
  * like handwriting, instead of MathML's shrunken inline style. */
-mfrac { math-style: normal; }
-mfrac > * { math-depth: auto-add; math-style: normal; font-size: 1em; }
+mfrac {
+  math-style: normal;
+}
+mfrac > * {
+  math-depth: auto-add;
+  math-style: normal;
+  font-size: 1em;
+}
 /*
  * Token roles, borrowed from what editor themes learned the hard way:
  *   definitions  .def  one accent (where a name is born; Alabaster-style)
@@ -167,14 +215,30 @@ mfrac > * { math-depth: auto-add; math-style: normal; font-size: 1em; }
  *   units, `in`, operators  receded ink (punctuation and types dim)
  *   answers           the single loud colour (yellow), like a selection
  */
-.v, .f { color: var(--ink); }
+.v,
+.f {
+  color: var(--ink);
+}
 /* Function calls (mean, solve…) get their own quiet hue, as most editor themes do. */
-.b { color: var(--call-ink); }
-.v.def, .f.def { color: var(--def-ink); }
-math mo { color: var(--op-ink); }
-.n { color: var(--num-ink); }
-.u { color: var(--unit-ink); }
-.op { color: var(--ink); }
+.b {
+  color: var(--call-ink);
+}
+.v.def,
+.f.def {
+  color: var(--def-ink);
+}
+math mo {
+  color: var(--op-ink);
+}
+.n {
+  color: var(--num-ink);
+}
+.u {
+  color: var(--unit-ink);
+}
+.op {
+  color: var(--ink);
+}
 
 .arrow {
   font-family: "JetBrains Mono", monospace;
@@ -195,8 +259,17 @@ math mo { color: var(--op-ink); }
   font-variant-numeric: tabular-nums;
   box-shadow: inset 0 -2px 0 color-mix(in oklch, var(--highlight) 100%, var(--highlight-ink) 18%);
 }
-.answer.quiet { background: transparent; box-shadow: inset 0 -2px 0 color-mix(in oklch, var(--highlight) 90%, transparent); border-radius: 0; padding: 0 2px; }
-.approx { color: var(--ink-faint); font-size: 0.8em; margin-right: 0.15em; }
+.answer.quiet {
+  background: transparent;
+  box-shadow: inset 0 -2px 0 color-mix(in oklch, var(--highlight) 90%, transparent);
+  border-radius: 0;
+  padding: 0 2px;
+}
+.approx {
+  color: var(--ink-faint);
+  font-size: 0.8em;
+  margin-right: 0.15em;
+}
 
 .error-chip {
   font-family: Geist, sans-serif;
@@ -232,8 +305,13 @@ math mo { color: var(--op-ink); }
   font-size: 18px;
   color: var(--ink-soft);
 }
-.work > * { justify-self: start; }
-.work .eq { justify-self: end; color: var(--ink-faint); }
+.work > * {
+  justify-self: start;
+}
+.work .eq {
+  justify-self: end;
+  color: var(--ink-faint);
+}
 .work .why {
   grid-column: 1 / -1;
   font-family: Geist, sans-serif;
@@ -248,13 +326,24 @@ math mo { color: var(--op-ink); }
   position: absolute;
   font-family: Fraunces, serif;
   font-style: italic;
-  font-variation-settings: "SOFT" 100, "opsz" 24;
+  font-variation-settings:
+    "SOFT" 100,
+    "opsz" 24;
   font-weight: 420;
   color: var(--note-ink);
   line-height: 1.2;
 }
-.note svg { position: absolute; overflow: visible; }
-.note path { fill: none; stroke: var(--note-ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.note svg {
+  position: absolute;
+  overflow: visible;
+}
+.note path {
+  fill: none;
+  stroke: var(--note-ink);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 
 .pill {
   display: inline-flex;
@@ -268,8 +357,16 @@ math mo { color: var(--op-ink); }
   background: color-mix(in oklch, var(--paper) 80%, transparent);
   box-shadow: 0 0 0 1px var(--paper-edge);
 }
-.pill i { width: 6px; height: 6px; border-radius: 50%; background: var(--highlight); box-shadow: 0 0 0 1px color-mix(in oklch, var(--highlight-ink) 25%, transparent); }
-
+.pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--highlight);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--highlight-ink) 25%, transparent);
+}
 
 /* Inside the working everything recedes except the result. */
-.work .v, .steps .v { color: inherit; }
+.work .v,
+.steps .v {
+  color: inherit;
+}

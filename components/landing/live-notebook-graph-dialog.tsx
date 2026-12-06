@@ -34,7 +34,9 @@ export function LiveNotebookGraphDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl"
-        initialFocus={() => document.querySelector<HTMLElement>('[data-slot="dialog-content"] [data-slot="dialog-close"]')}
+        initialFocus={() =>
+          document.querySelector<HTMLElement>('[data-slot="dialog-content"] [data-slot="dialog-close"]')
+        }
         finalFocus={() => (sparkToRestore.current?.isConnected ? sparkToRestore.current : undefined)}
       >
         <DialogTitle>Graph of {graph?.focus.definition.name ?? "function"}</DialogTitle>

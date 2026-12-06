@@ -1,16 +1,26 @@
-import {afterEach, describe, expect, it, vi} from "vitest"
-import {MathEngine} from "../lib/math-engine"
-import {ExecutionBudget} from "../lib/math/limits"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { MathEngine } from "../lib/math-engine"
+import { ExecutionBudget } from "../lib/math/limits"
 import * as evaluator from "../lib/math/evaluator"
 
 function document(lines: string[], offset = 0) {
-  return {textContent: lines.join("\n"), descendants(visit: (node: {type: {name: string}; textContent: string}, pos: number) => void) {
-    let pos = offset
-    for (const text of lines) { visit({type: {name: "paragraph"}, textContent: text}, pos); pos += text.length + 2 }
-  }}
+  return {
+    textContent: lines.join("\n"),
+    descendants(visit: (node: { type: { name: string }; textContent: string }, pos: number) => void) {
+      let pos = offset
+      for (const text of lines) {
+        visit({ type: { name: "paragraph" }, textContent: text }, pos)
+        pos += text.length + 2
+      }
+    },
+  }
 }
-const answers = (result: ReturnType<MathEngine["process"]>) => [...result.doc.results.values()].map(result => result.value)
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
+const answers = (result: ReturnType<MathEngine["process"]>) =>
+  [...result.doc.results.values()].map((result) => result.value)
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
 
 describe("dependency-aware notebook calculation", () => {
   it("skips an unrelated expensive expression below an edited value while updating its transitive dependents", () => {
@@ -21,8 +31,8 @@ describe("dependency-aware notebook calculation", () => {
     lines[0] = "a = 20"
     const next = new MathEngine().process(document(lines), first.cache)
     expect(answers(next)).toEqual([1125750, 61])
-    expect(evaluation.mock.calls.map(call => call[0])).not.toContain("sum(1..1500)")
-    expect(assignments.mock.calls.map(call => call[0])).toEqual(["a = 20", "b = a * 3", "c = b + 1"])
+    expect(evaluation.mock.calls.map((call) => call[0])).not.toContain("sum(1..1500)")
+    expect(assignments.mock.calls.map((call) => call[0])).toEqual(["a = 20", "b = a * 3", "c = b + 1"])
     expect([...next.doc.results.values()][0]).toBe([...first.doc.results.values()][0])
     expect(next.doc).toEqual(new MathEngine().process(document(lines)).doc)
   })
@@ -49,7 +59,7 @@ it("stops invalidation at independent repeated redefinitions", () => {
   const assignment = vi.spyOn(evaluator, "parseVariableAssignment")
   lines[0] = "x = 2"
   const next = new MathEngine().process(document(lines), first.cache)
-  expect(assignment.mock.calls.map(call => call[0])).toEqual(["x = 2", "first = x + 1"])
+  expect(assignment.mock.calls.map((call) => call[0])).toEqual(["x = 2", "first = x + 1"])
   expect(next.doc.variables.first).toBe(3)
   expect(next.doc.variables.last).toBe(6)
   expect(next.doc).toEqual(new MathEngine().process(document(lines)).doc)
@@ -70,8 +80,8 @@ it.each([
   [["a = 2", "f(t) = a*t", "g = f", "g(3) =>"], 0, "a = 4"],
   [["f(t) = t*2", "g = f", "f(t) = t*3", "g(3) =>"], 0, "f(t) = t*4"],
   [["f(t) = t*2", "g = f", "f(t) = t*3", "g(3) =>"], 2, "f(t) = t*4"],
-  [["a = 2", "q = \"x+a=5\"", "solve(q) =>"], 0, "a = 4"],
-  [["a = 2", "deriv(\"a*x\",0) =>"], 0, "a = 4"],
+  [["a = 2", 'q = "x+a=5"', "solve(q) =>"], 0, "a = 4"],
+  [["a = 2", 'deriv("a*x",0) =>'], 0, "a = 4"],
   [["x = 1", "y = x", "x = 5", "x =>"], 0, "x = 2"],
   [["x = 1000000000000", "x + 1 =>"], 0, "x = 1000000000001"],
   [["x = 1", "x += 2", "x =>"], 0, "x = 3"],
@@ -88,7 +98,7 @@ it.each([
   [["a = 2", "f(t) = a*t", "f(3) =>"], 1, "// removed function"],
   [["a = 2", "a + missing =>", "sum(1..1500) =>"], 0, "missing = 3"],
   [["a = 2", "a + 1 =>", "a = 7", "a + 1 =>"], 2, "// removed assignment"],
-  [["a = 2", "q = \"x+a=5\"", "q | solve =>"], 0, "a = 4"],
+  [["a = 2", 'q = "x+a=5"', "q | solve =>"], 0, "a = 4"],
 ] as const)("matches fresh evaluation for %j edited at %s", (source, index, replacement) => {
   const lines: string[] = [...source]
   const first = new MathEngine().process(document(lines))
@@ -139,7 +149,7 @@ it("charges reused calculations to the shared operation budget", () => {
   const evaluate = vi.spyOn(evaluator, "evaluateExpression")
   lines[1] = "a = 2"
   const next = new MathEngine().process(document(lines), first.cache)
-  expect(evaluate.mock.calls.map(call => call[0])).not.toContain("sum(map(1..1500, it*it))")
+  expect(evaluate.mock.calls.map((call) => call[0])).not.toContain("sum(map(1..1500, it*it))")
   expect(check.mock.calls[0][0]).toBe(first.cache.lines[0].operations)
   expect(next.cache.lines[0].operations).toBe(first.cache.lines[0].operations)
   expect(next.cache.lines[0].operations).toBeGreaterThan(1000)
@@ -155,7 +165,6 @@ it("invalidates downstream results when an exact value changes below double prec
   expect([...second.doc.results.values()][0].value).toBe(0)
   expect(evaluator.evaluateExpression("x > 1", restored.doc.variables).value).toBe(1)
 })
-
 
 it("invalidates cached answers when a symbol changes to its rounded decimal", () => {
   const engine = new MathEngine()

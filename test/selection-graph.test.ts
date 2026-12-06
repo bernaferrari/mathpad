@@ -76,10 +76,16 @@ describe("sampleSelection", () => {
 
 it("keeps a complete graph across both endpoints when further samples exceed the budget", () => {
   const budget = new ExecutionBudget(30, Infinity)
-  const grid = sampleGraphGrid(-1, 1, 160, x => {
-    budget.operations++
-    return x * x
-  }, budget)
+  const grid = sampleGraphGrid(
+    -1,
+    1,
+    160,
+    (x) => {
+      budget.operations++
+      return x * x
+    },
+    budget,
+  )
   expect(grid).toHaveLength(21)
   expect([grid[0], grid[10], grid[20]]).toEqual([1, 0, 1])
 })

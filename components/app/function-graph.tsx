@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, ArrowRight, Minus, Plus, RotateCcw } from "lucide-react"
 import type { CustomFunctionDefinition } from "@/lib/calculator"
 import { MathWorkerClient } from "@/lib/math/worker-client"
@@ -49,14 +49,25 @@ function ticks(min: number, max: number) {
 
 /** Plots up to four one-input functions defined in the notebook. */
 function plotXBounds(plots: PlotPayload[]): [number, number] | undefined {
-  let min = Infinity, max = -Infinity
+  let min = Infinity,
+    max = -Infinity
   const include = (x: number) => {
-    if (Number.isFinite(x)) { min = Math.min(min, x); max = Math.max(max, x) }
+    if (Number.isFinite(x)) {
+      min = Math.min(min, x)
+      max = Math.max(max, x)
+    }
   }
   for (const plot of plots) {
-    if (plot.bounds) { include(plot.bounds[0]); include(plot.bounds[1]); continue }
+    if (plot.bounds) {
+      include(plot.bounds[0])
+      include(plot.bounds[1])
+      continue
+    }
     for (const point of plot.data) if (point.y !== null) include(point.x)
-    for (const [x1, , x2] of plot.segments ?? []) { include(x1); include(x2) }
+    for (const [x1, , x2] of plot.segments ?? []) {
+      include(x1)
+      include(x2)
+    }
   }
   return min <= max ? [min, max] : undefined
 }
@@ -87,23 +98,30 @@ export function FunctionGraph({
 
   const focused = focus?.definition
   const focusKey = focus ? `${focus.definition.name}:${focus.line}:${focus.definition.body}` : ""
-  useEffect(() => {
+  const [prevFocusKey, setPrevFocusKey] = useState(focusKey)
+  if (prevFocusKey !== focusKey) {
+    setPrevFocusKey(focusKey)
     setPan(undefined)
     setZoom(undefined)
     setYManual(null)
     setPinned(null)
     setHoverX(null)
-  }, [focusKey])
-  const available = Object.values(focused ? {...functions, [focused.name.toLowerCase()]: focused} : functions).filter((f) => f.params.length === 1)
+  }
+  const available = Object.values(focused ? { ...functions, [focused.name.toLowerCase()]: focused } : functions).filter(
+    (f) => f.params.length === 1,
+  )
   const explicitBounds = !available.length && plots.length ? plotXBounds(plots) : undefined
   const defaultCenter = explicitBounds ? explicitBounds[0] / 2 + explicitBounds[1] / 2 : 0
   const defaultHalfSpan = explicitBounds ? Math.max(0.01, (explicitBounds[1] / 2 - explicitBounds[0] / 2) * 1.08) : 10
   const center = pan ?? defaultCenter
   const halfSpan = zoom ?? defaultHalfSpan
   const setCenter = (update: number | ((value: number) => number)) =>
-    setPan(previous => typeof update === "number" ? update : update(previous ?? defaultCenter))
-  const setHalfSpan = (update: number | ((value: number) => number)) =>
-    setZoom(previous => typeof update === "number" ? update : update(previous ?? defaultHalfSpan))
+    setPan((previous) => (typeof update === "number" ? update : update(previous ?? defaultCenter)))
+  const setHalfSpan = useCallback(
+    (update: number | ((value: number) => number)) =>
+      setZoom((previous) => (typeof update === "number" ? update : update(previous ?? defaultHalfSpan))),
+    [defaultHalfSpan],
+  )
   const xMin = center - halfSpan
   const xMax = center + halfSpan
   const defaults = focused ? [focused, ...available.filter((fn) => fn !== focused)] : available
@@ -119,6 +137,7 @@ export function FunctionGraph({
 
   const hasFunctions = plottable.length > 0
   const hasPlots = plots.length > 0
+  const hasVisual = hasFunctions || hasPlots
   // Draw in real pixels so labels and markers keep their size at any width —
   // a scaled viewBox blows a 9px label up to 30px in a wide dialog.
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
@@ -134,7 +153,7 @@ export function FunctionGraph({
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [hasFunctions || hasPlots])
+  }, [hasVisual])
   const W = size?.w ?? 320
   const H = size?.h ?? 240
   // Latest auto Y bounds for initializing manual control mid-gesture.
@@ -166,7 +185,7 @@ export function FunctionGraph({
     }
     el.addEventListener("wheel", onWheel, { passive: false })
     return () => el.removeEventListener("wheel", onWheel)
-  }, [hasFunctions, hasPlots, defaultHalfSpan])
+  }, [hasFunctions, hasPlots, setHalfSpan])
 
   const request = useMemo<GraphRequest>(
     () => ({
@@ -234,16 +253,19 @@ export function FunctionGraph({
     const ys = series.flatMap((s) => s.points.filter((p): p is number => p !== null))
     for (const plot of plots) {
       for (const p of plot.data) if (typeof p.y === "number" && Number.isFinite(p.y)) ys.push(p.y)
-      if (plot.segments) for (const [, y1, , y2] of plot.segments) {
-        if (Number.isFinite(y1)) ys.push(y1)
-        if (Number.isFinite(y2)) ys.push(y2)
-      }
+      if (plot.segments)
+        for (const [, y1, , y2] of plot.segments) {
+          if (Number.isFinite(y1)) ys.push(y1)
+          if (Number.isFinite(y2)) ys.push(y2)
+        }
     }
     ys.sort((a, b) => a - b)
     if (ys.length === 0) return [-halfSpan * 0.75, halfSpan * 0.75]
     return graphBounds(ys[Math.floor(ys.length * 0.03)], ys[Math.ceil(ys.length * 0.97) - 1])
   }, [series, plots, halfSpan])
-  autoY.current = [autoYMin, autoYMax]
+  useEffect(() => {
+    autoY.current = [autoYMin, autoYMax]
+  }, [autoYMin, autoYMax])
   const yMin = yManual ? yManual.center - yManual.halfSpan : autoYMin
   const yMax = yManual ? yManual.center + yManual.halfSpan : autoYMax
 
@@ -279,7 +301,6 @@ export function FunctionGraph({
   // buttons — are the same set, so neither can reference an invisible one.
   const visibleFeatures = features.filter((f) => !(f.x < xMin || f.x > xMax || f.y < yMin || f.y > yMax))
 
-
   if (plottable.length === 0 && plots.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-border bg-paper/50 p-5 text-sm text-muted-foreground">
@@ -293,7 +314,8 @@ export function FunctionGraph({
   }
 
   const toX = (clientX: number) => {
-    const rect = svgRef.current!.getBoundingClientRect()
+    const rect = svgRef.current?.getBoundingClientRect()
+    if (!rect || rect.width <= 0) return xMin
     return xMin + ((clientX - rect.left) / rect.width) * (xMax - xMin)
   }
 
@@ -302,7 +324,9 @@ export function FunctionGraph({
   const initial = hasFunctions && !result
   const updating = status === "loading" && !initial
   const hoverIdx =
-    hoverX === null || !current ? null : Math.max(0, Math.min(SAMPLES, Math.round(((hoverX - xMin) / (xMax - xMin)) * SAMPLES)))
+    hoverX === null || !current
+      ? null
+      : Math.max(0, Math.min(SAMPLES, Math.round(((hoverX - xMin) / (xMax - xMin)) * SAMPLES)))
   const sampledX = hoverIdx === null ? null : xMin + ((xMax - xMin) * hoverIdx) / SAMPLES
   const hoverLabel =
     sampledX === null
@@ -336,7 +360,7 @@ export function FunctionGraph({
         .slice(0, FEATURE_LIMIT)
         .sort((a, b) => a.i - b.i)
         .map(({ f }) => f)
-  const currentPin = visibleFeatures.find(feature => samePoint(pinned, feature))
+  const currentPin = visibleFeatures.find((feature) => samePoint(pinned, feature))
   const togglePin = (f: GraphFeature) => setPinned((prev) => (samePoint(prev, f) ? null : f))
   const fitY = () => setYManual(null)
   const tool = "size-11 text-muted-foreground hover:text-foreground"
@@ -351,7 +375,9 @@ export function FunctionGraph({
             viewBox={`0 0 ${W} ${H}`}
             className="absolute inset-0 block size-full cursor-grab touch-none select-none active:cursor-grabbing"
             role="img"
-            aria-label={plottable.length ? `Graph of ${plottable.map((f) => f.name).join(", ")}` : "Graph of notebook plots"}
+            aria-label={
+              plottable.length ? `Graph of ${plottable.map((f) => f.name).join(", ")}` : "Graph of notebook plots"
+            }
             onPointerDown={(e) => {
               if (e.button !== 0) return
               const yc = yManual?.center ?? (yMin + yMax) / 2
@@ -380,7 +406,8 @@ export function FunctionGraph({
               const start = drag.current
               drag.current = null
               // A tap (no drag) inspects that x — the touch stand-in for hover.
-              if (start && Math.abs(e.clientX - start.x) < 3 && Math.abs(e.clientY - start.y) < 3) setHoverX(toX(e.clientX))
+              if (start && Math.abs(e.clientX - start.x) < 3 && Math.abs(e.clientY - start.y) < 3)
+                setHoverX(toX(e.clientX))
             }}
             onPointerCancel={() => (drag.current = null)}
             onLostPointerCapture={() => (drag.current = null)}
@@ -398,7 +425,12 @@ export function FunctionGraph({
                 ))}
                 <line x1={0} x2={W} y1={sy(0)} y2={sy(0)} stroke="var(--ink-soft)" strokeOpacity={0.35} />
                 <line x1={sx(0)} x2={sx(0)} y1={0} y2={H} stroke="var(--ink-soft)" strokeOpacity={0.35} />
-                <g fontSize={11} fill="var(--ink-soft)" className="tabular-nums" style={{ fontFeatureSettings: '"tnum"' }}>
+                <g
+                  fontSize={11}
+                  fill="var(--ink-soft)"
+                  className="tabular-nums"
+                  style={{ fontFeatureSettings: '"tnum"' }}
+                >
                   {xTicks
                     .filter((t) => t !== 0 && sx(t) > 16 && sx(t) < W - 16)
                     .map((t) => (
@@ -420,7 +452,15 @@ export function FunctionGraph({
                     ))}
                 </g>
                 {paths.map((p) => (
-                  <path key={p.name} d={p.d} fill="none" stroke={p.color} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
+                  <path
+                    key={p.name}
+                    d={p.d}
+                    fill="none"
+                    stroke={p.color}
+                    strokeWidth={2.25}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
                 ))}
                 {plots.map((plot, pi) => {
                   const color = COLORS[(pi + series.length) % COLORS.length]
@@ -428,7 +468,15 @@ export function FunctionGraph({
                     return (
                       <g key={`plot${pi}`}>
                         {plot.segments.map(([x1, y1, x2, y2], si) => (
-                          <line key={si} x1={sx(x1)} y1={sy(y1)} x2={sx(x2)} y2={sy(y2)} stroke={color} strokeWidth={2} />
+                          <line
+                            key={si}
+                            x1={sx(x1)}
+                            y1={sy(y1)}
+                            x2={sx(x2)}
+                            y2={sy(y2)}
+                            stroke={color}
+                            strokeWidth={2}
+                          />
                         ))}
                       </g>
                     )
@@ -437,7 +485,9 @@ export function FunctionGraph({
                     return (
                       <g key={`plot${pi}`}>
                         {plot.data.map((p, di) =>
-                          p.y === null ? null : <circle key={di} cx={sx(p.x)} cy={sy(p.y)} r={3} fill={color} fillOpacity={0.85} />,
+                          p.y === null ? null : (
+                            <circle key={di} cx={sx(p.x)} cy={sy(p.y)} r={3} fill={color} fillOpacity={0.85} />
+                          ),
                         )}
                       </g>
                     )
@@ -463,21 +513,49 @@ export function FunctionGraph({
                   return segments.length ? (
                     <g key={`plot${pi}`}>
                       {segments.map((pts, si) => (
-                        <polyline key={si} points={pts} fill="none" stroke={color} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
+                        <polyline
+                          key={si}
+                          points={pts}
+                          fill="none"
+                          stroke={color}
+                          strokeWidth={2.25}
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
+                        />
                       ))}
                     </g>
                   ) : null
                 })}
                 {hoverIdx !== null && sampledX !== null && (
-                  <line x1={sx(sampledX)} x2={sx(sampledX)} y1={0} y2={H} stroke="var(--ink-soft)" strokeOpacity={0.4} strokeDasharray="3 4" />
+                  <line
+                    x1={sx(sampledX)}
+                    x2={sx(sampledX)}
+                    y1={0}
+                    y2={H}
+                    stroke="var(--ink-soft)"
+                    strokeOpacity={0.4}
+                    strokeDasharray="3 4"
+                  />
                 )}
                 {visibleFeatures.map((f, fi) => {
                   const on = samePoint(pinned, f)
                   return (
-                    <g key={`feat${fi}`} className="cursor-pointer" onPointerDown={(e) => e.stopPropagation()} onClick={() => togglePin(f)}>
+                    <g
+                      key={`feat${fi}`}
+                      className="cursor-pointer"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => togglePin(f)}
+                    >
                       {/* Generous invisible hit area around a small dot. */}
                       <circle cx={sx(f.x)} cy={sy(f.y)} r={12} fill="transparent" />
-                      <circle cx={sx(f.x)} cy={sy(f.y)} r={on ? 5 : 3.75} fill={on ? f.color : "var(--paper)"} stroke={f.color} strokeWidth={2} />
+                      <circle
+                        cx={sx(f.x)}
+                        cy={sy(f.y)}
+                        r={on ? 5 : 3.75}
+                        fill={on ? f.color : "var(--paper)"}
+                        stroke={f.color}
+                        strokeWidth={2}
+                      />
                       <title>{f.label}</title>
                     </g>
                   )
@@ -487,7 +565,15 @@ export function FunctionGraph({
                   series.map((s) => {
                     const y = s.points[hoverIdx]
                     return y == null || y < yMin || y > yMax ? null : (
-                      <circle key={s.name} cx={sx(sampledX)} cy={sy(y)} r={4.5} fill={s.color} stroke="var(--paper)" strokeWidth={2} />
+                      <circle
+                        key={s.name}
+                        cx={sx(sampledX)}
+                        cy={sy(y)}
+                        r={4.5}
+                        fill={s.color}
+                        stroke="var(--paper)"
+                        strokeWidth={2}
+                      />
                     )
                   })}
                 {currentPin && (
@@ -512,28 +598,29 @@ export function FunctionGraph({
 
           {/* Readout: the values under the cursor. */}
           {!initial && !blocking && sampledX !== null && (
-            <div
-              className="pointer-events-none absolute top-2 left-2 max-w-[calc(100%-3rem)] rounded-lg bg-background/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur-sm"
-            >
+            <div className="pointer-events-none absolute top-2 left-2 max-w-[calc(100%-3rem)] rounded-lg bg-background/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur-sm">
               <div className="space-y-0.5 font-mono tabular-nums">
-                  <div className="text-muted-foreground">x = {hoverLabel}</div>
-                  {series.map((s) => {
-                    const y = hoverIdx === null ? null : s.points[hoverIdx]
-                    return (
-                      <div key={s.name} className="flex items-center gap-1.5 text-foreground">
-                        <span className="size-1.5 shrink-0 rounded-full" style={{ background: s.color }} />
-                        <span className="truncate">
-                          {s.name}({hoverLabel}) ≈ {y == null ? "—" : formatNumber(Number(y.toPrecision(4)))}
-                        </span>
-                      </div>
-                    )
-                  })}
+                <div className="text-muted-foreground">x = {hoverLabel}</div>
+                {series.map((s) => {
+                  const y = hoverIdx === null ? null : s.points[hoverIdx]
+                  return (
+                    <div key={s.name} className="flex items-center gap-1.5 text-foreground">
+                      <span className="size-1.5 shrink-0 rounded-full" style={{ background: s.color }} />
+                      <span className="truncate">
+                        {s.name}({hoverLabel}) ≈ {y == null ? "—" : formatNumber(Number(y.toPrecision(4)))}
+                      </span>
+                    </div>
+                  )
+                })}
               </div>
             </div>
           )}
 
           {updating && (
-            <span aria-hidden className="pointer-events-none absolute top-3 right-3 size-1.5 rounded-full bg-muted-foreground/60 motion-safe:animate-pulse" />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute top-3 right-3 size-1.5 rounded-full bg-muted-foreground/60 motion-safe:animate-pulse"
+            />
           )}
           <span role="status" className="sr-only">
             {initial || updating ? "Updating graph…" : ""}
@@ -541,7 +628,10 @@ export function FunctionGraph({
 
           {blocking && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
-              <p role="status" className="max-w-xs rounded-lg bg-background/85 px-3 py-2 text-center text-xs text-muted-foreground shadow-xs backdrop-blur-sm">
+              <p
+                role="status"
+                className="max-w-xs rounded-lg bg-background/85 px-3 py-2 text-center text-xs text-muted-foreground shadow-xs backdrop-blur-sm"
+              >
                 {blocking}
               </p>
             </div>
@@ -621,10 +711,14 @@ export function FunctionGraph({
                 onClick={() => togglePin(f)}
                 className={cn(
                   "inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs transition-colors",
-                  on ? "bg-foreground text-background" : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground",
+                  on
+                    ? "bg-foreground text-background"
+                    : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground",
                 )}
               >
-                {series.length > 1 && <span className="size-1.5 shrink-0 rounded-full" style={{ background: f.color }} />}
+                {series.length > 1 && (
+                  <span className="size-1.5 shrink-0 rounded-full" style={{ background: f.color }} />
+                )}
                 <span className="font-medium">{kind}</span>
                 <span className="font-mono tabular-nums">{coords}</span>
               </button>
@@ -644,7 +738,9 @@ export function FunctionGraph({
 
       {available.length > 4 && (
         <div className="space-y-2 rounded-xl bg-paper p-3 shadow-(--elevation-subtle)">
-          <p className="text-xs text-muted-foreground">Showing 4 of {available.length} functions. Choose which to graph.</p>
+          <p className="text-xs text-muted-foreground">
+            Showing 4 of {available.length} functions. Choose which to graph.
+          </p>
           <div className="grid grid-cols-2 gap-2">
             {names.map((name, index) => (
               <label key={index} className="text-xs text-muted-foreground">

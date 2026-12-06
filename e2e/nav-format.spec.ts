@@ -9,16 +9,29 @@ const mod = process.platform === "darwin" ? "Meta" : "Control"
 async function setNotebook(page: Page, text: string) {
   await page.locator(".np-paper").evaluate((el, text) => {
     const editor = (el as HTMLElement & { editor: { commands: { setContent: (doc: unknown) => void } } }).editor
-    editor.commands.setContent({ type: "doc", content: text.split("\n").map((line) => ({
-      type: "paragraph", ...(line ? { content: [{ type: "text", text: line }] } : {}),
-    })) })
+    editor.commands.setContent({
+      type: "doc",
+      content: text.split("\n").map((line) => ({
+        type: "paragraph",
+        ...(line ? { content: [{ type: "text", text: line }] } : {}),
+      })),
+    })
   }, text)
 }
 
-const lines = (page: Page) => page.locator(".np-paper").evaluate((el) => {
-  const doc = (el as HTMLElement & { editor: { state: { doc: { textBetween: (a: number, b: number, s: string, l: string) => string; content: { size: number } } } } }).editor.state.doc
-  return doc.textBetween(0, doc.content.size, "\n", "\n").split("\n")
-})
+const lines = (page: Page) =>
+  page.locator(".np-paper").evaluate((el) => {
+    const doc = (
+      el as HTMLElement & {
+        editor: {
+          state: {
+            doc: { textBetween: (a: number, b: number, s: string, l: string) => string; content: { size: number } }
+          }
+        }
+      }
+    ).editor.state.doc
+    return doc.textBetween(0, doc.content.size, "\n", "\n").split("\n")
+  })
 
 test("the notebook list floats over the page until pinned", async ({ page }) => {
   await page.goto("/app#new")

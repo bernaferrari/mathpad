@@ -32,19 +32,19 @@ test.describe("landing page", () => {
     await expect(page.locator(".np-paper")).toContainText("Welcome to MathPad")
   })
 
-  test("fits on a narrow screen and opens a working editor", async ({page}) => {
+  test("fits on a narrow screen and opens a working editor", async ({ page }) => {
     const errors: string[] = []
-    page.on("pageerror", error => errors.push(error.message))
-    page.on("console", message => {
+    page.on("pageerror", (error) => errors.push(error.message))
+    page.on("console", (message) => {
       if (message.type() === "error" || message.text().startsWith("Base UI:")) errors.push(message.text())
     })
-    await page.setViewportSize({width: 320, height: 720})
+    await page.setViewportSize({ width: 320, height: 720 })
     await page.goto("/")
-    const demo = page.getByRole("region", {name: "Interactive example"})
+    const demo = page.getByRole("region", { name: "Interactive example" })
     await expect(demo.locator(".np-answer-value")).toHaveText(["2.0061 s"])
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
-    await page.getByRole("link", {name: "My notebooks", exact: true}).first().click()
-    const editor = page.getByRole("textbox", {name: "Notebook", exact: true})
+    await page.getByRole("link", { name: "My notebooks", exact: true }).first().click()
+    const editor = page.getByRole("textbox", { name: "Notebook", exact: true })
     await expect(editor.locator(".np-answer-value")).toHaveText("50.00 USD")
     await expect(editor.locator(".np-answer-error")).toHaveCount(0)
     expect(errors).toEqual([])
@@ -151,16 +151,16 @@ test.describe("landing page", () => {
     await expect(card.locator(".np-answer-value")).toHaveText(["314.1593", "62.8319"])
   })
 
-  test("landing example tabs activate from the keyboard", async ({page}) => {
+  test("landing example tabs activate from the keyboard", async ({ page }) => {
     await page.goto("/")
-    const demo = page.getByRole("region", {name: "Interactive example"})
-    const pendulum = demo.getByRole("tab", {name: "Pendulum"})
-    const quick = demo.getByRole("tab", {name: "Quick math"})
+    const demo = page.getByRole("region", { name: "Interactive example" })
+    const pendulum = demo.getByRole("tab", { name: "Pendulum" })
+    const quick = demo.getByRole("tab", { name: "Quick math" })
     await pendulum.focus()
     await pendulum.press("ArrowRight")
     await expect(quick).toBeFocused()
     await expect(quick).toHaveAttribute("aria-selected", "true")
-    await expect(demo.getByRole("tabpanel", {name: "Quick math"})).toBeVisible()
+    await expect(demo.getByRole("tabpanel", { name: "Quick math" })).toBeVisible()
     await quick.press("Home")
     await expect(pendulum).toBeFocused()
     await expect(pendulum).toHaveAttribute("aria-selected", "true")
@@ -178,7 +178,10 @@ test.describe("landing page", () => {
     const dialog = page.getByRole("dialog", { name: "Graph of f" })
     await expect(dialog).toBeVisible()
     // The plotted curve itself, not a spark or control icon.
-    const path = dialog.getByRole("img", { name: /Graph of f/ }).locator("path").first()
+    const path = dialog
+      .getByRole("img", { name: /Graph of f/ })
+      .locator("path")
+      .first()
     await expect(path).toBeVisible()
     const before = await path.getAttribute("d")
     expect(before).toBeTruthy()
@@ -189,11 +192,13 @@ test.describe("landing page", () => {
     // Edit the function, reopen: the graph reflects the current definition.
     const editor = demo.locator(".np-paper[contenteditable]")
     await editor.evaluate((el) => {
-      ;(el as any).editor.commands.setContent({ type: "doc", content: [
-        "# Solving & calculus",
-        "f(x) = x + 1",
-        "f(4) =>",
-      ].map((text) => ({ type: "paragraph", content: [{ type: "text", text }] })) })
+      ;(el as any).editor.commands.setContent({
+        type: "doc",
+        content: ["# Solving & calculus", "f(x) = x + 1", "f(4) =>"].map((text) => ({
+          type: "paragraph",
+          content: [{ type: "text", text }],
+        })),
+      })
     })
     // The edit is only real once the new evaluation has landed.
     await expect(demo.getByRole("button", { name: /Answer 5/ })).toBeVisible()
@@ -201,7 +206,10 @@ test.describe("landing page", () => {
     await spark.click()
     const reopened = page.getByRole("dialog", { name: "Graph of f" })
     await expect(reopened).toBeVisible()
-    const replotted = reopened.getByRole("img", { name: /Graph of f/ }).locator("path").first()
+    const replotted = reopened
+      .getByRole("img", { name: /Graph of f/ })
+      .locator("path")
+      .first()
     await expect(replotted).toBeVisible()
     const after = await replotted.getAttribute("d")
     expect(after).toBeTruthy()
@@ -247,7 +255,7 @@ test("notebook tools keep the title visible and return keyboard focus", async ({
     await examples.press("Enter")
     const tab = page.getByRole("tab", { name: "Examples", selected: true })
     await expect(tab).toBeFocused()
-    expect(await title.evaluate(el => el.clientWidth >= el.scrollWidth)).toBe(true)
+    expect(await title.evaluate((el) => el.clientWidth >= el.scrollWidth)).toBe(true)
     await page.keyboard.press("Escape")
     await expect(tab).toBeHidden()
     await expect(examples).toBeFocused()
@@ -372,7 +380,11 @@ test.describe("drag to explore", () => {
     await page.mouse.move(box.x + 30, box.y + box.height / 2, { steps: 6 })
     await page.mouse.up()
     // Dragging right raised qty; the total follows (price is 12.50).
-    const qtyNow = page.locator(".np-paper > p").filter({ hasText: /qty = \d/ }).first().locator("[data-np-num]:visible")
+    const qtyNow = page
+      .locator(".np-paper > p")
+      .filter({ hasText: /qty = \d/ })
+      .first()
+      .locator("[data-np-num]:visible")
     await expect(qtyNow).not.toHaveText("4")
     const newQty = Number(await qtyNow.textContent())
     expect(newQty).toBeGreaterThan(4)
@@ -410,7 +422,7 @@ test("answers open from the keyboard and Values copies the full list", async ({ 
   await page.keyboard.insertText("series = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] =>")
   const answer = page.getByRole("button", { name: /^Answer / })
   await expect(answer).toBeVisible()
-  expect(await answer.evaluate(el => getComputedStyle(el, "::after").content)).toBe("none")
+  expect(await answer.evaluate((el) => getComputedStyle(el, "::after").content)).toBe("none")
   await answer.press("Enter")
   await expect(answer).toHaveAttribute("aria-expanded", "true")
   await page.getByRole("button", { name: "Values", exact: true }).click()
@@ -431,7 +443,9 @@ test.describe("sharing", () => {
     await expect(alert).toHaveCount(0)
     await expect(page).toHaveURL(/\?source=test$/)
 
-    await page.evaluate(() => { location.hash = "nb=" })
+    await page.evaluate(() => {
+      location.hash = "nb="
+    })
     await expect(alert).toBeVisible()
     await expect(page.locator(".np-paper")).toContainText("Welcome to MathPad")
   })
@@ -464,12 +478,12 @@ test.describe("worldwide numbers", () => {
     const page = await context.newPage()
     await page.goto("/app#template=welcome")
     await expect(page.locator(".np-paper")).toContainText("price = 12,50")
-    await page.getByRole("button", {name: "Examples", exact: true}).click()
+    await page.getByRole("button", { name: "Examples", exact: true }).click()
     await page.getByLabel("What would you like to calculate?").fill("average")
-    await page.getByRole("button", {name: /Average.*add to notebook/}).click()
+    await page.getByRole("button", { name: /Average.*add to notebook/ }).click()
     await expect(page.locator(".np-paper")).toContainText("data = [4; 8; 15; 16; 23; 42]")
-    await expect(page.locator(".np-paper > p", {hasText: "mean(data)"}).locator(".np-answer-value")).toHaveText("18")
-    await page.getByRole("button", {name: "Close panel", exact: true}).click()
+    await expect(page.locator(".np-paper > p", { hasText: "mean(data)" }).locator(".np-answer-value")).toHaveText("18")
+    await page.getByRole("button", { name: "Close panel", exact: true }).click()
     // Put the caret at the very end (End/Cmd+End differ across platforms).
     await caretAtEnd(page)
     await page.keyboard.press("Enter")
@@ -517,17 +531,23 @@ test("cold preview click on the denominator selects exactly that digit", async (
     return {
       text: state.doc.textBetween(state.selection.from, state.selection.to),
       offset: state.selection.$from.parentOffset,
-      line: state.doc.textBetween(0, state.doc.content.size, "\n", "\n").split("\n")
+      line: state.doc
+        .textBetween(0, state.doc.content.size, "\n", "\n")
+        .split("\n")
         .find((l: string) => l.startsWith("peak")),
     }
   })
   expect(selected.text).toBe("2")
   expect(selected.offset).toBe(selected.line!.lastIndexOf("2"))
   await page.keyboard.type("3")
-  await expect.poll(() => page.evaluate(() => {
-    const ed = document.querySelector(".np-app-window .np-paper[contenteditable]") as any
-    return ed.editor.state.doc.textBetween(0, ed.editor.state.doc.content.size, "\n", "\n")
-  })).toContain("peak = (v0 * sin(theta))^2 / (3 * g) =>")
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const ed = document.querySelector(".np-app-window .np-paper[contenteditable]") as any
+        return ed.editor.state.doc.textBetween(0, ed.editor.state.doc.content.size, "\n", "\n")
+      }),
+    )
+    .toContain("peak = (v0 * sin(theta))^2 / (3 * g) =>")
 })
 
 test("cold preview click on theta lands on a spelling edge", async ({ page }) => {
@@ -552,7 +572,9 @@ test("cold preview click on theta lands on a spelling edge", async ({ page }) =>
   const landed = await page.evaluate(() => {
     const ed = document.querySelector(".np-app-window .np-paper[contenteditable]") as any
     const state = ed.editor.state
-    const line = state.doc.textBetween(0, state.doc.content.size, "\n", "\n").split("\n")
+    const line = state.doc
+      .textBetween(0, state.doc.content.size, "\n", "\n")
+      .split("\n")
       .find((l: string) => l.startsWith("peak"))!
     return { offset: state.selection.$from.parentOffset, start: line.indexOf("theta"), end: line.indexOf("theta") + 5 }
   })
@@ -560,23 +582,36 @@ test("cold preview click on theta lands on a spelling edge", async ({ page }) =>
   expect(landed.offset).toBe(landed.end)
 })
 
-test("the pendulum follows evaluated quantities and pauses when its period is invalid", async ({page}) => {
-  await page.setViewportSize({width: 1440, height: 900})
+test("the pendulum follows evaluated quantities and pauses when its period is invalid", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto("/")
-  const demo = page.getByRole("region", {name: "Interactive example"})
-  const editor = demo.getByRole("textbox", {name: "Notebook"})
+  const demo = page.getByRole("region", { name: "Interactive example" })
+  const editor = demo.getByRole("textbox", { name: "Notebook" })
   const caption = demo.locator("figcaption")
   await expect(caption).toContainText("2.01 s")
   const replaceLine = async (index: number, text: string) => {
     // Replace the source line, including characters hidden by rendered notation.
-    await editor.evaluate((el, {index, text}) => {
-      const notebook = (el as HTMLElement & {editor: import("@tiptap/core").Editor}).editor
-      let from = 1
-      for (let i = 0; i < index; i++) from += notebook.state.doc.child(i).nodeSize
-      notebook.commands.insertContentAt({from, to: from + notebook.state.doc.child(index).content.size}, {type: "text", text})
-    }, {index, text})
-    await expect.poll(() => editor.evaluate((el, i) =>
-      (el as HTMLElement & {editor: import("@tiptap/core").Editor}).editor.state.doc.child(i).textContent, index)).toBe(text)
+    await editor.evaluate(
+      (el, { index, text }) => {
+        const notebook = (el as HTMLElement & { editor: import("@tiptap/core").Editor }).editor
+        let from = 1
+        for (let i = 0; i < index; i++) from += notebook.state.doc.child(i).nodeSize
+        notebook.commands.insertContentAt(
+          { from, to: from + notebook.state.doc.child(index).content.size },
+          { type: "text", text },
+        )
+      },
+      { index, text },
+    )
+    await expect
+      .poll(() =>
+        editor.evaluate(
+          (el, i) =>
+            (el as HTMLElement & { editor: import("@tiptap/core").Editor }).editor.state.doc.child(i).textContent,
+          index,
+        ),
+      )
+      .toBe(text)
   }
   await replaceLine(4, "g = 981 cm/s^2")
   await expect(editor.locator(".np-answer-value")).toHaveText("2.0061 s")
@@ -588,10 +623,10 @@ test("the pendulum follows evaluated quantities and pauses when its period is in
   await expect(demo.locator(".np-pendulum-arm")).toHaveCount(0)
 })
 
-test("custom calls and matrix rows survive rendering, a decimal switch, and reload", async ({page}) => {
-  await page.setViewportSize({width: 1440, height: 900})
+test("custom calls and matrix rows survive rendering, a decimal switch, and reload", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
   await blankNotebook(page)
-  const notebook = page.getByRole("textbox", {name: "Notebook", exact: true})
+  const notebook = page.getByRole("textbox", { name: "Notebook", exact: true })
   for (const text of ["average(x) = x + 10", "average(2) =>", "2 | average =>", "det([1, 2; 3, 4]) =>"]) {
     await page.keyboard.insertText(text)
     await page.keyboard.press("Enter")
@@ -599,8 +634,8 @@ test("custom calls and matrix rows survive rendering, a decimal switch, and relo
   const answers = notebook.locator(".np-answer-value")
   await expect(answers).toHaveText(["12", "12", "−2"])
   await expect(notebook.locator("p").nth(1).locator("math").first()).toContainText("average")
-  await page.getByRole("button", {name: /decimal mark/}).click()
-  await page.getByRole("menuitemradio", {name: /Comma/}).click()
+  await page.getByRole("button", { name: /decimal mark/ }).click()
+  await page.getByRole("menuitemradio", { name: /Comma/ }).click()
   await expect(answers).toHaveText(["12", "12", "−2"])
   await page.reload()
   await expect(answers).toHaveText(["12", "12", "−2"])

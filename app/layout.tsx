@@ -62,11 +62,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={`${geist.variable} ${jetbrains.variable} ${fraunces.variable}`}
-    >
+    <html lang="en" suppressHydrationWarning className={`${geist.variable} ${jetbrains.variable} ${fraunces.variable}`}>
       <body className="font-sans">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           {children}

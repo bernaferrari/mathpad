@@ -9,15 +9,18 @@ export interface ScopeChange {
   function?: [name: string, definition: CustomFunctionDefinition]
 }
 /** One small record per processed line, rather than every accumulated binding. */
-export interface ScopeHistory { lines: ScopeChange[] }
+export interface ScopeHistory {
+  lines: ScopeChange[]
+}
 /** The last line that wrote each name, from the same execution used by Values. */
 export function definitionLines(history: ScopeHistory) {
-  const variables = new Map<string, number>(), functions = new Map<string, number>()
-  history.lines.forEach(({variable, function: definition}, index) => {
+  const variables = new Map<string, number>(),
+    functions = new Map<string, number>()
+  history.lines.forEach(({ variable, function: definition }, index) => {
     if (variable) variables.set(variable[0], index)
     if (definition) functions.set(definition[0], index)
   })
-  return {variables, functions}
+  return { variables, functions }
 }
 
 export interface NotebookScope {
@@ -36,7 +39,10 @@ export class ScopeReader {
 
   at(line: number): NotebookScope | undefined {
     if (!Number.isInteger(line) || line < -1 || line >= this.history.lines.length) return undefined
-    if (line < this.line) { this.line = -1; this.scope = this.empty() }
+    if (line < this.line) {
+      this.line = -1
+      this.scope = this.empty()
+    }
     while (this.line < line) {
       const change = this.history.lines[++this.line]
       if (change.variable) applyVariableChange(this.scope.variables, change.variable)
@@ -46,22 +52,26 @@ export class ScopeReader {
   }
 
   private empty(): NotebookScope {
-    return {variables: Object.create(null), functions: Object.create(null)}
+    return { variables: Object.create(null), functions: Object.create(null) }
   }
 }
 
 /** Work substitutes numeric values/quantities; full values stay in the worker. */
 export function explanationScopes(history: ScopeHistory): ScopeHistory {
-  return {lines: history.lines.map(change => {
-    if (!change.variable || change.variable.length === 1) return change
-    const [name, value, exact] = change.variable
-    const usable = typeof value === "number" || isWideInteger(value) || value && typeof value === "object" &&
-      "__custom_type" in value && value.__custom_type === "quantity"
-    // Leave very large exact values as named terms in the working.
-    if (!usable) return {...change, variable: [name]}
-    if (exact?.kind === "recipe") return {...change, variable: [name, value, opaqueNumber]}
-    if (exact?.kind === "opaque") return change
-    if (exact && !isCompactExact(exact)) return {...change, variable: [name]}
-    return change
-  })}
+  return {
+    lines: history.lines.map((change) => {
+      if (!change.variable || change.variable.length === 1) return change
+      const [name, value, exact] = change.variable
+      const usable =
+        typeof value === "number" ||
+        isWideInteger(value) ||
+        (value && typeof value === "object" && "__custom_type" in value && value.__custom_type === "quantity")
+      // Leave very large exact values as named terms in the working.
+      if (!usable) return { ...change, variable: [name] }
+      if (exact?.kind === "recipe") return { ...change, variable: [name, value, opaqueNumber] }
+      if (exact?.kind === "opaque") return change
+      if (exact && !isCompactExact(exact)) return { ...change, variable: [name] }
+      return change
+    }),
+  }
 }

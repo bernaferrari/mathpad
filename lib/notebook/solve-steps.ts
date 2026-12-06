@@ -19,7 +19,22 @@ export interface SolveWork {
   notes: (string | undefined)[]
 }
 
-const RESERVED = new Set(["pi", "e", "tau", "phi", "i", "solve", "sqrt", "sin", "cos", "tan", "log", "ln", "exp", "abs"])
+const RESERVED = new Set([
+  "pi",
+  "e",
+  "tau",
+  "phi",
+  "i",
+  "solve",
+  "sqrt",
+  "sin",
+  "cos",
+  "tan",
+  "log",
+  "ln",
+  "exp",
+  "abs",
+])
 
 function num(n: number) {
   return Number.isInteger(n) && Math.abs(n) < 1e21 ? formatDecimal(n, 0) : formatNumber(n)
@@ -33,20 +48,29 @@ function term(a: number, v: string) {
 }
 
 function pretty(source: string) {
-  return prettyMath(source).replace(/\^2(?![\d.])/g, "²").replace(/\^3(?![\d.])/g, "³").replace(/\s*=\s*/g, " = ")
+  return prettyMath(source)
+    .replace(/\^2(?![\d.])/g, "²")
+    .replace(/\^3(?![\d.])/g, "³")
+    .replace(/\s*=\s*/g, " = ")
 }
 
 function findVariable(eq: string, scope: Record<string, unknown>): string | null {
   try {
     const tokens = tokenize(eq)
-    const names = new Set(tokens.filter((token, i) => token.type === "identifier" && tokens[i+1]?.type !== "lparen").map(token => token.value!))
+    const names = new Set(
+      tokens
+        .filter((token, i) => token.type === "identifier" && tokens[i + 1]?.type !== "lparen")
+        .map((token) => token.value!),
+    )
     if (names.has("x")) return "x"
-    const unknowns = [...names].filter(name => !RESERVED.has(name) && !Object.hasOwn(scope, name))
+    const unknowns = [...names].filter((name) => !RESERVED.has(name) && !Object.hasOwn(scope, name))
     return unknowns.length === 1 ? unknowns[0] : null
-  } catch { return null }
+  } catch {
+    return null
+  }
 }
 
-const clean = (n: number) => Number.isSafeInteger(n) ? n : Number(n.toPrecision(12))
+const clean = (n: number) => (Number.isSafeInteger(n) ? n : Number(n.toPrecision(12)))
 
 export function explainSolve(
   equation: string,
@@ -60,28 +84,36 @@ export function explainSolve(
   const v = target ?? findVariable(`${lhs} + ${rhs}`, scope)
   if (!v) return null
 
-  const coefficients = (expr: string) => polynomialCoefficients(parseExpression(expr), v, (node) => {
-    if (node.type === "number") return node.value
-    if (node.type !== "identifier") return null
-    const value = Object.hasOwn(scope, node.name)
-      ? scope[node.name]
-      : MATH_CONSTANTS[node.name] ?? MATH_CONSTANTS[node.name.toLowerCase()]
-    return typeof value === "number" ? value : null
-  })
+  const coefficients = (expr: string) =>
+    polynomialCoefficients(parseExpression(expr), v, (node) => {
+      if (node.type === "number") return node.value
+      if (node.type !== "identifier") return null
+      const value = Object.hasOwn(scope, node.name)
+        ? scope[node.name]
+        : (MATH_CONSTANTS[node.name] ?? MATH_CONSTANTS[node.name.toLowerCase()])
+      return typeof value === "number" ? value : null
+    })
   let l: number[] | null, r: number[] | null
-  try { l = coefficients(lhs); r = coefficients(rhs) } catch { return null }
+  try {
+    l = coefficients(lhs)
+    r = coefficients(rhs)
+  } catch {
+    return null
+  }
   if (!l || !r) return null
   let c = (l[0] ?? 0) - (r[0] ?? 0)
   let b = (l[1] ?? 0) - (r[1] ?? 0)
   let a = (l[2] ?? 0) - (r[2] ?? 0)
 
-  if (![a,b,c].every(Number.isFinite)) return null
+  if (![a, b, c].every(Number.isFinite)) return null
   const coefficientScale = Math.max(Math.abs(a), Math.abs(b), Math.abs(c))
   const normalize = a !== 0 && (coefficientScale > 1e100 || coefficientScale < 1e-100)
   if (normalize) {
-    const original = [a,b,c]
-    a /= coefficientScale; b /= coefficientScale; c /= coefficientScale
-    if ([a,b,c].some((value, i) => value === 0 && original[i] !== 0)) return null
+    const original = [a, b, c]
+    a /= coefficientScale
+    b /= coefficientScale
+    c /= coefficientScale
+    if ([a, b, c].some((value, i) => value === 0 && original[i] !== 0)) return null
   }
   const original = pretty(equation)
   const steps: string[] = [original]
@@ -118,7 +150,9 @@ export function explainSolve(
   if (a === 0) {
     if (b === 0) return null
     // Linear: collect x on the left, numbers on the right.
-    const bL = l[0] ?? 0, bR = r[0] ?? 0, aR = r[1] ?? 0
+    const bL = l[0] ?? 0,
+      bR = r[0] ?? 0,
+      aR = r[1] ?? 0
     const k = b
     const rhsValue = -c
     if (bL !== 0 || aR !== 0) {
@@ -145,7 +179,12 @@ export function explainSolve(
   push(`a = ${num(a)}, b = ${num(b)}, c = ${num(c)}`)
   let disc = b * b - 4 * a * c
   if (Math.abs(disc) <= 8 * Number.EPSILON * (b * b + Math.abs(4 * a * c))) {
-    const exact = exactQuadraticDiscriminant(parseExpression(lhs), parseExpression(rhs), v, normalize ? coefficientScale : 1)
+    const exact = exactQuadraticDiscriminant(
+      parseExpression(lhs),
+      parseExpression(rhs),
+      v,
+      normalize ? coefficientScale : 1,
+    )
     // Rounded working can only show this case if the literals give a repeated root.
     if (exact !== 0) return null
     disc = 0

@@ -18,7 +18,7 @@ export function childBindings(parent: Bindings, names: readonly string[], values
     const value = values[i]
     // These arguments came through numerical evaluation. An integer-looking
     // double can still be the rounded value of a noninteger expression.
-    if (typeof value === "number") applyVariableChange(local, [names[i], value, {kind: "opaque"}])
+    if (typeof value === "number") applyVariableChange(local, [names[i], value, { kind: "opaque" }])
     else local[names[i]] = value
   }
   parents.set(local, parent)
@@ -61,7 +61,7 @@ export function applyVariableChange(scope: Bindings, change: VariableChange) {
 
   let stored = metadataByScope.get(scope)
   if (metadata) {
-    if (!stored) metadataByScope.set(scope, stored = new Map())
+    if (!stored) metadataByScope.set(scope, (stored = new Map()))
     stored.set(name, { value, metadata })
   } else stored?.delete(name)
 }

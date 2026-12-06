@@ -7,7 +7,11 @@ import { LiveNotebook } from "./live-notebook"
  * own typesetting, then the real editor takes over in place. Drag a number,
  * retype a line, open an answer — it all works here.
  */
-export function StaticNotebook({ className, label, ...notebook }: StaticSource & { className?: string; label: string }) {
+export function StaticNotebook({
+  className,
+  label,
+  ...notebook
+}: StaticSource & { className?: string; label: string }) {
   return (
     <div className={cn("np-sheet rounded-xl px-5 py-3.5 shadow-(--elevation-paper) sm:px-6", className)}>
       <LiveNotebook

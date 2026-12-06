@@ -25,7 +25,7 @@ test("pasting LaTeX converts it, evaluates, and Keep raw restores the original",
   await expect(page.locator(".np-answer-value").first()).toContainText(/0\.333|1\/3|0\.3/)
 })
 
-test("pasted LaTeX evaluates with its percent and factorial intact", async ({page}) => {
+test("pasted LaTeX evaluates with its percent and factorial intact", async ({ page }) => {
   await blankNotebook(page)
   await pasteText(page, String.raw`\frac{50\%}{2}`)
   await page.keyboard.type(" =>")
@@ -54,14 +54,17 @@ test("single-line LaTeX paste stays inline", async ({ page }) => {
   await expect(lines.first()).toContainText("y = (a + b) / 2")
 })
 
-test("decimal cancellation and limits keep their meaning in the notebook", async ({page}) => {
+test("decimal cancellation and limits keep their meaning in the notebook", async ({ page }) => {
   await blankNotebook(page)
-  await pasteText(page, [
-    'solve("0.1*x + 0.2*x = 0.3*x + 1") =>',
-    "limit(2*sin(x)/x, x, infinity) =>",
-    "limit(cos(x/1e20), x, infinity) =>",
-    "limit((x^3-x^3+x)/x, x, infinity) =>",
-  ].join("\n"))
+  await pasteText(
+    page,
+    [
+      'solve("0.1*x + 0.2*x = 0.3*x + 1") =>',
+      "limit(2*sin(x)/x, x, infinity) =>",
+      "limit(cos(x/1e20), x, infinity) =>",
+      "limit((x^3-x^3+x)/x, x, infinity) =>",
+    ].join("\n"),
+  )
   const rows = page.locator(".np-paper > p")
   await expect(rows.nth(0)).toContainText(/no solution/i)
   await expect(rows.nth(1).locator(".np-answer-value")).toHaveText("0")
@@ -86,11 +89,15 @@ test("symbolic calculus answers and step-by-step work cards", async ({ page }) =
 
   await page.keyboard.press("Enter")
   await page.keyboard.type("taylor(sin(x), x, 0, 5) =>")
-  await expect(page.locator("[data-np-answer]").nth(2)).toHaveAttribute("aria-label", /x - x\^3 \/ 6 \+ x\^5 \/ 120/, { timeout: 15000 })
+  await expect(page.locator("[data-np-answer]").nth(2)).toHaveAttribute("aria-label", /x - x\^3 \/ 6 \+ x\^5 \/ 120/, {
+    timeout: 15000,
+  })
 
   await page.keyboard.press("Enter")
   await page.keyboard.type("solve(v = u + a * t, t) =>")
-  await expect(page.locator("[data-np-answer]").nth(3)).toHaveAttribute("aria-label", /\(v - u\) \/ a/, { timeout: 15000 })
+  await expect(page.locator("[data-np-answer]").nth(3)).toHaveAttribute("aria-label", /\(v - u\) \/ a/, {
+    timeout: 15000,
+  })
 })
 
 test("tab-navigable snippet autocomplete fills a taylor template", async ({ page }) => {
@@ -116,7 +123,9 @@ test("tab-navigable snippet autocomplete fills a taylor template", async ({ page
   await expect(editor).toContainText("taylor(cos(x), x, 0, 4)")
   await page.keyboard.press("End")
   await page.keyboard.type(" =>")
-  await expect(page.locator("[data-np-answer]").first()).toHaveAttribute("aria-label", /1 - x\^2 \/ 2 \+ x\^4 \/ 24/, { timeout: 15000 })
+  await expect(page.locator("[data-np-answer]").first()).toHaveAttribute("aria-label", /1 - x\^2 \/ 2 \+ x\^4 \/ 24/, {
+    timeout: 15000,
+  })
 })
 
 test("plot-only notebooks render the graph panel and unquoted solve typesets with work", async ({ page }) => {

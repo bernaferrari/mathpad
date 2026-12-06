@@ -1,10 +1,24 @@
 "use client"
 
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react"
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react"
 import dynamic from "next/dynamic"
 import type { NotebookEditorHandle } from "@/components/editor/notebook-editor"
 import type { NotebookSnapshot } from "@/lib/notebook/lines"
-import { applyDecimalPreference, delocalize, localizeSource, readDecimalPreference, type DecimalMark } from "@/lib/notebook/locale"
+import {
+  applyDecimalPreference,
+  delocalize,
+  localizeSource,
+  readDecimalPreference,
+  type DecimalMark,
+} from "@/lib/notebook/locale"
 import { scrubbedNumber } from "@/lib/notebook/scrub"
 import { tokenOffset } from "@/lib/notebook/token-offset"
 import type { PreviewLine } from "./demos"
@@ -47,7 +61,14 @@ interface ScrubCommit {
  * commit the exact source range on release. A click without a drag still
  * selects the number — the trailing click event of a real drag is swallowed.
  */
-function PreviewLines({ lines, decimal, onInteract, onScrubStart, onScrubCommit, onScrubEnd }: {
+function PreviewLines({
+  lines,
+  decimal,
+  onInteract,
+  onScrubStart,
+  onScrubCommit,
+  onScrubEnd,
+}: {
   lines: PreviewLine[]
   decimal: DecimalMark
   onInteract: (intent: ClickIntent) => void
@@ -110,7 +131,10 @@ function PreviewLines({ lines, decimal, onInteract, onScrubStart, onScrubCommit,
       const dx = move.clientX - startX
       // A vertical touch motion is scrolling, not scrubbing: end the gesture
       // and let the browser take the scroll.
-      if (!dragging && e.pointerType === "touch" && Math.abs(move.clientY - startY) > Math.abs(dx)) { end(); return }
+      if (!dragging && e.pointerType === "touch" && Math.abs(move.clientY - startY) > Math.abs(dx)) {
+        end()
+        return
+      }
       if (!dragging && Math.abs(dx) < (e.pointerType === "touch" ? 8 : 3)) return
       if (!dragging) {
         dragging = true
@@ -139,9 +163,15 @@ function PreviewLines({ lines, decimal, onInteract, onScrubStart, onScrubCommit,
     }
     const onUp = (up: PointerEvent) => {
       if (up.pointerId !== e.pointerId) return
-      if (!dragging) { end(); return }
+      if (!dragging) {
+        end()
+        return
+      }
       swallowClickAt.current = Date.now()
-      if (up.type === "pointercancel") { end(); return }
+      if (up.type === "pointercancel") {
+        end()
+        return
+      }
       cleanup()
       onScrubCommit({ lineIndex, offset, length: original.length, nextText: last })
     }
@@ -205,7 +235,9 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
   const exportWaiters = useRef(new Set<() => void>())
   useEffect(() => {
     const waiters = exportWaiters.current
-    return () => { for (const wake of waiters) wake() }
+    return () => {
+      for (const wake of waiters) wake()
+    }
   }, [])
   const pendingIntent = useRef<ClickIntent | null>(null)
   const [decimal, setDecimal] = useState<DecimalMark>(".")
@@ -213,14 +245,13 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
   // source offsets) describe the original demo, so a restored draft must go
   // live immediately rather than ever showing — or scrubbing — stale markup.
   const draftText = draft ?? null
-  const [started, setStarted] = useState(false)
+  const [observerStarted, setStarted] = useState(false)
   const [ready, setReady] = useState(false)
   const text = localizeSource(source, decimal)
   const textRef = useRef(text)
-  textRef.current = text
   const draftRef = useRef(draft)
-  draftRef.current = draft
   const draftDiffers = draftText != null && draftText !== text
+  const started = observerStarted || eager || draftDiffers
   // A preserved draft wins over the original source: tabs restore exactly what
   // the visitor typed, empty page included.
   // A preview scrub commits into this override: it becomes the editor's text
@@ -232,7 +263,11 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
   const committedRef = useRef<string | null>(null)
   const initial = overrideText ?? draft ?? text
   const initialRef = useRef(initial)
-  initialRef.current = initial
+  useEffect(() => {
+    textRef.current = text
+    draftRef.current = draft
+    initialRef.current = initial
+  }, [text, draft, initial])
   // While a scrub gesture owns a preview number the swap must wait: hiding the
   // preview mid-drag would steal the token (and the gesture) from the pointer.
   const [scrubbing, setScrubbing] = useState(false)
@@ -266,12 +301,10 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
   }
   const [graphOpen, setGraphOpen] = useState(false)
 
-  useEffect(() => setDecimal(applyDecimalPreference(readDecimalPreference(), false).decimal), [])
-
-  // Start the featured notebook and restored drafts as soon as locale is ready.
   useEffect(() => {
-    if (eager || draftDiffers) setStarted(true)
-  }, [eager, draftDiffers])
+    queueMicrotask(() => setDecimal(applyDecimalPreference(readDecimalPreference(), false).decimal))
+  }, [])
+
   useEffect(() => {
     if (ready) void loadGraph()
   }, [ready])
@@ -281,12 +314,18 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
     const el = root.current
     if (!el || started) return
     let idle: number | undefined
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return
-      observer.disconnect()
-      const start = () => setStarted(true)
-      idle = typeof window.requestIdleCallback === "function" ? window.requestIdleCallback(start, { timeout: 1200 }) : setTimeout(start, 200) as unknown as number
-    }, { rootMargin: "200px" })
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return
+        observer.disconnect()
+        const start = () => setStarted(true)
+        idle =
+          typeof window.requestIdleCallback === "function"
+            ? window.requestIdleCallback(start, { timeout: 1200 })
+            : (setTimeout(start, 200) as unknown as number)
+      },
+      { rootMargin: "200px" },
+    )
     observer.observe(el)
     return () => {
       observer.disconnect()
@@ -296,25 +335,29 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
     }
   }, [started])
 
-  useImperativeHandle(ref, () => ({
-    // Reset goes back to the original demo; the draft is the parent's to clear.
-    reset: () => {
-      committedRef.current = null
-      setOverrideText(null)
-      editor.current?.setText(textRef.current)
-    },
-    getText: () => editor.current?.getText() ?? draftRef.current ?? textRef.current,
-    withAnswers: async () => {
-      if (!editorReady.current) {
-        setStarted(true)
-        await new Promise<void>(resolve => exportWaiters.current.add(resolve))
-      }
-      if (!editor.current) throw new Error("The example was closed")
-      const evaluated = await editor.current.evaluated()
-      const { textWithAnswers } = await import("@/lib/notebook/export")
-      return textWithAnswers(evaluated.text, evaluated.lines)
-    },
-  }), [])
+  useImperativeHandle(
+    ref,
+    () => ({
+      // Reset goes back to the original demo; the draft is the parent's to clear.
+      reset: () => {
+        committedRef.current = null
+        setOverrideText(null)
+        editor.current?.setText(textRef.current)
+      },
+      getText: () => editor.current?.getText() ?? draftRef.current ?? textRef.current,
+      withAnswers: async () => {
+        if (!editorReady.current) {
+          setStarted(true)
+          await new Promise<void>((resolve) => exportWaiters.current.add(resolve))
+        }
+        if (!editor.current) throw new Error("The example was closed")
+        const evaluated = await editor.current.evaluated()
+        const { textWithAnswers } = await import("@/lib/notebook/export")
+        return textWithAnswers(evaluated.text, evaluated.lines)
+      },
+    }),
+    [],
+  )
 
   // The editor exists before its first answers do; unfold work now, and
   // swap it in only once it has answers, so it matches the preview exactly.

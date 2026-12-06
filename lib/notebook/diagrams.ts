@@ -74,13 +74,16 @@ function labelText(value: string): string {
  * Fill `${expr}` with values. Numbers are written plainly (point decimal, no
  * grouping) because Mermaid needs to parse them, e.g. in pie and xy charts.
  */
-export function interpolate(source: string, evaluate: (expr: string) => { value?: unknown; error?: string }): Interpolated {
+export function interpolate(
+  source: string,
+  evaluate: (expr: string) => { value?: unknown; error?: string },
+): Interpolated {
   const problems: Interpolated["problems"] = []
   const out = source.replace(/\$\{([^{}]+)\}/g, (_, raw: string) => {
     const expr = raw.trim()
     const r = evaluate(expr)
     const problem = (message: string) => {
-      problems.push({expr, message})
+      problems.push({ expr, message })
       return "?"
     }
     if (r.error !== undefined) return problem(r.error)
@@ -90,8 +93,13 @@ export function interpolate(source: string, evaluate: (expr: string) => { value?
     }
     if (typeof v === "string" || typeof v === "boolean") return labelText(String(v))
     if (v && typeof v === "object" && "__custom_type" in v && v.__custom_type === "quantity") {
-      if (!("val" in v) || typeof v.val !== "number" || !Number.isFinite(v.val) ||
-          !("unit" in v) || typeof v.unit !== "string") {
+      if (
+        !("val" in v) ||
+        typeof v.val !== "number" ||
+        !Number.isFinite(v.val) ||
+        !("unit" in v) ||
+        typeof v.unit !== "string"
+      ) {
         return problem("This quantity needs a finite value and a unit")
       }
       return `${plainDecimal(v.val)} ${labelText(v.unit)}`

@@ -75,25 +75,36 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
   if (image.kind === "local") {
     let active = true
     const lease = acquireImageURL(image.src.slice("local:".length))
-    cleanups.set(figure, () => { active = false; lease.release() })
-    frame.classList.add("np-image-loading")
-    void lease.url.then((url) => {
-      if (!active) return
-      frame.classList.remove("np-image-loading")
-      if (url) showImage(url)
-      else {
-        frame.textContent = "This image isn’t on this device (images stay where they were added — restore a backup to bring them back)"
-        frame.classList.add("np-image-missing")
-      }
-    }).catch((error) => {
-      if (!active) return
-      frame.classList.remove("np-image-loading")
-      frame.classList.add("np-image-missing")
-      frame.textContent = error instanceof ImageSafetyError ? `${error.message} Its original bytes are still kept in backups.`
-        : error instanceof Error ? error.message : "Image storage couldn't be opened. Allow storage for this site and retry."
+    cleanups.set(figure, () => {
+      active = false
+      lease.release()
     })
+    frame.classList.add("np-image-loading")
+    void lease.url
+      .then((url) => {
+        if (!active) return
+        frame.classList.remove("np-image-loading")
+        if (url) showImage(url)
+        else {
+          frame.textContent =
+            "This image isn’t on this device (images stay where they were added — restore a backup to bring them back)"
+          frame.classList.add("np-image-missing")
+        }
+      })
+      .catch((error) => {
+        if (!active) return
+        frame.classList.remove("np-image-loading")
+        frame.classList.add("np-image-missing")
+        frame.textContent =
+          error instanceof ImageSafetyError
+            ? `${error.message} Its original bytes are still kept in backups.`
+            : error instanceof Error
+              ? error.message
+              : "Image storage couldn't be opened. Allow storage for this site and retry."
+      })
   } else if (image.kind === "missing") {
-    frame.textContent = "This photo wasn't included. Restore its original notebook from backup, or edit this image source to reconnect it."
+    frame.textContent =
+      "This photo wasn't included. Restore its original notebook from backup, or edit this image source to reconnect it."
     frame.classList.add("np-image-missing")
   } else {
     const url = new URL(image.src)
@@ -170,8 +181,18 @@ function build(state: EditorState): DecorationSet {
     decorations.push(Decoration.node(pos, end, { class: editing ? "np-image-source" : "np-image-hidden" }))
     decorations.push(
       editing
-        ? Decoration.widget(end, (v) => figureEl(v, image, true), { side: -1, key, ignoreSelection: true, destroy: node => cleanups.get(node)?.() })
-        : Decoration.widget(pos, (v) => figureEl(v, image, false), { side: -1, key, ignoreSelection: true, destroy: node => cleanups.get(node)?.() }),
+        ? Decoration.widget(end, (v) => figureEl(v, image, true), {
+            side: -1,
+            key,
+            ignoreSelection: true,
+            destroy: (node) => cleanups.get(node)?.(),
+          })
+        : Decoration.widget(pos, (v) => figureEl(v, image, false), {
+            side: -1,
+            key,
+            ignoreSelection: true,
+            destroy: (node) => cleanups.get(node)?.(),
+          }),
     )
   })
   return DecorationSet.create(state.doc, decorations)
@@ -194,41 +215,59 @@ export function prepareImageInsertion(view: EditorView, atPos?: number): ImageIn
   }
   // Track the paragraph boundary, not its first character: deleting that
   // character must not be mistaken for deleting the whole paragraph.
-  view.dispatch(view.state.tr.setMeta(imagePluginKey, {anchor: {id, pos: $pos.before(1)}} satisfies ImageMeta))
+  view.dispatch(view.state.tr.setMeta(imagePluginKey, { anchor: { id, pos: $pos.before(1) } } satisfies ImageMeta))
   let pending = true
   const cancel = () => {
     if (!pending) return
     pending = false
-    if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(imagePluginKey, {forget: id} satisfies ImageMeta))
+    if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(imagePluginKey, { forget: id } satisfies ImageMeta))
   }
-  return {cancel, async insert(files) {
-    if (!pending) return false
-    if (view.isDestroyed) { cancel(); return false }
-    const images = files.filter((f) => f.type.startsWith("image/"))
-    if (!images.length) { cancel(); return false }
-    const lines: string[] = []
-    try {
-      const imageIds = await saveImageFiles(images, () => pending && !view.isDestroyed && imagePluginKey.getState(view.state)?.anchors.get(id) != null)
-      if (!pending || view.isDestroyed) return false
-      for (const [index, file] of images.entries()) {
-        const caption = file.name ? file.name.replace(/\.[^.]+$/, "").replace(/[[\]()]/g, "") : "image"
-        lines.push(`![${caption}](local:${imageIds[index]})`)
+  return {
+    cancel,
+    async insert(files) {
+      if (!pending) return false
+      if (view.isDestroyed) {
+        cancel()
+        return false
       }
-      const state = view.state
-      const anchor = imagePluginKey.getState(state)?.anchors.get(id)
-      if (anchor == null) throw new Error("The insertion line was removed. Choose the image again at the new location.")
-      const resolved = state.doc.resolve(anchor)
-      const paragraph = resolved.depth === 0 ? resolved.nodeAfter : null
-      if (!paragraph || paragraph.type !== state.schema.nodes.paragraph) throw new Error("The insertion line was removed. Choose the image again at the new location.")
-      const nodes = lines.map(line => state.schema.nodes.paragraph.create(null, state.schema.text(line)))
-      view.dispatch(state.tr.insert(anchor + paragraph.nodeSize, nodes))
-      return view.state.doc !== state.doc
-    } catch (error) {
-      if (!pending || view.isDestroyed) return false
-      toast.error("Couldn't add the image", { description: error instanceof Error ? error.message : "Allow browser storage and retry." })
-      return false
-    } finally { cancel() }
-  }}
+      const images = files.filter((f) => f.type.startsWith("image/"))
+      if (!images.length) {
+        cancel()
+        return false
+      }
+      const lines: string[] = []
+      try {
+        const imageIds = await saveImageFiles(
+          images,
+          () => pending && !view.isDestroyed && imagePluginKey.getState(view.state)?.anchors.get(id) != null,
+        )
+        if (!pending || view.isDestroyed) return false
+        for (const [index, file] of images.entries()) {
+          const caption = file.name ? file.name.replace(/\.[^.]+$/, "").replace(/[[\]()]/g, "") : "image"
+          lines.push(`![${caption}](local:${imageIds[index]})`)
+        }
+        const state = view.state
+        const anchor = imagePluginKey.getState(state)?.anchors.get(id)
+        if (anchor == null)
+          throw new Error("The insertion line was removed. Choose the image again at the new location.")
+        const resolved = state.doc.resolve(anchor)
+        const paragraph = resolved.depth === 0 ? resolved.nodeAfter : null
+        if (!paragraph || paragraph.type !== state.schema.nodes.paragraph)
+          throw new Error("The insertion line was removed. Choose the image again at the new location.")
+        const nodes = lines.map((line) => state.schema.nodes.paragraph.create(null, state.schema.text(line)))
+        view.dispatch(state.tr.insert(anchor + paragraph.nodeSize, nodes))
+        return view.state.doc !== state.doc
+      } catch (error) {
+        if (!pending || view.isDestroyed) return false
+        toast.error("Couldn't add the image", {
+          description: error instanceof Error ? error.message : "Allow browser storage and retry.",
+        })
+        return false
+      } finally {
+        cancel()
+      }
+    },
+  }
 }
 
 /** Save images after the original line even when the user moves the caret. */
@@ -236,11 +275,11 @@ export function insertImageFiles(view: EditorView, files: File[], atPos?: number
   return prepareImageInsertion(view, atPos).insert(files)
 }
 
-export const ImageExtension = Extension.create<{onImportFiles?: (files: File[]) => Promise<void> | undefined}>({
+export const ImageExtension = Extension.create<{ onImportFiles?: (files: File[]) => Promise<void> | undefined }>({
   name: "mathpad-image",
 
   addProseMirrorPlugins() {
-    const {onImportFiles} = this.options
+    const { onImportFiles } = this.options
     return [
       new Plugin<ImagePluginState>({
         key: imagePluginKey,
@@ -258,11 +297,12 @@ export const ImageExtension = Extension.create<{onImportFiles?: (files: File[]) 
             let anchors = previous.anchors
             if (tr.docChanged || (meta && ("anchor" in meta || "forget" in meta))) {
               anchors = new Map(previous.anchors)
-              if (tr.docChanged) for (const [id, pos] of anchors) {
-                if (pos === null) continue
-                const mapped = tr.mapping.mapResult(pos, 1)
-                anchors.set(id, mapped.deleted ? null : mapped.pos)
-              }
+              if (tr.docChanged)
+                for (const [id, pos] of anchors) {
+                  if (pos === null) continue
+                  const mapped = tr.mapping.mapResult(pos, 1)
+                  anchors.set(id, mapped.deleted ? null : mapped.pos)
+                }
               if (meta && "anchor" in meta) anchors.set(meta.anchor.id, meta.anchor.pos)
               if (meta && "forget" in meta) anchors.delete(meta.forget)
             }
@@ -285,11 +325,11 @@ export const ImageExtension = Extension.create<{onImportFiles?: (files: File[]) 
           },
           handleDrop(view, event) {
             const files = Array.from(event.dataTransfer?.files ?? [])
-            const pictures = files.filter(file => file.type.startsWith("image/"))
+            const pictures = files.filter((file) => file.type.startsWith("image/"))
             if (!pictures.length) return false // text-only drops are handled by the app
             event.preventDefault()
             const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos
-            const others = files.filter(file => !file.type.startsWith("image/"))
+            const others = files.filter((file) => !file.type.startsWith("image/"))
             void insertImageFiles(view, pictures, at).then(() => {
               if (others.length) return onImportFiles?.(others)
             })

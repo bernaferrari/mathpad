@@ -4,6 +4,7 @@ import { MathEngine } from "@/lib/math-engine"
 import { sanitizeSvg } from "@/lib/notebook/diagram-renderer"
 import { interpolate } from "@/lib/notebook/diagrams"
 import { explainLine } from "@/lib/notebook/explain"
+import { convertPastedLatex, texDocumentToNotebook } from "@/lib/notebook/latex-import"
 import { parseImageLine } from "@/lib/notebook/lines"
 import { scrubbedNumber } from "@/lib/notebook/scrub"
 
@@ -141,5 +142,102 @@ describe("Security, Editor & Notebook hardening", () => {
     expect(scrubbedNumber("-5", 6, mods, ".")).toBe("-4")
     expect(scrubbedNumber("-5", -6, mods, ".")).toBe("-6")
     expect(scrubbedNumber("5", 6, mods, ".")).toBe("6")
+  })
+
+  it("computes accurate spectral 2-norm for dense matrices with n >= 8", () => {
+    const res = evaluateExpression("norm(ones(12, 12), 2)")
+    expect(res.type).toBe("number")
+    expect(Number(res.value)).toBeCloseTo(12, 9)
+  })
+
+  it("preserves valid solutions in multi-branch symbolicSolve when a sibling branch is impossible", () => {
+    const r1 = evaluateExpression("solve((sqrt(x + a) - 1)^2 = 4, x)")
+    expect(r1.type).not.toBe("error")
+    expect(String(r1.value)).toContain("9")
+    expect(String(r1.value)).toContain("a")
+
+    const r2 = evaluateExpression("solve(abs(exp(x + a) - 1) = 2, x)")
+    expect(r2.type).not.toBe("error")
+    expect(String(r2.value)).toContain("ln(3)")
+    expect(String(r2.value)).toContain("a")
+  })
+
+  it("avoids overflow/underflow and float noise in simplify()", () => {
+    const huge = evaluateExpression("simplify(1e-200*x + 1e150*x)")
+    expect(String(huge.value)).not.toContain("Infinity")
+    const tiny = evaluateExpression("simplify(1e-310*x + 1e-310*x)")
+    expect(String(tiny.value)).not.toBe("0")
+    expect(String(evaluateExpression("simplify(0.1 * 3 * x - 0.3 * x)").value)).toBe("0")
+    expect(String(evaluateExpression("simplify(0.1 + 0.2 - 0.3)").value)).toBe("0")
+  })
+
+  it("keeps Ω/Omega as solvable variables while formatting ohm conversions as Ω", () => {
+    expect(evaluateExpression("solve(2*Omega + 1 = 9)").value).toBe(4)
+    expect(evalText("solve(Ω + 1 = 5) =>")).toBe("4")
+    expect(evalText("10 V / 2 A in Ω =>")).toBe("5 Ω")
+  })
+
+  it("does not hide tiny discontinuous jump limits as 0", () => {
+    expect(evaluateExpression("limit(1e-13 * abs(x) / x, x, 0)").type).toBe("error")
+  })
+
+  it("handles constant derivatives across named callables, floor, and trig identities", () => {
+    expect(evalText("a = 5\nf(x) = a\nderiv(f, 1) =>")).toBe("0")
+    expect(evaluateExpression("deriv(floor(x), 1.5)").value).toBe(0)
+    expect(evaluateExpression("deriv(sin(2*x) - 2*sin(x)*cos(x), 1)").value).toBe(0)
+  })
+
+  it("rejects ordered comparisons between quantities and plain numbers, and allows Kelvin powers/reciprocals", () => {
+    expect(evaluateExpression("5 km <= 5").type).toBe("error")
+    expect(evaluateExpression("5 km >= 5").type).toBe("error")
+    const invK = evaluateExpression("1 / 5 K")
+    expect(invK.type).toBe("quantity")
+    const sqK = evaluateExpression("(5 K)^2")
+    expect(sqK.type).toBe("quantity")
+  })
+
+  it("solves self-referential equations in notebooks", () => {
+    expect(evalText("x = 2*x - 5 =>")).toBe("5")
+  })
+
+  it("finds irrational and repeating-decimal tangent roots", () => {
+    const r1 = evaluateExpression("solve((x - 1/3)^2 * (x - 5) = 0, x)")
+    expect(Array.isArray(r1.value)).toBe(true)
+    const vals1 = r1.value as number[]
+    expect(vals1.some((v) => Math.abs(v - 1 / 3) < 1e-6)).toBe(true)
+    expect(vals1.some((v) => Math.abs(v - 5) < 1e-6)).toBe(true)
+
+    const r2 = evaluateExpression("solve((x - sqrt(2))^2 * (x - 5) = 0, x)")
+    expect(Array.isArray(r2.value)).toBe(true)
+    const vals2 = r2.value as number[]
+    expect(vals2.some((v) => Math.abs(v - Math.SQRT2) < 1e-6)).toBe(true)
+    expect(vals2.some((v) => Math.abs(v - 5) < 1e-6)).toBe(true)
+  })
+
+  it("hardens SVG sanitizer against SMIL, style, entity-obfuscated hrefs, and malformed XML", () => {
+    expect(
+      sanitizeSvg(
+        `<svg xmlns="http://www.w3.org/2000/svg"><set attributeName="href" to="javascript:alert(1)"/><style>body{background:url(https://evil)}</style><text>ok</text></svg>`,
+      ),
+    ).not.toMatch(/<set|<style|javascript:|evil/i)
+    expect(
+      sanitizeSvg(
+        `<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink"><a x:href="java&#x09;script:alert(1)"><text>x</text></a></svg>`,
+      ),
+    ).not.toMatch(/href/i)
+    expect(sanitizeSvg(`<svg/onload=alert(1)>`)).not.toMatch(/onload/i)
+  })
+
+  it("does not drop digits after π in explainLine", () => {
+    const work = explainLine("π2 + 1", {}, {}, evaluateExpression("pi * 2 + 1"))
+    expect(work?.steps.join(" ")).toContain("2")
+  })
+
+  it("preserves LaTeX inside $...$ and handles \\\\% comments without corrupting math", () => {
+    const converted = convertPastedLatex("Here is $\\textbf{x} + 1$ and \\textbf{bold}")
+    expect(converted).toContain("**bold**")
+    expect(converted).not.toContain("$**x**")
+    const doc = texDocumentToNotebook("x = 1\\\\% trailing comment\ny = 2")
+    expect(doc.text).not.toContain("trailing comment")
   })
 })

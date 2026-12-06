@@ -26,7 +26,12 @@ export function commentStart(line: string): number {
 /** The text of a line's trailing comment, without its marker. */
 export function trailingComment(line: string): string {
   const at = commentStart(line)
-  return at < 0 ? "" : line.slice(at).replace(/^(\/\/|#)\s*/, "").trim()
+  return at < 0
+    ? ""
+    : line
+        .slice(at)
+        .replace(/^(\/\/|#)\s*/, "")
+        .trim()
 }
 
 export function symbolNotes(lines: string[], history: ScopeHistory) {
@@ -39,5 +44,5 @@ export function symbolNotes(lines: string[], history: ScopeHistory) {
     }
     return out
   }
-  return {variables: notesFor(definitions.variables), functions: notesFor(definitions.functions)}
+  return { variables: notesFor(definitions.variables), functions: notesFor(definitions.functions) }
 }

@@ -1,4 +1,4 @@
-import {convertSource, getNumberStyle, type DecimalMark} from "./locale"
+import { convertSource, getNumberStyle, type DecimalMark } from "./locale"
 import { fencedLines } from "./diagrams"
 import { plainText } from "./inline-format"
 import { MAX_NOTEBOOK_CHARACTERS } from "../math/limits"
@@ -55,11 +55,16 @@ export function isNotebook(value: unknown): value is Notebook {
   if (!value || typeof value !== "object") return false
   const n = value as Record<string, unknown>
   if ("explicitTitle" in n && typeof n.explicitTitle !== "string") return false
-  return typeof n.id === "string" && n.id.trim().length > 0 &&
-    typeof n.title === "string" && typeof n.text === "string" &&
-    typeof n.updatedAt === "string" && Number.isFinite(Date.parse(n.updatedAt)) &&
+  return (
+    typeof n.id === "string" &&
+    n.id.trim().length > 0 &&
+    typeof n.title === "string" &&
+    typeof n.text === "string" &&
+    typeof n.updatedAt === "string" &&
+    Number.isFinite(Date.parse(n.updatedAt)) &&
     (n.decimal === "." || n.decimal === ",") &&
     (n.folder === undefined || typeof n.folder === "string")
+  )
 }
 
 export function uid() {
@@ -87,18 +92,21 @@ export async function readRecoveryData(): Promise<string> {
     for (const key of storageKeys()) {
       if (key.startsWith(REVISION_PREFIX) || key.startsWith(SPILL_PREFIX)) revisions[key] = localStorage.getItem(key)
     }
-  } catch { localStorageError = true }
+  } catch {
+    localStorageError = true
+  }
 
   // Read the raw IDB snapshot directly. Hydration can reject the library
   // before making its valid records and their referenced bodies available.
   const snapshot = isIdbAvailable() ? await idbLoadAll().catch(() => null) : null
-  if (localStorageError && !snapshot) throw new NotebookStorageError("Neither browser store could be read for recovery.")
+  if (localStorageError && !snapshot)
+    throw new NotebookStorageError("Neither browser store could be read for recovery.")
   return JSON.stringify({
     app: "mathpad-recovery",
     library,
     revisions,
-    ...(snapshot ? {indexedDB: {revisions: snapshot.revisions, blobs: Object.fromEntries(snapshot.blobs)}} : {}),
-    ...(localStorageError || isIdbAvailable() && !snapshot ? {incomplete: true} : {}),
+    ...(snapshot ? { indexedDB: { revisions: snapshot.revisions, blobs: Object.fromEntries(snapshot.blobs) } } : {}),
+    ...(localStorageError || (isIdbAvailable() && !snapshot) ? { incomplete: true } : {}),
   })
 }
 
@@ -106,7 +114,7 @@ export async function readRecoveryData(): Promise<string> {
 export function legacyNotebooksMayExist(): boolean {
   const library = localStorage.getItem(LIBRARY_KEY)
   if (library !== null && library.trim() !== "[]") return true
-  return storageKeys().some(key => key.startsWith(REVISION_PREFIX) && !key.startsWith(V2_PREFIX))
+  return storageKeys().some((key) => key.startsWith(REVISION_PREFIX) && !key.startsWith(V2_PREFIX))
 }
 
 export const REVISION_PREFIX = `${LIBRARY_KEY}.revision:`
@@ -129,7 +137,10 @@ interface Revision {
 /** Missing parents are normal after compaction; cycles and duplicate identities are not. */
 function validateRevisions(records: Revision[]) {
   const byRevision = new Map<string, Revision>()
-  const corrupt = () => new NotebookStorageError("Your saved notebook revisions couldn't be read. Download the saved data for recovery; it hasn't been changed.")
+  const corrupt = () =>
+    new NotebookStorageError(
+      "Your saved notebook revisions couldn't be read. Download the saved data for recovery; it hasn't been changed.",
+    )
   for (const record of records) {
     if (!record.id.trim() || !record.revision.trim() || byRevision.has(record.revision)) throw corrupt()
     byRevision.set(record.revision, record)
@@ -157,10 +168,11 @@ interface HeadRevision extends Revision {
 // keys synchronously, including another tab's write before its storage event.
 const recordIndex = new Map<string, HeadRevision>()
 let indexedStorage: Storage | undefined
-if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("storage", event => {
-  if (event.key === null) recordIndex.clear()
-  else recordIndex.delete(event.key)
-})
+if (typeof window !== "undefined" && window.addEventListener)
+  window.addEventListener("storage", (event) => {
+    if (event.key === null) recordIndex.clear()
+    else recordIndex.delete(event.key)
+  })
 
 /**
  * Above this many characters a notebook's text spills into IndexedDB, leaving
@@ -195,115 +207,171 @@ function idbReady() {
 export function hydrateNotebookStorage(): Promise<boolean> {
   // Memoized only while in flight: a cross-tab broadcast rehydrates so new
   // blobs and revisions written by the other tab become visible here.
-  if (!hydratePromise) hydratePromise = (async (): Promise<boolean> => {
-    if (!isIdbAvailable()) return false
-    void requestPersistentStorage()
-    let snapshot: { revisions: StoredRevisionRecord[]; blobs: Map<string, string> }
-    try {
-      snapshot = await idbLoadAll()
-    } catch {
-      // Preserve the prior complete cache on a transient failure; without a
-      // full snapshot, pruning would mistake missing data for deleted data.
-      return false
-    }
-    // A malformed entry is not an empty library: the snapshot is only usable
-    // when every record is a valid head, or pruning would mistake unreadable
-    // data for deleted data — and green-light photo collection on top of it.
-    const validHead = (stored: StoredRevisionRecord): boolean =>
-      !!stored && stored.version === 2 && typeof stored.id === "string" && typeof stored.revision === "string" &&
-      (stored.parent === null || typeof stored.parent === "string") &&
-      (stored.notebook === null ||
-        (isNotebook(stored.notebook) &&
-          ((stored.notebook as Notebook & {textRef?: string}).textRef === undefined ||
-            (stored.notebook as Notebook & {textRef?: string}).textRef === stored.revision)))
-    if (snapshot.revisions.some((stored) => !validHead(stored))) return false
-    // Replace rather than merge: revisions another tab compacted or deleted
-    // out of IndexedDB must be pruned here too, or they resurrect forever as
-    // phantom conflict copies.
-    idbBlobs.clear()
-    idbRecords.clear()
-    for (const [key, text] of snapshot.blobs) idbBlobs.set(key, text)
-    for (const stored of snapshot.revisions) {
-      if (retiredRevisions.has(stored.revision)) continue
-      const record: HeadRevision = {id: stored.id, parent: stored.parent, revision: stored.revision, notebook: stored.notebook as Notebook | null}
-      idbRecords.set(record.revision, record)
-    }
-    // This tab's own in-flight writes survive the prune: they are durable in
-    // memory and will land in IndexedDB when the write completes — except any
-    // this tab has itself retired since.
-    for (const [revision, pending] of pendingIdbWrites) {
-      if (retiredRevisions.has(revision)) continue
-      if (pending.blobKey && pending.blob !== undefined) idbBlobs.set(pending.blobKey, pending.blob)
-      idbRecords.set(revision, pending.record)
-    }
-    idbHydrated = true
-    // Migrate localStorage-only records into IndexedDB so no save exists in
-    // just one of the two stores.
-    let records: HeadRevision[] = []
-    try { records = headRecords() } catch { /* Corrupt localStorage must not be touched. */ }
-    for (const record of records) {
-      if (idbRecords.has(record.revision) || retiredRevisions.has(record.revision)) continue
-      const notebook = record.notebook as (Notebook & {textRef?: string}) | null
-      if (notebook?.textRef && !idbBlobs.has(notebook.textRef)) continue
-      const stored: StoredRevisionRecord = {version: 2, id: record.id, parent: record.parent, revision: record.revision, notebook}
-      idbRecords.set(record.revision, record)
-      idbPutRevision(stored).catch(() => {})
-    }
-    // Retry unpublished spill journals: mirror the validated stub plus the
-    // journaled bytes in one transaction, and only then drop the journal.
-    try {
-      const byRevision = new Map(records.map((record) => [record.revision, record]))
-      for (const key of storageKeys()) {
-        if (!key.startsWith(SPILL_PREFIX)) continue
-        const revision = key.slice(SPILL_PREFIX.length)
-        if (retiredRevisions.has(revision)) { try { localStorage.removeItem(key) } catch { /* best effort */ } ; continue }
-        const text = localStorage.getItem(key)
-        if (text == null) continue
-        // Migrate only a journal that belongs to a validated head stub stored
-        // under exactly its own canonical key. Cross-referenced, orphaned or
-        // unreadable journals are left untouched for recovery.
-        const record = byRevision.get(revision)
-        const stub = record?.notebook as (Notebook & {textRef?: string}) | null | undefined
-        if (!record || record.storageKey !== V2_PREFIX + revision || !stub?.textRef || stub.textRef !== revision) continue
-        const stored: StoredRevisionRecord = {version: 2, id: record.id, parent: record.parent, revision, notebook: stub as StoredRevisionRecord["notebook"]}
-        try {
-          await idbPutRevision(stored, text)
-          // The put outlived its context: a retirement or removal racing the
-          // await must not be re-added to the cache or resurrect the mirror.
-          if (retiredRevisions.has(revision)) continue
-          if (localStorage.getItem(V2_PREFIX + revision) == null) continue
-          idbBlobs.set(revision, text)
-          idbRecords.set(revision, {id: record.id, parent: record.parent, revision, notebook: record.notebook})
-          localStorage.removeItem(key)
-        } catch { /* The journal stays for the next hydration. */ }
+  if (!hydratePromise)
+    hydratePromise = (async (): Promise<boolean> => {
+      if (!isIdbAvailable()) return false
+      void requestPersistentStorage()
+      let snapshot: { revisions: StoredRevisionRecord[]; blobs: Map<string, string> }
+      try {
+        snapshot = await idbLoadAll()
+      } catch {
+        // Preserve the prior complete cache on a transient failure; without a
+        // full snapshot, pruning would mistake missing data for deleted data.
+        return false
       }
-    } catch { /* Journal migration is best-effort; the journal remains durable. */ }
-    return true
-  })().finally(() => { hydratePromise = null })
+      // A malformed entry is not an empty library: the snapshot is only usable
+      // when every record is a valid head, or pruning would mistake unreadable
+      // data for deleted data — and green-light photo collection on top of it.
+      const validHead = (stored: StoredRevisionRecord): boolean =>
+        !!stored &&
+        stored.version === 2 &&
+        typeof stored.id === "string" &&
+        typeof stored.revision === "string" &&
+        (stored.parent === null || typeof stored.parent === "string") &&
+        (stored.notebook === null ||
+          (isNotebook(stored.notebook) &&
+            ((stored.notebook as Notebook & { textRef?: string }).textRef === undefined ||
+              (stored.notebook as Notebook & { textRef?: string }).textRef === stored.revision)))
+      if (snapshot.revisions.some((stored) => !validHead(stored))) return false
+      // Replace rather than merge: revisions another tab compacted or deleted
+      // out of IndexedDB must be pruned here too, or they resurrect forever as
+      // phantom conflict copies.
+      idbBlobs.clear()
+      idbRecords.clear()
+      for (const [key, text] of snapshot.blobs) idbBlobs.set(key, text)
+      for (const stored of snapshot.revisions) {
+        if (retiredRevisions.has(stored.revision)) continue
+        const record: HeadRevision = {
+          id: stored.id,
+          parent: stored.parent,
+          revision: stored.revision,
+          notebook: stored.notebook as Notebook | null,
+        }
+        idbRecords.set(record.revision, record)
+      }
+      // This tab's own in-flight writes survive the prune: they are durable in
+      // memory and will land in IndexedDB when the write completes — except any
+      // this tab has itself retired since.
+      for (const [revision, pending] of pendingIdbWrites) {
+        if (retiredRevisions.has(revision)) continue
+        if (pending.blobKey && pending.blob !== undefined) idbBlobs.set(pending.blobKey, pending.blob)
+        idbRecords.set(revision, pending.record)
+      }
+      idbHydrated = true
+      // Migrate localStorage-only records into IndexedDB so no save exists in
+      // just one of the two stores.
+      let records: HeadRevision[] = []
+      try {
+        records = headRecords()
+      } catch {
+        /* Corrupt localStorage must not be touched. */
+      }
+      for (const record of records) {
+        if (idbRecords.has(record.revision) || retiredRevisions.has(record.revision)) continue
+        const notebook = record.notebook as (Notebook & { textRef?: string }) | null
+        if (notebook?.textRef && !idbBlobs.has(notebook.textRef)) continue
+        const stored: StoredRevisionRecord = {
+          version: 2,
+          id: record.id,
+          parent: record.parent,
+          revision: record.revision,
+          notebook,
+        }
+        idbRecords.set(record.revision, record)
+        idbPutRevision(stored).catch(() => {})
+      }
+      // Retry unpublished spill journals: mirror the validated stub plus the
+      // journaled bytes in one transaction, and only then drop the journal.
+      try {
+        const byRevision = new Map(records.map((record) => [record.revision, record]))
+        for (const key of storageKeys()) {
+          if (!key.startsWith(SPILL_PREFIX)) continue
+          const revision = key.slice(SPILL_PREFIX.length)
+          if (retiredRevisions.has(revision)) {
+            try {
+              localStorage.removeItem(key)
+            } catch {
+              /* best effort */
+            }
+            continue
+          }
+          const text = localStorage.getItem(key)
+          if (text == null) continue
+          // Migrate only a journal that belongs to a validated head stub stored
+          // under exactly its own canonical key. Cross-referenced, orphaned or
+          // unreadable journals are left untouched for recovery.
+          const record = byRevision.get(revision)
+          const stub = record?.notebook as (Notebook & { textRef?: string }) | null | undefined
+          if (!record || record.storageKey !== V2_PREFIX + revision || !stub?.textRef || stub.textRef !== revision)
+            continue
+          const stored: StoredRevisionRecord = {
+            version: 2,
+            id: record.id,
+            parent: record.parent,
+            revision,
+            notebook: stub as StoredRevisionRecord["notebook"],
+          }
+          try {
+            await idbPutRevision(stored, text)
+            // The put outlived its context: a retirement or removal racing the
+            // await must not be re-added to the cache or resurrect the mirror.
+            if (retiredRevisions.has(revision)) continue
+            if (localStorage.getItem(V2_PREFIX + revision) == null) continue
+            idbBlobs.set(revision, text)
+            idbRecords.set(revision, { id: record.id, parent: record.parent, revision, notebook: record.notebook })
+            localStorage.removeItem(key)
+          } catch {
+            /* The journal stays for the next hydration. */
+          }
+        }
+      } catch {
+        /* Journal migration is best-effort; the journal remains durable. */
+      }
+      return true
+    })().finally(() => {
+      hydratePromise = null
+    })
   return hydratePromise
 }
 
 function headRecords(): HeadRevision[] {
   const records: HeadRevision[] = []
-  if (indexedStorage !== localStorage) { recordIndex.clear(); indexedStorage = localStorage }
-  const keys = storageKeys(), present = new Set(keys)
+  if (indexedStorage !== localStorage) {
+    recordIndex.clear()
+    indexedStorage = localStorage
+  }
+  const keys = storageKeys(),
+    present = new Set(keys)
   for (const key of recordIndex.keys()) if (!present.has(key)) recordIndex.delete(key)
   try {
     for (const key of keys) {
       if (!key.startsWith(V2_PREFIX)) continue
       const cached = recordIndex.get(key)
-      if (cached) { records.push(cached); continue }
+      if (cached) {
+        records.push(cached)
+        continue
+      }
       const raw = localStorage.getItem(key)
       if (!raw) continue // another tab just compacted it
       const record = JSON.parse(raw)
-      if (record.version !== 2 || typeof record.id !== "string" || typeof record.revision !== "string" ||
-          !(record.parent === null || typeof record.parent === "string") ||
-          !(record.notebook === null || isNotebook(record.notebook))) throw new Error("Invalid notebook head")
-      const indexed: HeadRevision = {...record, storageKey: key}
+      if (
+        record.version !== 2 ||
+        typeof record.id !== "string" ||
+        typeof record.revision !== "string" ||
+        !(record.parent === null || typeof record.parent === "string") ||
+        !(record.notebook === null || isNotebook(record.notebook))
+      )
+        throw new Error("Invalid notebook head")
+      const indexed: HeadRevision = { ...record, storageKey: key }
       recordIndex.set(key, indexed)
       records.push(indexed)
     }
-  } catch (error) { throw new NotebookStorageError("Your saved notebook revisions couldn't be read. Download the saved data for recovery; it hasn't been changed.", {cause: error}) }
+  } catch (error) {
+    throw new NotebookStorageError(
+      "Your saved notebook revisions couldn't be read. Download the saved data for recovery; it hasn't been changed.",
+      { cause: error },
+    )
+  }
   if (idbHydrated) {
     const present = new Set(records.map((record) => record.revision))
     for (const [revision, record] of idbRecords) {
@@ -320,16 +388,21 @@ function headRecords(): HeadRevision[] {
 function storageKeys(): string[] {
   const keys: string[] = []
   try {
-    for (let i=0; i<localStorage.length; i++) { const key = localStorage.key(i); if (key) keys.push(key) }
-  } catch (error) { throw storageFailure(error) }
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key) keys.push(key)
+    }
+  } catch (error) {
+    throw storageFailure(error)
+  }
   return keys
 }
 
 /** Only live heads carry text. Concurrent sibling heads become separate notebooks. */
-function readState(): {notebooks: Notebook[]; heads: Map<string, HeadRevision>} {
-  if (typeof window === "undefined") return {notebooks: [], heads: new Map()}
+function readState(): { notebooks: Notebook[]; heads: Map<string, HeadRevision> } {
+  if (typeof window === "undefined") return { notebooks: [], heads: new Map() }
   const records = headRecords()
-  const parents = new Set(records.map(r => r.parent))
+  const parents = new Set(records.map((r) => r.parent))
   const groups = new Map<string, HeadRevision[]>()
   for (const record of records) {
     if (parents.has(record.revision)) continue
@@ -337,36 +410,48 @@ function readState(): {notebooks: Notebook[]; heads: Map<string, HeadRevision>} 
     group.push(record)
     groups.set(record.id, group)
   }
-  const heads = new Map<string, HeadRevision>(), notebooks: Notebook[] = []
+  const heads = new Map<string, HeadRevision>(),
+    notebooks: Notebook[] = []
   for (const [id, group] of groups) {
     let preferred: string | null = null
-    try { preferred = localStorage.getItem(HEAD_PREFIX + id) } catch { /* Optional head hint. */ }
-    group.sort((a,b) => a.revision.localeCompare(b.revision))
-    const main = group.find(r => r.revision === preferred) ?? group[0]
+    try {
+      preferred = localStorage.getItem(HEAD_PREFIX + id)
+    } catch {
+      /* Optional head hint. */
+    }
+    group.sort((a, b) => a.revision.localeCompare(b.revision))
+    const main = group.find((r) => r.revision === preferred) ?? group[0]
     for (const record of group) {
       const displayId = record === main ? id : `${id}-conflict-${record.revision}`
       heads.set(displayId, record)
       if (record.notebook) {
-        const {textRef, ...cleanNotebook} = record.notebook as Notebook & {textRef?: string}
+        const { textRef, ...cleanNotebook } = record.notebook as Notebook & { textRef?: string }
         // Resolve spilled text without mutating the cached stub. An empty string
         // is a legitimate notebook; only a missing resolution is an error.
-        const text = textRef ? idbBlobs.get(textRef) ?? localStorage.getItem(SPILL_PREFIX + textRef) ?? undefined : cleanNotebook.text
-        if (text == null) throw new NotebookStorageError("Saved notebook text could not be loaded. Retry or download the saved data for recovery; it hasn't been changed.")
-        notebooks.push({...cleanNotebook, text, id: displayId, revision: record.revision})
+        const text = textRef
+          ? (idbBlobs.get(textRef) ?? localStorage.getItem(SPILL_PREFIX + textRef) ?? undefined)
+          : cleanNotebook.text
+        if (text == null)
+          throw new NotebookStorageError(
+            "Saved notebook text could not be loaded. Retry or download the saved data for recovery; it hasn't been changed.",
+          )
+        notebooks.push({ ...cleanNotebook, text, id: displayId, revision: record.revision })
       }
     }
   }
-  return {notebooks, heads}
+  return { notebooks, heads }
 }
 
-function readAll(): Notebook[] { return readState().notebooks }
+function readAll(): Notebook[] {
+  return readState().notebooks
+}
 
 const TOMBSTONE_TTL_MS = 10 * 60 * 1000
 
 /** Reclaim specific validated superseded revisions and expired tombstones. Never rewrite another live head. */
 function compactStorage() {
   const records = headRecords()
-  const parents = new Set(records.map(r => r.parent))
+  const parents = new Set(records.map((r) => r.parent))
   const liveIds = new Set<string>()
   const now = Date.now()
   for (const record of records) {
@@ -396,7 +481,9 @@ function compactStorage() {
       }
     }
     for (const k of staleHeads) localStorage.removeItem(k)
-  } catch { /* best effort */ }
+  } catch {
+    /* best effort */
+  }
 }
 
 /** Remove one superseded revision's durable copies everywhere, including its journal. */
@@ -405,26 +492,45 @@ function retireRevision(record: HeadRevision) {
   // don't accumulate one entry per keystroke for the life of the tab.
   if (isIdbAvailable()) retiredRevisions.add(record.revision)
   if (record.storageKey) {
-    try { localStorage.removeItem(record.storageKey) } catch { /* best effort */ }
+    try {
+      localStorage.removeItem(record.storageKey)
+    } catch {
+      /* best effort */
+    }
     recordIndex.delete(record.storageKey)
   } else {
-    try { localStorage.removeItem(V2_PREFIX + record.revision) } catch { /* best effort */ }
+    try {
+      localStorage.removeItem(V2_PREFIX + record.revision)
+    } catch {
+      /* best effort */
+    }
     recordIndex.delete(V2_PREFIX + record.revision)
   }
-  try { localStorage.removeItem(SPILL_PREFIX + record.revision) } catch { /* best effort */ }
+  try {
+    localStorage.removeItem(SPILL_PREFIX + record.revision)
+  } catch {
+    /* best effort */
+  }
   if (idbReady()) {
     idbRecords.delete(record.revision)
     idbBlobs.delete(record.revision)
     pendingIdbWrites.delete(record.revision)
-    idbDeleteRevision(record.revision, record.revision).then(() => {
-      // Once the delete is durable, only a hydration already in flight could
-      // still hold a snapshot containing the old revision. After it settles no
-      // read can resurrect the revision, so the guard has served its purpose.
-      const drop = () => { retiredRevisions.delete(record.revision) }
-      const inFlight = hydratePromise
-      if (inFlight) void inFlight.then(drop, drop)
-      else drop()
-    }, () => { /* The mirror copy may still exist: keep the guard. */ })
+    idbDeleteRevision(record.revision, record.revision).then(
+      () => {
+        // Once the delete is durable, only a hydration already in flight could
+        // still hold a snapshot containing the old revision. After it settles no
+        // read can resurrect the revision, so the guard has served its purpose.
+        const drop = () => {
+          retiredRevisions.delete(record.revision)
+        }
+        const inFlight = hydratePromise
+        if (inFlight) void inFlight.then(drop, drop)
+        else drop()
+      },
+      () => {
+        /* The mirror copy may still exist: keep the guard. */
+      },
+    )
   }
 }
 
@@ -450,14 +556,26 @@ function newRevision() {
  * `staged` means the blob bytes are already durable in IndexedDB (pre-staged
  * batch import), so no local journal is needed for the spill.
  */
-function prepareHead(id: string, parent: string | null, notebook: Notebook | null, predeterminedRevision?: string, staged?: boolean, compactOnFailure = true): PreparedHead {
-  if (notebook && notebook.text.length > MAX_NOTEBOOK_CHARACTERS) throw new NotebookStorageError("Notebook is too large — split it into smaller notebooks (max 1,000,000 characters).")
-  if (notebook && !isNotebook(notebook)) throw new NotebookStorageError("The notebook data is invalid; nothing was saved.")
+function prepareHead(
+  id: string,
+  parent: string | null,
+  notebook: Notebook | null,
+  predeterminedRevision?: string,
+  staged?: boolean,
+  compactOnFailure = true,
+): PreparedHead {
+  if (notebook && notebook.text.length > MAX_NOTEBOOK_CHARACTERS)
+    throw new NotebookStorageError(
+      "Notebook is too large — split it into smaller notebooks (max 1,000,000 characters).",
+    )
+  if (notebook && !isNotebook(notebook))
+    throw new NotebookStorageError("The notebook data is invalid; nothing was saved.")
   const revision = predeterminedRevision ?? newRevision()
-  const record: HeadRevision = {id, parent, notebook, revision}
+  const record: HeadRevision = { id, parent, notebook, revision }
   const key = V2_PREFIX + revision
   let stubRecord: HeadRevision | undefined
-  const makeStub = (): HeadRevision => stubRecord ??= {...record, notebook: {...notebook!, text: "", textRef: revision} as Notebook}
+  const makeStub = (): HeadRevision =>
+    (stubRecord ??= { ...record, notebook: { ...notebook!, text: "", textRef: revision } as Notebook })
   const journalKey = SPILL_PREFIX + revision
   // Large texts spill first only when there is somewhere durable for the bytes
   // beyond the journal: pre-staged in IndexedDB, or a mirrorable database.
@@ -483,7 +601,7 @@ function prepareHead(id: string, parent: string | null, notebook: Notebook | nul
         if (form === "spill") {
           blobKey = revision
           storedRecord = makeStub()
-          const json = JSON.stringify({version: 2, ...storedRecord})
+          const json = JSON.stringify({ version: 2, ...storedRecord })
           if (!staged) {
             try {
               localStorage.setItem(journalKey, notebook!.text)
@@ -495,13 +613,21 @@ function prepareHead(id: string, parent: string | null, notebook: Notebook | nul
               if (!idbReady()) throw journalError
             }
           }
-          try { localStorage.setItem(key, json) }
-          catch (stubError) {
-            if (journalWritten) { try { localStorage.removeItem(journalKey) } catch { /* best effort */ } ; journalWritten = false }
+          try {
+            localStorage.setItem(key, json)
+          } catch (stubError) {
+            if (journalWritten) {
+              try {
+                localStorage.removeItem(journalKey)
+              } catch {
+                /* best effort */
+              }
+              journalWritten = false
+            }
             throw stubError
           }
         } else {
-          localStorage.setItem(key, JSON.stringify({version: 2, ...record}))
+          localStorage.setItem(key, JSON.stringify({ version: 2, ...record }))
         }
         written = true
         break outer
@@ -511,7 +637,11 @@ function prepareHead(id: string, parent: string | null, notebook: Notebook | nul
         // during batch preparation, where an unfinalized restore would make
         // its own pre-existing tombstone look superseded.
         if (retry === 0 && compactOnFailure) {
-          try { compactStorage() } catch { /* compaction is best-effort */ }
+          try {
+            compactStorage()
+          } catch {
+            /* compaction is best-effort */
+          }
         }
       }
     }
@@ -519,21 +649,54 @@ function prepareHead(id: string, parent: string | null, notebook: Notebook | nul
   // Neither durable representation fits: never remove the parent, silently
   // succeed, or lose the draft — the caller keeps it pending and the user is told.
   if (!written) {
-    if (journalWritten) { try { localStorage.removeItem(journalKey) } catch { /* best effort */ } }
+    if (journalWritten) {
+      try {
+        localStorage.removeItem(journalKey)
+      } catch {
+        /* best effort */
+      }
+    }
     throw storageFailure(lastError)
   }
   const mirror: StoredRevisionRecord = {
-    version: 2, id, parent, revision,
-    notebook: storedRecord.notebook ? {...storedRecord.notebook} as StoredRevisionRecord["notebook"] & object : null,
+    version: 2,
+    id,
+    parent,
+    revision,
+    notebook: storedRecord.notebook
+      ? ({ ...storedRecord.notebook } as StoredRevisionRecord["notebook"] & object)
+      : null,
   }
-  return {record, storedRecord, key, blobKey, journalKey: journalWritten ? journalKey : undefined, staged, mirror}
+  return { record, storedRecord, key, blobKey, journalKey: journalWritten ? journalKey : undefined, staged, mirror }
 }
 
 /** Mirror, hint, broadcast and parent cleanup for a published local head. */
 function finalizeHead(prepared: PreparedHead) {
-  const {record, storedRecord, blobKey, journalKey, staged, mirror} = prepared
+  const { record, storedRecord, key, blobKey, journalKey, staged, mirror } = prepared
   const revision = record.revision
   const notebook = record.notebook
+  // A revision is already synchronously durable in localStorage if it is
+  // inline (!blobKey), pre-staged in IndexedDB, or has a local spill journal.
+  // When localStorage was full and we spilled directly to IndexedDB without a
+  // journal, the parent MUST NOT be retired until IndexedDB commits.
+  const syncDurable = !blobKey || Boolean(staged) || Boolean(journalKey)
+  const retireParent = () => {
+    try {
+      // The durable successor makes only its direct parent reclaimable. Sibling
+      // heads have distinct keys and are never touched by this fast path.
+      if (record.parent) {
+        retireRevision({
+          id: record.id,
+          parent: null,
+          revision: record.parent,
+          notebook: null,
+          storageKey: V2_PREFIX + record.parent,
+        })
+      }
+    } catch {
+      /* A future save can retry cleanup; never hide a durable save. */
+    }
+  }
   if (idbReady()) {
     if (blobKey && notebook) idbBlobs.set(blobKey, notebook.text)
     idbRecords.set(revision, storedRecord)
@@ -542,29 +705,56 @@ function finalizeHead(prepared: PreparedHead) {
     // rewritten. Broadcast only after the blob is durable either way: another
     // tab that reads the spilled stub must already find the text there.
     const mirrorBlob = !staged && blobKey ? notebook?.text : undefined
-    pendingIdbWrites.set(revision, {record: storedRecord, blobKey: blobKey || undefined, blob: mirrorBlob})
-    idbPutRevision(mirror, mirrorBlob).then(
-      () => {
-        // The mirror is durable: the temporary journal has served its purpose.
-        if (journalKey) try { localStorage.removeItem(journalKey) } catch { /* best effort */ }
-        broadcastNotebookChange()
-      },
-      () => {
-        // The IndexedDB write failed: keep the journal — it is the durable copy
-        // — and let a future hydration migrate it. Never rewrite heads here.
-        broadcastNotebookChange()
-      },
-    ).finally(() => { pendingIdbWrites.delete(revision) })
+    pendingIdbWrites.set(revision, { record: storedRecord, blobKey: blobKey || undefined, blob: mirrorBlob })
+    idbPutRevision(mirror, mirrorBlob)
+      .then(
+        () => {
+          // The mirror is durable: the temporary journal has served its purpose.
+          if (journalKey)
+            try {
+              localStorage.removeItem(journalKey)
+            } catch {
+              /* best effort */
+            }
+          if (!syncDurable) retireParent()
+          broadcastNotebookChange()
+        },
+        () => {
+          if (!syncDurable) {
+            // Neither journal nor IndexedDB holds the blob: roll back the
+            // orphaned stub so the previous parent remains intact and the
+            // library is never bricked on reload.
+            try {
+              localStorage.removeItem(key)
+            } catch {
+              /* best effort */
+            }
+            idbRecords.delete(revision)
+            if (blobKey) idbBlobs.delete(blobKey)
+            if (record.parent) {
+              try {
+                localStorage.setItem(HEAD_PREFIX + record.id, record.parent)
+              } catch {
+                /* best effort */
+              }
+            }
+          }
+          // If syncDurable is true, keep the journal — it is the durable copy
+          // — and let a future hydration migrate it. Never rewrite heads here.
+          broadcastNotebookChange()
+        },
+      )
+      .finally(() => {
+        pendingIdbWrites.delete(revision)
+      })
   }
   // The immutable head is durable even if this optional selection hint fails.
-  try { localStorage.setItem(HEAD_PREFIX + record.id, revision) } catch { /* Siblings still resolve deterministically. */ }
   try {
-    // The durable successor makes only its direct parent reclaimable. Sibling
-    // heads have distinct keys and are never touched by this fast path.
-    if (record.parent) {
-      retireRevision({id: record.id, parent: null, revision: record.parent, notebook: null, storageKey: V2_PREFIX + record.parent})
-    }
-  } catch { /* A future save can retry cleanup; never hide a durable save. */ }
+    localStorage.setItem(HEAD_PREFIX + record.id, revision)
+  } catch {
+    /* Siblings still resolve deterministically. */
+  }
+  if (syncDurable) retireParent()
 }
 
 function appendHead(id: string, parent: string | null, notebook: Notebook | null): HeadRevision {
@@ -606,9 +796,15 @@ export function titleFromText(text: string): string | null {
 
 /** The pre-quiet-titles algorithm, for recognizing legacy auto-generated names. */
 function legacyTitleFromText(text: string): string | null {
-  const first = text.split("\n").find((l) => l.trim() !== "")?.trim()
+  const first = text
+    .split("\n")
+    .find((l) => l.trim() !== "")
+    ?.trim()
   if (!first) return null
-  const name = first.replace(/^#{1,2}\s+/, "").replace(/^\/\/\s*/, "").trim()
+  const name = first
+    .replace(/^#{1,2}\s+/, "")
+    .replace(/^\/\/\s*/, "")
+    .trim()
   return name ? capTitle(name) : null
 }
 
@@ -634,7 +830,9 @@ function independentTitle(previous?: Pick<Notebook, "text" | "title">): string |
  * someone explicitly chose, else the untitled sentinel — never a formula.
  */
 export function notebookTitle(text: string, previous?: Pick<Notebook, "text" | "title" | "explicitTitle">): string {
-  return titleFromText(text) ?? (previous?.explicitTitle?.trim() || null) ?? independentTitle(previous) ?? UNTITLED_NOTEBOOK
+  return (
+    titleFromText(text) ?? (previous?.explicitTitle?.trim() || null) ?? independentTitle(previous) ?? UNTITLED_NOTEBOOK
+  )
 }
 
 /**
@@ -656,7 +854,14 @@ export function retitleText(text: string, title: string): string {
 
 export function listNotebooks(source: "localized" | "stored" = "localized"): Notebook[] {
   return readAll()
-    .map((n) => ({ ...n, ...(source === "localized" && {text: convertSource(n.text, n.decimal, getNumberStyle().decimal), decimal: getNumberStyle().decimal}), title: notebookTitle(n.text, n) }))
+    .map((n) => ({
+      ...n,
+      ...(source === "localized" && {
+        text: convertSource(n.text, n.decimal, getNumberStyle().decimal),
+        decimal: getNumberStyle().decimal,
+      }),
+      title: notebookTitle(n.text, n),
+    }))
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
 }
 
@@ -698,17 +903,19 @@ export function updateNotebook(
   // A stale editor gets its own notebook; compaction never needs its old full text.
   const stale = expectedRevision !== undefined && expectedRevision !== head.revision
   const targetId = stale ? `${id}-conflict-${uid()}` : id
-  const nextFolder = "folder" in patch ? (patch.folder?.trim() || undefined) : here.folder
+  const nextFolder = "folder" in patch ? patch.folder?.trim() || undefined : here.folder
   const next: Notebook = {
-    ...here, ...patch, id: targetId,
-    ...(patch.text !== undefined ? {decimal: getNumberStyle().decimal} : {}),
+    ...here,
+    ...patch,
+    id: targetId,
+    ...(patch.text !== undefined ? { decimal: getNumberStyle().decimal } : {}),
     title: (patch.title ?? here.title).trim() || UNTITLED_NOTEBOOK,
     updatedAt: new Date().toISOString(),
   }
   if (nextFolder) next.folder = nextFolder
   else delete next.folder
   const saved = appendHead(targetId, stale ? expectedRevision! : head.revision, next)
-  return {...next, revision: saved.revision}
+  return { ...next, revision: saved.revision }
 }
 
 /**
@@ -723,21 +930,25 @@ export async function addNotebooks(notebooks: Notebook[]): Promise<void> {
   // Prevalidate the full batch before any write.
   for (const notebook of notebooks) {
     if (!isNotebook(notebook)) throw new NotebookStorageError("The notebook data is invalid; nothing was saved.")
-    if (notebook.text.length > MAX_NOTEBOOK_CHARACTERS) throw new NotebookStorageError("Notebook is too large — split it into smaller notebooks (max 1,000,000 characters).")
+    if (notebook.text.length > MAX_NOTEBOOK_CHARACTERS)
+      throw new NotebookStorageError(
+        "Notebook is too large — split it into smaller notebooks (max 1,000,000 characters).",
+      )
   }
   // One readState serves both the collision scan and the parent lookup.
   const checkCollisions = () => {
     const state = readState()
     const ids = new Set(state.notebooks.map((n) => n.id))
     for (const notebook of notebooks) {
-      if (ids.has(notebook.id)) throw new NotebookStorageError("An imported notebook id already exists; nothing was overwritten.")
+      if (ids.has(notebook.id))
+        throw new NotebookStorageError("An imported notebook id already exists; nothing was overwritten.")
       ids.add(notebook.id)
     }
     return state.heads
   }
   checkCollisions()
   // Predetermined immutable revision ids, so blob staging can target them.
-  const plans = notebooks.map((notebook) => ({notebook, revision: newRevision()}))
+  const plans = notebooks.map((notebook) => ({ notebook, revision: newRevision() }))
   // Stage large members' bytes into IndexedDB in one transaction.
   let stagedKeys: string[] = []
   if (idbReady()) {
@@ -746,7 +957,9 @@ export async function addNotebooks(notebooks: Notebook[]): Promise<void> {
       try {
         await idbPutBlobs(large.map((p) => [p.revision, p.notebook.text] as [string, string]))
         stagedKeys = large.map((p) => p.revision)
-      } catch { /* localStorage-only is acceptable when it fits; nothing was staged. */ }
+      } catch {
+        /* localStorage-only is acceptable when it fits; nothing was staged. */
+      }
     }
   }
   const prepared: PreparedHead[] = []
@@ -757,17 +970,39 @@ export async function addNotebooks(notebooks: Notebook[]): Promise<void> {
     const heads = checkCollisions()
     // Reclaim room once, before anything is prepared — never mid-batch, where
     // an unfinalized restore would make its own tombstone look superseded.
-    try { compactStorage() } catch { /* compaction is best-effort */ }
+    try {
+      compactStorage()
+    } catch {
+      /* compaction is best-effort */
+    }
     for (const plan of plans) {
       const deleted = heads.get(plan.notebook.id)
-      prepared.push(prepareHead(plan.notebook.id, deleted?.revision ?? null, plan.notebook, plan.revision, stagedKeys.includes(plan.revision), false))
+      prepared.push(
+        prepareHead(
+          plan.notebook.id,
+          deleted?.revision ?? null,
+          plan.notebook,
+          plan.revision,
+          stagedKeys.includes(plan.revision),
+          false,
+        ),
+      )
     }
   } catch (error) {
     // Roll back only this batch's new keys, journals and cache entries.
     for (const p of prepared) {
-      try { localStorage.removeItem(p.key) } catch { /* best effort */ }
+      try {
+        localStorage.removeItem(p.key)
+      } catch {
+        /* best effort */
+      }
       recordIndex.delete(p.key)
-      if (p.journalKey) try { localStorage.removeItem(p.journalKey) } catch { /* best effort */ }
+      if (p.journalKey)
+        try {
+          localStorage.removeItem(p.journalKey)
+        } catch {
+          /* best effort */
+        }
     }
     if (stagedKeys.length) await idbDeleteBlobs(stagedKeys).catch(() => {})
     throw error
@@ -783,7 +1018,11 @@ export function deleteNotebook(id: string) {
 
 export function getActiveNotebookId(): string | null {
   if (typeof window === "undefined") return null
-  try { return localStorage.getItem(ACTIVE_KEY) } catch { return null }
+  try {
+    return localStorage.getItem(ACTIVE_KEY)
+  } catch {
+    return null
+  }
 }
 
 export function setActiveNotebookId(id: string | null) {
@@ -791,5 +1030,7 @@ export function setActiveNotebookId(id: string | null) {
   try {
     if (id) localStorage.setItem(ACTIVE_KEY, id)
     else localStorage.removeItem(ACTIVE_KEY)
-  } catch { /* Notebook data remains durable without a remembered selection. */ }
+  } catch {
+    /* Notebook data remains durable without a remembered selection. */
+  }
 }

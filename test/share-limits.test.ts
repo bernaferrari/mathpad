@@ -3,7 +3,9 @@ import { decodeNotebook, encodeNotebook } from "../lib/notebook/share"
 
 afterEach(() => vi.unstubAllGlobals())
 it("rejects oversized outgoing notebooks with a useful alternative", async () => {
-  await expect(encodeNotebook({ decimal: ".", title: "Huge", text: "x".repeat(1_100_000) })).rejects.toThrow(/download|backup/i)
+  await expect(encodeNotebook({ decimal: ".", title: "Huge", text: "x".repeat(1_100_000) })).rejects.toThrow(
+    /download|backup/i,
+  )
 })
 it("limits decompressed share content", async () => {
   const json = new TextEncoder().encode(JSON.stringify({ d: ".", t: "Huge", x: "x".repeat(1_100_000) }))
@@ -15,7 +17,14 @@ it("limits decompressed share content", async () => {
   expect(await decodeNotebook(payload)).toBeNull()
 })
 it("falls back to uncompressed links when raw deflate isn't available", async () => {
-  vi.stubGlobal("CompressionStream", class { constructor() { throw new TypeError("Unsupported compression") } })
+  vi.stubGlobal(
+    "CompressionStream",
+    class {
+      constructor() {
+        throw new TypeError("Unsupported compression")
+      }
+    },
+  )
   const notebook = { decimal: "." as const, title: "Fallback", text: "x = 1" }
   const payload = await encodeNotebook(notebook)
   expect(payload[0]).toBe("0")

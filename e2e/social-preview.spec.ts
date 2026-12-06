@@ -2,16 +2,15 @@ import { expect, test, request as playwrightRequest } from "@playwright/test"
 
 const BASE = "http://localhost:3100"
 
-// Unconfigured self-hosted builds derive the social origin per request from
-// the Host header; configured deployments (SITE_URL / Vercel production URL)
-// publish the canonical configured origin no matter what host is asked. Which
-// behavior is live depends on the build environment, so the test branches on
-// the same variables instead of skipping either path.
+// Configured deployments (SITE_URL / Vercel production URL) publish the
+// canonical configured origin in og:image and twitter:image no matter what
+// Host header is sent. Unconfigured builds stay statically prerendered and
+// omit absolute OG image URLs rather than trusting an arbitrary Host header.
 const configured =
   process.env.SITE_URL ??
   (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null)
 
-test("social preview images use the correct origin and are retrievable", async () => {
+test("social preview metadata never reflects untrusted Host headers and /og.png is served", async () => {
   const ctx = await playwrightRequest.newContext({
     extraHTTPHeaders: {
       host: "notebook.example.test",
@@ -20,31 +19,26 @@ test("social preview images use the correct origin and are retrievable", async (
     },
   })
   const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-  const expectedOrigin = configured ?? "https://notebook.example.test"
   for (const path of ["/", "/app"]) {
     const response = await ctx.get(`${BASE}${path}`)
     expect(response.ok()).toBe(true)
     const html = await response.text()
-    for (const pattern of [/<meta property="og:image" content="([^"]+)"/, /<meta name="twitter:image" content="([^"]+)"/]) {
+    for (const pattern of [
+      /<meta property="og:image" content="([^"]+)"/,
+      /<meta name="twitter:image" content="([^"]+)"/,
+    ]) {
       const match = html.match(pattern)
-      expect(match, `${path} should carry ${pattern}`).toBeTruthy()
-      expect(match![1]).toMatch(new RegExp(`^${escapeRe(expectedOrigin)}/`))
-      // The image itself is actually served at that path.
-      const local = await ctx.get(`${BASE}${new URL(match![1]).pathname}`)
-      expect(local.ok()).toBe(true)
-      expect(local.headers()["content-type"]).toContain("image/png")
+      if (configured) {
+        expect(match, `${path} should carry ${pattern}`).toBeTruthy()
+        expect(match![1]).toMatch(new RegExp(`^${escapeRe(configured)}/`))
+      } else {
+        expect(match).toBeNull()
+        expect(html).not.toContain("notebook.example.test")
+      }
     }
   }
-  // A different host never receives the previous host's cached tags. With a
-  // canonical configuration both hosts publish the configured origin; without
-  // one each publishes its own.
-  const other = await playwrightRequest.newContext({
-    extraHTTPHeaders: { host: "other.example.test", "x-forwarded-proto": "https", "user-agent": "Twitterbot/1.0" },
-  })
-  const html = await (await other.get(`${BASE}/`)).text()
-  const match = html.match(/<meta property="og:image" content="([^"]+)"/)
-  const otherOrigin = configured ?? "https://other.example.test"
-  expect(match![1]).toMatch(new RegExp(`^${escapeRe(otherOrigin)}/`))
+  const ogImage = await ctx.get(`${BASE}/og.png`)
+  expect(ogImage.ok()).toBe(true)
+  expect(ogImage.headers()["content-type"]).toContain("image/png")
   await ctx.dispose()
-  await other.dispose()
 })

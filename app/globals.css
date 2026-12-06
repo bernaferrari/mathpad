@@ -62,25 +62,16 @@
 
   /* Surfaces & Elevation */
   --elevation-paper:
-    0 0 0 1px oklch(0.22 0.02 255 / 0.06),
-    0 1px 2px oklch(0.22 0.02 255 / 0.04),
+    0 0 0 1px oklch(0.22 0.02 255 / 0.06), 0 1px 2px oklch(0.22 0.02 255 / 0.04),
     0 12px 32px -12px oklch(0.22 0.03 255 / 0.09);
-  --elevation-subtle:
-    0 0 0 1px oklch(0.22 0.02 255 / 0.07),
-    0 1px 2px oklch(0.22 0.02 255 / 0.03);
-  --elevation-subtle-hover:
-    0 0 0 1px oklch(0.22 0.02 255 / 0.14),
-    0 3px 10px -4px oklch(0.22 0.03 255 / 0.09);
-  --elevation-item:
-    0 0 0 1px oklch(0.22 0.02 255 / 0.07),
-    0 1px 2px oklch(0.22 0.02 255 / 0.04);
+  --elevation-subtle: 0 0 0 1px oklch(0.22 0.02 255 / 0.07), 0 1px 2px oklch(0.22 0.02 255 / 0.03);
+  --elevation-subtle-hover: 0 0 0 1px oklch(0.22 0.02 255 / 0.14), 0 3px 10px -4px oklch(0.22 0.03 255 / 0.09);
+  --elevation-item: 0 0 0 1px oklch(0.22 0.02 255 / 0.07), 0 1px 2px oklch(0.22 0.02 255 / 0.04);
   --elevation-popover:
-    0 0 0 1px oklch(0.22 0.02 255 / 0.08),
-    0 4px 12px -2px oklch(0.22 0.02 255 / 0.08),
+    0 0 0 1px oklch(0.22 0.02 255 / 0.08), 0 4px 12px -2px oklch(0.22 0.02 255 / 0.08),
     0 16px 36px -8px oklch(0.22 0.03 255 / 0.12);
   --demo-shadow:
-    0 0 0 1px oklch(0.22 0.02 255 / 0.07),
-    0 2px 4px oklch(0.22 0.02 255 / 0.04),
+    0 0 0 1px oklch(0.22 0.02 255 / 0.07), 0 2px 4px oklch(0.22 0.02 255 / 0.04),
     0 24px 56px -24px oklch(0.22 0.04 255 / 0.16);
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -128,9 +119,7 @@
 
   /* Light rings separate; dark shadows give the paper something to sit on. */
   --elevation-paper:
-    0 0 0 1px oklch(0.98 0.01 85 / 0.07),
-    inset 0 1px 0 oklch(1 0 0 / 0.035),
-    0 18px 44px -18px oklch(0 0 0 / 0.6);
+    0 0 0 1px oklch(0.98 0.01 85 / 0.07), inset 0 1px 0 oklch(1 0 0 / 0.035), 0 18px 44px -18px oklch(0 0 0 / 0.6);
   --elevation-subtle: 0 0 0 1px oklch(0.98 0.01 85 / 0.075), 0 1px 2px oklch(0 0 0 / 0.3);
   --elevation-subtle-hover: 0 0 0 1px oklch(0.98 0.01 85 / 0.14), 0 6px 18px -8px oklch(0 0 0 / 0.55);
   --elevation-item: 0 0 0 1px oklch(0.98 0.01 85 / 0.08), 0 1px 2px oklch(0 0 0 / 0.35);
@@ -201,7 +190,10 @@
 
 /* Press feedback for anything pressable */
 .press {
-  transition: transform 140ms var(--ease-out), background-color 150ms ease, color 150ms ease;
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 150ms ease,
+    color 150ms ease;
 }
 .press:active {
   transform: scale(0.97);
@@ -212,8 +204,7 @@
 .np-sheet {
   background-color: var(--paper);
   background-image:
-    linear-gradient(var(--grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 24px 24px;
   background-position: -1px -1px;
 }
@@ -280,7 +271,9 @@
   letter-spacing: -0.01em;
   color: var(--foreground);
   margin-bottom: 6px;
-  font-variation-settings: "SOFT" 60, "opsz" 72;
+  font-variation-settings:
+    "SOFT" 60,
+    "opsz" 72;
 }
 .np-editor .np-paper .np-subheading {
   font-family: var(--font-display);
@@ -329,9 +322,16 @@
 
 /* Tokens */
 .np-var,
-.np-fn { color: var(--ink); font-weight: 600; }
-.np-def { color: var(--def-ink); }
-.np-arrow { color: var(--ink-soft); }
+.np-fn {
+  color: var(--ink);
+  font-weight: 600;
+}
+.np-def {
+  color: var(--def-ink);
+}
+.np-arrow {
+  color: var(--ink-soft);
+}
 
 .np-num {
   color: var(--num-ink);
@@ -480,7 +480,9 @@ button.np-answer:focus-visible .np-answer-value {
   color: var(--foreground);
   box-shadow: inset 0 0 0 1px var(--border);
   cursor: pointer;
-  transition: transform 140ms var(--ease-out), background-color 150ms ease;
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 150ms ease;
 }
 .np-fix:hover {
   background: var(--muted);
@@ -538,7 +540,8 @@ button.np-answer:focus-visible .np-answer-value {
   font-weight: 650;
   color: var(--ink);
 }
-.np-data-preview th, .np-data-preview td {
+.np-data-preview th,
+.np-data-preview td {
   padding: 3px 16px 3px 0;
   vertical-align: top;
   overflow-wrap: anywhere;
@@ -626,7 +629,9 @@ button.np-answer:focus-visible .np-answer-value {
   border-radius: 5px;
   padding: 0 7px;
   opacity: 0.6;
-  transition: opacity 150ms ease, background-color 150ms ease;
+  transition:
+    opacity 150ms ease,
+    background-color 150ms ease;
 }
 @media (hover: hover) and (pointer: fine) {
   .np-work-copy {
@@ -656,7 +661,8 @@ button.np-answer:focus-visible .np-answer-value {
 
 /* Landing: a highlighter stroke under a phrase */
 .highlight-stroke {
-  background: linear-gradient(100deg, transparent 0 1%, var(--highlight) 2% 98%, transparent 99%) no-repeat 0 88% / 100% 38%;
+  background: linear-gradient(100deg, transparent 0 1%, var(--highlight) 2% 98%, transparent 99%) no-repeat 0 88% / 100%
+    38%;
   padding: 0 0.08em;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
@@ -675,8 +681,7 @@ button.np-answer:focus-visible .np-answer-value {
   inset: 0;
   z-index: -1;
   background-image:
-    linear-gradient(var(--grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 24px 24px;
   mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, black 40%, transparent);
 }
@@ -743,7 +748,8 @@ mtable.np-matrix > mtr > mtd {
   math-style: compact;
   padding: 0 0.14em;
 }
-@media screen and (max-width: 639px), screen and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
+@media screen and (max-width: 639px),
+  screen and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .np-typeset .np-inline-division:not(.np-inline-division *) {
     font-size: 1.12em;
   }
@@ -792,7 +798,6 @@ mtable.np-matrix > mtr > mtd {
     background: color-mix(in oklch, var(--num-ink) 12%, transparent);
     border-radius: 3px;
   }
-
 }
 /*
  * Symbol roles. At rest a name is plain ink, and the name a line defines
@@ -949,9 +954,13 @@ span.np-def {
 .np-editor .np-paper :is(.np-dep-ref, .np-dep-def):not(:is(mi, msub, msup):is(.np-var, .np-fn)) {
   border-radius: 2px;
   background: var(--np-dep-tint);
-  box-shadow: -1px 0 0 var(--np-dep-tint), 1px 0 0 var(--np-dep-tint);
+  box-shadow:
+    -1px 0 0 var(--np-dep-tint),
+    1px 0 0 var(--np-dep-tint);
 }
-.np-editor .np-paper:not(.ProseMirror-focused):not(.np-dep-from-panel) :is(.np-dep-ref, .np-dep-def):not(:is(mi, msub, msup):is(.np-var, .np-fn)) {
+.np-editor
+  .np-paper:not(.ProseMirror-focused):not(.np-dep-from-panel)
+  :is(.np-dep-ref, .np-dep-def):not(:is(mi, msub, msup):is(.np-var, .np-fn)) {
   background: none;
   box-shadow: none;
 }
@@ -1010,11 +1019,18 @@ span.np-def {
   border-radius: 6px;
 }
 @keyframes np-line-flash {
-  0%, 35% { background-color: color-mix(in oklch, var(--error-ink) 12%, transparent); }
-  100% { background-color: transparent; }
+  0%,
+  35% {
+    background-color: color-mix(in oklch, var(--error-ink) 12%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .np-editor .np-paper p.np-line-flash { animation-duration: 1ms; }
+  .np-editor .np-paper p.np-line-flash {
+    animation-duration: 1ms;
+  }
 }
 .np-typeset .np-pending-eq {
   color: var(--ink-soft);
@@ -1272,7 +1288,7 @@ span.np-def {
   margin: 6px auto 0;
   padding: 6px 12px;
   overflow: visible;
-  clip: auto;
+  clip-path: none;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--paper);
@@ -1525,7 +1541,8 @@ span.np-def {
     overflow: visible !important;
     height: auto !important;
   }
-  .np-print-root > div, .np-print-root .np-sheet {
+  .np-print-root > div,
+  .np-print-root .np-sheet {
     max-width: none;
     min-height: 0;
     padding: 0;
@@ -1554,7 +1571,8 @@ span.np-def {
   .np-work {
     animation: none;
   }
-  [data-slot="dialog-content"], [data-slot="dialog-overlay"] {
+  [data-slot="dialog-content"],
+  [data-slot="dialog-overlay"] {
     animation: none;
     transition: none;
   }
@@ -1562,16 +1580,32 @@ span.np-def {
 
 /* Touch controls keep their visual hierarchy while exposing usable hit areas. */
 @media (pointer: coarse) {
-  [data-slot="button"], button.press, a.press, [role="menuitem"], [role="menuitemradio"], [role="tab"] {
+  [data-slot="button"],
+  button.press,
+  a.press,
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="tab"] {
     min-height: 44px;
     min-width: 44px;
   }
-  .np-editor .np-answer { min-height: 44px; }
-  .np-suggest [role="option"] { min-height: 44px; }
+  .np-editor .np-answer {
+    min-height: 44px;
+  }
+  .np-suggest [role="option"] {
+    min-height: 44px;
+  }
 }
 
 @media (pointer: coarse) {
-  input:not([type]), input[type="text"], input[type="search"], input[data-slot="input"], textarea, select { font-size: 16px; }
+  input:not([type]),
+  input[type="text"],
+  input[type="search"],
+  input[data-slot="input"],
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }
 
 /*
@@ -1595,8 +1629,12 @@ span.np-def {
   transition: transform 300ms var(--ease-out);
 }
 @keyframes np-swing {
-  from { transform: rotate(calc(var(--np-swing) * -1)); }
-  to { transform: rotate(var(--np-swing)); }
+  from {
+    transform: rotate(calc(var(--np-swing) * -1));
+  }
+  to {
+    transform: rotate(var(--np-swing));
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .np-pendulum-arm {
@@ -1681,10 +1719,15 @@ span.np-def {
   animation: np-sg-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 @keyframes np-sg-in {
-  from { opacity: 0; transform: translateY(-3px); }
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .np-selection-graph { animation: none; }
+  .np-selection-graph {
+    animation: none;
+  }
 }
 .np-sg-name {
   font-family: "NP Math Letters", "STIX Two Math", "Cambria Math", math, serif;
@@ -1720,9 +1763,15 @@ span.np-def {
   stroke: oklch(var(--chip-ink) var(--np-h, 252));
   stroke-width: 2;
 }
-.np-sg-now { fill: oklch(var(--chip-ink) var(--np-h, 252)); stroke: var(--popover); }
+.np-sg-now {
+  fill: oklch(var(--chip-ink) var(--np-h, 252));
+  stroke: var(--popover);
+}
 .np-sg-tick {
-  font: 500 10px/1 ui-sans-serif, system-ui, sans-serif;
+  font:
+    500 10px/1 ui-sans-serif,
+    system-ui,
+    sans-serif;
   font-variant-numeric: tabular-nums;
   fill: var(--muted-foreground);
   paint-order: stroke;

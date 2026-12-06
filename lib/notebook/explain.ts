@@ -18,7 +18,15 @@ import { codeMask } from "../math/source"
 import { formatDecimal } from "./locale"
 import { answerArrowIndex } from "./lines"
 import type { CustomFunctionDefinition, EvaluationResult } from "@/lib/calculator"
-import { answerPrecision, formatAmount, formatNumber, formatResult, formatUnit, isComparison, isExactDecimal } from "./format"
+import {
+  answerPrecision,
+  formatAmount,
+  formatNumber,
+  formatResult,
+  formatUnit,
+  isComparison,
+  isExactDecimal,
+} from "./format"
 import { prettyName } from "./greek"
 import { prettyMath } from "./math-text"
 export { prettyMath } from "./math-text"
@@ -36,8 +44,9 @@ export interface Work {
   notes?: (string | undefined)[]
 }
 
-const ASSIGN_RE = /^\s*([a-zA-Z_]\w*)\s*(=(?![=>])|:|[+\-*/]=)\s*(.+)$/
-const CALL_RE = /^\s*([a-zA-Z_]\w*)\s*\((.*)\)\s*$/
+const IDENT = "(?:[a-zA-Z_]|[α-ωΑ-Ωϕϑ])[a-zA-Z0-9_]*"
+const ASSIGN_RE = new RegExp(`^\\s*(${IDENT})\\s*(=(?![=>])|:|[+\\-*/]=)\\s*(.+)$`)
+const CALL_RE = new RegExp(`^\\s*(${IDENT})\\s*\\((.*)\\)\\s*$`)
 
 function splitArgs(args: string): string[] {
   const out: string[] = []
@@ -78,17 +87,26 @@ function replaceNames(source: string, replace: (name: string, called: boolean, n
       const token = tokens[i]
       if (token.type === "rparen" || token.type === "rbracket" || token.type === "rbrace") depth++
       if (token.type === "lparen" || token.type === "lbracket" || token.type === "lbrace") depth--
-      if (conversionTokens.has(i) || token.type !== "identifier" || !token.value || tokens[i-1]?.type === "dot" || tokens[i+1]?.type === "colon") continue
-      const spelling = source.slice(token.start).match(/^(?:[a-zA-Z_]|[α-ωΑ-Ωϕϑ])[a-zA-Z0-9_]*|^[π∞]/)?.[0]
+      if (
+        conversionTokens.has(i) ||
+        token.type !== "identifier" ||
+        !token.value ||
+        tokens[i - 1]?.type === "dot" ||
+        tokens[i + 1]?.type === "colon"
+      )
+        continue
+      const spelling = source.slice(token.start).match(/^(?:[π∞]|(?:[a-zA-Z_]|[α-ωΑ-Ωϕϑ])[a-zA-Z0-9_]*)/)?.[0]
       if (!spelling) continue
-      const replacement = replace(token.value, tokens[i+1]?.type === "lparen", depth > 0)
-      const multiply = replacement !== token.value && tokens[i-1]?.type === "number" ? " * " : ""
+      const replacement = replace(token.value, tokens[i + 1]?.type === "lparen", depth > 0)
+      const multiply = replacement !== token.value && tokens[i - 1]?.type === "number" ? " * " : ""
       chunks.push(source.slice(token.start + spelling.length, end), multiply + replacement)
       end = token.start
     }
     chunks.push(source.slice(0, end))
     return chunks.reverse().join("")
-  } catch { return source }
+  } catch {
+    return source
+  }
 }
 
 function symbolicPieces(factor: SymbolicFactor): string[] {
@@ -103,17 +121,20 @@ function symbolicPieces(factor: SymbolicFactor): string[] {
 
 function exactSource(exact: ExactValue): string {
   if (exact.kind === "fraction") return exact.fraction.join(" / ")
-  return exact.terms.map(({ coefficient, factor }, i) => {
-    const [signed, denominator] = coefficient
-    const negative = signed.startsWith("-")
-    const numerator = negative ? signed.slice(1) : signed
-    const factors = symbolicPieces(factor)
-    if (numerator !== "1" || factors.length === 0) factors.unshift(numerator)
-    const product = factors.join(" * ")
-    const magnitude = denominator === "1" ? product : `${factors.length > 1 ? `(${product})` : product} / ${denominator}`
-    const sign = negative ? i === 0 ? "-" : " - " : i === 0 ? "" : " + "
-    return sign + magnitude
-  }).join("")
+  return exact.terms
+    .map(({ coefficient, factor }, i) => {
+      const [signed, denominator] = coefficient
+      const negative = signed.startsWith("-")
+      const numerator = negative ? signed.slice(1) : signed
+      const factors = symbolicPieces(factor)
+      if (numerator !== "1" || factors.length === 0) factors.unshift(numerator)
+      const product = factors.join(" * ")
+      const magnitude =
+        denominator === "1" ? product : `${factors.length > 1 ? `(${product})` : product} / ${denominator}`
+      const sign = negative ? (i === 0 ? "-" : " - ") : i === 0 ? "" : " + "
+      return sign + magnitude
+    })
+    .join("")
 }
 
 /** Replace variables with their values; arrays and unknown names stay as names. */
@@ -125,31 +146,43 @@ function substitute(expr: string, scope: Record<string, unknown>, group = true, 
       if (ast.type === "call") {
         const name = builtinCallName(ast.name.toLowerCase())
         const binder = ast.args[1]
-        const index = indexedSeriesVariable(name, ast.args, variable => Object.hasOwn(scope, variable))
-        const calculus = binder?.type === "identifier" && (
-          ["limit", "taylor", "grad"].includes(name) ||
-          name === "integrate" && ast.args.length !== 3 ||
-          name === "deriv" && ast.args.length === 3
-        )
+        const index = indexedSeriesVariable(name, ast.args, (variable) => Object.hasOwn(scope, variable))
+        const calculus =
+          binder?.type === "identifier" &&
+          (["limit", "taylor", "grad"].includes(name) ||
+            (name === "integrate" && ast.args.length !== 3) ||
+            (name === "deriv" && ast.args.length === 3))
         const variable = index ?? (calculus ? binder.name : undefined)
         if (variable !== undefined) {
           const args = splitArgs(call[2])
-          const boundScope = {...scope}
+          const boundScope = { ...scope }
           delete boundScope[variable]
-          if (name === "grad") for (const arg of ast.args.slice(2)) {
-            if (arg.type === "identifier") delete boundScope[arg.name]
-          }
+          if (name === "grad")
+            for (const arg of ast.args.slice(2)) {
+              if (arg.type === "identifier") delete boundScope[arg.name]
+            }
           const substituted = args.map((arg, i) =>
-            i === 0 ? substitute(arg, boundScope, false, preserveApproximate)
-              : i === 1 || name === "grad" ? arg : substitute(arg, scope, false, preserveApproximate))
+            i === 0
+              ? substitute(arg, boundScope, false, preserveApproximate)
+              : i === 1 || name === "grad"
+                ? arg
+                : substitute(arg, scope, false, preserveApproximate),
+          )
           return substituted.every((arg, i) => arg === args[i]) ? expr : `${call[1]}(${substituted.join(", ")})`
         }
       }
-    } catch { return expr }
+    } catch {
+      return expr
+    }
   }
   // An enclosing expression can contain several binders with different local
   // scopes. Keep it as authored when a single substitution pass is ambiguous.
-  if (/\b(?:sum|prod|deriv|derivative|differentiate|diff|integrate|integral|antiderivative|limit|taylor|grad|solve|plot|implicit|polar|parametric)\s*\(/i.test(codeMask(expr))) return expr
+  if (
+    /\b(?:sum|prod|deriv|derivative|differentiate|diff|integrate|integral|antiderivative|limit|taylor|grad|solve|plot|implicit|polar|parametric)\s*\(/i.test(
+      codeMask(expr),
+    )
+  )
+    return expr
   return replaceNames(expr, (name, called, nested) => {
     if (called) return name
     const v = scope[name]
@@ -176,8 +209,16 @@ function substitute(expr: string, scope: Record<string, unknown>, group = true, 
       }
       return v < 0 || shown.includes("×") ? `(${shown})` : shown
     }
-    if (v && typeof v === "object" && "__custom_type" in v && v.__custom_type === "quantity" &&
-        "val" in v && typeof v.val === "number" && "unit" in v && typeof v.unit === "string")
+    if (
+      v &&
+      typeof v === "object" &&
+      "__custom_type" in v &&
+      v.__custom_type === "quantity" &&
+      "val" in v &&
+      typeof v.val === "number" &&
+      "unit" in v &&
+      typeof v.unit === "string"
+    )
       return `(${formatAmount(v.val, v.unit, useGrouping)} ${formatUnit(v.unit)})`
     return name
   })
@@ -195,7 +236,14 @@ function hasSingleTopLevelEquals(eq: string): boolean {
     const ch = eq[i]
     if ("([{".includes(ch)) depth++
     else if (")]}".includes(ch)) depth--
-    else if (ch === "=" && depth === 0 && eq[i + 1] !== "=" && eq[i + 1] !== ">" && !["=", "!", "<", ">"].includes(eq[i - 1] ?? "")) count++
+    else if (
+      ch === "=" &&
+      depth === 0 &&
+      eq[i + 1] !== "=" &&
+      eq[i + 1] !== ">" &&
+      !["=", "!", "<", ">"].includes(eq[i - 1] ?? "")
+    )
+      count++
   }
   return count === 1
 }
@@ -237,7 +285,8 @@ export function explainLine(
     const target = targetRaw && /^[a-zA-Z_]\w*$/.test(targetRaw) ? targetRaw : undefined
     if (eq && hasSingleTopLevelEquals(eq)) {
       const solved = explainSolve(eq, scope, target, result)
-      if (solved) return { label: label && prettyName(label), steps: solved.steps, notes: solved.notes, equations: true }
+      if (solved)
+        return { label: label && prettyName(label), steps: solved.steps, notes: solved.notes, equations: true }
     }
   }
 
@@ -266,25 +315,28 @@ export function explainLine(
     const args = splitArgs(call[2]).map((a) => substitute(a, scope, false, refined))
     const local: Record<string, string> = {}
     fn.params.forEach((p, i) => (local[p] = args[i] ?? p))
-    const expanded = replaceNames(fn.body, (name) =>
-      Object.hasOwn(local, name) ? wrap(local[name]) : name,
-    )
+    const expanded = replaceNames(fn.body, (name) => (Object.hasOwn(local, name) ? wrap(local[name]) : name))
     push(substitute(expanded, scope, true, refined))
   } else {
     push(substitute(expr, scope, true, refined))
   }
 
   const answer =
-    isComparison(expr) && (result.value === 0 || result.value === 1) ? (result.value ? "true" : "false") : formatResult(result)
+    isComparison(expr) && (result.value === 0 || result.value === 1)
+      ? result.value
+        ? "true"
+        : "false"
+      : formatResult(result)
   const exact = result.exact
   const roundedExact = exact !== undefined && !isExactDecimal(answer, exact)
   const approximate = answerPrecision(answer, result) !== "unqualified"
   if (roundedExact) push(exactSource(exact))
   if (steps[steps.length - 1] !== answer) steps.push(answer)
-  if (steps.length < 2) return {
-    label: label && prettyName(label),
-    steps,
-    notes: ["The value is already written out"],
-  }
+  if (steps.length < 2)
+    return {
+      label: label && prettyName(label),
+      steps,
+      notes: ["The value is already written out"],
+    }
   return { label: label && prettyName(label), steps, ...(approximate ? { approximate: true } : {}) }
 }

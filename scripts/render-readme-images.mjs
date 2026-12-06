@@ -15,7 +15,14 @@ const dir = join(root, "assets/readme")
 const jobs = [
   { page: "hero.html", theme: "light", out: "assets/readme/hero-light.png", width: 1280, height: 720, scale: 2 },
   { page: "hero.html", theme: "dark", out: "assets/readme/hero-dark.png", width: 1280, height: 720, scale: 2 },
-  { page: "features.html", theme: "light", out: "assets/readme/features-light.png", width: 1280, height: 800, scale: 2 },
+  {
+    page: "features.html",
+    theme: "light",
+    out: "assets/readme/features-light.png",
+    width: 1280,
+    height: 800,
+    scale: 2,
+  },
   { page: "features.html", theme: "dark", out: "assets/readme/features-dark.png", width: 1280, height: 800, scale: 2 },
   // GitHub: Settings → Social preview. 1280×640, must stay under 1 MB.
   { page: "social.html", theme: "light", out: "assets/readme/social-preview.png", width: 1280, height: 640, scale: 1 },

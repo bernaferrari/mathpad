@@ -8,61 +8,174 @@ const P = { cmp: 0.5, add: 1, mul: 2, pow: 3, postfix: 3.5, atom: 4 }
 
 class UnsupportedLatex extends Error {}
 
-interface Out { str: string; prec: number }
+interface Out {
+  str: string
+  prec: number
+}
 const out = (str: string, prec: number): Out => ({ str, prec })
-const wrap = (o: Out, contextPrec: number): string =>
-  o.prec < contextPrec ? `(${o.str})` : o.str
+const wrap = (o: Out, contextPrec: number): string => (o.prec < contextPrec ? `(${o.str})` : o.str)
 
 const GREEK = new Set([
-  "alpha", "beta", "gamma", "delta", "epsilon", "varepsilon", "zeta", "eta", "theta",
-  "vartheta", "iota", "kappa", "lambda", "mu", "nu", "xi", "rho", "sigma", "tau",
-  "upsilon", "phi", "varphi", "chi", "psi", "omega",
-  "Gamma", "Delta", "Theta", "Lambda", "Xi", "Sigma", "Phi", "Psi", "Omega",
+  "alpha",
+  "beta",
+  "gamma",
+  "delta",
+  "epsilon",
+  "varepsilon",
+  "zeta",
+  "eta",
+  "theta",
+  "vartheta",
+  "iota",
+  "kappa",
+  "lambda",
+  "mu",
+  "nu",
+  "xi",
+  "rho",
+  "sigma",
+  "tau",
+  "upsilon",
+  "phi",
+  "varphi",
+  "chi",
+  "psi",
+  "omega",
+  "Gamma",
+  "Delta",
+  "Theta",
+  "Lambda",
+  "Xi",
+  "Sigma",
+  "Phi",
+  "Psi",
+  "Omega",
 ])
 const FUNCS: Record<string, string> = {
-  sin: "sin", cos: "cos", tan: "tan", sec: "sec", csc: "csc", cot: "cot",
-  arcsin: "asin", arccos: "acos", arctan: "atan",
-  sinh: "sinh", cosh: "cosh", tanh: "tanh",
-  ln: "ln", log: "log", exp: "exp", det: "det",
-  min: "min", max: "max", gcd: "gcd", deg: "deg",
+  sin: "sin",
+  cos: "cos",
+  tan: "tan",
+  sec: "sec",
+  csc: "csc",
+  cot: "cot",
+  arcsin: "asin",
+  arccos: "acos",
+  arctan: "atan",
+  sinh: "sinh",
+  cosh: "cosh",
+  tanh: "tanh",
+  ln: "ln",
+  log: "log",
+  exp: "exp",
+  det: "det",
+  min: "min",
+  max: "max",
+  gcd: "gcd",
+  deg: "deg",
 }
-const IGNORED = new Set(["displaystyle", "textstyle", "limits", "nolimits", "quad", "qquad", ",", ";", ":", "!", " ", "thinspace", "medspace", "thickspace"])
+const IGNORED = new Set([
+  "displaystyle",
+  "textstyle",
+  "limits",
+  "nolimits",
+  "quad",
+  "qquad",
+  ",",
+  ";",
+  ":",
+  "!",
+  " ",
+  "thinspace",
+  "medspace",
+  "thickspace",
+])
 
 export function looksLikeLatex(text: string): boolean {
   if (/^\s*\d+(?:\.\d+)?\\%\s*$/.test(text)) return true
   if (/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)/.test(text)) return true
-  if (/\\begin\{(equation|align|align\*|gather|gather\*|bmatrix|pmatrix|vmatrix|Bmatrix|matrix|cases|document)\}/.test(text)) return true
-  if (/\\(frac|dfrac|tfrac|sqrt|int|sum|prod|lim|cdot|times|div|pm|sin|cos|tan|ln|log|exp|pi|infty|alpha|beta|gamma|delta|epsilon|theta|lambda|mu|rho|sigma|tau|phi|omega|Gamma|Delta|Theta|Lambda|Sigma|Phi|Omega|left|right|binom|partial|nabla|vec|hat|bar|le|leq|ge|geq|ne|neq|approx|to|rightarrow|lfloor|lceil|section|documentclass|operatorname|mathrm|mathit|textbf|textit|emph|texttt|lvert|rvert)(?![a-zA-Z])/.test(text)) return true
+  if (
+    /\\begin\{(equation|align|align\*|gather|gather\*|bmatrix|pmatrix|vmatrix|Bmatrix|matrix|cases|document)\}/.test(
+      text,
+    )
+  )
+    return true
+  if (
+    /\\(frac|dfrac|tfrac|sqrt|int|sum|prod|lim|cdot|times|div|pm|sin|cos|tan|ln|log|exp|pi|infty|alpha|beta|gamma|delta|epsilon|theta|lambda|mu|rho|sigma|tau|phi|omega|Gamma|Delta|Theta|Lambda|Sigma|Phi|Omega|left|right|binom|partial|nabla|vec|hat|bar|le|leq|ge|geq|ne|neq|approx|to|rightarrow|lfloor|lceil|section|documentclass|operatorname|mathrm|mathit|textbf|textit|emph|texttt|lvert|rvert)(?![a-zA-Z])/.test(
+      text,
+    )
+  )
+    return true
   return false
 }
 
 // --- tokenizer + parser -------------------------------------------------------
 
-interface Tok { kind: "cmd" | "num" | "ident" | "sym" | "lbrace" | "rbrace" | "lbracket" | "rbracket" | "lparen" | "rparen" | "caret" | "under" | "amp" | "bslash" | "pipe" | "dpipe" | "end"; text: string }
+interface Tok {
+  kind:
+    | "cmd"
+    | "num"
+    | "ident"
+    | "sym"
+    | "lbrace"
+    | "rbrace"
+    | "lbracket"
+    | "rbracket"
+    | "lparen"
+    | "rparen"
+    | "caret"
+    | "under"
+    | "amp"
+    | "bslash"
+    | "pipe"
+    | "dpipe"
+    | "end"
+  text: string
+}
 
 function tokenize(src: string): Tok[] {
   const toks: Tok[] = []
   let i = 0
   while (i < src.length) {
     const ch = src[i]
-    if (/\s/.test(ch)) { i++; continue }
-    if (ch === "%") { while (i < src.length && src[i] !== "\n") i++; continue }
+    if (/\s/.test(ch)) {
+      i++
+      continue
+    }
+    if (ch === "%") {
+      while (i < src.length && src[i] !== "\n") i++
+      continue
+    }
     if (ch === "\\") {
-      if (src.startsWith("\\\\", i)) { toks.push({ kind: "bslash", text: "\\\\" }); i += 2; continue }
+      if (src.startsWith("\\\\", i)) {
+        toks.push({ kind: "bslash", text: "\\\\" })
+        i += 2
+        continue
+      }
       const rest = src.slice(i + 1)
       const m = rest.match(/^[a-zA-Z]+/)
       if (m) {
-        if (IGNORED.has(m[0])) { i += 1 + m[0].length; continue }
+        if (IGNORED.has(m[0])) {
+          i += 1 + m[0].length
+          continue
+        }
         toks.push({ kind: "cmd", text: m[0] })
         i += 1 + m[0].length
       } else {
         // spacing commands like \, \; \! \  — ignore; keep \{ \} as braces
         const c = src[i + 1]
-        if (c === "%") { toks.push({ kind: "sym", text: "%" }); i += 2 }
-        else if (c === "{" ) { toks.push({ kind: "ident", text: "{" }); i += 2 }
-        else if (c === "}") { toks.push({ kind: "ident", text: "}" }); i += 2 }
-        else if (c === "|") { toks.push({ kind: "dpipe", text: "||" }); i += 2 }
-        else if (c && IGNORED.has(c)) i += 2
+        if (c === "%") {
+          toks.push({ kind: "sym", text: "%" })
+          i += 2
+        } else if (c === "{") {
+          toks.push({ kind: "ident", text: "{" })
+          i += 2
+        } else if (c === "}") {
+          toks.push({ kind: "ident", text: "}" })
+          i += 2
+        } else if (c === "|") {
+          toks.push({ kind: "dpipe", text: "||" })
+          i += 2
+        } else if (c && IGNORED.has(c)) i += 2
         else throw new UnsupportedLatex()
       }
       continue
@@ -78,8 +191,23 @@ function tokenize(src: string): Tok[] {
       i++
       continue
     }
-    const map: Record<string, Tok["kind"]> = { "{": "lbrace", "}": "rbrace", "[": "lbracket", "]": "rbracket", "(": "lparen", ")": "rparen", "^": "caret", _: "under", "&": "amp", "|": "pipe" }
-    if (map[ch]) { toks.push({ kind: map[ch], text: ch }); i++; continue }
+    const map: Record<string, Tok["kind"]> = {
+      "{": "lbrace",
+      "}": "rbrace",
+      "[": "lbracket",
+      "]": "rbracket",
+      "(": "lparen",
+      ")": "rparen",
+      "^": "caret",
+      _: "under",
+      "&": "amp",
+      "|": "pipe",
+    }
+    if (map[ch]) {
+      toks.push({ kind: map[ch], text: ch })
+      i++
+      continue
+    }
     toks.push({ kind: "sym", text: ch })
     i++
   }
@@ -92,8 +220,12 @@ let activeLatexDepth = 0
 class Parser {
   pos = 0
   constructor(public toks: Tok[]) {}
-  peek(): Tok | undefined { return this.toks[this.pos] }
-  next(): Tok | undefined { return this.toks[this.pos++] }
+  peek(): Tok | undefined {
+    return this.toks[this.pos]
+  }
+  next(): Tok | undefined {
+    return this.toks[this.pos++]
+  }
   parseComplete(): Out {
     if (++activeLatexDepth > MAX_LATEX_DEPTH) {
       activeLatexDepth--
@@ -152,7 +284,10 @@ class Parser {
       const first: Tok[] = [{ kind: "num", text: digits[0] }]
       const second: Tok[] = [{ kind: "num", text: digits[1] }]
       if (digits.length > 2) {
-        const rest = digits.slice(2).split("").map((d) => ({ kind: "num", text: d }) as Tok)
+        const rest = digits
+          .slice(2)
+          .split("")
+          .map((d) => ({ kind: "num", text: d }) as Tok)
         this.toks.splice(this.pos, 0, ...rest)
       }
       return [first, second]
@@ -167,43 +302,66 @@ class Parser {
     }
     try {
       let left = this.parseAddSub()
-    for (;;) {
-      const t = this.peek()
-      if (!t) break
-      let op: string | null = null
-      if (t.kind === "sym" && t.text === "=") op = "="
-      if (t.kind === "sym" && t.text === "<") {
-        op = "<"
-        this.next()
-        if (this.peek()?.text === "=") { op = "<="; this.next() }
-        const right = this.parseAddSub()
-        left = out(`${wrap(left, P.cmp)} ${op} ${wrap(right, P.cmp + 0.01)}`, P.cmp)
-        continue
+      for (;;) {
+        const t = this.peek()
+        if (!t) break
+        let op: string | null = null
+        if (t.kind === "sym" && t.text === "=") op = "="
+        if (t.kind === "sym" && t.text === "<") {
+          op = "<"
+          this.next()
+          if (this.peek()?.text === "=") {
+            op = "<="
+            this.next()
+          }
+          const right = this.parseAddSub()
+          left = out(`${wrap(left, P.cmp)} ${op} ${wrap(right, P.cmp + 0.01)}`, P.cmp)
+          continue
+        }
+        if (t.kind === "sym" && t.text === ">") {
+          op = ">"
+          this.next()
+          if (this.peek()?.text === "=") {
+            op = ">="
+            this.next()
+          }
+          const right = this.parseAddSub()
+          left = out(`${wrap(left, P.cmp)} ${op} ${wrap(right, P.cmp + 0.01)}`, P.cmp)
+          continue
+        }
+        if (
+          t.kind === "cmd" &&
+          (t.text === "le" ||
+            t.text === "leq" ||
+            t.text === "ge" ||
+            t.text === "geq" ||
+            t.text === "ne" ||
+            t.text === "neq" ||
+            t.text === "approx")
+        ) {
+          const m: Record<string, string> = {
+            le: "<=",
+            leq: "<=",
+            ge: ">=",
+            geq: ">=",
+            ne: "!=",
+            neq: "!=",
+            approx: "≈",
+          }
+          this.next()
+          const right = this.parseAddSub()
+          left = out(`${wrap(left, P.cmp)} ${m[t.text]} ${wrap(right, P.cmp + 0.01)}`, P.cmp)
+          continue
+        }
+        if (op) {
+          this.next()
+          const right = this.parseAddSub()
+          left = out(`${wrap(left, P.cmp)} ${op} ${wrap(right, P.cmp + 0.01)}`, P.cmp)
+          continue
+        }
+        break
       }
-      if (t.kind === "sym" && t.text === ">") {
-        op = ">"
-        this.next()
-        if (this.peek()?.text === "=") { op = ">="; this.next() }
-        const right = this.parseAddSub()
-        left = out(`${wrap(left, P.cmp)} ${op} ${wrap(right, P.cmp + 0.01)}`, P.cmp)
-        continue
-      }
-      if (t.kind === "cmd" && (t.text === "le" || t.text === "leq" || t.text === "ge" || t.text === "geq" || t.text === "ne" || t.text === "neq" || t.text === "approx")) {
-        const m: Record<string, string> = { le: "<=", leq: "<=", ge: ">=", geq: ">=", ne: "!=", neq: "!=", approx: "≈" }
-        this.next()
-        const right = this.parseAddSub()
-        left = out(`${wrap(left, P.cmp)} ${m[t.text]} ${wrap(right, P.cmp + 0.01)}`, P.cmp)
-        continue
-      }
-      if (op) {
-        this.next()
-        const right = this.parseAddSub()
-        left = out(`${wrap(left, P.cmp)} ${op} ${wrap(right, P.cmp + 0.01)}`, P.cmp)
-        continue
-      }
-      break
-    }
-    return left
+      return left
     } finally {
       activeLatexDepth--
     }
@@ -238,7 +396,29 @@ class Parser {
     if ((t.kind === "pipe" || t.kind === "dpipe") && this.pipeDepth > 0) return false
     if (["num", "ident", "lbrace", "lparen", "lbracket", "cmd", "pipe", "dpipe"].includes(t.kind)) {
       if (t.kind === "cmd") {
-        return !["cdot", "times", "div", "ast", "le", "leq", "ge", "geq", "ne", "neq", "approx", "pm", "mp", "to", "rightarrow", "end", "right", "rvert", "rVert", "rfloor", "rceil"].includes(t.text)
+        return ![
+          "cdot",
+          "times",
+          "div",
+          "ast",
+          "le",
+          "leq",
+          "ge",
+          "geq",
+          "ne",
+          "neq",
+          "approx",
+          "pm",
+          "mp",
+          "to",
+          "rightarrow",
+          "end",
+          "right",
+          "rvert",
+          "rVert",
+          "rfloor",
+          "rceil",
+        ].includes(t.text)
       }
       return true
     }
@@ -285,18 +465,32 @@ class Parser {
     return left
   }
 
+  private withDepth<T>(fn: () => T): T {
+    if (++activeLatexDepth > MAX_LATEX_DEPTH) {
+      activeLatexDepth--
+      throw new UnsupportedLatex()
+    }
+    try {
+      return fn()
+    } finally {
+      activeLatexDepth--
+    }
+  }
+
   parseFactor(): Out {
-    const t = this.peek()
-    if (t?.kind === "sym" && t.text === "-") {
-      this.next()
-      const inner = this.parseFactor()
-      return out(`-${wrap(inner, P.mul)}`, P.mul)
-    }
-    if (t?.kind === "sym" && t.text === "+") {
-      this.next()
-      return this.parseFactor()
-    }
-    return this.parsePower()
+    return this.withDepth(() => {
+      const t = this.peek()
+      if (t?.kind === "sym" && t.text === "-") {
+        this.next()
+        const inner = this.parseFactor()
+        return out(`-${wrap(inner, P.mul)}`, P.mul)
+      }
+      if (t?.kind === "sym" && t.text === "+") {
+        this.next()
+        return this.parseFactor()
+      }
+      return this.parsePower()
+    })
   }
 
   parsePower(): Out {
@@ -454,10 +648,24 @@ class Parser {
     if (name === "nabla") return out("∇", P.atom)
     if (name === "to" || name === "rightarrow") return out("→", P.atom)
     if (GREEK.has(name)) return out(name, P.atom)
-    if (name === "operatorname" || name === "mathrm" || name === "mathbf" || name === "mathit" || name === "text" || name === "textbf" || name === "textit" || name === "emph" || name === "texttt") {
+    if (
+      name === "operatorname" ||
+      name === "mathrm" ||
+      name === "mathbf" ||
+      name === "mathit" ||
+      name === "text" ||
+      name === "textbf" ||
+      name === "textit" ||
+      name === "emph" ||
+      name === "texttt"
+    ) {
       const inner = this.group()
-      if (!inner.every(token => token.kind === "ident" || token.kind === "num" || token.kind === "under")) throw new UnsupportedLatex()
-      const text = inner.map((x) => x.text).join("").replace(/\s+/g, " ")
+      if (!inner.every((token) => token.kind === "ident" || token.kind === "num" || token.kind === "under"))
+        throw new UnsupportedLatex()
+      const text = inner
+        .map((x) => x.text)
+        .join("")
+        .replace(/\s+/g, " ")
       if (Object.hasOwn(FUNCS, text)) return this.finishFunction(FUNCS[text])
       return out(text.replace(/\s/g, "") || "", P.atom)
     }
@@ -471,83 +679,89 @@ class Parser {
   }
 
   finishFunction(fname: string): Out {
-    // \sin^2 x -> sin(x)^2 ; \sin x -> sin(x) ; \sin(x) passes through
-    let power: string | null = null
-    if (this.peek()?.kind === "caret") {
-      this.next()
-      if (this.peek()?.kind === "lbrace") {
-        power = wrap(new Parser(this.group()).parseComplete(), P.pow + 0.01)
-      } else power = this.parseAtom().str
-    }
-    // \sin^{-1}(x) is the inverse function, not a reciprocal power
-    if (power && power === "(-1)" && (fname === "sin" || fname === "cos" || fname === "tan")) {
-      fname = "a" + fname
-      power = null
-    }
-    // base-subscript logarithms: \log_2(8) -> log(8, 2)
-    let logBase: string | null = null
-    if (fname === "log" && this.peek()?.kind === "under") {
-      this.next()
-      logBase = new Parser(this.groupOrAtom()).parseComplete().str
-    }
-    let innerStr: string
-    if (this.peek()?.kind === "lparen") {
-      this.next()
-      const inner = this.parseExpr()
-      this.close("rparen")
-      innerStr = inner.str
-    } else if (this.peek()?.kind === "lbrace") {
-      innerStr = new Parser(this.group()).parseComplete().str
-    } else {
-      innerStr = this.parseBareArg().str
-    }
-    const core = logBase !== null ? `${fname}(${innerStr}, ${logBase})` : `${fname}(${innerStr})`
-    if (power) return out(`${core}^${power}`, P.pow)
-    return out(core, P.atom)
+    return this.withDepth(() => {
+      // \sin^2 x -> sin(x)^2 ; \sin x -> sin(x) ; \sin(x) passes through
+      let power: string | null = null
+      if (this.peek()?.kind === "caret") {
+        this.next()
+        if (this.peek()?.kind === "lbrace") {
+          power = wrap(new Parser(this.group()).parseComplete(), P.pow + 0.01)
+        } else power = this.parseAtom().str
+      }
+      // \sin^{-1}(x) is the inverse function, not a reciprocal power
+      if (power && power === "(-1)" && (fname === "sin" || fname === "cos" || fname === "tan")) {
+        fname = "a" + fname
+        power = null
+      }
+      // base-subscript logarithms: \log_2(8) -> log(8, 2)
+      let logBase: string | null = null
+      if (fname === "log" && this.peek()?.kind === "under") {
+        this.next()
+        logBase = new Parser(this.groupOrAtom()).parseComplete().str
+      }
+      let innerStr: string
+      if (this.peek()?.kind === "lparen") {
+        this.next()
+        const inner = this.parseExpr()
+        this.close("rparen")
+        innerStr = inner.str
+      } else if (this.peek()?.kind === "lbrace") {
+        innerStr = new Parser(this.group()).parseComplete().str
+      } else {
+        innerStr = this.parseBareArg().str
+      }
+      const core = logBase !== null ? `${fname}(${innerStr}, ${logBase})` : `${fname}(${innerStr})`
+      if (power) return out(`${core}^${power}`, P.pow)
+      return out(core, P.atom)
+    })
   }
 
   parseFrac(): Out {
-    const [numToks, denToks] = this.pairOfArgs()
-    const notation = (tokens: Tok[]) => tokens.map(token => token.kind === "cmd" && token.text === "partial" ? "∂" : token.text).join("")
-    const numStr = notation(numToks)
-    const denStr = notation(denToks)
-    // derivative patterns: \frac{d}{dx}, \frac{d expr}{dx}, \frac{\partial}{\partial x}
-    const derivMatch = denStr.match(/^d([a-zA-Z])$/) || denStr.match(/^∂([a-zA-Z])$/)
-    // higher-order: \frac{d^2}{dx^2}(x^4) -> deriv(deriv(x^4, x), x)
-    const numOrder = numStr.match(/^[d∂]\^(\d)$/)
-    const denOrder = denStr.match(/^[d∂]([a-zA-Z])\^(\d)$/)
-    if (numOrder && denOrder && numOrder[1] === denOrder[2] && Number(numOrder[1]) >= 2 && Number(numOrder[1]) <= 6) {
-      const v = denOrder[1]
-      const n = Number(numOrder[1])
-      const rest = this.parseTerm()
-      let body = rest.str
-      if (/^\([\s\S]+\)$/.test(body) && balanced(body.slice(1, -1))) body = body.slice(1, -1)
-      let wrapped = body
-      for (let k = 0; k < n; k++) wrapped = `deriv(${wrapped}, ${v})`
-      return out(wrapped, P.atom)
-    }
-    if ((numStr === "d" || numStr === "∂") && derivMatch) {
-      const v = derivMatch[1]
-      // the expression follows the fraction
-      const rest = this.parseTerm()
-      let body = rest.str
-      if (/^\([\s\S]+\)$/.test(body) && balanced(body.slice(1, -1))) body = body.slice(1, -1)
-      return out(`deriv(${body}, ${v})`, P.atom)
-    }
-    if ((numStr.startsWith("d") || numStr.startsWith("∂")) && numStr.length > 1 && derivMatch) {
-      const v = derivMatch[1]
-      const innerToks = numToks.slice(1)
-      const expr = new Parser(innerToks).parseComplete().str
-      return out(`deriv(${expr}, ${v})`, P.atom)
-    }
-    const num = new Parser(numToks).parseComplete()
-    const den = new Parser(denToks).parseComplete()
-    return out(`${wrap(num, P.mul)} / ${wrap(den, P.mul + 0.5)}`, P.mul)
+    return this.withDepth(() => {
+      const [numToks, denToks] = this.pairOfArgs()
+      const notation = (tokens: Tok[]) =>
+        tokens.map((token) => (token.kind === "cmd" && token.text === "partial" ? "∂" : token.text)).join("")
+      const numStr = notation(numToks)
+      const denStr = notation(denToks)
+      // derivative patterns: \frac{d}{dx}, \frac{d expr}{dx}, \frac{\partial}{\partial x}
+      const derivMatch = denStr.match(/^d([a-zA-Z])$/) || denStr.match(/^∂([a-zA-Z])$/)
+      // higher-order: \frac{d^2}{dx^2}(x^4) -> deriv(deriv(x^4, x), x)
+      const numOrder = numStr.match(/^[d∂]\^(\d)$/)
+      const denOrder = denStr.match(/^[d∂]([a-zA-Z])\^(\d)$/)
+      if (numOrder && denOrder && numOrder[1] === denOrder[2] && Number(numOrder[1]) >= 2 && Number(numOrder[1]) <= 6) {
+        const v = denOrder[1]
+        const n = Number(numOrder[1])
+        const rest = this.parseTerm()
+        let body = rest.str
+        if (/^\([\s\S]+\)$/.test(body) && balanced(body.slice(1, -1))) body = body.slice(1, -1)
+        let wrapped = body
+        for (let k = 0; k < n; k++) wrapped = `deriv(${wrapped}, ${v})`
+        return out(wrapped, P.atom)
+      }
+      if ((numStr === "d" || numStr === "∂") && derivMatch) {
+        const v = derivMatch[1]
+        // the expression follows the fraction
+        const rest = this.parseTerm()
+        let body = rest.str
+        if (/^\([\s\S]+\)$/.test(body) && balanced(body.slice(1, -1))) body = body.slice(1, -1)
+        return out(`deriv(${body}, ${v})`, P.atom)
+      }
+      if ((numStr.startsWith("d") || numStr.startsWith("∂")) && numStr.length > 1 && derivMatch) {
+        const v = derivMatch[1]
+        const innerToks = numToks.slice(1)
+        const expr = new Parser(innerToks).parseComplete().str
+        return out(`deriv(${expr}, ${v})`, P.atom)
+      }
+      const num = new Parser(numToks).parseComplete()
+      const den = new Parser(denToks).parseComplete()
+      return out(`${wrap(num, P.mul)} / ${wrap(den, P.mul + 0.5)}`, P.mul)
+    })
   }
 
   /** capture subscript and superscript bounds in any order */
   bounds(): { lo: string | null; hi: string | null } {
-    let lo: string | null = null, hi: string | null = null
+    let lo: string | null = null,
+      hi: string | null = null
     for (let n = 0; n < 2; n++) {
       const t = this.peek()
       if (!t) break
@@ -576,17 +790,28 @@ class Parser {
       if (k === "lparen" || k === "lbracket" || k === "lbrace") depth++
       else if (k === "rparen" || k === "rbracket" || k === "rbrace") depth--
       if (depth !== 0) continue
-      if (k === "ident" && this.toks[i].text === "d" &&
-          this.toks[i + 1]?.kind === "ident" && /^[a-zA-Z]$/.test(this.toks[i + 1].text)) {
+      if (
+        k === "ident" &&
+        this.toks[i].text === "d" &&
+        this.toks[i + 1]?.kind === "ident" &&
+        /^[a-zA-Z]$/.test(this.toks[i + 1].text)
+      ) {
         matchPos = i
         varName = this.toks[i + 1].text
         consumedLen = 2
         break
       }
       // \mathrm{d}<var>
-      if (k === "cmd" && this.toks[i].text === "mathrm" &&
-          this.toks[i + 1]?.kind === "lbrace" && this.toks[i + 2]?.kind === "ident" && this.toks[i + 2].text === "d" &&
-          this.toks[i + 3]?.kind === "rbrace" && this.toks[i + 4]?.kind === "ident" && /^[a-zA-Z]$/.test(this.toks[i + 4].text)) {
+      if (
+        k === "cmd" &&
+        this.toks[i].text === "mathrm" &&
+        this.toks[i + 1]?.kind === "lbrace" &&
+        this.toks[i + 2]?.kind === "ident" &&
+        this.toks[i + 2].text === "d" &&
+        this.toks[i + 3]?.kind === "rbrace" &&
+        this.toks[i + 4]?.kind === "ident" &&
+        /^[a-zA-Z]$/.test(this.toks[i + 4].text)
+      ) {
         matchPos = i
         varName = this.toks[i + 4].text
         consumedLen = 5
@@ -609,10 +834,14 @@ class Parser {
   parseSumProd(name: string): Out {
     const { lo, hi } = this.bounds()
     // lo is "i = a" form
-    let indexVar = "i", from = lo ?? "1"
+    let indexVar = "i",
+      from = lo ?? "1"
     if (lo) {
       const m = lo.match(/^\s*([a-zA-Z])\s*=\s*(.+)$/)
-      if (m) { indexVar = m[1]; from = m[2] }
+      if (m) {
+        indexVar = m[1]
+        from = m[2]
+      }
     }
     const body = this.parseTerm()
     const to = hi ?? "n"
@@ -625,8 +854,10 @@ class Parser {
     const sub = this.group()
     const variable = sub[0]
     const arrow = sub[1]
-    if (variable?.kind !== "ident" ||
-        !(arrow?.kind === "cmd" && ["to", "rightarrow"].includes(arrow.text) || arrow?.text === "→"))
+    if (
+      variable?.kind !== "ident" ||
+      !((arrow?.kind === "cmd" && ["to", "rightarrow"].includes(arrow.text)) || arrow?.text === "→")
+    )
       throw new UnsupportedLatex()
     const varName = variable.text
     let pointToks = sub.slice(2)
@@ -637,7 +868,8 @@ class Parser {
     if (dir) pointToks = pointToks.slice(0, -suffixLength)
     const point = new Parser(pointToks).parseComplete().str
     const body = this.parseTerm()
-    const pointOut = point === "infinity" ? "infinity" : point === "- infinity" || point === "-infinity" ? "-infinity" : point
+    const pointOut =
+      point === "infinity" ? "infinity" : point === "- infinity" || point === "-infinity" ? "-infinity" : point
     const args = [`${body.str}`, varName, pointOut]
     if (dir) args.push(`"${dir}"`)
     return out(`limit(${args.join(", ")})`, P.atom)
@@ -673,7 +905,11 @@ class Parser {
     }
     if (open === "[") {
       const items: string[] = []
-      while (this.peek() && !(this.peek()!.kind === "cmd" && this.peek()!.text === "right") && this.peek()!.kind !== "rbracket") {
+      while (
+        this.peek() &&
+        !(this.peek()!.kind === "cmd" && this.peek()!.text === "right") &&
+        this.peek()!.kind !== "rbracket"
+      ) {
         items.push(this.parseExpr().str)
         if (this.peek()?.kind === "sym" && this.peek()!.text === ",") this.next()
         else break
@@ -695,7 +931,8 @@ class Parser {
   parseEnvironment(): Out {
     const envToks = this.group()
     const env = envToks.map((x) => x.text).join("")
-    if (!["matrix", "bmatrix", "pmatrix", "Bmatrix", "vmatrix", "Vmatrix", "cases"].includes(env)) throw new UnsupportedLatex()
+    if (!["matrix", "bmatrix", "pmatrix", "Bmatrix", "vmatrix", "Vmatrix", "cases"].includes(env))
+      throw new UnsupportedLatex()
     // collect tokens until \end{env}
     const content: Tok[] = []
     for (;;) {
@@ -704,7 +941,13 @@ class Parser {
       if (token.kind === "cmd" && token.text === "end") break
       content.push(token)
     }
-    if (!content.length || this.group().map(token => token.text).join("") !== env) throw new UnsupportedLatex()
+    if (
+      !content.length ||
+      this.group()
+        .map((token) => token.text)
+        .join("") !== env
+    )
+      throw new UnsupportedLatex()
     const rows: Tok[][] = [[]]
     for (const t of content) {
       if (t.kind === "bslash") rows.push([])
@@ -726,19 +969,35 @@ class Parser {
         if (!row.length) continue
         const cells = cellsOf(row)
         const value = parseCell(cells[0] ?? [])
-        if (cells.length < 2) { parts.push(value); continue }
+        if (cells.length < 2) {
+          parts.push(value)
+          continue
+        }
         const condText = cells[1].map((x) => x.text).join("")
-        if (/otherwise/i.test(condText)) { parts.push(value); continue }
+        if (/otherwise/i.test(condText)) {
+          parts.push(value)
+          continue
+        }
         // drop a leading \text{if }/\mathrm{if } command group, keeping the condition after it
         let ct = cells[1]
         if (ct[0]?.kind === "cmd" && (ct[0].text === "text" || ct[0].text === "mathrm") && ct[1]?.kind === "lbrace") {
-          let depth = 0, closeIdx = -1
+          let depth = 0,
+            closeIdx = -1
           for (let i = 1; i < ct.length; i++) {
             if (ct[i].kind === "lbrace") depth++
-            if (ct[i].kind === "rbrace") { depth--; if (depth === 0) { closeIdx = i; break } }
+            if (ct[i].kind === "rbrace") {
+              depth--
+              if (depth === 0) {
+                closeIdx = i
+                break
+              }
+            }
           }
           if (closeIdx > 0) {
-            const innerText = ct.slice(2, closeIdx).map((x) => x.text).join("")
+            const innerText = ct
+              .slice(2, closeIdx)
+              .map((x) => x.text)
+              .join("")
             if (/^\s*(if|for|when)\s*$/i.test(innerText)) ct = ct.slice(closeIdx + 1)
           }
         }
@@ -760,7 +1019,10 @@ function balanced(s: string): boolean {
   let depth = 0
   for (const ch of s) {
     if (ch === "(") depth++
-    if (ch === ")") { depth--; if (depth < 0) return false }
+    if (ch === ")") {
+      depth--
+      if (depth < 0) return false
+    }
   }
   return depth === 0
 }
@@ -812,14 +1074,18 @@ export function latexToMathPad(tex: string): string {
   }
 }
 
-function convertInlineMathInProse(text: string, convert = convertMathLine): string {
-  // convert $...$ and \(...\) spans inside prose
+function convertInlineMathInProse(text: string, convert = convertMathLine, formatProse = false): string {
+  // convert $...$ and \(...\) spans inside prose; only format text commands outside math spans.
+  const prose = (s: string) => (formatProse ? convertTextFormatting(s) : s)
   let out2 = ""
   let rest = text
   for (;;) {
     const m = rest.match(/\$([^$\n]+)\$/) ?? rest.match(/\\\((.+?)\\\)/)
-    if (!m) { out2 += rest; break }
-    out2 += rest.slice(0, m.index)
+    if (!m) {
+      out2 += prose(rest)
+      break
+    }
+    out2 += prose(rest.slice(0, m.index))
     out2 += `$${convert(m[1])}$`
     rest = rest.slice((m.index ?? 0) + m[0].length)
   }
@@ -849,7 +1115,9 @@ function displayRows(content: string, environment?: string): string[] {
   if (!aligned && !environment?.startsWith("gather")) return [content.trim()]
 
   const rows: string[] = []
-  let row = "", cursor = 0, depth = 0
+  let row = "",
+    cursor = 0,
+    depth = 0
   // Keep separators inside nested environments and braced groups.
   for (const match of content.matchAll(/\\(?:begin|end)\s*\{[^{}]+\}|\\\\|\\[&{}]|[&{}]/g)) {
     row += content.slice(cursor, match.index)
@@ -872,23 +1140,30 @@ function displayRows(content: string, environment?: string): string[] {
 function convertLatexPaste(text: string): string | null {
   const trimmed = text.replace(/\r\n?/g, "\n").trim()
   // full document?
-  if (/\\documentclass|\\begin\{document\}/.test(trimmed))
-    return texDocumentToNotebook(trimmed).text
+  if (/\\documentclass|\\begin\{document\}/.test(trimmed)) return texDocumentToNotebook(trimmed).text
 
   const lines: string[] = []
   // split into display blocks and prose lines
-  const displayRe = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\begin\{(align\*?|gather\*?|equation\*?)\}([\s\S]+?)\\end\{\3\}/g
+  const displayRe =
+    /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\begin\{(align\*?|gather\*?|equation\*?)\}([\s\S]+?)\\end\{\3\}/g
   let cursor = 0
   let m: RegExpExecArray | null
   const flushProse = (prose: string) => {
     for (const rawLine of prose.split("\n")) {
       const line = rawLine.trim()
       if (!line) continue
-      if (looksLikeLatex(line) && !/[\u4e00-\u9fff]/.test(line) && !/[a-zA-Z]{4,}\s+[a-zA-Z]{4,}/.test(line.replace(/\\[a-zA-Z]+/g, ""))) {
+      const hasInlineMathWithProse =
+        /(\$[^$\n]+\$|\\\(.+?\\\))/.test(line) && line.replace(/\$[^$\n]+\$|\\\(.+?\\\)/g, "").trim().length > 0
+      if (
+        !hasInlineMathWithProse &&
+        looksLikeLatex(line) &&
+        !/[\u4e00-\u9fff]/.test(line) &&
+        !/[a-zA-Z]{4,}\s+[a-zA-Z]{4,}/.test(line.replace(/\\[a-zA-Z]+/g, ""))
+      ) {
         // a bare math line
         lines.push(convertMathLine(line))
       } else {
-        lines.push("// " + convertInlineMathInProse(convertTextFormatting(line)))
+        lines.push("// " + convertInlineMathInProse(line, convertMathLine, true))
       }
     }
   }
@@ -911,14 +1186,21 @@ function convertLatexPaste(text: string): string | null {
 }
 
 function stripComments(tex: string): string {
-  return tex.split("\n").map((line) => {
-    let out2 = ""
-    for (let i = 0; i < line.length; i++) {
-      if (line[i] === "%" && line[i - 1] !== "\\") break
-      out2 += line[i]
-    }
-    return out2
-  }).join("\n")
+  return tex
+    .split("\n")
+    .map((line) => {
+      let out2 = ""
+      for (let i = 0; i < line.length; i++) {
+        if (line[i] === "%") {
+          let backslashes = 0
+          for (let j = i - 1; j >= 0 && line[j] === "\\"; j--) backslashes++
+          if (backslashes % 2 === 0) break
+        }
+        out2 += line[i]
+      }
+      return out2
+    })
+    .join("\n")
 }
 
 export function texDocumentToNotebook(tex: string, fallbackTitle = "Imported LaTeX"): { title: string; text: string } {
@@ -930,7 +1212,8 @@ export function texDocumentToNotebook(tex: string, fallbackTitle = "Imported LaT
   if (docMatch) src = docMatch[1]
 
   const lines: string[] = []
-  const envRe = /\\begin\{(equation\*?|align\*?|gather\*?)\}([\s\S]+?)\\end\{\1\}|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\(section|subsection|subsubsection)\*?\{([^{}]*)\}/g
+  const envRe =
+    /\\begin\{(equation\*?|align\*?|gather\*?)\}([\s\S]+?)\\end\{\1\}|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\(section|subsection|subsubsection)\*?\{([^{}]*)\}/g
   let cursor = 0
   let m: RegExpExecArray | null
 
@@ -939,7 +1222,7 @@ export function texDocumentToNotebook(tex: string, fallbackTitle = "Imported LaT
     for (const para of paragraphs) {
       const clean = para.replace(/\s+/g, " ").trim()
       if (!clean) continue
-      lines.push("// " + convertInlineMathInProse(convertTextFormatting(clean), latexToMathPad))
+      lines.push("// " + convertInlineMathInProse(clean, latexToMathPad, true))
     }
   }
 
@@ -955,7 +1238,7 @@ export function texDocumentToNotebook(tex: string, fallbackTitle = "Imported LaT
           lines.push(convertMathLine(row))
         } catch (error) {
           if (!(error instanceof UnsupportedLatex || error instanceof RangeError)) throw error
-          lines.push(...row.split("\n").map(line => "// " + line))
+          lines.push(...row.split("\n").map((line) => "// " + line))
         }
       }
     }
@@ -964,6 +1247,9 @@ export function texDocumentToNotebook(tex: string, fallbackTitle = "Imported LaT
   flushProse(src.slice(cursor))
 
   // collapse multiple blank-ish gaps: lines already have no blanks; join cleanly
-  const text = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim()
+  const text = lines
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
   return { title, text }
 }

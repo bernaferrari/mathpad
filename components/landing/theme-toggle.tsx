@@ -1,9 +1,11 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useSyncExternalStore } from "react"
 import { Moon, Sun } from "lucide-react"
 import { useTheme } from "next-themes"
 import { Button } from "@/components/ui/button"
+
+const subscribe = () => () => {}
 
 /**
  * Light or dark. Until you choose, the page follows your system; once you
@@ -11,8 +13,11 @@ import { Button } from "@/components/ui/button"
  */
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme()
-  const [mounted, setMounted] = useState(false)
-  useEffect(() => setMounted(true), [])
+  const mounted = useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  )
   const dark = mounted && resolvedTheme === "dark"
   return (
     <Button

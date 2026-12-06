@@ -85,10 +85,10 @@ describe("dimensional units", () => {
 
 describe("N×N linear systems", () => {
   it("solves 3×3 and 4×4 systems", () => {
-    expect(ev('solve(["x + y + z = 6", "2x - y + z = 3", "x + 2y - z = 2"])').value)
-      .toBe("x = 1, y = 2, z = 3")
-    expect(ev('solve(["w + x + y + z = 10", "2w - x + y - z = 2", "w + 2x - y + z = 6", "w + x + 2y - z = 7"])').value)
-      .toMatch(/^w = [^,]+, x = [^,]+, y = [^,]+, z = [^,]+$/)
+    expect(ev('solve(["x + y + z = 6", "2x - y + z = 3", "x + 2y - z = 2"])').value).toBe("x = 1, y = 2, z = 3")
+    expect(
+      ev('solve(["w + x + y + z = 10", "2w - x + y - z = 2", "w + 2x - y + z = 6", "w + x + 2y - z = 7"])').value,
+    ).toMatch(/^w = [^,]+, x = [^,]+, y = [^,]+, z = [^,]+$/)
   })
   it("rejects singular systems", () => {
     expect(ev('solve(["x + y + z = 6", "2x + 2y + 2z = 12", "x - y + z = 2"])').type).toBe("error")

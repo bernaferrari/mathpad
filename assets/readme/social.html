@@ -1,75 +1,155 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<title>MathPad — social preview</title>
-<link rel="stylesheet" href="base.css">
-<style>
-  .stage { width: var(--w, 1280px); height: var(--h, 640px); padding: 64px 72px; }
-  .brand .wordmark { font-size: 34px; }
-  .headline { font-size: 92px; margin-top: 70px; width: 600px; }
-  .sub { margin-top: 28px; font-size: 24px; line-height: 1.45; color: var(--ink-soft); width: 540px; text-wrap: pretty; }
-  .url {
-    position: absolute; left: 72px; bottom: 56px;
-    font-family: "JetBrains Mono", monospace; font-size: 18px; color: var(--ink-soft);
-    display: flex; align-items: center; gap: 10px;
-  }
-  .url svg { fill: currentColor; }
+  <head>
+    <meta charset="utf-8" />
+    <title>MathPad — social preview</title>
+    <link rel="stylesheet" href="base.css" />
+    <style>
+      .stage {
+        width: var(--w, 1280px);
+        height: var(--h, 640px);
+        padding: 64px 72px;
+      }
+      .brand .wordmark {
+        font-size: 34px;
+      }
+      .headline {
+        font-size: 92px;
+        margin-top: 70px;
+        width: 600px;
+      }
+      .sub {
+        margin-top: 28px;
+        font-size: 24px;
+        line-height: 1.45;
+        color: var(--ink-soft);
+        width: 540px;
+        text-wrap: pretty;
+      }
+      .url {
+        position: absolute;
+        left: 72px;
+        bottom: 56px;
+        font-family: "JetBrains Mono", monospace;
+        font-size: 18px;
+        color: var(--ink-soft);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .url svg {
+        fill: currentColor;
+      }
 
-  .sheet {
-    position: absolute;
-    left: calc(var(--w, 1280px) - 540px);
-    top: 54px;
-    width: 640px;
-    height: 700px;
-    padding: 34px 44px;
-    transform: rotate(-3deg);
-    transform-origin: top left;
-  }
-  .sheet .np { font-size: 25px; }
-  .sheet .line { min-height: 54px; }
-  .sheet .work { font-size: 20px; }
-</style>
-</head>
-<body>
-<div class="stage">
-  <div class="brand"><span data-icon="52"></span><span class="wordmark">MathPad</span></div>
-  <h1 class="headline">Math that <span class="marked">shows its&nbsp;work.</span></h1>
-  <p class="sub">A free, open-source math notebook. Write it like paper; get the answer and the working.</p>
-  <div class="url">
-    <svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-    github.com/bernaferrari/mathpad
-  </div>
+      .sheet {
+        position: absolute;
+        left: calc(var(--w, 1280px) - 540px);
+        top: 54px;
+        width: 640px;
+        height: 700px;
+        padding: 34px 44px;
+        transform: rotate(-3deg);
+        transform-origin: top left;
+      }
+      .sheet .np {
+        font-size: 25px;
+      }
+      .sheet .line {
+        min-height: 54px;
+      }
+      .sheet .work {
+        font-size: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage">
+      <div class="brand"><span data-icon="52"></span><span class="wordmark">MathPad</span></div>
+      <h1 class="headline">Math that <span class="marked">shows its&nbsp;work.</span></h1>
+      <p class="sub">A free, open-source math notebook. Write it like paper; get the answer and the working.</p>
+      <div class="url">
+        <svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+          />
+        </svg>
+        github.com/bernaferrari/mathpad
+      </div>
 
-  <div class="sheet paper np">
-    <div class="line h1"><span class="hash">#</span>Road trip</div>
-    <div class="line"><math><mi class="v">distance</mi><mo>=</mo><mn class="n drag">420</mn><mspace width="0.2em"/><mi class="u" mathvariant="normal">km</mi></math></div>
-    <div class="line"><math><mi class="v">speed</mi><mo>=</mo><mn class="n">95</mn><mspace width="0.2em"/><mi class="u" mathvariant="normal">km/h</mi></math></div>
-    <div class="line tall">
-      <math><mi class="v">hours</mi><mo>=</mo><mfrac><mi class="v">distance</mi><mi class="v">speed</mi></mfrac><mspace width="0.3em"/><mtext class="u">in h</mtext></math>
-      <span class="arrow">=&gt;</span><span class="answer"><span class="approx">≈</span>4.4211 h</span>
+      <div class="sheet paper np">
+        <div class="line h1"><span class="hash">#</span>Road trip</div>
+        <div class="line">
+          <math
+            ><mi class="v">distance</mi><mo>=</mo><mn class="n drag">420</mn><mspace width="0.2em" /><mi
+              class="u"
+              mathvariant="normal"
+              >km</mi
+            ></math
+          >
+        </div>
+        <div class="line">
+          <math
+            ><mi class="v">speed</mi><mo>=</mo><mn class="n">95</mn><mspace width="0.2em" /><mi
+              class="u"
+              mathvariant="normal"
+              >km/h</mi
+            ></math
+          >
+        </div>
+        <div class="line tall">
+          <math
+            ><mi class="v">hours</mi><mo>=</mo><mfrac><mi class="v">distance</mi><mi class="v">speed</mi></mfrac
+            ><mspace width="0.3em" /><mtext class="u">in h</mtext></math
+          >
+          <span class="arrow">=&gt;</span><span class="answer"><span class="approx">≈</span>4.4211 h</span>
+        </div>
+        <div class="line tall">
+          <math
+            ><mi class="v">fuel</mi><mo>=</mo
+            ><mfrac
+              ><mrow><mn class="n">6.8</mn><mspace width="0.15em" /><mi class="u" mathvariant="normal">L</mi></mrow
+              ><mrow
+                ><mn class="n">100</mn><mspace width="0.15em" /><mi class="u" mathvariant="normal">km</mi></mrow
+              ></mfrac
+            ><mo>·</mo><mi class="v">distance</mi></math
+          >
+          <span class="arrow">=&gt;</span><span class="answer">28.56 L</span>
+        </div>
+        <div class="work">
+          <span class="eq"
+            ><math><mi class="v">fuel</mi><mo>=</mo></math></span
+          >
+          <math
+            ><mfrac
+              ><mrow><mn>6.8</mn><mspace width="0.15em" /><mi mathvariant="normal">L</mi></mrow
+              ><mrow><mn>100</mn><mspace width="0.15em" /><mi mathvariant="normal">km</mi></mrow></mfrac
+            ><mo>×</mo><mo>(</mo><mn>420</mn><mspace width="0.15em" /><mi mathvariant="normal">km</mi><mo>)</mo></math
+          >
+          <span class="eq"
+            ><math><mo>=</mo></math></span
+          >
+          <math
+            ><mn style="color: var(--ink)">28.56</mn><mspace width="0.15em" /><mi
+              mathvariant="normal"
+              style="color: var(--ink)"
+              >L</mi
+            ></math
+          >
+        </div>
+        <div class="line">
+          <math
+            ><mi class="v">cost</mi><mo>=</mo><mi class="v">fuel</mi><mo>×</mo><mn class="n">1.85</mn
+            ><mspace width="0.2em" /><mi class="u" mathvariant="normal">EUR/L</mi></math
+          >
+          <span class="arrow">=&gt;</span><span class="answer"><span class="approx">≈</span>52.84 EUR</span>
+        </div>
+      </div>
     </div>
-    <div class="line tall">
-      <math><mi class="v">fuel</mi><mo>=</mo><mfrac><mrow><mn class="n">6.8</mn><mspace width="0.15em"/><mi class="u" mathvariant="normal">L</mi></mrow><mrow><mn class="n">100</mn><mspace width="0.15em"/><mi class="u" mathvariant="normal">km</mi></mrow></mfrac><mo>·</mo><mi class="v">distance</mi></math>
-      <span class="arrow">=&gt;</span><span class="answer">28.56 L</span>
-    </div>
-    <div class="work">
-      <span class="eq"><math><mi class="v">fuel</mi><mo>=</mo></math></span>
-      <math><mfrac><mrow><mn>6.8</mn><mspace width="0.15em"/><mi mathvariant="normal">L</mi></mrow><mrow><mn>100</mn><mspace width="0.15em"/><mi mathvariant="normal">km</mi></mrow></mfrac><mo>×</mo><mo>(</mo><mn>420</mn><mspace width="0.15em"/><mi mathvariant="normal">km</mi><mo>)</mo></math>
-      <span class="eq"><math><mo>=</mo></math></span>
-      <math><mn style="color: var(--ink)">28.56</mn><mspace width="0.15em"/><mi mathvariant="normal" style="color: var(--ink)">L</mi></math>
-    </div>
-    <div class="line">
-      <math><mi class="v">cost</mi><mo>=</mo><mi class="v">fuel</mi><mo>×</mo><mn class="n">1.85</mn><mspace width="0.2em"/><mi class="u" mathvariant="normal">EUR/L</mi></math>
-      <span class="arrow">=&gt;</span><span class="answer"><span class="approx">≈</span>52.84 EUR</span>
-    </div>
-  </div>
-</div>
-<script>
-  const q = new URLSearchParams(location.search)
-  document.documentElement.style.setProperty("--w", (q.get("w") || 1280) + "px")
-  document.documentElement.style.setProperty("--h", (q.get("h") || 640) + "px")
-</script>
-<script src="shared.js"></script>
-</body>
+    <script>
+      const q = new URLSearchParams(location.search)
+      document.documentElement.style.setProperty("--w", (q.get("w") || 1280) + "px")
+      document.documentElement.style.setProperty("--h", (q.get("h") || 640) + "px")
+    </script>
+    <script src="shared.js"></script>
+  </body>
 </html>

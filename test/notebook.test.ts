@@ -133,7 +133,9 @@ describe("storage", () => {
     const data = new Map<string, string>()
     ;(globalThis as any).window = globalThis
     ;(globalThis as any).localStorage = {
-      get length() { return data.size },
+      get length() {
+        return data.size
+      },
       key: (index: number) => [...data.keys()][index] ?? null,
       getItem: (k: string) => data.get(k) ?? null,
       setItem: (k: string, v: string) => void data.set(k, v),
@@ -171,7 +173,10 @@ describe("greek names", () => {
     expect(prettyName("Delta")).toBe("Δ")
     expect(prettyName("speed")).toBe("speed")
     expect(greekify('sin(theta) + solve("theta = 1")')).toBe('sin(θ) + solve("theta = 1")')
-    expect(findGreek("omega = 2 * pi * f")).toEqual([[0, 5, "ω"], [12, 14, "π"]])
+    expect(findGreek("omega = 2 * pi * f")).toEqual([
+      [0, 5, "ω"],
+      [12, 14, "π"],
+    ])
     expect(findGreek("thetas = 1")).toEqual([])
   })
 
@@ -188,12 +193,22 @@ describe("greek names", () => {
 describe("readable results", async () => {
   const { formatResult, isComparison } = await import("../lib/notebook/format")
   it("matrices show their values; column vectors read as transposed rows", () => {
-    expect(formatResult({ type: "table", value: [[1, 2], [3, 4]] } as any)).toBe("[[1, 2], [3, 4]]")
+    expect(
+      formatResult({
+        type: "table",
+        value: [
+          [1, 2],
+          [3, 4],
+        ],
+      } as any),
+    ).toBe("[[1, 2], [3, 4]]")
     expect(formatResult({ type: "table", value: [[0.5], [1.5], [0.5]] } as any)).toBe("[0.5, 1.5, 0.5]ᵀ")
     expect(formatResult({ type: "table", value: [{ a: 1 }, { a: 2 }] } as any)).toBe("table · 2 rows")
   })
   it("hides helper functions inside results", () => {
-    expect(formatResult({ type: "object", value: { slope: 2.5, intercept: 1, predict: () => 0 } } as any)).toBe("{ slope: 2.5, intercept: 1 }")
+    expect(formatResult({ type: "object", value: { slope: 2.5, intercept: 1, predict: () => 0 } } as any)).toBe(
+      "{ slope: 2.5, intercept: 1 }",
+    )
   })
   it("spots comparisons at the top level only", () => {
     expect(isComparison("0.1 + 0.2 == 0.3")).toBe(true)

@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { formatDistanceToNowStrict } from "date-fns"
 import {
@@ -143,8 +143,7 @@ export function Sidebar({
       else if (draft.kind === "rename") {
         // A failed save keeps the input open — the typed name is the only copy.
         if (onRename(draft.notebookId, value) === false) return
-      }
-      else if (!onRenameFolder(draft.folder, value)) return
+      } else if (!onRenameFolder(draft.folder, value)) return
     }
     setDraft(null)
   }
@@ -181,6 +180,11 @@ export function Sidebar({
       </form>
     )
 
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(id)
+  }, [])
   const renderItem = (n: Notebook) => {
     const isActive = n.id === activeId
     const otherFolders = allFolders.filter((f) => f !== n.folder)
@@ -190,73 +194,79 @@ export function Sidebar({
         {editing && draft.kind === "rename" ? (
           draftField("Notebook name", "e.g. Lab 3 — pendulum")
         ) : (
-        <>
-        <button
-          onClick={() => onOpen(n.id)}
-          aria-current={isActive ? "page" : undefined}
-          className={cn(
-            "w-full rounded-lg px-2.5 py-2 pr-10 text-left transition-[background-color,box-shadow] duration-150",
-            isActive
-              ? "bg-paper text-foreground shadow-(--elevation-item)"
-              : "text-foreground/85 hover:bg-accent/70 hover:text-foreground",
-          )}
-        >
-          <span className="block truncate text-[13.5px] font-medium leading-snug" title={n.title}>
-            {n.title}
-          </span>
-          <span className={cn("mt-0.5 block text-[11px] text-muted-foreground", notebooks.length === 1 && "sr-only")}>
-            {Date.now() - Date.parse(n.updatedAt) < 60_000
-              ? "Just now"
-              : formatDistanceToNowStrict(new Date(n.updatedAt), { addSuffix: true })}
-          </span>
-        </button>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`More actions for ${n.title}`}
-                className="absolute right-1 top-1/2 size-8 -translate-y-1/2 text-muted-foreground pointer-fine:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-popup-open:opacity-100"
-              />
-            }
-          >
-            <MoreHorizontal className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuItem onClick={() => setDraft({ kind: "rename", notebookId: n.id, value: n.title === UNTITLED_NOTEBOOK ? "" : n.title })}>
-              <Pencil className="size-4" />
-              Rename…
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onDuplicate(n.id)}>
-              <Copy className="size-4" />
-              Duplicate
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {otherFolders.map((folder) => (
-              <DropdownMenuItem key={folder} onClick={() => onMoveToFolder(n.id, folder)}>
-                <Folder className="size-4" />
-                Move to {folder}
-              </DropdownMenuItem>
-            ))}
-            <DropdownMenuItem onClick={() => setDraft({ kind: "move", notebookId: n.id, value: "" })}>
-              <FolderPlus className="size-4" />
-              Move to new folder…
-            </DropdownMenuItem>
-            {n.folder && (
-              <DropdownMenuItem onClick={() => onMoveToFolder(n.id, undefined)}>
-                <FolderMinus className="size-4" />
-                Remove from folder
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onClick={() => onDelete(n.id)}>
-              <Trash2 className="size-4" />
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        </>
+          <>
+            <button
+              onClick={() => onOpen(n.id)}
+              aria-current={isActive ? "page" : undefined}
+              className={cn(
+                "w-full rounded-lg px-2.5 py-2 pr-10 text-left transition-[background-color,box-shadow] duration-150",
+                isActive
+                  ? "bg-paper text-foreground shadow-(--elevation-item)"
+                  : "text-foreground/85 hover:bg-accent/70 hover:text-foreground",
+              )}
+            >
+              <span className="block truncate text-[13.5px] font-medium leading-snug" title={n.title}>
+                {n.title}
+              </span>
+              <span
+                className={cn("mt-0.5 block text-[11px] text-muted-foreground", notebooks.length === 1 && "sr-only")}
+              >
+                {now - Date.parse(n.updatedAt) < 60_000
+                  ? "Just now"
+                  : formatDistanceToNowStrict(new Date(n.updatedAt), { addSuffix: true })}
+              </span>
+            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`More actions for ${n.title}`}
+                    className="absolute right-1 top-1/2 size-8 -translate-y-1/2 text-muted-foreground pointer-fine:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-popup-open:opacity-100"
+                  />
+                }
+              >
+                <MoreHorizontal className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuItem
+                  onClick={() =>
+                    setDraft({ kind: "rename", notebookId: n.id, value: n.title === UNTITLED_NOTEBOOK ? "" : n.title })
+                  }
+                >
+                  <Pencil className="size-4" />
+                  Rename…
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onDuplicate(n.id)}>
+                  <Copy className="size-4" />
+                  Duplicate
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                {otherFolders.map((folder) => (
+                  <DropdownMenuItem key={folder} onClick={() => onMoveToFolder(n.id, folder)}>
+                    <Folder className="size-4" />
+                    Move to {folder}
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuItem onClick={() => setDraft({ kind: "move", notebookId: n.id, value: "" })}>
+                  <FolderPlus className="size-4" />
+                  Move to new folder…
+                </DropdownMenuItem>
+                {n.folder && (
+                  <DropdownMenuItem onClick={() => onMoveToFolder(n.id, undefined)}>
+                    <FolderMinus className="size-4" />
+                    Remove from folder
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onClick={() => onDelete(n.id)}>
+                  <Trash2 className="size-4" />
+                  Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
         )}
         {editing && draft.kind === "move" && draftField("New folder or subject", "e.g. Physics 101")}
       </li>
@@ -291,33 +301,44 @@ export function Sidebar({
 
       <div className="flex flex-col gap-2.5 px-3 pt-3">
         <div className="flex gap-1.5">
-          <Button onClick={onNew} variant={notebooks.length <= 1 ? "outline" : "default"} className="press h-9 flex-1 justify-start gap-2 px-3 text-[13.5px]">
+          <Button
+            onClick={onNew}
+            variant={notebooks.length <= 1 ? "outline" : "default"}
+            className="press h-9 flex-1 justify-start gap-2 px-3 text-[13.5px]"
+          >
             <Plus className="size-4" />
             New notebook
           </Button>
-          <IconButton label="Templates" variant="ghost" className="size-9 text-muted-foreground hover:text-foreground" onClick={onTemplates}>
+          <IconButton
+            label="Templates"
+            variant="ghost"
+            className="size-9 text-muted-foreground hover:text-foreground"
+            onClick={onTemplates}
+          >
             <LayoutGrid className="size-4" />
           </IconButton>
         </div>
 
-        {(notebooks.length > 1 || query) && <label className="relative block">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search notebooks"
-            aria-label="Search notebooks"
-            data-notebook-search
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && query.trim() && shown[0]) {
-                e.preventDefault()
-                onOpen(shown[0].id)
-              }
-            }}
-            className="h-9 border-border/70 bg-background/65 pl-8 text-base shadow-none focus-visible:bg-paper sm:text-sm"
-          />
-        </label>}
+        {(notebooks.length > 1 || query) && (
+          <label className="relative block">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search notebooks"
+              aria-label="Search notebooks"
+              data-notebook-search
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && query.trim() && shown[0]) {
+                  e.preventDefault()
+                  onOpen(shown[0].id)
+                }
+              }}
+              className="h-9 border-border/70 bg-background/65 pl-8 text-base shadow-none focus-visible:bg-paper sm:text-sm"
+            />
+          </label>
+        )}
       </div>
 
       {!grouped ? (
@@ -339,41 +360,47 @@ export function Sidebar({
             return (
               <div key={folder}>
                 <div className="group/folder relative">
-                <button
-                  type="button"
-                  aria-expanded={!isClosed}
-                  onClick={() => setCollapsed((c) => ({ ...c, [folder]: !c[folder] }))}
-                  className="mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
-                >
-                  {isClosed ? <ChevronRight className="size-3.5 shrink-0" /> : <ChevronDown className="size-3.5 shrink-0" />}
-                  <Folder className="size-3.5 shrink-0 opacity-75" />
-                  <span className="min-w-0 flex-1 truncate">{folder}</span>
-                  <span className="font-mono text-[10.5px] opacity-70 tabular-nums group-hover/folder:opacity-0 group-focus-within/folder:opacity-0">{items.length}</span>
-                </button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Folder actions for ${folder}`}
-                        className="absolute right-0.5 top-1/2 size-7 -translate-y-1/2 text-muted-foreground pointer-fine:opacity-0 group-focus-within/folder:opacity-100 group-hover/folder:opacity-100 data-popup-open:opacity-100"
-                      />
-                    }
+                  <button
+                    type="button"
+                    aria-expanded={!isClosed}
+                    onClick={() => setCollapsed((c) => ({ ...c, [folder]: !(Object.hasOwn(c, folder) && c[folder]) }))}
+                    className="mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
                   >
-                    <MoreHorizontal className="size-3.5" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-48">
-                    <DropdownMenuItem onClick={() => setDraft({ kind: "folder", folder, value: folder })}>
-                      <Pencil className="size-4" />
-                      Rename folder…
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => items.forEach((n) => onMoveToFolder(n.id, undefined))}>
-                      <FolderMinus className="size-4" />
-                      Ungroup notebooks
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                    {isClosed ? (
+                      <ChevronRight className="size-3.5 shrink-0" />
+                    ) : (
+                      <ChevronDown className="size-3.5 shrink-0" />
+                    )}
+                    <Folder className="size-3.5 shrink-0 opacity-75" />
+                    <span className="min-w-0 flex-1 truncate">{folder}</span>
+                    <span className="font-mono text-[10.5px] opacity-70 tabular-nums group-hover/folder:opacity-0 group-focus-within/folder:opacity-0">
+                      {items.length}
+                    </span>
+                  </button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Folder actions for ${folder}`}
+                          className="absolute right-0.5 top-1/2 size-7 -translate-y-1/2 text-muted-foreground pointer-fine:opacity-0 group-focus-within/folder:opacity-100 group-hover/folder:opacity-100 data-popup-open:opacity-100"
+                        />
+                      }
+                    >
+                      <MoreHorizontal className="size-3.5" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-48">
+                      <DropdownMenuItem onClick={() => setDraft({ kind: "folder", folder, value: folder })}>
+                        <Pencil className="size-4" />
+                        Rename folder…
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => items.forEach((n) => onMoveToFolder(n.id, undefined))}>
+                        <FolderMinus className="size-4" />
+                        Ungroup notebooks
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
                 {!isClosed && (
                   <ul aria-label={folder} className="space-y-0.5 pl-2">
@@ -398,7 +425,11 @@ export function Sidebar({
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <Button variant="ghost" size="sm" className="press -ml-1.5 h-auto min-w-0 flex-1 justify-start gap-2 px-2 py-1.5 text-left" />
+              <Button
+                variant="ghost"
+                size="sm"
+                className="press -ml-1.5 h-auto min-w-0 flex-1 justify-start gap-2 px-2 py-1.5 text-left"
+              />
             }
           >
             <span className="relative shrink-0">
@@ -409,9 +440,23 @@ export function Sidebar({
             </span>
             <span className="min-w-0">
               <span className="block truncate text-xs font-medium text-foreground">
-                {backup.saveError ? "Changes not saved" : backup.saving ? "Saving…" : <><span className="sr-only">Notebook backups</span><span aria-hidden>Backups</span></>}
+                {backup.saveError ? (
+                  "Changes not saved"
+                ) : backup.saving ? (
+                  "Saving…"
+                ) : (
+                  <>
+                    <span className="sr-only">Notebook backups</span>
+                    <span aria-hidden>Backups</span>
+                  </>
+                )}
               </span>
-              <span className={cn("block whitespace-normal text-[11px] leading-tight text-muted-foreground", !backup.needsBackup && !backup.lastBackup && "sr-only")}>
+              <span
+                className={cn(
+                  "block whitespace-normal text-[11px] leading-tight text-muted-foreground",
+                  !backup.needsBackup && !backup.lastBackup && "sr-only",
+                )}
+              >
                 {backup.lastBackup
                   ? `Backed up ${formatDistanceToNowStrict(new Date(backup.lastBackup), { addSuffix: true })}`
                   : "Not backed up yet"}
@@ -427,8 +472,10 @@ export function Sidebar({
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <p className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">
-              Notebooks and images are saved in this browser, with no cloud sync. Clearing site data removes them. Download a backup to keep a copy. Share links contain text; local photos stay here.
-              {backup.safariWarning && " Safari can clear site data after 7 days without a visit: back up, or add MathPad to your Home Screen."}
+              Notebooks and images are saved in this browser, with no cloud sync. Clearing site data removes them.
+              Download a backup to keep a copy. Share links contain text; local photos stay here.
+              {backup.safariWarning &&
+                " Safari can clear site data after 7 days without a visit: back up, or add MathPad to your Home Screen."}
             </p>
           </DropdownMenuContent>
         </DropdownMenu>

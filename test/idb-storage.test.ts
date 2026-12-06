@@ -8,11 +8,17 @@ function stubEnvironment() {
   vi.stubGlobal("window", {})
   vi.stubGlobal("indexedDB", factory)
   vi.stubGlobal("localStorage", {
-    get length() { return data.size },
+    get length() {
+      return data.size
+    },
     key: (index: number) => [...data.keys()][index] ?? null,
     getItem: (key: string) => data.get(key) ?? null,
-    setItem: (key: string, value: string) => { data.set(key, value) },
-    removeItem: (key: string) => { data.delete(key) },
+    setItem: (key: string, value: string) => {
+      data.set(key, value)
+    },
+    removeItem: (key: string) => {
+      data.delete(key)
+    },
   })
 }
 
@@ -47,7 +53,9 @@ describe("IndexedDB spill storage", () => {
     const text = "x".repeat(900_000)
     const notebook = store.createNotebook({ title: "Big", text })
     await flush()
-    const revisionValues = [...data.entries()].filter(([key]) => key.includes(".revision:v2:")).map(([, value]) => value)
+    const revisionValues = [...data.entries()]
+      .filter(([key]) => key.includes(".revision:v2:"))
+      .map(([, value]) => value)
     expect(revisionValues.length).toBeGreaterThan(0)
     for (const raw of revisionValues) {
       expect(raw.length).toBeLessThan(2_000)
@@ -104,7 +112,8 @@ describe("IndexedDB spill storage", () => {
     const store = await storage()
     const original = store.createNotebook({ title: "Big", text: "x".repeat(900_000) })
     let current = original
-    for (let i = 0; i < 5; i++) current = store.updateNotebook(current.id, { text: "x".repeat(900_000) + i }, current.revision)!
+    for (let i = 0; i < 5; i++)
+      current = store.updateNotebook(current.id, { text: "x".repeat(900_000) + i }, current.revision)!
     await flush()
     // Only the live head's blob survives; superseded parents are reclaimed.
     expect(await blobKeys()).toHaveLength(1)
@@ -138,8 +147,12 @@ describe("IndexedDB spill storage", () => {
 
   it("still throws when even the compact stub cannot be written", async () => {
     const store = await storage()
-    localStorage.setItem = () => { throw new DOMException("Full", "QuotaExceededError") }
-    expect(() => store.createNotebook({ title: "Big", text: "x".repeat(900_000) })).toThrow(/storage.*full|unavailable/i)
+    localStorage.setItem = () => {
+      throw new DOMException("Full", "QuotaExceededError")
+    }
+    expect(() => store.createNotebook({ title: "Big", text: "x".repeat(900_000) })).toThrow(
+      /storage.*full|unavailable/i,
+    )
   })
 })
 
@@ -150,11 +163,11 @@ describe("cross-tab broadcast", () => {
     const unsubscribe = subscribeNotebookBroadcast(() => received.push("change"))
     const otherTab = new BroadcastChannel("mathpad-notebooks")
     try {
-      const sent = new Promise(resolve => otherTab.addEventListener("message", resolve, {once: true}))
+      const sent = new Promise((resolve) => otherTab.addEventListener("message", resolve, { once: true }))
       broadcastNotebookChange()
       await sent
       expect(received).toEqual([])
-      otherTab.postMessage({type: "notebooks-changed"})
+      otherTab.postMessage({ type: "notebooks-changed" })
       await vi.waitFor(() => expect(received).toEqual(["change"]))
     } finally {
       unsubscribe()
@@ -211,7 +224,6 @@ describe("cross-tab spilled stub safety", () => {
     expect(fresh.listNotebooks().find((n) => n.id === notebook.id)?.text).toBe(text)
   })
 })
-
 
 describe("multi-tab phantom conflict resurrection", () => {
   it("rehydrating prunes revisions compacted away by another tab", async () => {
@@ -307,7 +319,9 @@ describe("spill journal durability under fault injection", () => {
     const save = new NotebookAutosave()
     save.queue(original.id, "x".repeat(90_000), original.revision)
     const revisionKeysBefore = [...data.keys()].filter((key) => key.includes(".revision:v2:"))
-    localStorage.setItem = () => { throw new DOMException("Full", "QuotaExceededError") }
+    localStorage.setItem = () => {
+      throw new DOMException("Full", "QuotaExceededError")
+    }
     expect(() => save.flush()).toThrow()
     // The draft is never lost: it stays pending for retry or recovery.
     expect(save.pending?.text).toBe("x".repeat(90_000))
@@ -326,7 +340,11 @@ describe("spill journal durability under fault injection", () => {
     store.deleteNotebook(doomed.id)
     const keysBefore = [...data.keys()]
     const make = (id: string, text: string) => ({
-      id, title: id, text, decimal: "." as const, updatedAt: new Date().toISOString(),
+      id,
+      title: id,
+      text,
+      decimal: "." as const,
+      updatedAt: new Date().toISOString(),
     })
     // The first large member restores the previously deleted notebook: its
     // tombstone becomes the restore's parent, so the exact-key comparison below
@@ -380,13 +398,23 @@ describe("spill journal durability under fault injection", () => {
       const result = real(pairs)
       // While the batch waits on staging, a competing import of the same id
       // lands and commits — exactly the race the post-staging check exists for.
-      await store.addNotebooks([{
-        id: "race-a", title: "Competitor", text: "competitor", decimal: ".", updatedAt: new Date().toISOString(),
-      }])
+      await store.addNotebooks([
+        {
+          id: "race-a",
+          title: "Competitor",
+          text: "competitor",
+          decimal: ".",
+          updatedAt: new Date().toISOString(),
+        },
+      ])
       return result
     })
     const make = (id: string, text: string) => ({
-      id, title: id, text, decimal: "." as const, updatedAt: new Date().toISOString(),
+      id,
+      title: id,
+      text,
+      decimal: "." as const,
+      updatedAt: new Date().toISOString(),
     })
     const batch = [make("race-a", "r".repeat(900_000)), make("race-b", "small")]
     await expect(store.addNotebooks(batch)).rejects.toThrow(/already exists/)
@@ -421,7 +449,11 @@ describe("spill journal durability under fault injection", () => {
       }
     }
     const make = (id: string, text: string) => ({
-      id, title: id, text, decimal: "." as const, updatedAt: new Date().toISOString(),
+      id,
+      title: id,
+      text,
+      decimal: "." as const,
+      updatedAt: new Date().toISOString(),
     })
     const batch = Array.from({ length: 6 }, (_, i) => make(`bulk-${i}`, `${i}`.padStart(900_000, "z")))
     // 6 x 900 KB ≈ 5.4 MB of text — impossible without IndexedDB staging.
@@ -503,7 +535,7 @@ describe("photo garbage collection safety", () => {
 it("recovers an IDB body and the unreadable raw record together", async () => {
   const store = await storage()
   const text = "x".repeat(75_000)
-  const notebook = store.createNotebook({title: "Healthy", text})
+  const notebook = store.createNotebook({ title: "Healthy", text })
   await vi.waitFor(async () => expect(await blobKeys()).toHaveLength(1))
   const key = "mathpad.notebooks.revision:v2:damaged"
   localStorage.setItem(key, "damaged raw contents")

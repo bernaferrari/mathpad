@@ -4,11 +4,7 @@
  * cannot do correctly must come back as `type: "error"` with a clear message.
  */
 import { describe, expect, it } from "vitest"
-import {
-  evaluateExpression,
-  formatResult,
-  parseVariableAssignment,
-} from "../lib/calculator"
+import { evaluateExpression, formatResult, parseVariableAssignment } from "../lib/calculator"
 import { MathEngine } from "../lib/math-engine"
 
 function res(expr: string, vars: Record<string, unknown> = {}, funcs?: any) {

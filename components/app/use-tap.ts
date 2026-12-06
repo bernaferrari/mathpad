@@ -10,22 +10,28 @@ import { useRef, type MouseEvent, type PointerEvent } from "react"
  */
 export function useTap() {
   const start = useRef<{ x: number; y: number; target: EventTarget; pointerId: number } | null>(null)
-  return (action: () => void) => ({
-    onPointerDown: (e: PointerEvent) => {
+  return (action: (target: HTMLElement) => void) => ({
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
       if (e.button !== 0) return
       e.preventDefault()
       start.current = { x: e.clientX, y: e.clientY, target: e.currentTarget, pointerId: e.pointerId }
     },
-    onPointerUp: (e: PointerEvent) => {
+    onPointerUp: (e: PointerEvent<HTMLElement>) => {
       const s = start.current
       start.current = null
-      if (s && s.target === e.currentTarget && s.pointerId === e.pointerId && Math.hypot(e.clientX - s.x, e.clientY - s.y) < 10) action()
+      if (
+        s &&
+        s.target === e.currentTarget &&
+        s.pointerId === e.pointerId &&
+        Math.hypot(e.clientX - s.x, e.clientY - s.y) < 10
+      )
+        action(e.currentTarget)
     },
     onPointerCancel: () => {
       start.current = null
     },
-    onClick: (e: MouseEvent) => {
-      if (e.detail === 0) action()
+    onClick: (e: MouseEvent<HTMLElement>) => {
+      if (e.detail === 0) action(e.currentTarget)
     },
   })
 }

@@ -1,11 +1,30 @@
-import { EXACT_COLLECTION_FUNCTIONS, exactCollectionBinary, exactCollectionCall, isExactList, readExactList, type ExactEntry, type ExactList } from "./exact-collections"
+import {
+  EXACT_COLLECTION_FUNCTIONS,
+  exactCollectionBinary,
+  exactCollectionCall,
+  isExactList,
+  readExactList,
+  type ExactEntry,
+  type ExactList,
+} from "./exact-collections"
 import { readBinding, readMetadata } from "./bindings"
 import type { ScalarMetadata } from "./numeric-recipe"
 import type { ExactFraction, ExactValue } from "./exact-value"
 import { compareRationals, fromLiteral, integer, projectRational, type Rational } from "./rational"
 import {
-  E, PI, approximateSymbolic, exactBinary, expExact, isRational, logExact,
-  negateExact, rootExact, signOfDifference, signOfExact, trigExact, type Scalar,
+  E,
+  PI,
+  approximateSymbolic,
+  exactBinary,
+  expExact,
+  isRational,
+  logExact,
+  negateExact,
+  rootExact,
+  signOfDifference,
+  signOfExact,
+  trigExact,
+  type Scalar,
 } from "./symbolic-scalar"
 import type { CustomFunctionDefinition } from "./types"
 import type { ExecutionBudget } from "./limits"
@@ -14,9 +33,15 @@ import { builtinCallName, indexedSeriesVariable, relativePercentOperand, type As
 export type WideInteger = { __custom_type: "wide-integer"; digits: string }
 
 export function isWideInteger(value: unknown): value is WideInteger {
-  return !!value && typeof value === "object" &&
-    "__custom_type" in value && value.__custom_type === "wide-integer" &&
-    "digits" in value && typeof value.digits === "string" && /^-?\d{1,309}$/.test(value.digits)
+  return (
+    !!value &&
+    typeof value === "object" &&
+    "__custom_type" in value &&
+    value.__custom_type === "wide-integer" &&
+    "digits" in value &&
+    typeof value.digits === "string" &&
+    /^-?\d{1,309}$/.test(value.digits)
+  )
 }
 
 const decodeFraction = ([n, d]: ExactFraction): Rational => ({ numerator: BigInt(n), denominator: BigInt(d) })
@@ -24,9 +49,10 @@ const encodeFraction = (value: Rational): ExactFraction => [String(value.numerat
 
 function fromBinding(value: unknown, exact?: ScalarMetadata): Scalar | undefined {
   if (exact?.kind === "fraction") return decodeFraction(exact.fraction)
-  if (exact?.kind === "symbolic") return {
-    terms: exact.terms.map(item => ({ ...item, coefficient: decodeFraction(item.coefficient) })),
-  }
+  if (exact?.kind === "symbolic")
+    return {
+      terms: exact.terms.map((item) => ({ ...item, coefficient: decodeFraction(item.coefficient) })),
+    }
   if (exact) return
   if (isWideInteger(value)) return integer(BigInt(value.digits))
   if (typeof value === "number" && Number.isSafeInteger(value)) return integer(BigInt(value))
@@ -68,7 +94,8 @@ export function exactExpression(
     if (depth > 128) return
     budget.check()
     switch (node.type) {
-      case "number": return node.literal === undefined ? fromBinding(node.value) : fromLiteral(node.literal)
+      case "number":
+        return node.literal === undefined ? fromBinding(node.value) : fromLiteral(node.literal)
       case "identifier": {
         const local = localBinding(node.name)
         if (local) return local
@@ -77,7 +104,9 @@ export function exactExpression(
           if (node.name.toLowerCase() === "pi" || node.name === "π") return PI
           if (node.name === "e" || node.name === "E") return E
         }
-        return Array.isArray(value) ? readExactList(value, budget) : fromBinding(value, readMetadata(variables, node.name))
+        return Array.isArray(value)
+          ? readExactList(value, budget)
+          : fromBinding(value, readMetadata(variables, node.name))
       }
       case "array": {
         const entries: ExactEntry[] = []
@@ -93,13 +122,20 @@ export function exactExpression(
         if (!isExactList(source)) return
         const index = visit(node.index, depth + 1)
         const pick = (value: ExactEntry | Scalar) => {
-          if (!value || isExactList(value) || !isRational(value) || value.denominator !== 1n ||
-              value.numerator < 0n || value.numerator >= BigInt(source.length)) return
+          if (
+            !value ||
+            isExactList(value) ||
+            !isRational(value) ||
+            value.denominator !== 1n ||
+            value.numerator < 0n ||
+            value.numerator >= BigInt(source.length)
+          )
+            return
           return source[Number(value.numerator)]
         }
         if (!isExactList(index)) return pick(index)
         const entries = index.map(pick)
-        return entries.every(value => value !== undefined) ? entries : undefined
+        return entries.every((value) => value !== undefined) ? entries : undefined
       }
       case "unary": {
         if (node.op !== "+" && node.op !== "-") return
@@ -124,9 +160,7 @@ export function exactExpression(
           return exactCollectionBinary(node.op, rationalEntry(left), rationalEntry(right), budget)
         }
         // The postfix visit already converted the percentage to a ratio.
-        const operand = relativePercentOperand(node)
-          ? exactBinary("*", left, right)
-          : right
+        const operand = relativePercentOperand(node) ? exactBinary("*", left, right) : right
         return operand && exactBinary(node.op, left, operand)
       }
       case "call": {
@@ -151,20 +185,30 @@ export function exactExpression(
           }
           activeFunctions.add(custom)
           locals.push(bindings)
-          try { return visit(functions.parseBody(custom.body), depth + 1) }
-          finally {
+          try {
+            return visit(functions.parseBody(custom.body), depth + 1)
+          } finally {
             locals.pop()
             activeFunctions.delete(custom)
           }
         }
 
         const bound = local ?? readBinding(variables, node.name)
-        if (indexedSeriesVariable(name, node.args, variable => localBinding(variable) !== undefined || readBinding(variables, variable) !== undefined)) return;
+        if (
+          indexedSeriesVariable(
+            name,
+            node.args,
+            (variable) => localBinding(variable) !== undefined || readBinding(variables, variable) !== undefined,
+          )
+        )
+          return
         if (bound === undefined && EXACT_COLLECTION_FUNCTIONS.has(name)) {
-          const args = node.args.map(arg => rationalEntry(visit(arg, depth + 1)))
-          if (args.every(value => value !== undefined)) return exactCollectionCall(name, args, budget)
+          const args = node.args.map((arg) => rationalEntry(visit(arg, depth + 1)))
+          if (args.every((value) => value !== undefined)) return exactCollectionCall(name, args, budget)
         }
-        const multiplier = isExactList(local) ? undefined : local ?? fromBinding(bound, readMetadata(variables, node.name))
+        const multiplier = isExactList(local)
+          ? undefined
+          : (local ?? fromBinding(bound, readMetadata(variables, node.name)))
         const builtin = ["sqrt", "cbrt", "abs", "sin", "cos", "tan", "ln", "log", "exp"].includes(name)
         const binaryLog = name === "log" && node.args.length === 2 && bound === undefined
         if ((!binaryLog && node.args.length !== 1) || (!multiplier && (bound !== undefined || !builtin))) return
@@ -172,16 +216,24 @@ export function exactExpression(
         if (!value) return
         if (multiplier) return exactBinary("*", multiplier, value)
         switch (name) {
-          case "abs": return signOfExact(value) < 0 ? negateExact(value) : value
-          case "sqrt": return rootExact(value, 2)
-          case "cbrt": return rootExact(value, 3)
-          case "exp": return expExact(value)
-          case "ln": return logExact(value)
+          case "abs":
+            return signOfExact(value) < 0 ? negateExact(value) : value
+          case "sqrt":
+            return rootExact(value, 2)
+          case "cbrt":
+            return rootExact(value, 3)
+          case "exp":
+            return expExact(value)
+          case "ln":
+            return logExact(value)
           case "log": {
             const base = binaryLog ? visitScalar(node.args[1], depth + 1) : integer(10n)
             return base && logExact(value, base)
           }
-          case "sin": case "cos": case "tan": return trigExact(name, value)
+          case "sin":
+          case "cos":
+          case "tan":
+            return trigExact(name, value)
         }
         return
       }
@@ -192,8 +244,8 @@ export function exactExpression(
         if (!EXACT_COLLECTION_FUNCTIONS.has(name)) return
         const left = rationalEntry(visit(node.left, depth + 1))
         if (left === undefined || functions?.lookup(target.name, true)) return
-        const rest = target.type === "call" ? target.args.map(arg => rationalEntry(visit(arg, depth + 1))) : []
-        if (rest.every(value => value !== undefined)) return exactCollectionCall(name, [left, ...rest], budget)
+        const rest = target.type === "call" ? target.args.map((arg) => rationalEntry(visit(arg, depth + 1))) : []
+        if (rest.every((value) => value !== undefined)) return exactCollectionCall(name, [left, ...rest], budget)
         return
       }
       case "comparison": {
@@ -230,12 +282,18 @@ export function projectExact(value: Scalar): { value: number; exactInteger?: str
     value: approximateSymbolic(value),
     exact: {
       kind: "symbolic",
-      terms: value.terms.map(item => ({ ...item, coefficient: encodeFraction(item.coefficient) })),
+      terms: value.terms.map((item) => ({ ...item, coefficient: encodeFraction(item.coefficient) })),
     },
   }
 }
 
-export function combineExact(op: string, left: unknown, right: unknown, leftExact?: ScalarMetadata, rightExact?: ScalarMetadata) {
+export function combineExact(
+  op: string,
+  left: unknown,
+  right: unknown,
+  leftExact?: ScalarMetadata,
+  rightExact?: ScalarMetadata,
+) {
   const a = fromBinding(left, leftExact)
   const b = fromBinding(right, rightExact)
   if (!a || !b) return
@@ -244,7 +302,12 @@ export function combineExact(op: string, left: unknown, right: unknown, leftExac
 }
 
 export function combineExactLists(
-  op: string, left: unknown, right: unknown, budget: ExecutionBudget, leftMetadata?: ScalarMetadata, rightMetadata?: ScalarMetadata,
+  op: string,
+  left: unknown,
+  right: unknown,
+  budget: ExecutionBudget,
+  leftMetadata?: ScalarMetadata,
+  rightMetadata?: ScalarMetadata,
 ): ExactList | undefined {
   if (!Array.isArray(left) && !Array.isArray(right)) return
   const a = Array.isArray(left) ? readExactList(left, budget) : fromBinding(left, leftMetadata)

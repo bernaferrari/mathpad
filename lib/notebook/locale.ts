@@ -29,7 +29,9 @@ let current: NumberStyle = POINT
 
 export function decimalMarkOf(locale: string): DecimalMark {
   try {
-    const part = new Intl.NumberFormat(locale, {numberingSystem: "latn"}).formatToParts(1.5).find((p) => p.type === "decimal")
+    const part = new Intl.NumberFormat(locale, { numberingSystem: "latn" })
+      .formatToParts(1.5)
+      .find((p) => p.type === "decimal")
     return part?.value === "," ? "," : "."
   } catch {
     return "."
@@ -58,9 +60,7 @@ export function setNumberStyle(style: NumberStyle) {
  */
 export function delocalize(text: string, decimal: DecimalMark = current.decimal): string {
   if (decimal === ".") return text
-  return mapCode(text, (code) => code
-    .replace(/(?<=\d),(?=\d)/g, ".")
-    .replace(/;/g, ","))
+  return mapCode(text, (code) => code.replace(/(?<=\d),(?=\d)/g, ".").replace(/;/g, ","))
 }
 
 /** Engine number text (`12.5`) → how the student writes it (`12,5`). */
@@ -76,8 +76,18 @@ export function listSeparator(decimal: DecimalMark = current.decimal): string {
 const THIN_SPACE = "\u202F" // narrow no-break space
 
 /** Format a plain decimal number in the current style (no exponent handling). */
-export function formatDecimal(n: number | bigint, maximumFractionDigits = 10, minimumFractionDigits = 0, useGrouping = true): string {
-  const parts = new Intl.NumberFormat(current.locale, { maximumFractionDigits, minimumFractionDigits, useGrouping, numberingSystem: "latn" }).formatToParts(n)
+export function formatDecimal(
+  n: number | bigint,
+  maximumFractionDigits = 10,
+  minimumFractionDigits = 0,
+  useGrouping = true,
+): string {
+  const parts = new Intl.NumberFormat(current.locale, {
+    maximumFractionDigits,
+    minimumFractionDigits,
+    useGrouping,
+    numberingSystem: "latn",
+  }).formatToParts(n)
   return parts
     .map((p) => {
       if (p.type === "group") return current.decimal === "," ? THIN_SPACE : ","
@@ -95,7 +105,9 @@ export function readDecimalPreference(): DecimalPreference {
   try {
     const v = localStorage.getItem(PREF_KEY)
     return v === "." || v === "," ? v : "auto"
-  } catch { return "auto" }
+  } catch {
+    return "auto"
+  }
 }
 
 /** Apply (and remember) the student's preference. Returns the resolved style. */
@@ -106,7 +118,9 @@ export function applyDecimalPreference(pref: DecimalPreference, persist = true):
     try {
       if (pref === "auto") localStorage.removeItem(PREF_KEY)
       else localStorage.setItem(PREF_KEY, pref)
-    } catch { /* Preference still applies for this session. */ }
+    } catch {
+      /* Preference still applies for this session. */
+    }
   }
   return style
 }
@@ -126,8 +140,7 @@ export function localizeSource(text: string, decimal: DecimalMark = current.deci
       if (lineKind(t) === "note" || t.startsWith("#") || fenced.has(index)) return line
       return mapCode(line, (code) => {
         // Keep already-localized decimal commas; canonical separators use spacing.
-        return code.replace(/(?<=\d)\.(?=\d)/g, ",")
-          .replace(/,(?!\d)|(?<!\d),/g, ";")
+        return code.replace(/(?<=\d)\.(?=\d)/g, ",").replace(/,(?!\d)|(?<!\d),/g, ";")
       })
     })
     .join("\n")
@@ -156,16 +169,21 @@ function explicitMatrixRows(line: string): string {
       if (!line.slice(last + 1, i).trim()) edits.set(last, "")
     }
   }
-  return edits.size ? line.replace(/[\[;\]]/g, (ch, index: number) => edits.get(index) ?? ch) : line
+  return edits.size ? line.replace(/[[;\]]/g, (ch, index: number) => edits.get(index) ?? ch) : line
 }
 
 /** Change syntax without changing values. Keep prose, strings, diagrams and images intact. */
 export function convertSource(text: string, from: DecimalMark, to: DecimalMark): string {
   if (from === to) return text
-  const lines = text.split("\n"), fenced = fencedLines(lines)
-  return lines.map((line, i) => {
-    if (fenced.has(i) || lineKind(line.trimStart()) !== "math") return line
-    const canonical = delocalize(line, from)
-    return to === "." ? canonical : mapCode(explicitMatrixRows(canonical), code => code.replace(/,/g, ";").replace(/(?<=\d)\.(?=\d)/g, ","))
-  }).join("\n")
+  const lines = text.split("\n"),
+    fenced = fencedLines(lines)
+  return lines
+    .map((line, i) => {
+      if (fenced.has(i) || lineKind(line.trimStart()) !== "math") return line
+      const canonical = delocalize(line, from)
+      return to === "."
+        ? canonical
+        : mapCode(explicitMatrixRows(canonical), (code) => code.replace(/,/g, ";").replace(/(?<=\d)\.(?=\d)/g, ","))
+    })
+    .join("\n")
 }

@@ -26,7 +26,9 @@ test("typing stays fast in a 400-line notebook", async ({ page }) => {
     const editor = (el as any).editor
     editor.commands.setContent({
       type: "doc",
-      content: text.split("\n").map((t: string) => ({ type: "paragraph", ...(t ? { content: [{ type: "text", text: t }] } : {}) })),
+      content: text
+        .split("\n")
+        .map((t: string) => ({ type: "paragraph", ...(t ? { content: [{ type: "text", text: t }] } : {}) })),
     })
     editor.commands.focus("end")
   }, bigNotebook(400))
@@ -53,7 +55,9 @@ test("typing stays fast in a 400-line notebook", async ({ page }) => {
   for (const where of ["end", "start"] as const) {
     const times = await measure(where)
     const median = [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)]
-    console.log(`keystroke ms at ${where} (400 lines): ${times.map((t) => t.toFixed(1)).join(", ")} — median ${median.toFixed(1)}`)
+    console.log(
+      `keystroke ms at ${where} (400 lines): ${times.map((t) => t.toFixed(1)).join(", ")} — median ${median.toFixed(1)}`,
+    )
     // One frame at 60 fps is ~16 ms; never feel sluggish (50 ms locally, 150 ms on shared CI runners).
     expect(median).toBeLessThan(process.env.CI ? 150 : 50)
   }

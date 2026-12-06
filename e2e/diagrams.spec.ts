@@ -8,7 +8,9 @@ async function setNotebook(page: Page, text: string) {
     const editor = (el as any).editor
     editor.commands.setContent({
       type: "doc",
-      content: t.split("\n").map((line: string) => ({ type: "paragraph", ...(line ? { content: [{ type: "text", text: line }] } : {}) })),
+      content: t
+        .split("\n")
+        .map((line: string) => ({ type: "paragraph", ...(line ? { content: [{ type: "text", text: line }] } : {}) })),
     })
     editor.commands.setTextSelection(editor.state.doc.content.size - 1)
   }, text)
@@ -33,8 +35,9 @@ test("a template's pie chart follows the numbers", async ({ page }) => {
 
 test("clicking a diagram opens its source with a live preview", async ({ page }) => {
   await setNotebook(page, "```mermaid\nflowchart LR\n  A[Read] --> B[Think]\n```\n\nafter = 1")
-  const diagram = page.getByRole("button", { name: /Diagram — press Enter/ })
+  const diagram = page.locator(".np-diagram")
   await expect(diagram.locator("svg.pele-flowchart")).toBeVisible()
+  await expect(diagram.getByRole("button", { name: "Edit diagram source" })).toBeAttached()
   await diagram.click()
   await expect(page.locator(".np-paper > p", { hasText: "flowchart LR" })).toBeVisible()
   await expect(page.locator(".np-diagram-preview svg")).toBeVisible()

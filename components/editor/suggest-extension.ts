@@ -30,10 +30,23 @@ export interface SuggestView {
   bottom: number
 }
 
-interface SnippetSlot { from: number; to: number }
-interface SnippetSession { slots: SnippetSlot[]; index: number; linePos: number; end: number }
+interface SnippetSlot {
+  from: number
+  to: number
+}
+interface SnippetSession {
+  slots: SnippetSlot[]
+  index: number
+  linePos: number
+  end: number
+}
 
-type Meta = { index: number } | { dismiss: true } | { hide: true } | { snippet: SnippetSession } | { clearSnippet: true }
+type Meta =
+  | { index: number }
+  | { dismiss: true }
+  | { hide: true }
+  | { snippet: SnippetSession }
+  | { clearSnippet: true }
 
 interface PluginState {
   active: SuggestState | null
@@ -84,15 +97,18 @@ function compute(state: EditorState, dismissedFrom: number | null): SuggestState
   if (from === dismissedFrom) return null
 
   const math = mathPluginKey.getState(state)
-  const variables: Record<string, unknown> = {...math?.variables}
-  const functions = {...math?.functions}
+  const variables: Record<string, unknown> = { ...math?.variables }
+  const functions = { ...math?.functions }
   const caretLine = $pos.index(0)
-  docLines(state.doc).slice(0, caretLine).forEach(source => {
-    const assignment = source.match(/^\s*([a-zA-Z_]\w*)\s*(?:=(?![=>])|:)\s*\S/)
-    if (assignment && !Object.hasOwn(variables, assignment[1])) variables[assignment[1]] = undefined
-    const fn = source.match(/^\s*([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=(?![=>])/)
-    if (fn && !Object.hasOwn(functions, fn[1])) functions[fn[1]] = {name: fn[1], params: fn[2].split(",").map(p => p.trim()), body: ""}
-  })
+  docLines(state.doc)
+    .slice(0, caretLine)
+    .forEach((source) => {
+      const assignment = source.match(/^\s*([a-zA-Z_]\w*)\s*(?:=(?![=>])|:)\s*\S/)
+      if (assignment && !Object.hasOwn(variables, assignment[1])) variables[assignment[1]] = undefined
+      const fn = source.match(/^\s*([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*=(?![=>])/)
+      if (fn && !Object.hasOwn(functions, fn[1]))
+        functions[fn[1]] = { name: fn[1], params: fn[2].split(",").map((p) => p.trim()), body: "" }
+    })
   const user = userSuggestions(variables, functions)
   const items = searchSuggestions(word, user, { expectUnit: expectsUnit(lead) })
   if (items.length === 0) return null
@@ -126,7 +142,11 @@ export function acceptSuggestion(view: EditorView, index?: number) {
       const first = slots[0]
       tr.setSelection(TextSelection.create(tr.doc, active.from + first.start, active.from + first.end))
       let linePos = -1
-      try { linePos = tr.doc.resolve(active.from).before(1) } catch { linePos = -1 }
+      try {
+        linePos = tr.doc.resolve(active.from).before(1)
+      } catch {
+        linePos = -1
+      }
       tr.setMeta(suggestPluginKey, {
         snippet: {
           slots: slots.map((s) => ({ from: active.from + s.start, to: active.from + s.end })),
@@ -368,7 +388,10 @@ function slotPlugin() {
         const meta = tr.getMeta(slotPluginKey) as SlotMeta | undefined
         if (meta && "clear" in meta) return []
         if (meta && "set" in meta) return meta.set
-        const mapped = slots.map((pos) => tr.mapping.mapResult(pos, 1)).filter((r) => !r.deleted).map((r) => r.pos)
+        const mapped = slots
+          .map((pos) => tr.mapping.mapResult(pos, 1))
+          .filter((r) => !r.deleted)
+          .map((r) => r.pos)
         return meta && "open" in meta ? [...mapped, meta.open] : mapped
       },
     },
@@ -441,7 +464,7 @@ function answerPosition(state: EditorState, finishedOnly = false): number | null
   if (lineKind(line) !== "math" || answerArrowIndex(line) !== -1) return null
   const comment = commentStart(line)
   const expression = line.slice(0, comment < 0 ? line.length : comment).trimEnd()
-  if (!expression.trim() || (finishedOnly && /[+*/^=<>(,;\[-]$/.test(expression))) return null
+  if (!expression.trim() || (finishedOnly && /[+*/^=<>(,;[-]$/.test(expression))) return null
   if (fencedLines(docLines(state.doc)).has($head.index(0))) return null
   return $head.start(1) + expression.length
 }
@@ -499,8 +522,7 @@ export const SuggestExtension = Extension.create<Options>({
             if (meta && "index" in meta && prev.active) {
               return { ...prev, active: { ...prev.active, index: meta.index } }
             }
-            let dismissedFrom =
-              prev.dismissedFrom === null ? null : tr.mapping.map(prev.dismissedFrom)
+            let dismissedFrom = prev.dismissedFrom === null ? null : tr.mapping.map(prev.dismissedFrom)
             if (meta && "dismiss" in meta) {
               return { active: null, dismissedFrom: prev.active?.from ?? null, snippet: null }
             }
@@ -524,7 +546,11 @@ export const SuggestExtension = Extension.create<Options>({
                 end: tr.mapping.map(prev.snippet.end, 1),
               }
               let lineStart = -1
-              try { lineStart = next.selection.$from.before(1) } catch { lineStart = -1 }
+              try {
+                lineStart = next.selection.$from.before(1)
+              } catch {
+                lineStart = -1
+              }
               const caretInTemplate = next.selection.from >= mapped.slots[0].from && next.selection.to <= mapped.end
               snippet = lineStart === mapped.linePos && caretInTemplate ? mapped : null
             }
@@ -588,10 +614,24 @@ export const SuggestExtension = Extension.create<Options>({
                 return true
               }
             }
-            if (event.key === "Backspace" && !event.metaKey && !event.altKey && !event.ctrlKey && (deleteEmptySlot(view) || deletePair(view))) return true
+            if (
+              event.key === "Backspace" &&
+              !event.metaKey &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              (deleteEmptySlot(view) || deletePair(view))
+            )
+              return true
             // Enter never splits a slot's brackets across two lines.
-            if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey &&
-                !suggestPluginKey.getState(view.state)?.active) leaveSlotsForEnter(view)
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.altKey &&
+              !suggestPluginKey.getState(view.state)?.active
+            )
+              leaveSlotsForEnter(view)
             const ps = suggestPluginKey.getState(view.state)
             const active = ps?.active
             if (!active && ps?.snippet) {
@@ -610,7 +650,9 @@ export const SuggestExtension = Extension.create<Options>({
                   event.preventDefault()
                   // Past the last slot: land at the very end of the template —
                   // both matrix closers included — and end the session.
-                  const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, Math.min(snippet.end, view.state.doc.content.size)))
+                  const tr = view.state.tr.setSelection(
+                    TextSelection.create(view.state.doc, Math.min(snippet.end, view.state.doc.content.size)),
+                  )
                   tr.setMeta(suggestPluginKey, { clearSnippet: true } satisfies Meta)
                   view.dispatch(tr)
                   return true

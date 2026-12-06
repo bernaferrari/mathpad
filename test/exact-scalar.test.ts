@@ -26,9 +26,15 @@ it("preserves wide integers across notebook lines and formats all significant di
   expect(evaluateExpression("next - base", notebook.variables)).toMatchObject({ type: "number", value: 1 })
 })
 
-it.each(["exp(-10000)", "e^(-10000)", "1e-180 / 1e180"])("reports a nonzero answer below the available range in %s", source => {
-  expect(evaluateExpression(source)).toMatchObject({ type: "error", value: expect.stringMatching(/too small|underflow/i) })
-})
+it.each(["exp(-10000)", "e^(-10000)", "1e-180 / 1e180"])(
+  "reports a nonzero answer below the available range in %s",
+  (source) => {
+    expect(evaluateExpression(source)).toMatchObject({
+      type: "error",
+      value: expect.stringMatching(/too small|underflow/i),
+    })
+  },
+)
 
 it("preserves angles that are representably close to a quarter turn", () => {
   const angle = Math.PI / 2 + 2 * Number.EPSILON
@@ -58,17 +64,21 @@ it("shows the fraction in working and marks the rounded decimal with approximati
   const { variables } = parseDocument("portion = 1/3")
   const result = evaluateExpression("portion * 2", variables)
   const work = explainLine("portion * 2 =>", variables, {}, result)
-  expect(work).toEqual({ steps: ["portion × 2", "(1 ÷ 3) × 2", "2 ÷ 3", "0.6667"], label: undefined, approximate: true })
+  expect(work).toEqual({
+    steps: ["portion × 2", "(1 ÷ 3) × 2", "2 ÷ 3", "0.6667"],
+    label: undefined,
+    approximate: true,
+  })
   expect(workToLatex(work!)).toContain("&\\approx 0.6667")
 })
-
 
 it("shows the previous fraction in compound-assignment work", () => {
   const before = parseDocument("portion = 1/3").variables
   const after = parseDocument("portion = 1/3\nportion += 1/6").variables
   const result = evaluateExpression("portion", after)
   expect(explainLine("portion += 1/6 =>", before, {}, result)).toEqual({
-    label: "portion", steps: ["portion + (1 ÷ 6)", "(1 ÷ 3) + (1 ÷ 6)", "0.5"],
+    label: "portion",
+    steps: ["portion + (1 ÷ 6)", "(1 ÷ 3) + (1 ÷ 6)", "0.5"],
   })
 })
 
@@ -95,5 +105,7 @@ it("uses the normal evaluator for complex, irrational and overridden roots", () 
   expect(evaluateExpression("sqrt(-4)").value).toMatchObject({ re: 0, im: 2 })
   expect(evaluateExpression("sqrt(2)").value).toBe(Math.sqrt(2))
   expect(evaluateExpression("sqrt(9)", { sqrt: 4 }).value).toBe(36)
-  expect(evaluateExpression("sqrt(9)", {}, false, { sqrt: { name: "sqrt", params: ["x"], body: "x + 1" } }).value).toBe(10)
+  expect(evaluateExpression("sqrt(9)", {}, false, { sqrt: { name: "sqrt", params: ["x"], body: "x + 1" } }).value).toBe(
+    10,
+  )
 })

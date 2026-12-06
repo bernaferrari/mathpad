@@ -1,7 +1,15 @@
 import type { ExactIntegers } from "./exact-value"
 import type { ExecutionBudget } from "./limits"
 import type { Scalar } from "./symbolic-scalar"
-import { addRational, divideRational, integer, multiplyRational, projectRational, rationalBinary, type Rational } from "./rational"
+import {
+  addRational,
+  divideRational,
+  integer,
+  multiplyRational,
+  projectRational,
+  rationalBinary,
+  type Rational,
+} from "./rational"
 
 export type ExactEntry = Rational | ExactList | undefined
 export type ExactList = readonly ExactEntry[]
@@ -33,17 +41,19 @@ export function exactEntryAt(list: readonly unknown[], index: number): Rational 
 export function readExactList(list: readonly unknown[], budget: ExecutionBudget, depth = 0): ExactList | undefined {
   if (depth > 100) return
   budget.check(list.length)
-  return list.map((value, index) => Array.isArray(value) ? readExactList(value, budget, depth + 1) : exactEntryAt(list, index))
+  return list.map((value, index) =>
+    Array.isArray(value) ? readExactList(value, budget, depth + 1) : exactEntryAt(list, index),
+  )
 }
 
 export function isCompleteExactList(list: ExactList, budget: ExecutionBudget): boolean {
   budget.check(list.length)
-  return list.every(entry => entry !== undefined && (!isExactList(entry) || isCompleteExactList(entry, budget)))
+  return list.every((entry) => entry !== undefined && (!isExactList(entry) || isCompleteExactList(entry, budget)))
 }
 
 export function projectExactList(list: ExactList, budget: ExecutionBudget): unknown[] {
   budget.check(list.length)
-  const values = list.map(entry => {
+  const values = list.map((entry) => {
     if (isExactList(entry)) return projectExactList(entry, budget)
     return entry && projectRational(entry).value
   })
@@ -126,7 +136,17 @@ function determinant(matrix: Rational[][], budget: ExecutionBudget): Rational {
   return result
 }
 
-export const EXACT_COLLECTION_FUNCTIONS = new Set(["sum", "dot", "det", "transpose", "matmul", "first", "last", "take", "slice"])
+export const EXACT_COLLECTION_FUNCTIONS = new Set([
+  "sum",
+  "dot",
+  "det",
+  "transpose",
+  "matmul",
+  "first",
+  "last",
+  "take",
+  "slice",
+])
 
 export function exactCollectionCall(name: string, args: ExactList, budget: ExecutionBudget): ExactEntry {
   if (name === "sum") return sum(args, budget)
@@ -141,30 +161,43 @@ export function exactCollectionCall(name: string, args: ExactList, budget: Execu
         return left.slice(index, Number(end.numerator / end.denominator))
     }
   }
-  if (name === "dot" && args.length === 2 && isExactList(left) && isExactList(right) &&
-      left.every(isRationalEntry) && right.every(isRationalEntry)) return dot(left, right, budget)
+  if (
+    name === "dot" &&
+    args.length === 2 &&
+    isExactList(left) &&
+    isExactList(right) &&
+    left.every(isRationalEntry) &&
+    right.every(isRationalEntry)
+  )
+    return dot(left, right, budget)
   if (name === "det" && args.length === 1 && isExactList(left) && left.length <= MAX_EXACT_DETERMINANT_ORDER) {
     const matrix = rationalMatrix(left)
     if (matrix && matrix[0].length === matrix.length) return determinant(matrix, budget)
   }
   if (name === "transpose" && args.length === 1 && isExactList(left)) {
     const matrix = rationalMatrix(left)
-    if (matrix) return matrix[0].map((_, col) => matrix.map(row => row[col]))
+    if (matrix) return matrix[0].map((_, col) => matrix.map((row) => row[col]))
     if (!isExactList(left[0])) return left
   }
   if (name === "matmul" && args.length === 2 && isExactList(left) && isExactList(right)) {
-    const a = rationalMatrix(left), b = rationalMatrix(right)
+    const a = rationalMatrix(left),
+      b = rationalMatrix(right)
     if (a && b) return multiply(a, b, budget)
   }
 }
 
 function multiply(a: Rational[][], b: Rational[][], budget: ExecutionBudget): ExactList | undefined {
   if (a[0].length !== b.length || a.length * b.length * b[0].length > MAX_EXACT_MATRIX_TERMS) return
-  const columns = b[0].map((_, col) => b.map(row => row[col]))
-  return a.map(row => columns.map(col => dot(row, col, budget)))
+  const columns = b[0].map((_, col) => b.map((row) => row[col]))
+  return a.map((row) => columns.map((col) => dot(row, col, budget)))
 }
 
-export function exactCollectionBinary(op: string, left: ExactEntry, right: ExactEntry, budget: ExecutionBudget): ExactEntry {
+export function exactCollectionBinary(
+  op: string,
+  left: ExactEntry,
+  right: ExactEntry,
+  budget: ExecutionBudget,
+): ExactEntry {
   budget.check()
   if (!left || !right) return
   if (op === "*" && isExactList(left) && isExactList(right) && isExactList(left[0])) {
@@ -172,7 +205,7 @@ export function exactCollectionBinary(op: string, left: ExactEntry, right: Exact
     if (!a) return
     if (right.every(isRationalEntry)) {
       if (a[0].length !== right.length || a.length * right.length > MAX_EXACT_MATRIX_TERMS) return
-      return a.map(row => dot(row, right, budget))
+      return a.map((row) => dot(row, right, budget))
     }
     const b = rationalMatrix(right)
     return b && multiply(a, b, budget)
@@ -183,7 +216,12 @@ export function exactCollectionBinary(op: string, left: ExactEntry, right: Exact
     const count = isExactList(left) ? left.length : isExactList(right) ? right.length : 0
     const entries: ExactEntry[] = []
     for (let i = 0; i < count; i++) {
-      const value = exactCollectionBinary(op, isExactList(left) ? left[i] : left, isExactList(right) ? right[i] : right, budget)
+      const value = exactCollectionBinary(
+        op,
+        isExactList(left) ? left[i] : left,
+        isExactList(right) ? right[i] : right,
+        budget,
+      )
       if (value === undefined) return
       entries.push(value)
     }

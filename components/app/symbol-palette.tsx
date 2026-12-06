@@ -43,11 +43,7 @@ const GROUPS: { title: string; keys: SymbolKey[] }[] = [
   },
 ]
 
-export function SymbolPalette({
-  onInsertText,
-}: {
-  onInsertText: (text: string, caretOffset?: number) => void
-}) {
+export function SymbolPalette({ onInsertText }: { onInsertText: (text: string, caretOffset?: number) => void }) {
   const [open, setOpen] = useState(false)
 
   return (

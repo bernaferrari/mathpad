@@ -87,7 +87,10 @@ describe("limit", () => {
   it("treats a small nonzero numerator over zero as a pole", () => {
     const args = "(sin(x)+1e-10)/x, x, 0"
     expect(ev(`limit(${args})`).type).toBe("error")
-    for (const [direction, expected] of [["+", "∞"], ["-", "-∞"]]) {
+    for (const [direction, expected] of [
+      ["+", "∞"],
+      ["-", "-∞"],
+    ]) {
       const result = ev(`limit(${args}, "${direction}")`)
       expect(result.value).toBe(expected)
       expect(result.steps.map((step: { description: string }) => step.description).join(" ")).not.toContain("Hôpital")
@@ -204,7 +207,8 @@ describe("mathml and latex rendering", () => {
 describe("connected symbolic notebooks", () => {
   const fns = { f: { name: "f", params: ["x"], body: "x^3 + sin(2x)" } }
   const fxy = { g: { name: "g", params: ["x", "y"], body: "x^2 * y + sin(y)" } }
-  const evf = (src: string, vars = {}, customFunctions: any = fns): any => evaluateExpression(src, vars, false, customFunctions)
+  const evf = (src: string, vars = {}, customFunctions: any = fns): any =>
+    evaluateExpression(src, vars, false, customFunctions)
 
   it("expands chained symbolic variables in further symbolic operations", () => {
     // df = deriv(x^3 + 2x, x) stores "3x^2 + 2"; differentiating it must not be 0

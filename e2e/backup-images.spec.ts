@@ -27,17 +27,20 @@ test("add a photo: stored on the device, shown in place, editable as a line", as
   await expect(page.locator(".np-paper > p", { hasText: "![triangle](local:" })).toBeVisible()
 })
 
-test("leaving a notebook releases its image object URL", async ({page}) => {
+test("leaving a notebook releases its image object URL", async ({ page }) => {
   await blankNotebook(page)
   await page.evaluate(() => {
     const revoke = URL.revokeObjectURL.bind(URL)
     ;(window as any).revokedPhotos = []
-    URL.revokeObjectURL = url => { (window as any).revokedPhotos.push(url); revoke(url) }
+    URL.revokeObjectURL = (url) => {
+      ;(window as any).revokedPhotos.push(url)
+      revoke(url)
+    }
   })
   await addImage(page)
   const url = await page.locator(".np-image img").getAttribute("src")
-  await page.getByRole("button", {name: "New notebook", exact: true}).click()
-  await expect.poll(() => page.evaluate(url => (window as any).revokedPhotos.includes(url), url)).toBe(true)
+  await page.getByRole("button", { name: "New notebook", exact: true }).click()
+  await expect.poll(() => page.evaluate((url) => (window as any).revokedPhotos.includes(url), url)).toBe(true)
 })
 
 test("back up, then restore everything — images included — in a fresh browser", async ({ page, browser }) => {
@@ -104,7 +107,10 @@ test("web images don't load until the student asks", async ({ page }) => {
     const editor = (el as any).editor
     editor.commands.setContent({
       type: "doc",
-      content: ["![chart](https://images.example.org/chart.png)", "after = 1"].map((t) => ({ type: "paragraph", content: [{ type: "text", text: t }] })),
+      content: ["![chart](https://images.example.org/chart.png)", "after = 1"].map((t) => ({
+        type: "paragraph",
+        content: [{ type: "text", text: t }],
+      })),
     })
     editor.commands.setTextSelection(editor.state.doc.content.size - 1)
   })
@@ -121,15 +127,23 @@ test("restore keeps both decimal interpretations and identifies a damaged record
   await page.goto("/app#new")
   await expect(page.locator(".np-paper")).toBeVisible()
   const picker = page.locator('input[type="file"][accept*=".md"]').first()
-  const original = {id: "lab", title: "Lab", text: "# Lab\nsum([1,2]) =>", decimal: ".", updatedAt: "2026-12-01T00:00:00Z"}
-  const upload = (notebooks: typeof original[]) => picker.setInputFiles({
-    name: "lab.json", mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify({app: "mathpad", version: 1, notebooks, images: {}})),
-  })
+  const original = {
+    id: "lab",
+    title: "Lab",
+    text: "# Lab\nsum([1,2]) =>",
+    decimal: ".",
+    updatedAt: "2026-12-01T00:00:00Z",
+  }
+  const upload = (notebooks: (typeof original)[]) =>
+    picker.setInputFiles({
+      name: "lab.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ app: "mathpad", version: 1, notebooks, images: {} })),
+    })
   await upload([original])
   await expect(page.locator(".np-paper .np-answer-value")).toHaveText("3")
-  const changed = {...original, decimal: ","}
-  await upload([changed, {...original, id: "bad", title: "Field notes", updatedAt: "invalid"}])
+  const changed = { ...original, decimal: "," }
+  await upload([changed, { ...original, id: "bad", title: "Field notes", updatedAt: "invalid" }])
   await expect(page.locator(".np-paper .np-answer-value")).toHaveText("1.2")
   await expect(page.getByText(/Check #2 “Field notes” in the original backup/)).toBeVisible()
   await upload([changed])

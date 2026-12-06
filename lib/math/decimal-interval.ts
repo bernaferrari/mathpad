@@ -16,8 +16,8 @@ function floorDivide(n: bigint, d: bigint): bigint {
 }
 
 const ceilDivide = (n: bigint, d: bigint) => -floorDivide(-n, d)
-const min = (a: bigint, b: bigint) => a < b ? a : b
-const max = (a: bigint, b: bigint) => a > b ? a : b
+const min = (a: bigint, b: bigint) => (a < b ? a : b)
+const max = (a: bigint, b: bigint) => (a > b ? a : b)
 
 /** Fixed decimal scale with outward rounding. All arithmetic encloses the real result. */
 export class DecimalIntervals {
@@ -27,7 +27,10 @@ export class DecimalIntervals {
   private readonly limit: bigint
   private logTwo?: DecimalInterval
 
-  constructor(readonly digits: number, private readonly budget?: ExecutionBudget) {
+  constructor(
+    readonly digits: number,
+    private readonly budget?: ExecutionBudget,
+  ) {
     this.scale = 10n ** BigInt(digits)
     this.one = { low: this.scale, high: this.scale }
     this.limit = this.scale * 10n ** 700n
@@ -65,8 +68,8 @@ export class DecimalIntervals {
     const numerators = [a.low * this.scale, a.high * this.scale]
     const denominators = [b.low, b.high]
     return this.bounded({
-      low: numerators.flatMap(n => denominators.map(d => floorDivide(n, d))).reduce(min),
-      high: numerators.flatMap(n => denominators.map(d => ceilDivide(n, d))).reduce(max),
+      low: numerators.flatMap((n) => denominators.map((d) => floorDivide(n, d))).reduce(min),
+      high: numerators.flatMap((n) => denominators.map((d) => ceilDivide(n, d))).reduce(max),
     })
   }
 
@@ -95,7 +98,7 @@ export class DecimalIntervals {
       const radicand = (negative ? -point : point) * scale
       const root = integerRoot(radicand, degree)
       const ceiling = root ** BigInt(degree) === radicand ? root : root + 1n
-      return negative ? (upper ? -root : -ceiling) : (upper ? ceiling : root)
+      return negative ? (upper ? -root : -ceiling) : upper ? ceiling : root
     }
     return { low: bound(value.low, false), high: bound(value.high, true) }
   }
@@ -214,9 +217,7 @@ export class DecimalIntervals {
     const mid = (value.low + value.high) / 2n
     const halfPiMid = (halfPi.low + halfPi.high) / 2n
     // Nearest integer multiple k of pi/2
-    const k = mid >= 0n
-      ? (mid + halfPiMid / 2n) / halfPiMid
-      : -((-mid + halfPiMid / 2n) / halfPiMid)
+    const k = mid >= 0n ? (mid + halfPiMid / 2n) / halfPiMid : -((-mid + halfPiMid / 2n) / halfPiMid)
     if ((k < 0n ? -k : k) > 100_000_000n) throw new UnsupportedPrecisionOperation()
     const kInterval = { low: k * this.scale, high: k * this.scale }
     const reduced = this.add(value, this.negate(this.multiply(kInterval, halfPi)))

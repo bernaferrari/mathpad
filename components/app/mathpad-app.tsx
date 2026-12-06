@@ -1,7 +1,27 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { AlertCircle, BookOpen, Command, Copy, Download, Eye, FileCode2, FileText, ImagePlus, LineChart, Link2, MoreHorizontal, PanelLeft, PanelRight, Pencil, Printer, Sigma, Variable, type LucideIcon } from "lucide-react"
+import {
+  AlertCircle,
+  BookOpen,
+  Command,
+  Copy,
+  Download,
+  Eye,
+  FileCode2,
+  FileText,
+  ImagePlus,
+  LineChart,
+  Link2,
+  MoreHorizontal,
+  PanelLeft,
+  PanelRight,
+  Pencil,
+  Printer,
+  Sigma,
+  Variable,
+  type LucideIcon,
+} from "lucide-react"
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import { buildShareUrl } from "@/lib/notebook/share"
@@ -41,7 +61,14 @@ import {
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { NotebookEditor, type NotebookEditorHandle } from "@/components/editor/notebook-editor"
 import type { ImageInsertion } from "@/components/editor/image-extension"
-import { isFractionPreference, readFractionPreference, readNotebookViewPreference, writeFractionPreference, writeNotebookViewPreference, type NotebookViewMode } from "@/components/editor/notebook-view-mode"
+import {
+  isFractionPreference,
+  readFractionPreference,
+  readNotebookViewPreference,
+  writeFractionPreference,
+  writeNotebookViewPreference,
+  type NotebookViewMode,
+} from "@/components/editor/notebook-view-mode"
 import { CommandMenu, type CommandAction } from "./command-menu"
 import { FormatToolbar } from "./format-toolbar"
 import type { LineFormat } from "@/lib/notebook/line-format"
@@ -77,15 +104,18 @@ export function MathPadApp() {
   const editorRef = useRef<NotebookEditorHandle>(null)
   const [editorReadyId, setEditorReadyId] = useState<string | null>(null)
   const [evaluation, setEvaluation] = useState<{ notebookId: string; revision: number; snapshot: NotebookSnapshot }>()
-  const snapshot = evaluation?.notebookId === active?.id && evaluation?.revision === library.editorRevision
-    ? evaluation.snapshot
-    : EMPTY_SNAPSHOT
-  const hasCalculation = snapshot.lines.some(line => line.result && !line.error && line.result.type !== "error")
+  const snapshot =
+    evaluation?.notebookId === active?.id && evaluation?.revision === library.editorRevision
+      ? evaluation.snapshot
+      : EMPTY_SNAPSHOT
+  const hasCalculation = snapshot.lines.some((line) => line.result && !line.error && line.result.type !== "error")
   const [panelTab, setPanelTab] = useState<PanelTab>("values")
   const [panelOpen, setPanelOpen] = useState(false)
   const dockedPanel = useRef<HTMLElement>(null)
   const panelOpener = useRef<HTMLElement | null>(null)
-  const [graphFocus, setGraphFocus] = useState<import("@/lib/math/notebook.worker").GraphFocus & {notebookId: string}>()
+  const [graphFocus, setGraphFocus] = useState<
+    import("@/lib/math/notebook.worker").GraphFocus & { notebookId: string }
+  >()
   const [navOpen, setNavOpen] = useState(false)
   // The notebook list floats over the page until someone pins it beside it.
   const [navPinned, setNavPinned] = useState(false)
@@ -95,11 +125,17 @@ export function MathPadApp() {
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [commandsOpen, setCommandsOpen] = useState(false)
   const isDesktop = useMediaQuery("(min-width: 1280px)")
-  const backupApi = useBackup({ flush: library.flush, onImported: library.reload, notebooks: library.notebooks, getSnapshot: library.getSnapshot })
+  const backupApi = useBackup({
+    flush: library.flush,
+    onImported: library.reload,
+    notebooks: library.notebooks,
+    getSnapshot: library.getSnapshot,
+  })
   const importInput = useRef<HTMLInputElement>(null)
   const imageInput = useRef<HTMLInputElement>(null)
-  const imagePicker = useRef<{editor: NotebookEditorHandle; insertion: ImageInsertion} | null>(null)
+  const imagePicker = useRef<{ editor: NotebookEditorHandle; insertion: ImageInsertion } | null>(null)
   const printing = useRef(false)
+  const printFallbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const restorePrinting = useRef<(() => void) | undefined>(undefined)
   const [dragging, setDragging] = useState(false)
   // Lines with errors; the one being typed is mid-thought and doesn't count.
@@ -109,7 +145,9 @@ export function MathPadApp() {
   const [allWork, setAllWork] = useState(false)
   const [viewMode, setViewMode] = useState<NotebookViewMode>(() => readNotebookViewPreference())
   const [fractionPreference, setFractionPreference] = useState(readFractionPreference)
-  const narrowPaper = useMediaQuery("(max-width: 639px), (orientation: landscape) and (pointer: coarse) and (max-height: 430px)")
+  const narrowPaper = useMediaQuery(
+    "(max-width: 639px), (orientation: landscape) and (pointer: coarse) and (max-height: 430px)",
+  )
   const fractionLayout = fractionPreference === "auto" ? (narrowPaper ? "compact" : "stacked") : fractionPreference
   const [renaming, setRenaming] = useState(false)
   const cancelRename = useRef(false)
@@ -140,13 +178,16 @@ export function MathPadApp() {
   }
   const { resolvedTheme, setTheme } = useTheme()
 
-  const openPanel = useCallback((tab: PanelTab) => {
-    if (!panelOpen && document.activeElement instanceof HTMLElement) {
-      panelOpener.current = document.activeElement
-    }
-    setPanelTab(tab)
-    setPanelOpen(true)
-  }, [panelOpen])
+  const openPanel = useCallback(
+    (tab: PanelTab) => {
+      if (!panelOpen && document.activeElement instanceof HTMLElement) {
+        panelOpener.current = document.activeElement
+      }
+      setPanelTab(tab)
+      setPanelOpen(true)
+    },
+    [panelOpen],
+  )
 
   /** Header toggles: the open tab closes the panel; another tab switches to it. */
   const togglePanel = (tab: PanelTab) => {
@@ -169,16 +210,22 @@ export function MathPadApp() {
     }
   }, [isDesktop, panelOpen])
 
-  const currentText = () => editorRef.current?.getText() ?? active?.text ?? ""
+  const currentText = useCallback(() => editorRef.current?.getText() ?? active?.text ?? "", [active?.text])
 
   const share = useCallback(async () => {
     if (!active) return
     library.flush()
     const text = currentText()
     let url: string
-    try { url = await buildShareUrl({ title: active.title, text, decimal: getNumberStyle().decimal }, window.location.origin) }
-    catch (error) {
-      toast.error("Couldn't create a share link", { description: error instanceof Error ? error.message : "Download the notebook as text instead." })
+    try {
+      url = await buildShareUrl(
+        { title: active.title, text, decimal: getNumberStyle().decimal },
+        window.location.origin,
+      )
+    } catch (error) {
+      toast.error("Couldn't create a share link", {
+        description: error instanceof Error ? error.message : "Download the notebook as text instead.",
+      })
       return
     }
     const photos = text.split("\n").filter((l) => parseImageLine(l)?.kind === "local").length
@@ -192,7 +239,7 @@ export function MathPadApp() {
     } catch {
       window.prompt("Copy this link", url)
     }
-  }, [active, library])
+  }, [active, library, currentText])
 
   const copyWithAnswers = async () => {
     try {
@@ -200,7 +247,11 @@ export function MathPadApp() {
       if (!evaluated) return
       await navigator.clipboard.writeText(textWithAnswers(evaluated.text, evaluated.lines))
       toast.success("Copied with answers")
-    } catch (error) { toast.error("Couldn't copy the calculation", {description: error instanceof Error ? error.message : "Retry when the answers appear."}) }
+    } catch (error) {
+      toast.error("Couldn't copy the calculation", {
+        description: error instanceof Error ? error.message : "Retry when the answers appear.",
+      })
+    }
   }
 
   const downloadRecovery = async () => {
@@ -208,7 +259,9 @@ export function MathPadApp() {
       if (active) downloadText(`${slugify(active.title)}.txt`, currentText())
       else downloadText("mathpad-recovery.json", await readRecoveryData())
     } catch (error) {
-      toast.error("Couldn't download saved data", { description: error instanceof Error ? error.message : "Allow storage for this site and retry." })
+      toast.error("Couldn't download saved data", {
+        description: error instanceof Error ? error.message : "Allow storage for this site and retry.",
+      })
     }
   }
 
@@ -217,7 +270,11 @@ export function MathPadApp() {
     try {
       const evaluated = await editorRef.current?.evaluated()
       if (evaluated) downloadText(`${slugify(active.title)}.txt`, textWithAnswers(evaluated.text, evaluated.lines))
-    } catch (error) { toast.error("Couldn't export the calculation", {description: error instanceof Error ? error.message : "Retry when the answers appear."}) }
+    } catch (error) {
+      toast.error("Couldn't export the calculation", {
+        description: error instanceof Error ? error.message : "Retry when the answers appear.",
+      })
+    }
   }
 
   const copyLatex = async (scope: "line" | "notebook") => {
@@ -238,7 +295,9 @@ export function MathPadApp() {
         toast.success("Copied notebook as LaTeX")
       }
     } catch (error) {
-      toast.error("Couldn't copy LaTeX", { description: error instanceof Error ? error.message : "Check clipboard permission and try again." })
+      toast.error("Couldn't copy LaTeX", {
+        description: error instanceof Error ? error.message : "Check clipboard permission and try again.",
+      })
     }
   }
 
@@ -247,9 +306,17 @@ export function MathPadApp() {
     try {
       const evaluated = await editorRef.current?.evaluated()
       if (evaluated) {
-        downloadText(`${slugify(active.title)}.tex`, notebookToLatex(active.title, evaluated.text, evaluated.lines), "application/x-tex;charset=utf-8")
+        downloadText(
+          `${slugify(active.title)}.tex`,
+          notebookToLatex(active.title, evaluated.text, evaluated.lines),
+          "application/x-tex;charset=utf-8",
+        )
       }
-    } catch (error) { toast.error("Couldn't export LaTeX", { description: error instanceof Error ? error.message : "Retry when the answers appear." }) }
+    } catch (error) {
+      toast.error("Couldn't export LaTeX", {
+        description: error instanceof Error ? error.message : "Retry when the answers appear.",
+      })
+    }
   }
 
   const downloadMarkdown = async () => {
@@ -257,9 +324,17 @@ export function MathPadApp() {
     try {
       const evaluated = await editorRef.current?.evaluated()
       if (evaluated) {
-        downloadText(`${slugify(active.title)}.md`, notebookToMarkdown(evaluated.text, evaluated.lines), "text/markdown;charset=utf-8")
+        downloadText(
+          `${slugify(active.title)}.md`,
+          notebookToMarkdown(evaluated.text, evaluated.lines),
+          "text/markdown;charset=utf-8",
+        )
       }
-    } catch (error) { toast.error("Couldn't export Markdown", { description: error instanceof Error ? error.message : "Retry when the answers appear." }) }
+    } catch (error) {
+      toast.error("Couldn't export Markdown", {
+        description: error instanceof Error ? error.message : "Retry when the answers appear.",
+      })
+    }
   }
 
   const preparePrint = useCallback((editor: NotebookEditorHandle) => {
@@ -267,6 +342,10 @@ export function MathPadApp() {
     const previousView = editor.setViewMode("rendered")
     const previousShowAll = editor.showAllWork(true)
     restorePrinting.current = () => {
+      if (printFallbackTimer.current !== null) {
+        clearTimeout(printFallbackTimer.current)
+        printFallbackTimer.current = null
+      }
       restorePrinting.current = undefined
       printing.current = false
       if (editor === editorRef.current) {
@@ -277,7 +356,9 @@ export function MathPadApp() {
   }, [])
 
   useEffect(() => {
-    const beforePrint = () => { if (editorRef.current) preparePrint(editorRef.current) }
+    const beforePrint = () => {
+      if (editorRef.current) preparePrint(editorRef.current)
+    }
     const afterPrint = () => restorePrinting.current?.()
     window.addEventListener("beforeprint", beforePrint)
     window.addEventListener("afterprint", afterPrint)
@@ -294,28 +375,47 @@ export function MathPadApp() {
     if (!editor || printing.current) return
     printing.current = true
     let evaluated
-    try { evaluated = await editor.evaluated() } catch (error) {
+    try {
+      evaluated = await editor.evaluated()
+    } catch (error) {
       printing.current = false
-      toast.error("Couldn't print the calculation", {description: error instanceof Error ? error.message : "Retry when the answers appear."})
+      toast.error("Couldn't print the calculation", {
+        description: error instanceof Error ? error.message : "Retry when the answers appear.",
+      })
       return
     }
-    if (editor !== editorRef.current) { printing.current = false; return }
+    if (editor !== editorRef.current) {
+      printing.current = false
+      return
+    }
     preparePrint(editor)
     const restore = () => restorePrinting.current?.()
     // Let ProseMirror paint the unfolded work before the print snapshot.
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (editor !== editorRef.current || editor.getText() !== evaluated.text || getNumberStyle().decimal !== evaluated.decimal) {
-        restore()
-        toast("The notebook changed before printing. Retry with the current calculation.")
-        return
-      }
-      try {
-        window.print()
-        // Fallback for browsers (e.g. iOS Safari or canceled dialogs) that omit afterprint.
-        setTimeout(() => { if (printing.current) restore() }, 2000)
-      }
-      catch { restore(); toast.error("Couldn't open the print dialog. Try again.") }
-    }))
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (
+          editor !== editorRef.current ||
+          editor.getText() !== evaluated.text ||
+          getNumberStyle().decimal !== evaluated.decimal
+        ) {
+          restore()
+          toast("The notebook changed before printing. Retry with the current calculation.")
+          return
+        }
+        try {
+          window.print()
+          // Fallback for browsers (e.g. iOS Safari or canceled dialogs) that omit afterprint.
+          if (printFallbackTimer.current !== null) clearTimeout(printFallbackTimer.current)
+          printFallbackTimer.current = setTimeout(() => {
+            printFallbackTimer.current = null
+            if (printing.current) restore()
+          }, 2000)
+        } catch {
+          restore()
+          toast.error("Couldn't open the print dialog. Try again.")
+        }
+      }),
+    )
   }
 
   const openImagePicker = () => {
@@ -323,14 +423,20 @@ export function MathPadApp() {
     const editor = editorRef.current
     const insertion = editor?.prepareImages()
     if (!editor || !insertion || !imageInput.current) return
-    imagePicker.current = {editor, insertion}
+    imagePicker.current = { editor, insertion }
     imageInput.current.click()
   }
   useEffect(() => {
     const input = imageInput.current
-    const cancel = () => { imagePicker.current?.insertion.cancel(); imagePicker.current = null }
+    const cancel = () => {
+      imagePicker.current?.insertion.cancel()
+      imagePicker.current = null
+    }
     input?.addEventListener("cancel", cancel)
-    return () => { input?.removeEventListener("cancel", cancel); cancel() }
+    return () => {
+      input?.removeEventListener("cancel", cancel)
+      cancel()
+    }
   }, [])
 
   const showCurrentAnswer = () => {
@@ -341,12 +447,20 @@ export function MathPadApp() {
   }
 
   useEffect(() => {
-    try { setNavPinned(localStorage.getItem(NAV_PINNED_KEY) === "1") } catch { /* storage blocked: stay floating */ }
+    try {
+      if (localStorage.getItem(NAV_PINNED_KEY) === "1") queueMicrotask(() => setNavPinned(true))
+    } catch {
+      /* storage blocked: stay floating */
+    }
   }, [])
   const pinNav = (pinned: boolean) => {
     setNavPinned(pinned)
     if (pinned) setNavOpen(false)
-    try { localStorage.setItem(NAV_PINNED_KEY, pinned ? "1" : "0") } catch { /* only this tab remembers */ }
+    try {
+      localStorage.setItem(NAV_PINNED_KEY, pinned ? "1" : "0")
+    } catch {
+      /* only this tab remembers */
+    }
   }
   /** ⌘\: hide a pinned list, otherwise open or close the floating one. */
   const toggleNav = () => (navDocked ? pinNav(false) : setNavOpen((open) => !open))
@@ -383,7 +497,10 @@ export function MathPadApp() {
 
   const openNotebook = (id: string) => {
     if (active && editorRef.current) {
-      places.current.set(active.id, { scroll: scroller.current?.scrollTop ?? 0, selection: editorRef.current.getSelection() })
+      places.current.set(active.id, {
+        scroll: scroller.current?.scrollTop ?? 0,
+        selection: editorRef.current.getSelection(),
+      })
     }
     library.open(id)
   }
@@ -396,7 +513,10 @@ export function MathPadApp() {
   }
 
   const renameNotebook = (id: string, title: string): boolean => {
-    if (id === active?.id) { renameActive(title); return true }
+    if (id === active?.id) {
+      renameActive(title)
+      return true
+    }
     // The active notebook's rename rides the autosave even when the save fails;
     // an inactive one has no such draft — report failure so the input stays open.
     return library.rename(id, title) !== undefined
@@ -412,31 +532,54 @@ export function MathPadApp() {
 
   const runAction = (action: CommandAction) => {
     switch (action) {
-      case "new": return newNotebook()
-      case "templates": return setTemplatesOpen(true)
-      case "share": return void share()
-      case "copy": return void copyWithAnswers()
-      case "copy-latex": return void copyLatex("notebook")
-      case "copy-line-latex": return void copyLatex("line")
-      case "all-work": return toggleAllWork()
-      case "rename": return setRenaming(true)
-      case "duplicate": return active ? library.duplicate(active.id) : undefined
-      case "download": return download()
-      case "download-latex": return void downloadLatex()
-      case "download-markdown": return void downloadMarkdown()
-      case "print": return print()
+      case "new":
+        return newNotebook()
+      case "templates":
+        return setTemplatesOpen(true)
+      case "share":
+        return void share()
+      case "copy":
+        return void copyWithAnswers()
+      case "copy-latex":
+        return void copyLatex("notebook")
+      case "copy-line-latex":
+        return void copyLatex("line")
+      case "all-work":
+        return toggleAllWork()
+      case "rename":
+        return setRenaming(true)
+      case "duplicate":
+        return active ? library.duplicate(active.id) : undefined
+      case "download":
+        return download()
+      case "download-latex":
+        return void downloadLatex()
+      case "download-markdown":
+        return void downloadMarkdown()
+      case "print":
+        return print()
       case "values":
       case "graph":
-      case "cheatsheet": return openPanel(action)
-      case "theme": return setTheme(resolvedTheme === "dark" ? "light" : "dark")
-      case "decimal": return changeDecimal(getNumberStyle().decimal === "," ? "." : ",")
-      case "notation": return chooseView(viewMode === "source" ? "rendered" : "source")
-      case "diagram": return insert("```mermaid\nflowchart LR\n  A[Start] --> B[Next]\n```")
-      case "image": return openImagePicker()
-      case "backup": return void backupApi.backup()
-      case "import": return importInput.current?.click()
-      case "notebooks": return toggleNav()
-      case "pin-notebooks": return pinNav(!navPinned)
+      case "cheatsheet":
+        return openPanel(action)
+      case "theme":
+        return setTheme(resolvedTheme === "dark" ? "light" : "dark")
+      case "decimal":
+        return changeDecimal(getNumberStyle().decimal === "," ? "." : ",")
+      case "notation":
+        return chooseView(viewMode === "source" ? "rendered" : "source")
+      case "diagram":
+        return insert("```mermaid\nflowchart LR\n  A[Start] --> B[Next]\n```")
+      case "image":
+        return openImagePicker()
+      case "backup":
+        return void backupApi.backup()
+      case "import":
+        return importInput.current?.click()
+      case "notebooks":
+        return toggleNav()
+      case "pin-notebooks":
+        return pinNav(!navPinned)
     }
   }
 
@@ -444,18 +587,40 @@ export function MathPadApp() {
 
   const copyItems = (
     <>
-      <DropdownMenuItem onClick={() => void copyWithAnswers()}><Copy /> Copy with answers</DropdownMenuItem>
-      <DropdownMenuItem onClick={() => void copyLatex("notebook")}><Sigma /> Copy notebook as LaTeX</DropdownMenuItem>
+      <DropdownMenuItem onClick={() => void copyWithAnswers()}>
+        <Copy /> Copy with answers
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => void copyLatex("notebook")}>
+        <Sigma /> Copy notebook as LaTeX
+      </DropdownMenuItem>
     </>
   )
-  const downloadFormats = [
-    {label: "Plain text (.txt)", action: "Download as text", icon: FileText, save: download},
-    {label: "LaTeX (.tex)", action: "Download as LaTeX (.tex)", icon: FileCode2, save: downloadLatex},
-    {label: "Markdown (.md)", action: "Download as Markdown (.md)", icon: FileText, save: downloadMarkdown},
-  ]
-  const downloadItems = (menu: "export" | "download") => downloadFormats.map(({label, action, icon: Icon, save}) => (
-    <DropdownMenuItem key={label} onClick={() => void save()}><Icon /> {menu === "download" ? label : action}</DropdownMenuItem>
-  ))
+  const exportDownloadItems = (
+    <>
+      <DropdownMenuItem onClick={() => void download()}>
+        <FileText /> Download as text
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => void downloadLatex()}>
+        <FileCode2 /> Download as LaTeX (.tex)
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => void downloadMarkdown()}>
+        <FileText /> Download as Markdown (.md)
+      </DropdownMenuItem>
+    </>
+  )
+  const phoneDownloadItems = (
+    <>
+      <DropdownMenuItem onClick={() => void download()}>
+        <FileText /> Plain text (.txt)
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => void downloadLatex()}>
+        <FileCode2 /> LaTeX (.tex)
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => void downloadMarkdown()}>
+        <FileText /> Markdown (.md)
+      </DropdownMenuItem>
+    </>
+  )
   const printItem = (
     <DropdownMenuItem onClick={() => void print()}>
       <Printer /> Print with work shown <DropdownMenuShortcut className="max-lg:hidden">Ctrl/⌘ P</DropdownMenuShortcut>
@@ -505,13 +670,13 @@ export function MathPadApp() {
     }
   }, [backupApi])
 
-
-
   // Keyboard: ⌘K commands, ⌘P prints with the work shown.
   const printRef = useRef(print)
-  printRef.current = print
   const toggleNavRef = useRef(toggleNav)
-  toggleNavRef.current = toggleNav
+  useEffect(() => {
+    printRef.current = print
+    toggleNavRef.current = toggleNav
+  })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return
@@ -535,15 +700,21 @@ export function MathPadApp() {
     <DropdownMenuRadioGroup
       aria-label="Fractions"
       value={fractionPreference}
-      onValueChange={value => {
+      onValueChange={(value) => {
         if (!isFractionPreference(value)) return
         setFractionPreference(value)
         writeFractionPreference(value)
       }}
     >
-      <DropdownMenuRadioItem value="auto" className="pointer-coarse:min-h-11">Automatic</DropdownMenuRadioItem>
-      <DropdownMenuRadioItem value="inline" className="pointer-coarse:min-h-11">Inline</DropdownMenuRadioItem>
-      <DropdownMenuRadioItem value="stacked" className="pointer-coarse:min-h-11">Stacked</DropdownMenuRadioItem>
+      <DropdownMenuRadioItem value="auto" className="pointer-coarse:min-h-11">
+        Automatic
+      </DropdownMenuRadioItem>
+      <DropdownMenuRadioItem value="inline" className="pointer-coarse:min-h-11">
+        Inline
+      </DropdownMenuRadioItem>
+      <DropdownMenuRadioItem value="stacked" className="pointer-coarse:min-h-11">
+        Stacked
+      </DropdownMenuRadioItem>
     </DropdownMenuRadioGroup>
   )
   const sidebar = (
@@ -587,7 +758,9 @@ export function MathPadApp() {
   const plots = useMemo(
     () =>
       snapshot.lines.flatMap((line) =>
-        line.result?.type === "plot" && line.result.value && typeof line.result.value === "object" &&
+        line.result?.type === "plot" &&
+        line.result.value &&
+        typeof line.result.value === "object" &&
         (line.result.value as Record<string, unknown>).__custom_type === "plot"
           ? [line.result.value as never]
           : [],
@@ -603,7 +776,7 @@ export function MathPadApp() {
       variables={snapshot.variables}
       functions={snapshot.functions}
       notes={snapshot.notes}
-      notebookSource={panelTab === "graph" ? delocalize(currentText()) : undefined}
+      notebookSource={panelTab === "graph" ? delocalize(snapshot.text ?? active?.text ?? "") : undefined}
       plots={plots}
       graphFocus={graphFocus?.notebookId === active?.id ? graphFocus : undefined}
       onInsert={insert}
@@ -619,12 +792,20 @@ export function MathPadApp() {
 
   return (
     <div className="np-app-shell flex h-dvh overflow-hidden bg-background">
-      {navDocked && <aside className="no-print w-56 shrink-0 border-r border-border/70 bg-card lg:w-60">{sidebar}</aside>}
+      {navDocked && (
+        <aside className="no-print w-56 shrink-0 border-r border-border/70 bg-card lg:w-60">{sidebar}</aside>
+      )}
 
       <main className="relative flex min-w-0 flex-1 flex-col">
         <header className="no-print np-notebook-toolbar flex h-14 shrink-0 items-center gap-0 border-b border-border/70 bg-background/90 px-1 backdrop-blur-sm sm:gap-1 sm:px-4">
           {!navDocked && (
-            <IconButton label="Notebooks" shortcut={isWide ? "⌘/Ctrl \\" : undefined} aria-expanded={navOpen} className="size-11 text-muted-foreground hover:text-foreground md:size-9" onClick={() => setNavOpen(true)}>
+            <IconButton
+              label="Notebooks"
+              shortcut={isWide ? "⌘/Ctrl \\" : undefined}
+              aria-expanded={navOpen}
+              className="size-11 text-muted-foreground hover:text-foreground md:size-9"
+              onClick={() => setNavOpen(true)}
+            >
               <PanelLeft className="size-5 md:size-[18px]" />
             </IconButton>
           )}
@@ -652,11 +833,19 @@ export function MathPadApp() {
                   onBlur={(e) => {
                     // Escape cancels: focusing the editor blurs this input first,
                     // and a blur commit would save exactly what was cancelled.
-                    if (cancelRename.current) { cancelRename.current = false; return }
+                    if (cancelRename.current) {
+                      cancelRename.current = false
+                      return
+                    }
                     renameActive(e.currentTarget.value)
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === "Escape") { e.preventDefault(); cancelRename.current = true; setRenaming(false); editorRef.current?.focus() }
+                    if (e.key === "Escape") {
+                      e.preventDefault()
+                      cancelRename.current = true
+                      setRenaming(false)
+                      editorRef.current?.focus()
+                    }
                   }}
                   className="-ml-1.5 h-8 w-full max-w-md rounded-md bg-paper px-1.5 text-base font-semibold tracking-[-0.01em] text-foreground shadow-(--elevation-subtle) outline-none placeholder:font-normal placeholder:text-muted-foreground sm:text-[15px]"
                 />
@@ -673,13 +862,31 @@ export function MathPadApp() {
                       active?.title === UNTITLED_NOTEBOOK ? "text-muted-foreground" : "text-foreground",
                     )}
                   >
-                    <span data-notebook-title className={cn("truncate", welcomeNotebook && "md:sr-only")}>{active?.title ?? "MathPad"}</span>
-                    <Pencil className={cn("hidden size-3 shrink-0 text-muted-foreground md:block", !welcomeNotebook && "ml-1.5")} aria-hidden />
-                    {welcomeNotebook && <span aria-hidden className="ml-1.5 hidden text-xs font-medium text-muted-foreground md:inline">Rename</span>}
+                    <span data-notebook-title className={cn("truncate", welcomeNotebook && "md:sr-only")}>
+                      {active?.title ?? "MathPad"}
+                    </span>
+                    <Pencil
+                      className={cn(
+                        "hidden size-3 shrink-0 text-muted-foreground md:block",
+                        !welcomeNotebook && "ml-1.5",
+                      )}
+                      aria-hidden
+                    />
+                    {welcomeNotebook && (
+                      <span aria-hidden className="ml-1.5 hidden text-xs font-medium text-muted-foreground md:inline">
+                        Rename
+                      </span>
+                    )}
                   </button>
                 </h1>
                 {active && !renaming && (
-                  <p className={cn("truncate text-[11px] leading-tight", !library.saveError && "hidden sm:block", library.saveError ? "text-destructive" : "text-muted-foreground")}>
+                  <p
+                    className={cn(
+                      "truncate text-[11px] leading-tight",
+                      !library.saveError && "hidden sm:block",
+                      library.saveError ? "text-destructive" : "text-muted-foreground",
+                    )}
+                  >
                     {library.saveError ? "Changes not saved" : library.saving ? "Saving…" : "Saved in this browser"}
                   </p>
                 )}
@@ -700,21 +907,38 @@ export function MathPadApp() {
             )}
           </div>
           <div className="flex shrink-0 items-center justify-end gap-0.5 sm:gap-1">
-            <IconButton label="Add an image or photo" className="hidden text-muted-foreground hover:text-foreground lg:inline-flex" onClick={openImagePicker}>
+            <IconButton
+              label="Add an image or photo"
+              className="hidden text-muted-foreground hover:text-foreground lg:inline-flex"
+              onClick={openImagePicker}
+            >
               <ImagePlus className="size-4" />
             </IconButton>
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<IconButton label="View" className="hidden text-muted-foreground hover:text-foreground lg:inline-flex" />}
+                render={
+                  <IconButton
+                    label="View"
+                    className="hidden text-muted-foreground hover:text-foreground lg:inline-flex"
+                  />
+                }
               >
                 <Eye className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>Notebook view</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup aria-label="Notebook view" value={viewMode} onValueChange={(value) => chooseView(value as NotebookViewMode)}>
-                    <DropdownMenuRadioItem value="rendered" className="pointer-coarse:min-h-11">Rendered</DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="source" className="pointer-coarse:min-h-11">Source</DropdownMenuRadioItem>
+                  <DropdownMenuRadioGroup
+                    aria-label="Notebook view"
+                    value={viewMode}
+                    onValueChange={(value) => chooseView(value as NotebookViewMode)}
+                  >
+                    <DropdownMenuRadioItem value="rendered" className="pointer-coarse:min-h-11">
+                      Rendered
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="source" className="pointer-coarse:min-h-11">
+                      Source
+                    </DropdownMenuRadioItem>
                   </DropdownMenuRadioGroup>
                   {viewMode === "rendered" && (
                     <DropdownMenuSub>
@@ -730,26 +954,48 @@ export function MathPadApp() {
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
-            <IconButton label="Commands" className="hidden text-muted-foreground hover:text-foreground lg:inline-flex" shortcut="⌘/Ctrl K" onClick={() => setCommandsOpen(true)}>
+            <IconButton
+              label="Commands"
+              className="hidden text-muted-foreground hover:text-foreground lg:inline-flex"
+              shortcut="⌘/Ctrl K"
+              onClick={() => setCommandsOpen(true)}
+            >
               <Command className="size-4" />
             </IconButton>
             <span aria-hidden className="mx-1 hidden h-4 w-px bg-border/80 lg:block" />
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="press hidden gap-1.5 text-muted-foreground hover:text-foreground lg:flex" />}>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="press hidden gap-1.5 text-muted-foreground hover:text-foreground lg:flex"
+                  />
+                }
+              >
                 <Link2 className="size-4" /> Share &amp; export
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
-                <DropdownMenuItem onClick={() => void share()}><Link2 /> Share a copy</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void share()}>
+                  <Link2 /> Share a copy
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 {copyItems}
                 <DropdownMenuSeparator />
-                {downloadItems("export")}
+                {exportDownloadItems}
                 <DropdownMenuSeparator />
                 {printItem}
               </DropdownMenuContent>
             </DropdownMenu>
             {/* Panel tabs as toggles on wide screens; one button on small ones. */}
-            <div role="group" aria-label="Side panel" className={cn("ml-1 hidden items-center gap-0.5 rounded-lg bg-muted/70 p-0.5", !(panelOpen && isDesktop) && "lg:flex")}>
+            <div
+              role="group"
+              aria-label="Side panel"
+              className={cn(
+                "ml-1 hidden items-center gap-0.5 rounded-lg bg-muted/70 p-0.5",
+                !(panelOpen && isDesktop) && "lg:flex",
+              )}
+            >
               {PANEL_TABS.map(({ id, label, icon: Icon }) => {
                 const on = panelOpen && panelTab === id
                 return (
@@ -758,7 +1004,12 @@ export function MathPadApp() {
                     variant="ghost"
                     size="sm"
                     aria-pressed={on}
-                    className={cn("press gap-1.5 rounded-md px-2", on ? "bg-paper text-foreground shadow-(--elevation-item)" : "text-muted-foreground hover:text-foreground")}
+                    className={cn(
+                      "press gap-1.5 rounded-md px-2",
+                      on
+                        ? "bg-paper text-foreground shadow-(--elevation-item)"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
                     onMouseDown={keepEditorFocus}
                     onClick={() => togglePanel(id)}
                   >
@@ -770,7 +1021,10 @@ export function MathPadApp() {
             </div>
             <IconButton
               label={panelOpen ? "Close side panel" : "Values, graph & examples"}
-              className={cn("size-11 hidden min-[380px]:inline-flex lg:hidden", !panelOpen && "text-muted-foreground hover:text-foreground")}
+              className={cn(
+                "size-11 hidden min-[380px]:inline-flex lg:hidden",
+                !panelOpen && "text-muted-foreground hover:text-foreground",
+              )}
               aria-expanded={panelOpen}
               variant={panelOpen ? "secondary" : "ghost"}
               onClick={() => (panelOpen ? closePanel() : openPanel(panelTab))}
@@ -788,29 +1042,52 @@ export function MathPadApp() {
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<IconButton label="More notebook actions" className="size-11 text-muted-foreground hover:text-foreground lg:hidden" />}
+                render={
+                  <IconButton
+                    label="More notebook actions"
+                    className="size-11 text-muted-foreground hover:text-foreground lg:hidden"
+                  />
+                }
               >
                 <MoreHorizontal className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="np-phone-menu w-56" landmarkLabel="Notebook actions">
-                <DropdownMenuItem onClick={() => void share()}><Link2 /> Share a copy</DropdownMenuItem>
-                <DropdownMenuItem onClick={openImagePicker}><ImagePlus /> Add an image or photo</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void share()}>
+                  <Link2 /> Share a copy
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={openImagePicker}>
+                  <ImagePlus /> Add an image or photo
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 {copyItems}
                 <DropdownMenuSub>
-                  <DropdownMenuSubTrigger><Download /> Download</DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="np-phone-menu w-44" landmarkLabel="Download formats">{downloadItems("download")}</DropdownMenuSubContent>
+                  <DropdownMenuSubTrigger>
+                    <Download /> Download
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="np-phone-menu w-44" landmarkLabel="Download formats">
+                    {phoneDownloadItems}
+                  </DropdownMenuSubContent>
                 </DropdownMenuSub>
                 {printItem}
                 <DropdownMenuSeparator />
                 <DropdownMenuSub>
-                  <DropdownMenuSubTrigger><Eye /> Notebook view</DropdownMenuSubTrigger>
+                  <DropdownMenuSubTrigger>
+                    <Eye /> Notebook view
+                  </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent className="np-phone-menu w-44" landmarkLabel="Notebook view options">
                     <DropdownMenuGroup>
                       <DropdownMenuLabel>Notebook view</DropdownMenuLabel>
-                      <DropdownMenuRadioGroup aria-label="Notebook view" value={viewMode} onValueChange={(value) => chooseView(value as NotebookViewMode)}>
-                        <DropdownMenuRadioItem value="rendered" className="pointer-coarse:min-h-11">Rendered</DropdownMenuRadioItem>
-                        <DropdownMenuRadioItem value="source" className="pointer-coarse:min-h-11">Source</DropdownMenuRadioItem>
+                      <DropdownMenuRadioGroup
+                        aria-label="Notebook view"
+                        value={viewMode}
+                        onValueChange={(value) => chooseView(value as NotebookViewMode)}
+                      >
+                        <DropdownMenuRadioItem value="rendered" className="pointer-coarse:min-h-11">
+                          Rendered
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="source" className="pointer-coarse:min-h-11">
+                          Source
+                        </DropdownMenuRadioItem>
                       </DropdownMenuRadioGroup>
                       {viewMode === "rendered" && (
                         <>
@@ -829,9 +1106,15 @@ export function MathPadApp() {
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem className="min-[380px]:hidden" onClick={() => openPanel("values")}><PanelRight /> Values, graph &amp; examples</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void backupApi.backup()}><Download /> Back up all notebooks</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setCommandsOpen(true)}><Command /> All commands</DropdownMenuItem>
+                <DropdownMenuItem className="min-[380px]:hidden" onClick={() => openPanel("values")}>
+                  <PanelRight /> Values, graph &amp; examples
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void backupApi.backup()}>
+                  <Download /> Back up all notebooks
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setCommandsOpen(true)}>
+                  <Command /> All commands
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -843,19 +1126,30 @@ export function MathPadApp() {
             <p role="alert" className="flex-1">
               <strong>Couldn’t open this share link.</strong> Ask the sender for a fresh link or a notebook file.
             </p>
-            <Button variant="ghost" className="min-h-11" onClick={library.dismissShareLinkError}>Dismiss</Button>
+            <Button variant="ghost" className="min-h-11" onClick={library.dismissShareLinkError}>
+              Dismiss
+            </Button>
           </div>
         )}
 
         {library.saveError && (
-          <div role="alert" className="no-print flex flex-wrap items-start gap-3 border-b border-destructive/30 bg-card px-5 py-4 text-sm">
+          <div
+            role="alert"
+            className="no-print flex flex-wrap items-start gap-3 border-b border-destructive/30 bg-card px-5 py-4 text-sm"
+          >
             <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="font-medium">{active ? "Your latest edits haven't been saved" : "Your notebooks couldn't be opened"}</p>
+              <p className="font-medium">
+                {active ? "Your latest edits haven't been saved" : "Your notebooks couldn't be opened"}
+              </p>
               <p className="max-w-prose text-muted-foreground">{library.saveError}</p>
-              {active && <p className="text-muted-foreground">Keep this tab open until you save or download your work.</p>}
+              {active && (
+                <p className="text-muted-foreground">Keep this tab open until you save or download your work.</p>
+              )}
               <div className="flex flex-wrap gap-2 pt-2">
-                <Button size="sm" onClick={library.retrySave}>Retry saving</Button>
+                <Button size="sm" onClick={library.retrySave}>
+                  Retry saving
+                </Button>
                 <Button size="sm" variant="outline" onClick={downloadRecovery}>
                   {active ? "Download latest notebook" : "Download saved data"}
                 </Button>
@@ -875,34 +1169,47 @@ export function MathPadApp() {
                 />
               </div>
             )}
-            <div data-welcome={welcomeNotebook || undefined} className="np-sheet np-writing-sheet relative flex min-h-[calc(100dvh-7.4rem)] flex-col px-5 py-6 sm:min-h-[calc(100dvh-9rem)] sm:rounded-xl sm:px-10 sm:py-9 sm:shadow-(--elevation-paper) lg:px-12"
+            <div
+              data-welcome={welcomeNotebook || undefined}
+              className="np-sheet np-writing-sheet relative flex min-h-[calc(100dvh-7.4rem)] flex-col px-5 py-6 sm:min-h-[calc(100dvh-9rem)] sm:rounded-xl sm:px-10 sm:py-9 sm:shadow-(--elevation-paper) lg:px-12"
               onMouseDown={(event) => {
                 // Android sends a compatibility mousedown after the touch has focused the editor.
                 if (event.target === event.currentTarget && event.button === 0) event.preventDefault()
               }}
               onPointerUp={(event) => {
-                if (event.isPrimary && event.button === 0 && event.target === event.currentTarget) editorRef.current?.focus("end")
+                if (event.isPrimary && event.button === 0 && event.target === event.currentTarget)
+                  editorRef.current?.focus("end")
               }}
             >
               {library.ready && active ? (
                 <>
-                  {editorReadyId === active.id && <QuickStart key={active.id}
-                    initiallyOffered={!active.text.trim()}
-                    hasCalculation={hasCalculation}
-                    hasAnswer={/\b6\s*\*\s*7\s*=>/.test(active.text) && snapshot.lines.some((line) => line.result?.value === 42)}
-                    hasEditedAnswer={/\b6\s*\*\s*8\s*=>/.test(active.text) && snapshot.lines.some((line) => line.result?.value === 48)}
-                    canAnswer={answerReadyNotebook === active.id}
-                    onAnswer={showCurrentAnswer}
-                    onInsert={() => {
-                      const source = "6 * 7 =>"
-                      insert(source)
-                      // The first edit should be one keystroke: land the 7 selected.
-                      const line = editorRef.current?.currentLine()
-                      if (line?.text === source) editorRef.current?.focusLine(line.index, { offset: source.indexOf("7"), selectLength: 1 })
-                    }}
-                    onWrite={() => editorRef.current?.focus()}
-                    onExamples={() => openPanel("cheatsheet")}
-                  />}
+                  {editorReadyId === active.id && (
+                    <QuickStart
+                      key={active.id}
+                      initiallyOffered={!active.text.trim()}
+                      hasCalculation={hasCalculation}
+                      hasAnswer={
+                        /\b6\s*\*\s*7\s*=>/.test(active.text) &&
+                        snapshot.lines.some((line) => line.result?.value === 42)
+                      }
+                      hasEditedAnswer={
+                        /\b6\s*\*\s*8\s*=>/.test(active.text) &&
+                        snapshot.lines.some((line) => line.result?.value === 48)
+                      }
+                      canAnswer={answerReadyNotebook === active.id}
+                      onAnswer={showCurrentAnswer}
+                      onInsert={() => {
+                        const source = "6 * 7 =>"
+                        insert(source)
+                        // The first edit should be one keystroke: land the 7 selected.
+                        const line = editorRef.current?.currentLine()
+                        if (line?.text === source)
+                          editorRef.current?.focusLine(line.index, { offset: source.indexOf("7"), selectLength: 1 })
+                      }}
+                      onWrite={() => editorRef.current?.focus()}
+                      onExamples={() => openPanel("cheatsheet")}
+                    />
+                  )}
                   <NotebookEditor
                     key={`${active.id}:${library.editorRevision}`}
                     ref={editorRef}
@@ -918,9 +1225,9 @@ export function MathPadApp() {
                     }}
                     onCaretLine={setCaretLine}
                     onFormatChange={setLineFormat}
-                    onAnswerAvailable={!hasCalculation
-                      ? available => setAnswerReadyNotebook(available ? active.id : null)
-                      : undefined}
+                    onAnswerAvailable={
+                      !hasCalculation ? (available) => setAnswerReadyNotebook(available ? active.id : null) : undefined
+                    }
                     onReady={() => {
                       setEditorReadyId(active.id)
                       const id = active.id
@@ -933,23 +1240,31 @@ export function MathPadApp() {
                         if (place && scroller.current) scroller.current.scrollTop = place.scroll
                       })
                     }}
-                    onOpenGraph={focus => {
-                      setGraphFocus({notebookId: active.id, ...focus})
+                    onOpenGraph={(focus) => {
+                      setGraphFocus({ notebookId: active.id, ...focus })
                       openPanel("graph")
                     }}
                   />
                 </>
               ) : library.saveError ? (
-                <p className="max-w-prose text-sm text-muted-foreground">Your saved data has been preserved. Use the recovery options above to continue.</p>
+                <p className="max-w-prose text-sm text-muted-foreground">
+                  Your saved data has been preserved. Use the recovery options above to continue.
+                </p>
               ) : (
-                <p role="status" className="text-sm text-muted-foreground">Opening your notebooks…</p>
+                <p role="status" className="text-sm text-muted-foreground">
+                  Opening your notebooks…
+                </p>
               )}
             </div>
             <div aria-hidden className="h-10" />
           </div>
         </div>
         {active && <LandscapeMathActions onAnswer={showCurrentAnswer} onUndo={() => editorRef.current?.undo()} />}
-        <MathKeys onAnswer={showCurrentAnswer} onKey={(text, caret) => editorRef.current?.insertText(text, caret)} onUndo={() => editorRef.current?.undo()} />
+        <MathKeys
+          onAnswer={showCurrentAnswer}
+          onKey={(text, caret) => editorRef.current?.insertText(text, caret)}
+          onUndo={() => editorRef.current?.undo()}
+        />
       </main>
 
       {isDesktop && panelOpen && (
@@ -986,7 +1301,7 @@ export function MathPadApp() {
             side="bottom"
             className="rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] data-[side=bottom]:h-[80dvh]"
             showCloseButton={false}
-            finalFocus={() => panelOpener.current?.getClientRects().length ? panelOpener.current : undefined}
+            finalFocus={() => (panelOpener.current?.getClientRects().length ? panelOpener.current : undefined)}
           >
             <SheetTitle className="sr-only">Notebook tools</SheetTitle>
             {panel}
@@ -1021,10 +1336,15 @@ export function MathPadApp() {
           // completed selection before clearing it for a future selection.
           e.target.value = ""
           if (!picker) return
-          if (!files.length) { picker.insertion.cancel(); return }
+          if (!files.length) {
+            picker.insertion.cancel()
+            return
+          }
           if (picker.editor !== editorRef.current) {
             picker.insertion.cancel()
-            toast.error("Couldn't add the image", {description: "The notebook changed while choosing the image. Choose it again."})
+            toast.error("Couldn't add the image", {
+              description: "The notebook changed while choosing the image. Choose it again.",
+            })
             return
           }
           void picker.insertion.insert(files)

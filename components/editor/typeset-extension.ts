@@ -14,7 +14,15 @@ import { getNumberStyle } from "@/lib/notebook/locale"
 import { lineClass, typesetLine, typesetInlineMath, type FractionLayout, type TypesetLine } from "@/lib/notebook/mathml"
 import { registerSourcePosition } from "./source-position"
 import { tokenOffset } from "@/lib/notebook/token-offset"
-import { activeNotation, callSymbolHit, clickOffsetInProjection, horizontalSlotTarget, isMappedLeaf, positionActiveInk, verticalSlotTarget } from "./active-notation"
+import {
+  activeNotation,
+  callSymbolHit,
+  clickOffsetInProjection,
+  horizontalSlotTarget,
+  isMappedLeaf,
+  positionActiveInk,
+  verticalSlotTarget,
+} from "./active-notation"
 import { docLines, mathPluginKey } from "./math-extension"
 import { notebookFractions, notebookView } from "./notebook-view-mode"
 
@@ -35,7 +43,12 @@ export const typesetPluginKey = new PluginKey("mathpad-typeset")
 
 const cache = new Map<string, TypesetLine | null>()
 
-function cachedTypeset(line: string, variables: Set<string>, functions: Set<string>, fractionLayout: FractionLayout): TypesetLine | null {
+function cachedTypeset(
+  line: string,
+  variables: Set<string>,
+  functions: Set<string>,
+  fractionLayout: FractionLayout,
+): TypesetLine | null {
   const decimal = getNumberStyle().decimal
   // A variable can shadow a unit name, and functions/variables carry ink styling.
   const idents = [...new Set(line.match(/\b[a-zA-Z_]\w*\b/g) ?? [])]
@@ -64,11 +77,7 @@ function parseSpan(el: Element, t: TypesetLine): [number, number] | null {
 }
 
 /** Map a pointer coordinate inside a typeset MathML widget to its source character range. */
-function clickOffsetInTypeset(
-  span: HTMLElement,
-  e: MouseEvent,
-  t: TypesetLine,
-): { from: number; to: number } {
+function clickOffsetInTypeset(span: HTMLElement, e: MouseEvent, t: TypesetLine): { from: number; to: number } {
   const symbol = callSymbolHit(span, e)
   if (symbol) return symbol
   const hit = (e.target as Element | null)?.closest("[data-np-src], [data-np-k]")
@@ -81,8 +90,8 @@ function clickOffsetInTypeset(
     return { from: pos, to: pos }
   }
 
-  const leaves = [...span.querySelectorAll("[data-np-src], [data-np-k]")].filter(
-    (el) => isMappedLeaf(el, "[data-np-src], [data-np-k]"),
+  const leaves = [...span.querySelectorAll("[data-np-src], [data-np-k]")].filter((el) =>
+    isMappedLeaf(el, "[data-np-src], [data-np-k]"),
   )
   let best: { el: Element; span: [number, number]; rect: DOMRect; dist: number } | null = null
   for (const el of leaves) {
@@ -128,6 +137,9 @@ function widget(view: EditorView, t: TypesetLine, getPos: () => number | undefin
   }
   // Scrubbing owns drags that start on a number: no selection there. This must
   // register before the selection binding — same-target listeners run in order.
+  // Because scrubbing runs on pointerdown (on view.dom) and selection runs on
+  // mousedown, stopping mousedown here prevents drag-select from fighting scrub
+  // while letting pointerdown bubble cleanly to startScrub().
   span.addEventListener("mousedown", (e) => {
     if (!(e.target as Element).closest("[data-np-num]")) return
     e.stopImmediatePropagation()
@@ -150,9 +162,18 @@ function bindActiveNotation(
   element: HTMLSpanElement,
   hit: (el: HTMLElement, e: MouseEvent) => { from: number; to: number } = clickOffsetInProjection,
 ) {
-  element.addEventListener("pointerdown", (e) => {
-    // Touch scrolling must stay free; only primary mouse/pen pointers place carets here.
-    if (e.pointerType === "touch" || e.button !== 0) return
+  let lastTouchTime = -Infinity
+  element.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.pointerType === "touch") lastTouchTime = performance.now()
+    },
+    { passive: true },
+  )
+  element.addEventListener("mousedown", (e) => {
+    // Touch scrolling must stay free; only primary mouse pointers place carets here.
+    if (e.button !== 0) return
+    const isSyntheticTouch = performance.now() - lastTouchTime < 1000
     e.preventDefault()
     const at = getPos()
     if (at === undefined) return
@@ -168,6 +189,10 @@ function bindActiveNotation(
     // The next edit starts its own undo step after an explicit pointer placement.
     view.dispatch(closeHistory(tr))
     view.focus()
+
+    // Synthetic touch mousedown fires after pointerup: never attach window drag
+    // listeners there or they would leak with no matching pointerup.
+    if (isSyntheticTouch) return
 
     // Dragging selects a range across operands: the anchor stays where the
     // pointer went down, the head follows the mapped coordinates. When the
@@ -188,7 +213,7 @@ function bindActiveNotation(
       // paragraph rather than the collapsed raw source.
       const current = element.isConnected
         ? element
-        : paragraph?.querySelector<HTMLElement>(".np-active-notation") ?? null
+        : (paragraph?.querySelector<HTMLElement>(".np-active-notation") ?? null)
       if (current) {
         const hit = clickOffsetInProjection(current, ev as unknown as MouseEvent)
         return Math.min(at + hit.to, max())
@@ -213,11 +238,13 @@ function bindActiveNotation(
       window.removeEventListener("pointermove", onMove)
       window.removeEventListener("pointerup", onUp)
       window.removeEventListener("pointercancel", cleanup)
+      window.removeEventListener("blur", cleanup)
     }
     const onUp = () => cleanup()
     window.addEventListener("pointermove", onMove)
     window.addEventListener("pointerup", onUp)
     window.addEventListener("pointercancel", cleanup)
+    window.addEventListener("blur", cleanup)
   })
   return element
 }
@@ -246,11 +273,7 @@ function inlineValueWidget(
 }
 
 /** Rendered `$...$` math inside prose notes — clickable to jump into the source. */
-function inlineMathWidget(
-  view: EditorView,
-  mathml: string,
-  getPos: () => number | undefined,
-) {
+function inlineMathWidget(view: EditorView, mathml: string, getPos: () => number | undefined) {
   const span = document.createElement("span")
   span.className = "np-inline-math"
   span.contentEditable = "false"
@@ -279,13 +302,7 @@ interface LineCtx {
 const MARK_CLASS = { bold: "np-note-bold", italic: "np-note-italic", code: "np-note-code" } as const
 
 /** Inline Markdown (`**bold**`, `*italic*`, `` `code` ``, nested) within text[rangeFrom, rangeTo). */
-function markdownDecorations(
-  out: Decoration[],
-  text: string,
-  start: number,
-  rangeFrom: number,
-  rangeTo: number,
-) {
+function markdownDecorations(out: Decoration[], text: string, start: number, rangeFrom: number, rangeTo: number) {
   for (const span of inlineSpans(text, rangeFrom, rangeTo)) {
     out.push(Decoration.inline(start + span.open[0], start + span.open[1], { class: "np-raw-hidden" }))
     out.push(Decoration.inline(start + span.close[0], start + span.close[1], { class: "np-raw-hidden" }))
@@ -294,12 +311,7 @@ function markdownDecorations(
 }
 
 /** Decorations for a single paragraph — shared by full builds and incremental refreshes. */
-function decorationsForLine(
-  ctx: LineCtx,
-  node: PMNode,
-  pos: number,
-  index: number,
-): Decoration[] {
+function decorationsForLine(ctx: LineCtx, node: PMNode, pos: number, index: number): Decoration[] {
   const { state, rawVars, variables, functions } = ctx
   const decorations: Decoration[] = []
   const text = node.textContent
@@ -317,7 +329,8 @@ function decorationsForLine(
       decorations.push(Decoration.inline(start + a, start + b, { class: onCaretLine ? "np-marker" : "np-raw-hidden" }))
     }
   }
-  if (body && kind !== "note" && !onCaretLine) markdownDecorations(decorations, text, start, body.inner[0], body.inner[1])
+  if (body && kind !== "note" && !onCaretLine)
+    markdownDecorations(decorations, text, start, body.inner[0], body.inner[1])
 
   if (kind === "note") {
     const inlineMath = findInlineMath(text)
@@ -423,14 +436,10 @@ function decorationsForLine(
   }
 
   if (!t) return decorations
-  decorations.push(
-    Decoration.node(pos, pos + node.nodeSize, { class: lineClass(t.mathml) }),
-  )
+  decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: lineClass(t.mathml) }))
   const arrow = answerArrowIndex(text)
   if (arrow !== -1) {
-    decorations.push(
-      Decoration.inline(start + arrow, start + arrow + 2, { class: "np-result-arrow" }),
-    )
+    decorations.push(Decoration.inline(start + arrow, start + arrow + 2, { class: "np-result-arrow" }))
   }
   if (onCaretLine) {
     // Drawn as their notation glyphs so the line keeps its width: `*` is ×,
@@ -540,323 +549,341 @@ export const TypesetExtension = Extension.create({
   priority: 1040,
 
   addProseMirrorPlugins() {
-    return [new Plugin({
-      key: typesetPluginKey,
-      state: {
-        init: (_config, state) => fullBuild(state),
-        apply: (tr, prev, oldState, newState): TypesetState => {
-          const typesetMeta = tr.getMeta(typesetPluginKey)
-          const composing = typesetMeta?.composing ?? prev.composing
-          // Source mode draws nothing: skip every build cheaply, and rebuild
-          // the current state from scratch when the notebook switches back —
-          // no stale mapped decorations survive the round trip.
-          const mode = notebookView(newState)
-          if (mode === "source") {
-            // Composition boundaries still apply in Source: a composition begun
-            // in Rendered and ended here must not wedge `composing` on, or the
-            // live projection stays suppressed after switching back.
-            if (prev.mode === "source") return prev.composing === composing ? prev : { ...prev, composing }
-            return { ...prev, decorations: DecorationSet.empty, mode, composing }
-          }
-          if (prev.mode === "source" || notebookFractions(oldState) !== notebookFractions(newState))
-            return fullBuild(newState, composing)
-          // What matters here is the variable/function scope, not the math plugin's
-          // container object (a fresh one is spread on every keystroke).
-          const mathBefore = mathPluginKey.getState(oldState)
-          const mathAfter = mathPluginKey.getState(newState)
-          const mathChanged =
-            mathBefore?.variables !== mathAfter?.variables || mathBefore?.functions !== mathAfter?.functions
+    return [
+      new Plugin({
+        key: typesetPluginKey,
+        state: {
+          init: (_config, state) => fullBuild(state),
+          apply: (tr, prev, oldState, newState): TypesetState => {
+            const typesetMeta = tr.getMeta(typesetPluginKey)
+            const composing = typesetMeta?.composing ?? prev.composing
+            // Source mode draws nothing: skip every build cheaply, and rebuild
+            // the current state from scratch when the notebook switches back —
+            // no stale mapped decorations survive the round trip.
+            const mode = notebookView(newState)
+            if (mode === "source") {
+              // Composition boundaries still apply in Source: a composition begun
+              // in Rendered and ended here must not wedge `composing` on, or the
+              // live projection stays suppressed after switching back.
+              if (prev.mode === "source") return prev.composing === composing ? prev : { ...prev, composing }
+              return { ...prev, decorations: DecorationSet.empty, mode, composing }
+            }
+            if (prev.mode === "source" || notebookFractions(oldState) !== notebookFractions(newState))
+              return fullBuild(newState, composing)
+            // What matters here is the variable/function scope, not the math plugin's
+            // container object (a fresh one is spread on every keystroke).
+            const mathBefore = mathPluginKey.getState(oldState)
+            const mathAfter = mathPluginKey.getState(newState)
+            const mathChanged =
+              mathBefore?.variables !== mathAfter?.variables || mathBefore?.functions !== mathAfter?.functions
 
-          if (!tr.docChanged && !mathChanged && !typesetMeta && !tr.selectionSet) return prev
+            if (!tr.docChanged && !mathChanged && !typesetMeta && !tr.selectionSet) return prev
 
-          const buildCtx = (state: EditorState): LineCtx => {
-            const math = mathPluginKey.getState(state)
-            const rawVars = math?.variables ?? {}
-            return {
-              state,
-              rawVars,
-              variables: new Set(Object.keys(rawVars)),
-              functions: new Set(Object.keys(math?.functions ?? {})),
-              composing,
+            const buildCtx = (state: EditorState): LineCtx => {
+              const math = mathPluginKey.getState(state)
+              const rawVars = math?.variables ?? {}
+              return {
+                state,
+                rawVars,
+                variables: new Set(Object.keys(rawVars)),
+                functions: new Set(Object.keys(math?.functions ?? {})),
+                composing,
+              }
             }
-          }
 
-          // Selection-only move: refresh just the lines entering/leaving the caret.
-          if (!tr.docChanged && !mathChanged && !typesetMeta) {
-            const { from, to } = newState.selection
-            const newFromLine = lineIndexAt(newState.doc, from)
-            const newToLine = lineIndexAt(newState.doc, to)
-            const caretPos = newState.selection.empty ? from : -1
-            const caretLineShift =
-              newFromLine !== prev.caretFromLine || newToLine !== prev.caretToLine
-            const caretMovesWithinLine =
-              !oldState.selection.eq(newState.selection) &&
-              newFromLine === prev.caretFromLine && newToLine === prev.caretToLine && prev.caretFromLine !== -1
-            if (!caretLineShift && !caretMovesWithinLine) {
-              return { ...prev, caretPos }
-            }
-            const indices = new Set<number>()
-            const maxLine = newState.doc.childCount - 1
-            const addRange = (a: number, b: number) => {
-              if (a < 0 || b < 0) return
-              for (let i = Math.max(0, Math.min(a, b)); i <= Math.min(maxLine, Math.max(a, b)); i++) indices.add(i)
-            }
-            if (!caretMovesWithinLine) addRange(prev.caretFromLine, prev.caretToLine)
-            addRange(newFromLine, newToLine)
-            // Caret moves within a line only matter for math lines (× glyph + arrow).
-            if (caretMovesWithinLine) indices.add(newFromLine)
+            // Selection-only move: refresh just the lines entering/leaving the caret.
+            if (!tr.docChanged && !mathChanged && !typesetMeta) {
+              const { from, to } = newState.selection
+              const newFromLine = lineIndexAt(newState.doc, from)
+              const newToLine = lineIndexAt(newState.doc, to)
+              const caretPos = newState.selection.empty ? from : -1
+              const caretLineShift = newFromLine !== prev.caretFromLine || newToLine !== prev.caretToLine
+              const caretMovesWithinLine =
+                !oldState.selection.eq(newState.selection) &&
+                newFromLine === prev.caretFromLine &&
+                newToLine === prev.caretToLine &&
+                prev.caretFromLine !== -1
+              if (!caretLineShift && !caretMovesWithinLine) {
+                return { ...prev, caretPos }
+              }
+              const indices = new Set<number>()
+              const maxLine = newState.doc.childCount - 1
+              const addRange = (a: number, b: number) => {
+                if (a < 0 || b < 0) return
+                for (let i = Math.max(0, Math.min(a, b)); i <= Math.min(maxLine, Math.max(a, b)); i++) indices.add(i)
+              }
+              if (!caretMovesWithinLine) addRange(prev.caretFromLine, prev.caretToLine)
+              addRange(newFromLine, newToLine)
+              // Caret moves within a line only matter for math lines (× glyph + arrow).
+              if (caretMovesWithinLine) indices.add(newFromLine)
 
-            const ctx = buildCtx(newState)
-            let decorations = prev.decorations
-            const removal: Decoration[] = []
-            const addition: { node: PMNode; pos: number; index: number }[] = []
-            forEachParagraph(newState.doc, indices, (node, pos, index) => {
-              removal.push(...ownDecorations(decorations, pos, node))
-              addition.push({ node, pos, index })
-            })
-            if (removal.length) decorations = decorations.remove(removal)
-            for (const { node, pos, index } of addition) {
-              const fresh = prev.fenced.has(index) ? [] : decorationsForLine(ctx, node, pos, index)
-              if (fresh.length) decorations = decorations.add(newState.doc, fresh)
+              const ctx = buildCtx(newState)
+              let decorations = prev.decorations
+              const removal: Decoration[] = []
+              const addition: { node: PMNode; pos: number; index: number }[] = []
+              forEachParagraph(newState.doc, indices, (node, pos, index) => {
+                removal.push(...ownDecorations(decorations, pos, node))
+                addition.push({ node, pos, index })
+              })
+              if (removal.length) decorations = decorations.remove(removal)
+              for (const { node, pos, index } of addition) {
+                const fresh = prev.fenced.has(index) ? [] : decorationsForLine(ctx, node, pos, index)
+                if (fresh.length) decorations = decorations.add(newState.doc, fresh)
+              }
+              return {
+                ...prev,
+                decorations,
+                caretFromLine: newFromLine,
+                caretToLine: newToLine,
+                caretPos,
+                composing,
+              }
             }
-            return {
-              ...prev,
-              decorations,
-              caretFromLine: newFromLine,
-              caretToLine: newToLine,
-              caretPos,
-              composing,
-            }
-          }
 
-          if (!tr.docChanged && !mathChanged && typesetMeta?.composing !== undefined) {
-            // Only rebuild the caret line on IME compositionstart/compositionend
-            // rather than rebuilding the entire document synchronously mid-composition.
-            const { from, to } = newState.selection
-            const indices = new Set<number>()
-            const curLine = lineIndexAt(newState.doc, from)
-            if (curLine >= 0) indices.add(curLine)
-            if (prev.caretFromLine >= 0) indices.add(prev.caretFromLine)
-            let decorations = prev.decorations
-            const ctx = buildCtx(newState)
-            const removal: Decoration[] = []
-            const addition: { node: PMNode; pos: number; index: number }[] = []
-            forEachParagraph(newState.doc, indices, (node, pos, index) => {
-              removal.push(...ownDecorations(decorations, pos, node))
-              addition.push({ node, pos, index })
-            })
-            if (removal.length) decorations = decorations.remove(removal)
-            for (const { node, pos, index } of addition) {
-              const fresh = prev.fenced.has(index) ? [] : decorationsForLine(ctx, node, pos, index)
-              if (fresh.length) decorations = decorations.add(newState.doc, fresh)
+            if (!tr.docChanged && !mathChanged && typesetMeta?.composing !== undefined) {
+              // Only rebuild the caret line on IME compositionstart/compositionend
+              // rather than rebuilding the entire document synchronously mid-composition.
+              const { from, to } = newState.selection
+              const indices = new Set<number>()
+              const curLine = lineIndexAt(newState.doc, from)
+              if (curLine >= 0) indices.add(curLine)
+              if (prev.caretFromLine >= 0) indices.add(prev.caretFromLine)
+              let decorations = prev.decorations
+              const ctx = buildCtx(newState)
+              const removal: Decoration[] = []
+              const addition: { node: PMNode; pos: number; index: number }[] = []
+              forEachParagraph(newState.doc, indices, (node, pos, index) => {
+                removal.push(...ownDecorations(decorations, pos, node))
+                addition.push({ node, pos, index })
+              })
+              if (removal.length) decorations = decorations.remove(removal)
+              for (const { node, pos, index } of addition) {
+                const fresh = prev.fenced.has(index) ? [] : decorationsForLine(ctx, node, pos, index)
+                if (fresh.length) decorations = decorations.add(newState.doc, fresh)
+              }
+              return {
+                ...prev,
+                decorations,
+                caretFromLine: curLine,
+                caretToLine: lineIndexAt(newState.doc, to),
+                caretPos: newState.selection.empty ? from : -1,
+                composing,
+              }
             }
-            return {
-              ...prev,
-              decorations,
-              caretFromLine: curLine,
-              caretToLine: lineIndexAt(newState.doc, to),
-              caretPos: newState.selection.empty ? from : -1,
-              composing,
-            }
-          }
 
-          if (tr.docChanged && !mathChanged && !typesetMeta) {
-            const lines = docLines(newState.doc)
-            const fencedKey = lines.map((l, i) => (/^\s*```/.test(l) ? `${i}:${l.trim()}` : "")).join("|")
-            if (fencedKey !== prev.fencedKey) return fullBuild(newState, composing) // fence structure changed
+            if (tr.docChanged && !mathChanged && !typesetMeta) {
+              const lines = docLines(newState.doc)
+              const fencedKey = lines.map((l, i) => (/^\s*```/.test(l) ? `${i}:${l.trim()}` : "")).join("|")
+              if (fencedKey !== prev.fencedKey) return fullBuild(newState, composing) // fence structure changed
 
-            let decorations = prev.decorations.map(tr.mapping, tr.doc)
-            // Paragraphs overlapping any changed step range (in new-doc coords).
-            const touched: [number, number][] = []
-            for (const step of tr.steps) {
-              step.getMap().forEach((_os, _oe, ns, ne) => touched.push([ns, Math.max(ne, ns + 1)]))
-            }
-            if (!touched.length) return { ...prev, decorations }
-            const indices = new Set<number>()
-            newState.doc.forEach((node, pos, index) => {
-              const end = pos + node.nodeSize
-              for (const [ts, te] of touched) {
-                if (ts <= end && te >= pos) { indices.add(index); break }
+              let decorations = prev.decorations.map(tr.mapping, tr.doc)
+              // Paragraphs overlapping any changed step range (in new-doc coords).
+              const touched: [number, number][] = []
+              for (const step of tr.steps) {
+                step.getMap().forEach((_os, _oe, ns, ne) => touched.push([ns, Math.max(ne, ns + 1)]))
+              }
+              if (!touched.length) return { ...prev, decorations }
+              const indices = new Set<number>()
+              newState.doc.forEach((node, pos, index) => {
+                const end = pos + node.nodeSize
+                for (const [ts, te] of touched) {
+                  if (ts <= end && te >= pos) {
+                    indices.add(index)
+                    break
+                  }
                 }
-            })
-            // Caret line may differ post-edit (e.g. typing `=>` changes kinds).
-            const { from } = newState.selection
-            const caretLine = lineIndexAt(newState.doc, from)
-            if (caretLine >= 0) indices.add(caretLine)
-            // Lines vacated by the previous selection always re-typeset.
-            const maxLine = newState.doc.childCount - 1
-            if (prev.caretFromLine >= 0 && prev.caretToLine >= 0) {
-              for (let i = Math.max(0, Math.min(prev.caretFromLine, prev.caretToLine)); i <= Math.min(maxLine, Math.max(prev.caretFromLine, prev.caretToLine)); i++) indices.add(i)
+              })
+              // Caret line may differ post-edit (e.g. typing `=>` changes kinds).
+              const { from } = newState.selection
+              const caretLine = lineIndexAt(newState.doc, from)
+              if (caretLine >= 0) indices.add(caretLine)
+              // Lines vacated by the previous selection always re-typeset.
+              const maxLine = newState.doc.childCount - 1
+              if (prev.caretFromLine >= 0 && prev.caretToLine >= 0) {
+                for (
+                  let i = Math.max(0, Math.min(prev.caretFromLine, prev.caretToLine));
+                  i <= Math.min(maxLine, Math.max(prev.caretFromLine, prev.caretToLine));
+                  i++
+                )
+                  indices.add(i)
+              }
+
+              const ctx = buildCtx(newState)
+              const removal: Decoration[] = []
+              const addition: { node: PMNode; pos: number; index: number }[] = []
+              forEachParagraph(newState.doc, indices, (node, pos, index) => {
+                removal.push(...ownDecorations(decorations, pos, node))
+                addition.push({ node, pos, index })
+              })
+              if (removal.length) decorations = decorations.remove(removal)
+              const fenced = fencedLines(lines)
+              for (const { node, pos, index } of addition) {
+                const fresh = fenced.has(index) ? [] : decorationsForLine(ctx, node, pos, index)
+                if (fresh.length) decorations = decorations.add(newState.doc, fresh)
+              }
+              return {
+                decorations,
+                caretFromLine: caretLine,
+                caretToLine: lineIndexAt(newState.doc, newState.selection.to),
+                caretPos: newState.selection.empty ? from : -1,
+                mathRef: mathPluginKey.getState(newState),
+                fenced,
+                fencedKey,
+                composing,
+                mode,
+              }
             }
 
-            const ctx = buildCtx(newState)
-            const removal: Decoration[] = []
-            const addition: { node: PMNode; pos: number; index: number }[] = []
-            forEachParagraph(newState.doc, indices, (node, pos, index) => {
-              removal.push(...ownDecorations(decorations, pos, node))
-              addition.push({ node, pos, index })
-            })
-            if (removal.length) decorations = decorations.remove(removal)
-            const fenced = fencedLines(lines)
-            for (const { node, pos, index } of addition) {
-              const fresh = fenced.has(index) ? [] : decorationsForLine(ctx, node, pos, index)
-              if (fresh.length) decorations = decorations.add(newState.doc, fresh)
-            }
-            return {
-              decorations,
-              caretFromLine: caretLine,
-              caretToLine: lineIndexAt(newState.doc, newState.selection.to),
-              caretPos: newState.selection.empty ? from : -1,
-              mathRef: mathPluginKey.getState(newState),
-              fenced,
-              fencedKey,
-              composing,
-              mode,
-            }
-          }
-
-          return fullBuild(newState, composing)
+            return fullBuild(newState, composing)
+          },
         },
-      },
-      view(editorView) {
-        // The overlay caret/selection is pure paint over real token geometry:
-        // measure and position it only after the editor DOM has settled, never
-        // in the decoration build. At most one projected line exists per editor.
-        // Inert transactions — evaluation results, menu state, blur — change
-        // neither the widget nor the selection, and cost no layout reads at all.
-        let observed: Element | null = null
-        let widget: HTMLElement | null = null
-        let anchor = -1
-        let head = -1
-        let force = true
-        const observer = new ResizeObserver(() => {
-          force = true
-          repaint()
-        })
-        const repaint = () => {
-          if (editorView.isDestroyed) return
-          // The widget survives inert transactions: only scan the editor DOM
-          // once it is actually gone.
-          if (!widget?.isConnected) {
-            widget = editorView.dom.querySelector<HTMLElement>(".np-active-notation")
-            const math = widget?.querySelector("math") ?? null
-            if (math !== observed) {
-              observed = math
-              observer.disconnect()
-              if (math) observer.observe(math)
-            }
+        view(editorView) {
+          // The overlay caret/selection is pure paint over real token geometry:
+          // measure and position it only after the editor DOM has settled, never
+          // in the decoration build. At most one projected line exists per editor.
+          // Inert transactions — evaluation results, menu state, blur — change
+          // neither the widget nor the selection, and cost no layout reads at all.
+          let observed: Element | null = null
+          let widget: HTMLElement | null = null
+          let anchor = -1
+          let head = -1
+          let force = true
+          const observer = new ResizeObserver(() => {
             force = true
-          }
-          const sel = editorView.state.selection
-          if (widget && (force || sel.anchor !== anchor || sel.head !== head)) {
-            positionActiveInk(widget)
-          }
-          anchor = sel.anchor
-          head = sel.head
-          force = false
-        }
-        const raf = requestAnimationFrame(repaint)
-        document.fonts?.ready.then(() => {
-          force = true
-          repaint()
-        }).catch(() => {})
-        return {
-          update() {
             repaint()
-          },
-          destroy() {
-            cancelAnimationFrame(raf)
-            observer.disconnect()
-          },
-        }
-      },
-      props: {
-        decorations(state) {
-          if (notebookView(state) === "source") return DecorationSet.empty
-          return (typesetPluginKey.getState(state) as TypesetState | undefined)?.decorations ?? DecorationSet.empty
-        },
-        handleDOMEvents: {
-          // A click in the empty space beside a typeset line: its source text
-          // is hidden, so the browser would put the caret at the very start.
-          // Past the end of what's drawn means the end of the line.
-          mousedown(view, event) {
-            if (event.button !== 0 || event.shiftKey || event.detail > 1) return false
-            const line = event.target as HTMLElement
-            if (line.parentElement !== view.dom || !line.classList.contains("np-line-math")) return false
-            const drawn = [...line.children].filter((el) => {
-              if (el.classList.contains("np-raw-hidden") || el.classList.contains("np-notation-source") || el.matches("br, img")) return false
-              const r = el.getBoundingClientRect()
-              return r.width > 0 && r.height > 0
-            })
-            if (!drawn.length) return false
-            const right = Math.max(...drawn.map((el) => el.getBoundingClientRect().right))
-            const left = Math.min(...drawn.map((el) => el.getBoundingClientRect().left))
-            const at = view.posAtDOM(line, 0)
-            const node = view.state.doc.resolve(at).parent
-            let target: number
-            if (event.clientX >= right) target = at + node.content.size
-            else if (event.clientX <= left) target = at
-            else return false
-            event.preventDefault()
-            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target)))
-            view.focus()
-            return true
-          },
-          // While an IME composition is in flight the projection would lie
-          // about text that doesn't exist yet — the line edits as raw source
-          // until the composition commits. No keys are ever intercepted.
-          compositionstart: (view) => {
-            view.dispatch(view.state.tr.setMeta(typesetPluginKey, { composing: true }))
-            return false
-          },
-          compositionend: (view) => {
-            view.dispatch(view.state.tr.setMeta(typesetPluginKey, { composing: false }))
-            return false
-          },
-        },
-        handleKeyDown(view, event) {
-          const vertical = event.key === "ArrowUp" || event.key === "ArrowDown"
-          const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight"
-          if (!vertical && !horizontal) return false
-          if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false
-          // Never steal the suggestion popup's vertical keys: it lives in a
-          // portal, but this editor owns it while aria-controls points at the
-          // list. Horizontal arrows are not the popup's.
-          if (vertical && view.dom.getAttribute("aria-controls")) return false
-          if (event.isComposing || view.composing) return false
-          const { selection, doc } = view.state
-          const $pos = selection.$from
-          if ($pos.depth < 1 || !$pos.sameParent(selection.$to)) return false
-          // The projection of the selection's own paragraph — never another line's.
-          const node = view.nodeDOM($pos.before(1))
-          const projection = node instanceof Element ? node.querySelector<HTMLElement>(".np-active-notation") : null
-          if (!projection) return false
-          const lineStart = $pos.start(1)
-          if (vertical) {
-            if (!selection.empty) return false
-            const caret = selection.from - lineStart
-            const target = verticalSlotTarget(projection, caret, event.key === "ArrowUp" ? "up" : "down")
-            if (target === null) return false
-            const at = Math.min(lineStart + target, doc.content.size)
-            view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, at)).scrollIntoView())
-            return true
+          })
+          const repaint = () => {
+            if (editorView.isDestroyed) return
+            // The widget survives inert transactions: only scan the editor DOM
+            // once it is actually gone.
+            if (!widget?.isConnected) {
+              widget = editorView.dom.querySelector<HTMLElement>(".np-active-notation")
+              const math = widget?.querySelector("math") ?? null
+              if (math !== observed) {
+                observed = math
+                observer.disconnect()
+                if (math) observer.observe(math)
+              }
+              force = true
+            }
+            const sel = editorView.state.selection
+            if (widget && (force || sel.anchor !== anchor || sel.head !== head)) {
+              positionActiveInk(widget)
+            }
+            anchor = sel.anchor
+            head = sel.head
+            force = false
           }
-          const target = horizontalSlotTarget(
-            projection,
-            $pos.parent.textContent,
-            selection.from - lineStart,
-            selection.to - lineStart,
-            event.key === "ArrowLeft" ? -1 : 1,
-          )
-          if (!target) return false
-          view.dispatch(
-            view.state.tr
-              .setSelection(TextSelection.create(doc, lineStart + target.from, lineStart + target.to))
-              .scrollIntoView(),
-          )
-          return true
+          const raf = requestAnimationFrame(repaint)
+          document.fonts?.ready
+            .then(() => {
+              force = true
+              repaint()
+            })
+            .catch(() => {})
+          return {
+            update() {
+              repaint()
+            },
+            destroy() {
+              cancelAnimationFrame(raf)
+              observer.disconnect()
+            },
+          }
         },
-      },
-    })]
+        props: {
+          decorations(state) {
+            if (notebookView(state) === "source") return DecorationSet.empty
+            return (typesetPluginKey.getState(state) as TypesetState | undefined)?.decorations ?? DecorationSet.empty
+          },
+          handleDOMEvents: {
+            // A click in the empty space beside a typeset line: its source text
+            // is hidden, so the browser would put the caret at the very start.
+            // Past the end of what's drawn means the end of the line.
+            mousedown(view, event) {
+              if (event.button !== 0 || event.shiftKey || event.detail > 1) return false
+              const line = event.target as HTMLElement
+              if (line.parentElement !== view.dom || !line.classList.contains("np-line-math")) return false
+              const drawn = [...line.children].filter((el) => {
+                if (
+                  el.classList.contains("np-raw-hidden") ||
+                  el.classList.contains("np-notation-source") ||
+                  el.matches("br, img")
+                )
+                  return false
+                const r = el.getBoundingClientRect()
+                return r.width > 0 && r.height > 0
+              })
+              if (!drawn.length) return false
+              const right = Math.max(...drawn.map((el) => el.getBoundingClientRect().right))
+              const left = Math.min(...drawn.map((el) => el.getBoundingClientRect().left))
+              const at = view.posAtDOM(line, 0)
+              const node = view.state.doc.resolve(at).parent
+              let target: number
+              if (event.clientX >= right) target = at + node.content.size
+              else if (event.clientX <= left) target = at
+              else return false
+              event.preventDefault()
+              view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target)))
+              view.focus()
+              return true
+            },
+            // While an IME composition is in flight the projection would lie
+            // about text that doesn't exist yet — the line edits as raw source
+            // until the composition commits. No keys are ever intercepted.
+            compositionstart: (view) => {
+              view.dispatch(view.state.tr.setMeta(typesetPluginKey, { composing: true }))
+              return false
+            },
+            compositionend: (view) => {
+              view.dispatch(view.state.tr.setMeta(typesetPluginKey, { composing: false }))
+              return false
+            },
+          },
+          handleKeyDown(view, event) {
+            const vertical = event.key === "ArrowUp" || event.key === "ArrowDown"
+            const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight"
+            if (!vertical && !horizontal) return false
+            if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false
+            // Never steal the suggestion popup's vertical keys: it lives in a
+            // portal, but this editor owns it while aria-controls points at the
+            // list. Horizontal arrows are not the popup's.
+            if (vertical && view.dom.getAttribute("aria-controls")) return false
+            if (event.isComposing || view.composing) return false
+            const { selection, doc } = view.state
+            const $pos = selection.$from
+            if ($pos.depth < 1 || !$pos.sameParent(selection.$to)) return false
+            // The projection of the selection's own paragraph — never another line's.
+            const node = view.nodeDOM($pos.before(1))
+            const projection = node instanceof Element ? node.querySelector<HTMLElement>(".np-active-notation") : null
+            if (!projection) return false
+            const lineStart = $pos.start(1)
+            if (vertical) {
+              if (!selection.empty) return false
+              const caret = selection.from - lineStart
+              const target = verticalSlotTarget(projection, caret, event.key === "ArrowUp" ? "up" : "down")
+              if (target === null) return false
+              const at = Math.min(lineStart + target, doc.content.size)
+              view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, at)).scrollIntoView())
+              return true
+            }
+            const target = horizontalSlotTarget(
+              projection,
+              $pos.parent.textContent,
+              selection.from - lineStart,
+              selection.to - lineStart,
+              event.key === "ArrowLeft" ? -1 : 1,
+            )
+            if (!target) return false
+            view.dispatch(
+              view.state.tr
+                .setSelection(TextSelection.create(doc, lineStart + target.from, lineStart + target.to))
+                .scrollIntoView(),
+            )
+            return true
+          },
+        },
+      }),
+    ]
   },
 })

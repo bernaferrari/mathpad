@@ -7,10 +7,14 @@
 import { tokenize } from "../math/parser"
 import { delocalize, type DecimalMark } from "./locale"
 
-export function sourceNumberTokens(input: string, decimal: DecimalMark): { start: number; end: number; text: string }[] {
+export function sourceNumberTokens(
+  input: string,
+  decimal: DecimalMark,
+): { start: number; end: number; text: string }[] {
   try {
     return tokenize(delocalize(input, decimal)).flatMap((t) =>
-      t.numberEnd === undefined ? [] : [{ start: t.start, end: t.numberEnd, text: input.slice(t.start, t.numberEnd) }])
+      t.numberEnd === undefined ? [] : [{ start: t.start, end: t.numberEnd, text: input.slice(t.start, t.numberEnd) }],
+    )
   } catch {
     return []
   }

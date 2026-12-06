@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest"
-import {
-  evaluateExpression,
-  parseDocument,
-  parseVariableAssignment,
-} from "../lib/calculator"
+import { evaluateExpression, parseDocument, parseVariableAssignment } from "../lib/calculator"
 
 function ev(expr: string, vars: Record<string, unknown> = {}) {
   return evaluateExpression(expr, vars as any).value

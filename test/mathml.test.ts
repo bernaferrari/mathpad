@@ -14,8 +14,8 @@ describe("typesetting lines", () => {
   })
 
   it("keeps short phone divisions inline and preserves complex grouping in every layout", () => {
-    const compact = {...ctx, fractionLayout: "compact"} satisfies TypesetContext
-    const inline = {...ctx, fractionLayout: "inline"} satisfies TypesetContext
+    const compact = { ...ctx, fractionLayout: "compact" } satisfies TypesetContext
+    const inline = { ...ctx, fractionLayout: "inline" } satisfies TypesetContext
     expect(ml("1/4", compact)).toContain('class="np-inline-division"')
     expect(ml("a/(b+2)", compact)).toContain("<mfrac>")
     expect(ml("a/(b+2)", inline)).toContain(">/</mo><mo>(</mo>")
@@ -29,7 +29,9 @@ describe("typesetting lines", () => {
     )
     expect(ml("a - (b - 1)")).toContain('rspace="0.22em">−</mo><mo>(</mo>')
     expect(ml("a * b + 1")).not.toContain("<mo>(</mo>")
-    expect(ml("-a^2")).toBe('<mo lspace="0" rspace="0.05em">−</mo><msup><mrow><mi>a</mi></mrow><mrow><mn data-np-k="0">2</mn></mrow></msup>')
+    expect(ml("-a^2")).toBe(
+      '<mo lspace="0" rspace="0.05em">−</mo><msup><mrow><mi>a</mi></mrow><mrow><mn data-np-k="0">2</mn></mrow></msup>',
+    )
   })
 
   it("writes implicit multiplication and quantities the way people do", () => {
@@ -49,7 +51,9 @@ describe("typesetting lines", () => {
   })
 
   it("functions, definitions, comparisons, matrices, solve", () => {
-    expect(ml("f(x) = x^2 + 1")).toMatch(/^<mi>f<\/mi><mo>&#x2061;<\/mo><mo stretchy="false">\(<\/mo><mi>x<\/mi><mo stretchy="false">\)<\/mo><mo lspace="0.3em" rspace="0.3em">=<\/mo>/)
+    expect(ml("f(x) = x^2 + 1")).toMatch(
+      /^<mi>f<\/mi><mo>&#x2061;<\/mo><mo stretchy="false">\(<\/mo><mi>x<\/mi><mo stretchy="false">\)<\/mo><mo lspace="0.3em" rspace="0.3em">=<\/mo>/,
+    )
     expect(ml("0.1 + 0.2 == 0.3 =>")).toContain('rspace="0.3em">=</mo>')
     expect(ml("x != 3")).toContain(">≠</mo>")
     expect(ml("A = [[1, 2], [3, 4]]")).toContain('<mtable class="np-matrix"><mtr><mtd>')
@@ -61,15 +65,27 @@ describe("typesetting lines", () => {
   it("exact literal spans: grouping underscores, leading dot, duplicates, currency", () => {
     const ed = { ...ctx, styleSymbols: true }
     // Grouped digits keep their exact spelling and offsets — draggable as written.
-    expect(typesetLine("1_000/2 =>", ed)!.numbers).toEqual([{ start: 0, text: "1_000" }, { start: 6, text: "2" }])
+    expect(typesetLine("1_000/2 =>", ed)!.numbers).toEqual([
+      { start: 0, text: "1_000" },
+      { start: 6, text: "2" },
+    ])
     expect(typesetLine("1_000/2 =>", ed)!.mathml).toContain('<mn data-np-k="0">1_000</mn>')
     expect(typesetLine("sqrt(10_000) =>", ed)!.numbers).toEqual([{ start: 5, text: "10_000" }])
     // A leading-dot literal is one number with its exact spelling.
-    expect(typesetLine(".5 + .25 =>", ed)!.numbers).toEqual([{ start: 0, text: ".5" }, { start: 5, text: ".25" }])
+    expect(typesetLine(".5 + .25 =>", ed)!.numbers).toEqual([
+      { start: 0, text: ".5" },
+      { start: 5, text: ".25" },
+    ])
     // Duplicate literals are distinct nodes at their own positions.
-    expect(typesetLine("x = 2 + 2 =>", ed)!.numbers).toEqual([{ start: 4, text: "2" }, { start: 8, text: "2" }])
+    expect(typesetLine("x = 2 + 2 =>", ed)!.numbers).toEqual([
+      { start: 4, text: "2" },
+      { start: 8, text: "2" },
+    ])
     // Currency amounts are real source numbers too.
-    expect(typesetLine("$5 + $2 =>", ed)!.numbers).toEqual([{ start: 1, text: "5" }, { start: 6, text: "2" }])
+    expect(typesetLine("$5 + $2 =>", ed)!.numbers).toEqual([
+      { start: 1, text: "5" },
+      { start: 6, text: "2" },
+    ])
   })
 
   it("comma-mode grouped decimals keep their exact spelling", () => {
@@ -166,8 +182,12 @@ describe("typed grouping and inline division in the editor", () => {
     const open = line.indexOf("(")
     const close = line.indexOf(")")
     // A whole denominator's brackets keep their source anchors but are not drawn.
-    expect(out).toContain(`<mo fence="true" form="prefix" symmetric="false" class="np-quiet-fence" data-np-src="${open}:${open + 1}">(</mo>`)
-    expect(out).toContain(`<mo fence="true" form="postfix" symmetric="false" class="np-quiet-fence" data-np-src="${close}:${close + 1}">)</mo>`)
+    expect(out).toContain(
+      `<mo fence="true" form="prefix" symmetric="false" class="np-quiet-fence" data-np-src="${open}:${open + 1}">(</mo>`,
+    )
+    expect(out).toContain(
+      `<mo fence="true" form="postfix" symmetric="false" class="np-quiet-fence" data-np-src="${close}:${close + 1}">)</mo>`,
+    )
     // The group is the denominator — the numerator is the bare 14.50.
     const [, num, den] = out.match(/<mfrac[^>]*><mrow>(.*?)<\/mrow><mrow>(.*?)<\/mrow><\/mfrac>/s) ?? []
     expect(num.trim()).toBe('<mn data-np-k="0">14.50</mn>')
@@ -202,7 +222,9 @@ describe("typed grouping and inline division in the editor", () => {
   it("repeated tokens each map to their own source span", () => {
     const line = "x = (a + a) * (a + a)"
     const out = eml(line)!
-    const spans = [...out.matchAll(/<mi class="np-var" data-np-name="a" style="--np-h:\d+" data-np-src="(\d+):(\d+)">a<\/mi>/g)].map((m) => m[1])
+    const spans = [
+      ...out.matchAll(/<mi class="np-var" data-np-name="a" style="--np-h:\d+" data-np-src="(\d+):(\d+)">a<\/mi>/g),
+    ].map((m) => m[1])
     expect(spans).toEqual(["5", "9", "15", "19"])
   })
 
@@ -223,7 +245,12 @@ describe("typed grouping and inline division in the editor", () => {
 })
 
 describe("nested roots and series structure", () => {
-  const editorCtx = { styleSymbols: true, decimal: "." as const, variables: new Set<string>(), functions: new Set<string>() }
+  const editorCtx = {
+    styleSymbols: true,
+    decimal: "." as const,
+    variables: new Set<string>(),
+    functions: new Set<string>(),
+  }
   it("a written sqrt covers its whole call as one span; the radicand is inside", () => {
     const t = typesetLine("sqrt(9) + 1", editorCtx)!
     expect(t.mathml).toContain("msqrt")
@@ -280,7 +307,12 @@ describe("nested roots and series structure", () => {
 })
 
 describe("unicode and shorthand roots never steal later names", () => {
-  const editorCtx = { styleSymbols: true, decimal: "." as const, variables: new Set<string>(), functions: new Set<string>() }
+  const editorCtx = {
+    styleSymbols: true,
+    decimal: "." as const,
+    variables: new Set<string>(),
+    functions: new Set<string>(),
+  }
   it("both x identifiers in √x + sqrt(x) map their own exact spans", () => {
     const t = typesetLine("√x + sqrt(x)", editorCtx)!
     // First x at index 1, second x at index 10.
@@ -338,7 +370,8 @@ describe("symbol identity and notes", () => {
     expect(typesetLine("f(x) = sqrt(2x + 4)", ctx)!.mathml).toContain('data-np-name="x"')
   })
   it("keeps a definition's comment on the page", () => {
-    expect(typesetLine("v = 20 m/s // launch speed", ctx)!.mathml).toContain('<mtext class="np-line-note">launch speed</mtext>')
+    expect(typesetLine("v = 20 m/s // launch speed", ctx)!.mathml).toContain(
+      '<mtext class="np-line-note">launch speed</mtext>',
+    )
   })
 })
-

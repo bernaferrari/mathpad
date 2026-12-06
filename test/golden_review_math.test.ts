@@ -1,7 +1,7 @@
-import {describe, expect, it} from "vitest"
-import {evaluateExpression} from "../lib/calculator"
-import {formatValue} from "../lib/notebook/format"
-import {getNumberStyle, setNumberStyle} from "../lib/notebook/locale"
+import { describe, expect, it } from "vitest"
+import { evaluateExpression } from "../lib/calculator"
+import { formatValue } from "../lib/notebook/format"
+import { getNumberStyle, setNumberStyle } from "../lib/notebook/locale"
 
 describe("math review regressions", () => {
   it("combines literal decimal coefficients before classifying equations", () => {
@@ -23,18 +23,21 @@ describe("math review regressions", () => {
     expect(evaluateExpression("limit(1/sqrt(x^2+1),x,-infinity)").value).toBe(0)
     expect(evaluateExpression("limit(cos(x/1e20),x,infinity)").type).toBe("error")
     expect(evaluateExpression("limit(1e50*sin(x/1e50),x,infinity)").type).toBe("error")
-    expect(evaluateExpression("limit(1e50*atan(x/1e50),x,infinity)").value / 1e50).toBeCloseTo(Math.PI/2)
+    expect(evaluateExpression("limit(1e50*atan(x/1e50),x,infinity)").value / 1e50).toBeCloseTo(Math.PI / 2)
     expect(evaluateExpression("limit(100000*x/sqrt(x^2+1e20),x,infinity)").value).toBe(100000)
   })
   it("keeps small changes visible next to a large baseline in notebook calculations", () => {
-    expect(evaluateExpression("deriv(1e10 + x, 0)")).toMatchObject({type: "number", value: 1})
+    expect(evaluateExpression("deriv(1e10 + x, 0)")).toMatchObject({ type: "number", value: 1 })
     const area = evaluateExpression("integrate(1e8 * x + 0.0001, -1, 1)")
     expect(area.type).toBe("number")
     expect(area.value / 0.0002).toBeCloseTo(1, 3)
   })
-  it.each(["deriv(1e-9*abs(x),0)", "deriv(1+1e-9*abs(x),0)", "deriv(1+1e-12*abs(x),0)"])("rejects a small but genuine corner: %s", source => {
-    expect(evaluateExpression(source).type).toBe("error")
-  })
+  it.each(["deriv(1e-9*abs(x),0)", "deriv(1+1e-9*abs(x),0)", "deriv(1+1e-12*abs(x),0)"])(
+    "rejects a small but genuine corner: %s",
+    (source) => {
+      expect(evaluateExpression(source).type).toBe("error")
+    },
+  )
   it("never accepts a false small-amplitude derivative", () => {
     const result = evaluateExpression("deriv(1e-12*sin(1e6*x),0)")
     if (result.type !== "error") expect(result.value / 1e-6).toBeCloseTo(1, 5)
@@ -55,19 +58,23 @@ describe("math review regressions", () => {
   it.each([
     ["integrate(abs(x),-1,1)", 1],
     ["integrate(abs(x-0.123),-1,1)", 1.015129],
-    ["integrate(sqrt(x),0,1)", 2/3],
-    ["integrate(sqrt(x),1,0)", -2/3],
-    ["integrate(1e-12*sqrt(x),0,1)", 2e-12/3],
+    ["integrate(sqrt(x),0,1)", 2 / 3],
+    ["integrate(sqrt(x),1,0)", -2 / 3],
+    ["integrate(1e-12*sqrt(x),0,1)", 2e-12 / 3],
   ])("integrates nonsmooth endpoints and corners: %s", (source, expected) => {
     const result = evaluateExpression(source as string)
     expect(result.type, String(result.value)).not.toBe("error")
     expect(result.value / Number(expected)).toBeCloseTo(1, 8)
   })
-  it.each(["integrate(cos(2*pi*95904*x),0,1)", "integrate(1e-12*cos(4000*x),0,1)"])("does not accept aliased quadrature: %s", source => {
-    const result = evaluateExpression(source)
-    const exact = source.includes("95904") ? 0 : 1e-12 * Math.sin(4000) / 4000
-    if (result.type !== "error") expect(Math.abs(result.value - exact)).toBeLessThan(source.includes("95904") ? 1e-8 : 1e-20)
-  })
+  it.each(["integrate(cos(2*pi*95904*x),0,1)", "integrate(1e-12*cos(4000*x),0,1)"])(
+    "does not accept aliased quadrature: %s",
+    (source) => {
+      const result = evaluateExpression(source)
+      const exact = source.includes("95904") ? 0 : (1e-12 * Math.sin(4000)) / 4000
+      if (result.type !== "error")
+        expect(Math.abs(result.value - exact)).toBeLessThan(source.includes("95904") ? 1e-8 : 1e-20)
+    },
+  )
   it("handles invertible matrices with differently scaled columns", () => {
     expect(evaluateExpression("det([[1e-30,1],[0,1e30]])").value).toBeCloseTo(1, 12)
     const result = evaluateExpression("inv([[1e-30,1],[0,1e30]])")
@@ -85,7 +92,7 @@ describe("math review regressions", () => {
     expect(evaluateExpression("ones(300,1)*ones(1,300)").type).toBe("error")
     expect(evaluateExpression("ones(200,1)*ones(1,200)").type).not.toBe("error")
   })
-  it.each([1e-15, 1e-17])("computes payments accurately with tiny interest rates %s", rate => {
+  it.each([1e-15, 1e-17])("computes payments accurately with tiny interest rates %s", (rate) => {
     const result = evaluateExpression(`pmt(${rate},360,100000)`)
     expect(result.type).not.toBe("error")
     expect(result.value).toBeCloseTo(-277.7777777778, 8)
@@ -110,14 +117,19 @@ describe("math review regressions", () => {
   it("distinguishes nearby roots in comma locales and at scientific scales", () => {
     const previous = getNumberStyle()
     try {
-      setNumberStyle({locale: "de-DE", decimal: ","})
-      expect(formatValue([1.00000999998,1.00002000002])).toBe("[1,00001; 1,00002]")
-      setNumberStyle({locale: "en-US", decimal: "."})
-      for (const values of [[1e20, 1e20 + 16384], [1e-6, 1e-6 + Number.EPSILON * 1e-6]]) {
+      setNumberStyle({ locale: "de-DE", decimal: "," })
+      expect(formatValue([1.00000999998, 1.00002000002])).toBe("[1,00001; 1,00002]")
+      setNumberStyle({ locale: "en-US", decimal: "." })
+      for (const values of [
+        [1e20, 1e20 + 16384],
+        [1e-6, 1e-6 + Number.EPSILON * 1e-6],
+      ]) {
         const rendered = formatValue(values).slice(1, -1).split(", ")
         expect(rendered).toHaveLength(2)
         expect(rendered[0]).not.toBe(rendered[1])
       }
-    } finally { setNumberStyle(previous) }
+    } finally {
+      setNumberStyle(previous)
+    }
   })
 })

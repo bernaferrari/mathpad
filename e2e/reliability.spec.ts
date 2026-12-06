@@ -5,9 +5,13 @@ import { readFileSync } from "node:fs"
 async function setNotebook(page: Page, text: string) {
   await page.locator(".np-paper").evaluate((el, text) => {
     const editor = (el as HTMLElement & { editor: { commands: { setContent: (doc: unknown) => void } } }).editor
-    editor.commands.setContent({ type: "doc", content: text.split("\n").map((line) => ({
-      type: "paragraph", ...(line ? { content: [{ type: "text", text: line }] } : {}),
-    })) })
+    editor.commands.setContent({
+      type: "doc",
+      content: text.split("\n").map((line) => ({
+        type: "paragraph",
+        ...(line ? { content: [{ type: "text", text: line }] } : {}),
+      })),
+    })
   }, text)
 }
 
@@ -18,7 +22,8 @@ test("failed autosaves preserve drafts, back up the latest edits, and retry", as
     const original = Storage.prototype.setItem
     ;(window as any).failSave = true
     Storage.prototype.setItem = function (key, value) {
-      if (key.startsWith("mathpad.notebooks") && (window as any).failSave) throw new DOMException("Full", "QuotaExceededError")
+      if (key.startsWith("mathpad.notebooks") && (window as any).failSave)
+        throw new DOMException("Full", "QuotaExceededError")
       return original.call(this, key, value)
     }
   })
@@ -38,7 +43,9 @@ test("failed autosaves preserve drafts, back up the latest edits, and retry", as
   expect(backup.notebooks.some((n: { text: string }) => n.text.includes("x = 42"))).toBe(true)
   await expect(page.getByRole("main").getByRole("alert")).toBeVisible()
 
-  await page.evaluate(() => { (window as any).failSave = false })
+  await page.evaluate(() => {
+    ;(window as any).failSave = false
+  })
   await page.getByRole("button", { name: "Retry saving" }).click()
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0)
   await page.reload()
@@ -56,16 +63,20 @@ test("a failed rename keeps the new title in the draft, the backup, and the retr
     const original = Storage.prototype.setItem
     ;(window as any).failSave = true
     Storage.prototype.setItem = function (key, value) {
-      if (key.startsWith("mathpad.notebooks") && (window as any).failSave) throw new DOMException("Full", "QuotaExceededError")
+      if (key.startsWith("mathpad.notebooks") && (window as any).failSave)
+        throw new DOMException("Full", "QuotaExceededError")
       return original.call(this, key, value)
     }
   })
   // The draft already failed to save before the rename starts — the rename
   // must build on that pending text, not on the stale durable copy.
   const editor = page.locator(".np-paper[contenteditable]")
-  await editor.evaluate(el => {
+  await editor.evaluate((el) => {
     const ed = (el as any).editor
-    ed.commands.insertContentAt(ed.state.doc.content.size, {type: "paragraph", content: [{type: "text", text: "y = 2"}]})
+    ed.commands.insertContentAt(ed.state.doc.content.size, {
+      type: "paragraph",
+      content: [{ type: "text", text: "y = 2" }],
+    })
   })
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Browser storage is full")
 
@@ -83,9 +94,13 @@ test("a failed rename keeps the new title in the draft, the backup, and the retr
   await page.getByRole("menuitem", { name: "Back up all notebooks" }).click()
   const file = await (await download).path()
   const backup = JSON.parse(readFileSync(file!, "utf8"))
-  expect(backup.notebooks.some((n: { text: string }) => n.text.includes("# Renamed experiment") && n.text.includes("y = 2"))).toBe(true)
+  expect(
+    backup.notebooks.some((n: { text: string }) => n.text.includes("# Renamed experiment") && n.text.includes("y = 2")),
+  ).toBe(true)
 
-  await page.evaluate(() => { (window as any).failSave = false })
+  await page.evaluate(() => {
+    ;(window as any).failSave = false
+  })
   await page.getByRole("button", { name: "Retry saving" }).click()
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0)
   await page.reload()
@@ -104,12 +119,30 @@ test("damaged storage stays intact and can be downloaded for recovery", async ({
   expect(await page.evaluate(() => localStorage.getItem("mathpad.notebooks.revision:v2:damaged"))).toBe("[damaged data")
   const download = page.waitForEvent("download")
   await page.getByRole("button", { name: "Download saved data" }).click()
-  expect(JSON.parse(readFileSync((await (await download).path())!, "utf8")).revisions["mathpad.notebooks.revision:v2:damaged"]).toBe("[damaged data")
+  expect(
+    JSON.parse(readFileSync((await (await download).path())!, "utf8")).revisions[
+      "mathpad.notebooks.revision:v2:damaged"
+    ],
+  ).toBe("[damaged data")
 
-  await page.evaluate(() => localStorage.setItem("mathpad.notebooks.revision:v2:damaged", JSON.stringify({
-    version: 2, id: "recovered", revision: "damaged", parent: null,
-    notebook: {id: "recovered", title: "Recovered", text: "# Recovered\nx = 9", decimal: ".", updatedAt: new Date().toISOString()},
-  })))
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "mathpad.notebooks.revision:v2:damaged",
+      JSON.stringify({
+        version: 2,
+        id: "recovered",
+        revision: "damaged",
+        parent: null,
+        notebook: {
+          id: "recovered",
+          title: "Recovered",
+          text: "# Recovered\nx = 9",
+          decimal: ".",
+          updatedAt: new Date().toISOString(),
+        },
+      }),
+    ),
+  )
   await page.getByRole("button", { name: "Retry saving" }).click()
   await expect(page.locator(".np-paper")).toContainText("x = 9")
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0)
@@ -119,7 +152,11 @@ test("blocked storage shows recovery without crashing the app", async ({ page })
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
   await page.addInitScript(() => {
-    Object.defineProperty(Storage.prototype, "length", {get() { throw new DOMException("Blocked", "SecurityError") }})
+    Object.defineProperty(Storage.prototype, "length", {
+      get() {
+        throw new DOMException("Blocked", "SecurityError")
+      },
+    })
   })
   await page.goto("/app")
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Browser storage is unavailable")
@@ -176,15 +213,15 @@ test("a focused editor receives external saves and does not replay an old save a
   await other.goto("/app")
   await expect(other.locator(".np-paper")).toBeVisible()
   await setNotebook(other, "# External save")
-  await expect(other.getByText("Saving…", {exact: true})).toHaveCount(0)
+  await expect(other.getByText("Saving…", { exact: true })).toHaveCount(0)
   await expect(paper).toContainText("External save")
-  await paper.evaluate(el => (el as any).editor.commands.focus("end"))
+  await paper.evaluate((el) => (el as any).editor.commands.focus("end"))
   await expect(paper).toBeFocused()
   await page.keyboard.press("Enter")
   await page.keyboard.type("local = 9")
   await page.waitForTimeout(600)
-  await page.getByRole("button", {name: "New notebook", exact: true}).click()
-  await page.getByRole("navigation", {name: "Notebooks"}).getByText("External save", {exact: true}).click()
+  await page.getByRole("button", { name: "New notebook", exact: true }).click()
+  await page.getByRole("navigation", { name: "Notebooks" }).getByText("External save", { exact: true }).click()
   await expect(paper).toContainText("local = 9")
   await other.close()
 })

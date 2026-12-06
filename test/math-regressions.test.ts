@@ -21,16 +21,19 @@ describe("numeric edge cases", () => {
     expect(value("1e308 mm / (1e-4 km)") / 1e306).toBeCloseTo(1, 12)
     expect(value("1e-308 km / (1e4 mm)") / 1e-306).toBeCloseTo(1, 12)
   })
-  it.each([1e200, 1e-200])("divides complex numbers at scale %s without intermediate overflow or underflow", scale => {
-    const result = evaluateExpression("z / z", {z: {__custom_type: "complex", re: scale, im: scale}})
-    expect(result.type, String(result.value)).not.toBe("error")
-    expect(result.value.re).toBeCloseTo(1, 12)
-    expect(result.value.im).toBe(0)
-  })
+  it.each([1e200, 1e-200])(
+    "divides complex numbers at scale %s without intermediate overflow or underflow",
+    (scale) => {
+      const result = evaluateExpression("z / z", { z: { __custom_type: "complex", re: scale, im: scale } })
+      expect(result.type, String(result.value)).not.toBe("error")
+      expect(result.value.re).toBeCloseTo(1, 12)
+      expect(result.value.im).toBe(0)
+    },
+  )
   it("keeps finite complex division components when the scale ratio overflows", () => {
-    const z = {__custom_type: "complex", re: 1.7e308, im: 0}
-    const w = {__custom_type: "complex", re: 0.7, im: 0.7}
-    const result = evaluateExpression("z / w", {z, w})
+    const z = { __custom_type: "complex", re: 1.7e308, im: 0 }
+    const w = { __custom_type: "complex", re: 0.7, im: 0.7 }
+    const result = evaluateExpression("z / w", { z, w })
     expect(result.type, String(result.value)).not.toBe("error")
     expect(result.value.re / 1e308).toBeCloseTo(1.7 / 1.4, 12)
     expect(result.value.im).toBe(-result.value.re)
@@ -63,22 +66,43 @@ describe("numeric edge cases", () => {
     expect(evaluateExpression("[[1, 2], [3, 4, 5]] * [[1], [1]]").type).toBe("error")
   })
   it("pivots for a zero leading entry and preserves the input", () => {
-    const m = [[0, 2], [1, 3]]
+    const m = [
+      [0, 2],
+      [1, 3],
+    ]
     expect(LinearAlgebra.det(m)).toBe(-2)
-    expect(LinearAlgebra.inv(m)).toEqual([[-1.5, 1], [0.5, 0]])
-    expect(m).toEqual([[0, 2], [1, 3]])
-    expect(() => LinearAlgebra.inv([[1, 2], [2, 4]])).toThrow(/singular/)
+    expect(LinearAlgebra.inv(m)).toEqual([
+      [-1.5, 1],
+      [0.5, 0],
+    ])
+    expect(m).toEqual([
+      [0, 2],
+      [1, 3],
+    ])
+    expect(() =>
+      LinearAlgebra.inv([
+        [1, 2],
+        [2, 4],
+      ]),
+    ).toThrow(/singular/)
   })
 })
 
 it("groups rows with names that coincide with JavaScript object properties", () => {
-  const frame = value('dataframe([["kind", "amount"], ["constructor", 2], ["__proto__", 3], ["constructor", 4]]).groupBy("kind").agg({amount: "sum"})')
-  expect(frame.data).toEqual([{group: "constructor", amount_sum: 6}, {group: "__proto__", amount_sum: 3}])
+  const frame = value(
+    'dataframe([["kind", "amount"], ["constructor", 2], ["__proto__", 3], ["constructor", 4]]).groupBy("kind").agg({amount: "sum"})',
+  )
+  expect(frame.data).toEqual([
+    { group: "constructor", amount_sum: 6 },
+    { group: "__proto__", amount_sum: 3 },
+  ])
 })
 
 it("handles larger matrices and verifies their inverse by multiplication", () => {
   const n = 18
-  const matrix = Array.from({length: n}, (_, i) => Array.from({length: n}, (_, j) => i === j ? 2 : j === i + 1 ? 1 : 0))
+  const matrix = Array.from({ length: n }, (_, i) =>
+    Array.from({ length: n }, (_, j) => (i === j ? 2 : j === i + 1 ? 1 : 0)),
+  )
   expect(LinearAlgebra.det(matrix)).toBe(2 ** n)
   const product = LinearAlgebra.multiply(matrix, LinearAlgebra.inv(matrix))
   product.forEach((row: number[], i: number) => row.forEach((v, j) => expect(v).toBeCloseTo(i === j ? 1 : 0)))

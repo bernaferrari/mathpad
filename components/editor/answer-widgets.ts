@@ -15,7 +15,14 @@ export function markApproximate(element: HTMLElement, decorative = false) {
   element.append(relation)
 }
 
-export function answerEl(text: string, linePos: number, isOpen: boolean, precision: AnswerPrecision, isDataFrame = false, mathml: string | null = null) {
+export function answerEl(
+  text: string,
+  linePos: number,
+  isOpen: boolean,
+  precision: AnswerPrecision,
+  isDataFrame = false,
+  mathml: string | null = null,
+) {
   const el = document.createElement("button")
   el.type = "button"
   el.className = "np-answer"
@@ -25,8 +32,12 @@ export function answerEl(text: string, linePos: number, isOpen: boolean, precisi
   const detail = isDataFrame ? "table preview" : "the work"
   const approximate = precision !== "unqualified"
   if (approximate) markApproximate(el, true)
-  el.setAttribute("aria-label", `Answer ${text}. ${approximate ? "Approximate answer. " : ""}${isOpen ? "Hide" : "Show"} ${detail}`)
-  el.title = approximate ? `Approximate answer. ${isOpen ? "Hide" : "Show"} ${detail} (⌘↵)`
+  el.setAttribute(
+    "aria-label",
+    `Answer ${text}. ${approximate ? "Approximate answer. " : ""}${isOpen ? "Hide" : "Show"} ${detail}`,
+  )
+  el.title = approximate
+    ? `Approximate answer. ${isOpen ? "Hide" : "Show"} ${detail} (⌘↵)`
     : `${isOpen ? "Hide" : "Show"} ${detail} (⌘↵)`
   const value = document.createElement("span")
   value.className = "np-answer-value"
@@ -87,7 +98,9 @@ export function dataFramePreviewEl(preview: DataFramePreview) {
   el.appendChild(scroll)
   const note = document.createElement("span")
   note.className = "np-data-note"
-  const details = [`Showing ${preview.rows.length} of ${preview.totalRows} rows and ${preview.columns.length} of ${preview.totalColumns} columns`]
+  const details = [
+    `Showing ${preview.rows.length} of ${preview.totalRows} rows and ${preview.columns.length} of ${preview.totalColumns} columns`,
+  ]
   if (preview.truncatedText) details.push("Long text shortened")
   note.textContent = details.join(". ") + "."
   el.appendChild(note)
@@ -138,7 +151,15 @@ export function workEl(work: Work, answer: string, notation: Omit<TypesetContext
     lhs.className = "np-work-lhs"
     // Equations (solve) are whole lines; otherwise rows read "= value".
     const relation = work.approximate && i === work.steps.length - 1 ? "≈" : "="
-    lhs.textContent = work.equations ? (i === 0 && work.label ? `${work.label}:` : "") : i === 0 ? (work.label ? `${work.label} =` : "") : relation
+    lhs.textContent = work.equations
+      ? i === 0 && work.label
+        ? `${work.label}:`
+        : ""
+      : i === 0
+        ? work.label
+          ? `${work.label} =`
+          : ""
+        : relation
     const rhs = document.createElement("span")
     rhs.className = i === work.steps.length - 1 ? "np-work-rhs np-work-final" : "np-work-rhs"
     // Notation when the step is plain math; otherwise the light text form.
@@ -176,7 +197,10 @@ export function workEl(work: Work, answer: string, notation: Omit<TypesetContext
     })
     return copy
   }
-  actions.append(copyButton("Copy answer", () => answer, "Couldn’t copy the answer"), copyButton("Copy LaTeX", () => workToLatex(work), "Couldn’t copy the LaTeX"))
+  actions.append(
+    copyButton("Copy answer", () => answer, "Couldn’t copy the answer"),
+    copyButton("Copy LaTeX", () => workToLatex(work), "Couldn’t copy the LaTeX"),
+  )
   el.appendChild(actions)
   return el
 }

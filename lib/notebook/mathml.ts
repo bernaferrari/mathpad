@@ -51,7 +51,19 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 const CONSTANTS: Record<string, string> = { pi: "π", tau: "τ", phi: "φ", inf: "∞", infinity: "∞" }
-const OPS: Record<string, string> = { "+": "+", "-": "−", "=": "=", "==": "=", "!=": "≠", ">=": "≥", "<=": "≤", ">": "&gt;", "<": "&lt;", mod: "mod", "%": "mod" }
+const OPS: Record<string, string> = {
+  "+": "+",
+  "-": "−",
+  "=": "=",
+  "==": "=",
+  "!=": "≠",
+  ">=": "≥",
+  "<=": "≤",
+  ">": "&gt;",
+  "<": "&lt;",
+  mod: "mod",
+  "%": "mod",
+}
 
 // Precedence for deciding where brackets are needed.
 const P = { cmp: 1, add: 2, mul: 3, neg: 4, pow: 5, frac: 6, atom: 7 }
@@ -76,7 +88,13 @@ const rel = (sym: string, extra = "") => `<mo lspace="0.3em" rspace="0.3em"${ext
  * and `w * h` read the same. The caret's line is drawn as notation too, so
  * nothing needs the typed spaces to stay put while editing.
  */
-function sourceSpacedOp(fallback: string, _sym: string, _extra: string, _line: string | undefined, _span: Span | null | undefined): string {
+function sourceSpacedOp(
+  fallback: string,
+  _sym: string,
+  _extra: string,
+  _line: string | undefined,
+  _span: Span | null | undefined,
+): string {
   return fallback
 }
 /** Function-call brackets stay text-sized; grouping brackets may stretch. */
@@ -107,7 +125,8 @@ function nameML(
   const kind = symbolClass(name, ctx, role)
   const cls = kind && def ? `${kind} np-def` : kind
   // Dependency tracing finds symbols by name; a subscript's base is not the symbol itself.
-  const attr = (cls ? ` class="${cls}"${nested ? "" : ` data-np-name="${esc(name)}" style="${hueStyle(name)}"`}` : "") + src
+  const attr =
+    (cls ? ` class="${cls}"${nested ? "" : ` data-np-name="${esc(name)}" style="${hueStyle(name)}"`}` : "") + src
   const greek = Object.hasOwn(GREEK, name) ? GREEK[name] : Object.hasOwn(CONSTANTS, name) ? CONSTANTS[name] : undefined
   if (greek) return `<mi${attr}>${greek}</mi>`
   // v0, x_1, theta_2 → subscripts. Base and subscript carry their own precise
@@ -132,7 +151,10 @@ function nameML(
 class SourceCursor {
   pos = 0
   private masked: string
-  constructor(private raw: string, private base: number) {
+  constructor(
+    private raw: string,
+    private base: number,
+  ) {
     this.masked = codeMask(raw)
   }
 
@@ -226,7 +248,11 @@ class Emitter {
   isUnitExpr(node: AstNode): boolean {
     if (node.type === "identifier") return this.isUnit(node) || (!!node.unit && !this.ctx.variables.has(node.name))
     if (node.type === "binary") {
-      if (node.op === "^") return this.isUnitExpr(node.left) && (node.right.type === "number" || (node.right.type === "unary" && node.right.expr.type === "number"))
+      if (node.op === "^")
+        return (
+          this.isUnitExpr(node.left) &&
+          (node.right.type === "number" || (node.right.type === "unary" && node.right.expr.type === "number"))
+        )
       if (node.op === "*" || node.op === "/") return this.isUnitExpr(node.left) && this.isUnitExpr(node.right)
     }
     return false
@@ -277,7 +303,11 @@ class Emitter {
       case "unary": {
         const opSpan = this.cursor?.nextOp(node.op)
         const inner = this.emit(node.expr)
-        if (node.op === "-") return { ml: `<mo lspace="0" rspace="0.05em"${spanAttr(this.ctx, opSpan)}>−</mo>${paren(inner, P.neg)}`, prec: P.neg }
+        if (node.op === "-")
+          return {
+            ml: `<mo lspace="0" rspace="0.05em"${spanAttr(this.ctx, opSpan)}>−</mo>${paren(inner, P.neg)}`,
+            prec: P.neg,
+          }
         if (node.op === "+") return inner
         if (node.op === "!") return { ml: `<mo${spanAttr(this.ctx, opSpan)}>¬</mo>${paren(inner, P.neg)}`, prec: P.neg }
         throw new Unsupported()
@@ -315,14 +345,25 @@ class Emitter {
         return this.call(node)
       case "array": {
         const rows = node.elements
-        if (rows.length > 0 && rows.every((r) => r.type === "array" && r.elements.length === (rows[0] as any).elements.length)) {
+        if (
+          rows.length > 0 &&
+          rows.every((r) => r.type === "array" && r.elements.length === (rows[0] as any).elements.length)
+        ) {
           const table = rows
-            .map((r) => `<mtr>${(r as any).elements.map((c: AstNode) => `<mtd>${this.emit(c).ml}</mtd>`).join("")}</mtr>`)
+            .map(
+              (r) => `<mtr>${(r as any).elements.map((c: AstNode) => `<mtd>${this.emit(c).ml}</mtd>`).join("")}</mtr>`,
+            )
             .join("")
-          return { ml: `<mrow><mo fence="true" stretchy="true">[</mo><mtable class="np-matrix">${table}</mtable><mo fence="true" stretchy="true">]</mo></mrow>`, prec: P.atom }
+          return {
+            ml: `<mrow><mo fence="true" stretchy="true">[</mo><mtable class="np-matrix">${table}</mtable><mo fence="true" stretchy="true">]</mo></mrow>`,
+            prec: P.atom,
+          }
         }
         const sep = this.ctx.decimal === "," ? ";" : ","
-        return { ml: `<mo>[</mo>${rows.map((e) => this.emit(e).ml).join(`<mo separator="true">${sep}</mo>`)}<mo>]</mo>`, prec: P.atom }
+        return {
+          ml: `<mo>[</mo>${rows.map((e) => this.emit(e).ml).join(`<mo separator="true">${sep}</mo>`)}<mo>]</mo>`,
+          prec: P.atom,
+        }
       }
       default:
         throw new Unsupported()
@@ -337,9 +378,13 @@ class Emitter {
         const left = this.emit(node.left)
         const opSpan = this.cursor?.nextOp("/")
         const right = this.emit(node.right)
-        return { ml: `${paren(left, P.mul)}<mo lspace="0" rspace="0"${spanAttr(this.ctx, opSpan)}>/</mo>${paren(right, P.pow)}`, prec: P.mul }
+        return {
+          ml: `${paren(left, P.mul)}<mo lspace="0" rspace="0"${spanAttr(this.ctx, opSpan)}>/</mo>${paren(right, P.pow)}`,
+          prec: P.mul,
+        }
       }
-      const slash = this.ctx.fractionLayout === "inline" ||
+      const slash =
+        this.ctx.fractionLayout === "inline" ||
         (this.ctx.fractionLayout === "compact" && shortFractionOperand(node.left) && shortFractionOperand(node.right))
       const quiet = !inlineDivision && !slash
       const left = this.emit(node.left, true, quiet)
@@ -347,14 +392,20 @@ class Emitter {
       const right = this.emit(node.right, true, quiet)
       if (slash) {
         const operator = `<mo lspace="0.42em" rspace="0.42em"${spanAttr(this.ctx, opSpan)}>/</mo>`
-        return { ml: `<mrow class="np-inline-division">${paren(left, P.mul)}${operator}${paren(right, P.mul + 1)}</mrow>`, prec: P.mul }
+        return {
+          ml: `<mrow class="np-inline-division">${paren(left, P.mul)}${operator}${paren(right, P.mul + 1)}</mrow>`,
+          prec: P.mul,
+        }
       }
       // A division directly inside another division stays inline: one bar is
       // one bar — `14.50/55/2` reads `14.50 ÷ 55` over `2`, never a double stack.
       if (inlineDivision) {
         // The inline ÷ always gets its deliberate air, even typed tight — a
         // squeezed `14.50÷55` numerator would read as one long number.
-        return { ml: `${paren(left, P.mul)}${bin("÷", spanAttr(this.ctx, opSpan))}${paren(right, P.mul + 1)}`, prec: P.mul }
+        return {
+          ml: `${paren(left, P.mul)}${bin("÷", spanAttr(this.ctx, opSpan))}${paren(right, P.mul + 1)}`,
+          prec: P.mul,
+        }
       }
       return { ml: `<mfrac${spanAttr(this.ctx, opSpan)}>${mrow(left.ml)}${mrow(right.ml)}</mfrac>`, prec: P.frac }
     }
@@ -364,14 +415,24 @@ class Emitter {
       // A whole exponent's brackets are grouping only: the raised position
       // already shows it — x^(n+1) draws as x with n+1 above.
       const exp = this.emit(node.right, false, true)
-      return { ml: `<msup${spanAttr(this.ctx, opSpan)}>${mrow(paren(base, P.atom))}${mrow(exp.ml)}</msup>`, prec: P.pow }
+      return {
+        ml: `<msup${spanAttr(this.ctx, opSpan)}>${mrow(paren(base, P.atom))}${mrow(exp.ml)}</msup>`,
+        prec: P.pow,
+      }
     }
     if (op === "*") {
       // $12.50: a currency sign written first is drawn first.
-      if (node.left.type === "number" && node.left.literal === undefined && node.right.type === "identifier" &&
-          "$€£".includes(node.right.name)) {
+      if (
+        node.left.type === "number" &&
+        node.left.literal === undefined &&
+        node.right.type === "identifier" &&
+        "$€£".includes(node.right.name)
+      ) {
         const amount = this.emit(node.left)
-        return { ml: `<mi mathvariant="normal" class="np-tunit">${esc(node.right.name)}</mi>${amount.ml}`, prec: P.atom }
+        return {
+          ml: `<mi mathvariant="normal" class="np-tunit">${esc(node.right.name)}</mi>${amount.ml}`,
+          prec: P.atom,
+        }
       }
       const left = this.emit(node.left)
       const isUnit = this.isUnit(node.right) || (this.isUnitExpr(node.right) && node.right.type !== "identifier")
@@ -399,9 +460,12 @@ class Emitter {
     const opSpan = op === "mod" ? this.cursor?.nextIdent("mod") : this.cursor?.nextOp(op)
     const right = this.emit(node.right)
     // `mod` is a word: keep MathML's spacing for it.
-    const mo = op === "mod"
-      ? (prec === P.cmp ? rel(symbol, spanAttr(this.ctx, opSpan)) : bin(symbol, spanAttr(this.ctx, opSpan)))
-      : this.op(prec === P.cmp ? "rel" : "bin", symbol, opSpan)
+    const mo =
+      op === "mod"
+        ? prec === P.cmp
+          ? rel(symbol, spanAttr(this.ctx, opSpan))
+          : bin(symbol, spanAttr(this.ctx, opSpan))
+        : this.op(prec === P.cmp ? "rel" : "bin", symbol, opSpan)
     return { ml: `${paren(left, prec)}${mo}${paren(right, prec + 1)}`, prec }
   }
 
@@ -413,9 +477,8 @@ class Emitter {
     // shorthand `sqrt x` and Unicode `√x` contribute just their name span —
     // never a whole that would swallow neighbouring source.
     const range = this.calls?.get(node)
-    const whole: Span | undefined = range?.end !== undefined
-      ? [this.groupOffset + range.start, this.groupOffset + range.end]
-      : undefined
+    const whole: Span | undefined =
+      range?.end !== undefined ? [this.groupOffset + range.start, this.groupOffset + range.end] : undefined
     let nameSpan: Span | null | undefined
     if (range) {
       nameSpan = [this.groupOffset + range.start, this.groupOffset + range.nameEnd]
@@ -427,9 +490,12 @@ class Emitter {
     // Custom user functions never take the specialized structure shapes.
     const custom = this.ctx.functions?.has(name) || this.ctx.functions?.has(lower)
     if (!custom) {
-      if (lower === "sqrt" && args.length === 1) return { ml: `<msqrt${spanAttr(this.ctx, whole)}><mrow>${a(0).ml}</mrow></msqrt>`, prec: P.atom }
-      if (lower === "cbrt" && args.length === 1) return { ml: `<mroot${spanAttr(this.ctx, whole)}>${mrow(a(0).ml)}<mn>3</mn></mroot>`, prec: P.atom }
-      if (lower === "nthroot" && args.length === 2) return { ml: `<mroot${spanAttr(this.ctx, whole)}>${mrow(a(0).ml)}${mrow(a(1).ml)}</mroot>`, prec: P.atom }
+      if (lower === "sqrt" && args.length === 1)
+        return { ml: `<msqrt${spanAttr(this.ctx, whole)}><mrow>${a(0).ml}</mrow></msqrt>`, prec: P.atom }
+      if (lower === "cbrt" && args.length === 1)
+        return { ml: `<mroot${spanAttr(this.ctx, whole)}>${mrow(a(0).ml)}<mn>3</mn></mroot>`, prec: P.atom }
+      if (lower === "nthroot" && args.length === 2)
+        return { ml: `<mroot${spanAttr(this.ctx, whole)}>${mrow(a(0).ml)}${mrow(a(1).ml)}</mroot>`, prec: P.atom }
     }
     // Paired delimiters as real fences: grouped, a little air inside, and no
     // stretching to the height of a neighbouring fraction.
@@ -437,14 +503,18 @@ class Emitter {
       `<mrow><mo${spanAttr(this.ctx, nameSpan)} fence="true" form="prefix" stretchy="false" lspace="0.12em" rspace="0.14em">${open}</mo>${inner}<mo fence="true" form="postfix" stretchy="false" lspace="0.14em" rspace="0.12em">${close}</mo></mrow>`
     if (lower === "abs" && args.length === 1) return { ml: fence("|", "|", a(0).ml), prec: P.atom }
     if (lower === "norm" && args.length === 1) return { ml: fence("‖", "‖", a(0).ml), prec: P.atom }
-    if (lower === "norm" && args.length === 2) return { ml: `<msub>${fence("‖", "‖", a(0).ml)}<mrow>${a(1).ml}</mrow></msub>`, prec: P.atom }
+    if (lower === "norm" && args.length === 2)
+      return { ml: `<msub>${fence("‖", "‖", a(0).ml)}<mrow>${a(1).ml}</mrow></msub>`, prec: P.atom }
     if (lower === "floor" && args.length === 1) return { ml: fence("⌊", "⌋", a(0).ml), prec: P.atom }
     if (lower === "ceil" && args.length === 1) return { ml: fence("⌈", "⌉", a(0).ml), prec: P.atom }
     // sum(expr, i, a, b) / prod(expr, i, a, b): emit in source order so data-np-k stays aligned.
     // A defined second-argument variable only reads as sigma/pi when the body
     // mentions it — exactly the evaluator's own ambiguity rule.
-    if (!custom && indexedSeriesVariable(lower, args, name => this.ctx.variables.has(name))) {
-      const e = a(0), v = a(1), lo = a(2), hi = a(3)
+    if (!custom && indexedSeriesVariable(lower, args, (name) => this.ctx.variables.has(name))) {
+      const e = a(0),
+        v = a(1),
+        lo = a(2),
+        hi = a(3)
       const sym = lower === "sum" ? "∑" : "∏"
       return {
         ml: `<mrow class="np-series"${spanAttr(this.ctx, whole)}><munderover><mo largeop="true">${sym}</mo><mrow>${v.ml}<mo>=</mo><mrow>${lo.ml}</mrow></mrow><mrow>${hi.ml}</mrow></munderover><mrow>${paren(e, P.mul + 1)}</mrow></mrow>`,
@@ -453,25 +523,32 @@ class Emitter {
     }
     if (lower === "integrate") {
       if (args.length === 4 && args[1].type === "identifier") {
-        const e = a(0), v = a(1), lo = a(2), hi = a(3)
+        const e = a(0),
+          v = a(1),
+          lo = a(2),
+          hi = a(3)
         return {
           ml: `<msubsup><mo largeop="true">∫</mo><mrow>${lo.ml}</mrow><mrow>${hi.ml}</mrow></msubsup><mrow>${e.ml}</mrow><mspace width="0.18em"/><mi>d</mi>${v.ml}`,
           prec: P.mul,
         }
       }
       if (args.length === 3) {
-        const f = a(0), lo = a(1), hi = a(2)
+        const f = a(0),
+          lo = a(1),
+          hi = a(2)
         // integrate(f, 0, 3): the function by name is f(x) under the sign.
-        const body = args[0].type === "identifier" && !this.ctx.variables.has(args[0].name)
-          ? `${f.ml}<mo>&#x2061;</mo><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo>`
-          : f.ml
+        const body =
+          args[0].type === "identifier" && !this.ctx.variables.has(args[0].name)
+            ? `${f.ml}<mo>&#x2061;</mo><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo>`
+            : f.ml
         return {
           ml: `<msubsup><mo largeop="true">∫</mo><mrow>${lo.ml}</mrow><mrow>${hi.ml}</mrow></msubsup><mrow>${body}</mrow><mspace width="0.18em"/><mi>d</mi><mi>x</mi>`,
           prec: P.mul,
         }
       }
       if (args.length === 2 && args[1].type === "identifier") {
-        const e = a(0), v = a(1)
+        const e = a(0),
+          v = a(1)
         return {
           ml: `<mo largeop="true">∫</mo><mrow>${e.ml}</mrow><mspace width="0.18em"/><mi>d</mi>${v.ml}`,
           prec: P.mul,
@@ -480,7 +557,9 @@ class Emitter {
     }
     // limit(expr, x, a, dir?) — lim with x → a underneath
     if (lower === "limit" && args.length >= 3 && args[1].type === "identifier") {
-      const e = a(0), v = a(1), p = a(2)
+      const e = a(0),
+        v = a(1),
+        p = a(2)
       let dirMl = ""
       if (args.length === 4 && args[3].type === "string") {
         const d = args[3].value
@@ -499,17 +578,23 @@ class Emitter {
       return { ml: `<mo>∇</mo><mo>(</mo>${e.ml}<mo>)</mo>`, prec: P.mul }
     }
     // deriv(f, 4): the slope of a named function at a point — f′(4).
-    if ((lower === "deriv" || lower === "diff") && args.length === 2 && args[0].type === "identifier" &&
-        !this.ctx.variables.has(args[0].name) &&
-        (args[1].type !== "identifier" || this.ctx.variables.has(args[1].name))) {
-      const f = a(0), at = a(1)
+    if (
+      (lower === "deriv" || lower === "diff") &&
+      args.length === 2 &&
+      args[0].type === "identifier" &&
+      !this.ctx.variables.has(args[0].name) &&
+      (args[1].type !== "identifier" || this.ctx.variables.has(args[1].name))
+    ) {
+      const f = a(0),
+        at = a(1)
       return {
         ml: `<msup>${mrow(f.ml)}<mo>′</mo></msup><mo>&#x2061;</mo><mo stretchy="false">(</mo>${at.ml}<mo stretchy="false">)</mo>`,
         prec: P.atom,
       }
     }
     if ((lower === "deriv" || lower === "diff") && args.length === 2 && args[1].type === "identifier") {
-      const e = a(0), v = a(1)
+      const e = a(0),
+        v = a(1)
       return {
         ml: `<mfrac><mi>d</mi><mrow><mi>d</mi>${v.ml}</mrow></mfrac><mo>(</mo>${e.ml}<mo>)</mo>`,
         prec: P.mul,
@@ -520,18 +605,31 @@ class Emitter {
       const rows: string[] = []
       const pairs = Math.floor(args.length / 2)
       for (let k = 0; k < pairs; k++)
-        rows.push(`<mtr><mtd>${emitted[2 * k].ml}</mtd><mtd><mtext class="np-tkw">if&#x2004;</mtext>${emitted[2 * k + 1].ml}</mtd></mtr>`)
+        rows.push(
+          `<mtr><mtd>${emitted[2 * k].ml}</mtd><mtd><mtext class="np-tkw">if&#x2004;</mtext>${emitted[2 * k + 1].ml}</mtd></mtr>`,
+        )
       if (args.length % 2 === 1)
-        rows.push(`<mtr><mtd>${emitted[args.length - 1].ml}</mtd><mtd><mtext class="np-tkw">otherwise</mtext></mtd></mtr>`)
-      return { ml: `<mrow class="np-cases"><mo fence="true" stretchy="true" form="prefix">{</mo><mtable class="np-cases-table">${rows.join("")}</mtable></mrow>`, prec: P.atom }
+        rows.push(
+          `<mtr><mtd>${emitted[args.length - 1].ml}</mtd><mtd><mtext class="np-tkw">otherwise</mtext></mtd></mtr>`,
+        )
+      return {
+        ml: `<mrow class="np-cases"><mo fence="true" stretchy="true" form="prefix">{</mo><mtable class="np-cases-table">${rows.join("")}</mtable></mrow>`,
+        prec: P.atom,
+      }
     }
     // solve("2x + 3 = 11"): typeset the equation itself
     if (lower === "solve" && args[0]?.type === "string") {
       const strSpan = this.cursor?.nextString()
       const eq = equationML(args[0].value, this.ctx)
       if (eq) {
-        const rest = args.slice(1).map((x) => `<mo>,</mo>${this.emit(x).ml}`).join("")
-        return { ml: `<mi${spanAttr(this.ctx, nameSpan)}>solve</mi><mo>&#x2061;</mo>${open()}<mrow${spanAttr(this.ctx, strSpan)}>${eq}</mrow>${rest}${close()}`, prec: P.atom }
+        const rest = args
+          .slice(1)
+          .map((x) => `<mo>,</mo>${this.emit(x).ml}`)
+          .join("")
+        return {
+          ml: `<mi${spanAttr(this.ctx, nameSpan)}>solve</mi><mo>&#x2061;</mo>${open()}<mrow${spanAttr(this.ctx, strSpan)}>${eq}</mrow>${rest}${close()}`,
+          prec: P.atom,
+        }
       }
     }
     const sep = this.ctx.decimal === "," ? ";" : ","
@@ -545,10 +643,14 @@ class Emitter {
     if (whole && range && range.end !== undefined && this.line) {
       const openAt = this.line.indexOf("(", this.groupOffset + range.nameEnd)
       const closeAt = this.groupOffset + range.end - 1
-      if (openAt >= 0 && openAt < closeAt && this.line[openAt] === "(") openAttr = spanAttr(this.ctx, [openAt, openAt + 1])
+      if (openAt >= 0 && openAt < closeAt && this.line[openAt] === "(")
+        openAttr = spanAttr(this.ctx, [openAt, openAt + 1])
       if (this.line[closeAt] === ")") closeAttr = spanAttr(this.ctx, [closeAt, closeAt + 1])
     }
-    return { ml: `${nameML(name, this.ctx, false, fnRole, nameSpan)}<mo>&#x2061;</mo>${open(openAttr)}${inside}${close(closeAttr)}`, prec: P.atom }
+    return {
+      ml: `${nameML(name, this.ctx, false, fnRole, nameSpan)}<mo>&#x2061;</mo>${open(openAttr)}${inside}${close(closeAttr)}`,
+      prec: P.atom,
+    }
   }
 }
 
@@ -573,7 +675,14 @@ const FN_DEF = /^(\s*)([a-zA-Z_]\w*)(\s*\()([^)]*)(\)\s*)=(?![=>])(\s*)(.+)$/
  */
 export function definedNameSpan(input: string): Span | null {
   const fn = input.match(FN_DEF)
-  if (fn && fn[4].split(",").map((p) => p.trim()).filter(Boolean).every((p) => /^[a-zA-Z_]\w*$/.test(p))) {
+  if (
+    fn &&
+    fn[4]
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .every((p) => /^[a-zA-Z_]\w*$/.test(p))
+  ) {
     return [fn[1].length, fn[1].length + fn[2].length]
   }
   const assign = input.match(ASSIGN)
@@ -603,11 +712,22 @@ export function typesetLine(line: string, ctx: TypesetContext): TypesetLine | nu
   // `solve(f(x) = 0)` looks like a definition but its "parameters" aren't
   // names: it is an ordinary expression.
   const fnMatch = input.match(FN_DEF)
-  const fn = fnMatch && fnMatch[4].split(",").map((p) => p.trim()).filter(Boolean).every((p) => /^[a-zA-Z_]\w*$/.test(p)) ? fnMatch : null
+  const fn =
+    fnMatch &&
+    fnMatch[4]
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .every((p) => /^[a-zA-Z_]\w*$/.test(p))
+      ? fnMatch
+      : null
   const assign = fn ? null : input.match(ASSIGN)
   if (fn) {
     const [, lead, name, openP, params, closeP, , body] = fn
-    const ps = params.split(",").map((p) => p.trim()).filter(Boolean)
+    const ps = params
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean)
     // A parameter is a symbol of its function: chipped in the header and the body alike.
     ctx = { ...ctx, variables: new Set([...ctx.variables, ...ps]) }
     const nameStart = lead.length

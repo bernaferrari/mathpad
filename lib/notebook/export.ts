@@ -35,15 +35,20 @@ export function textWithAnswers(text: string, outcomes: LineOutcome[]): string {
       const comment = trailingComment(line, arrow + 2)
       if (o.error) rendered = `${base} (${friendlyError(o.error).title})${comment}`
       else if (o.result) {
-        const {text: answer, precision} = formatAnswerDetails(line.slice(0, arrow), o.result, {complete: true, deadline})
+        const { text: answer, precision } = formatAnswerDetails(line.slice(0, arrow), o.result, {
+          complete: true,
+          deadline,
+        })
         const marked = precision === "unqualified" ? answer : `≈ ${answer}`
         rendered = `${base} ${marked}${comment}`
       }
     }
     characters += rendered.length + (i ? 1 : 0)
-    if (characters > 4_000_000) throw new Error("Export is too large. Split the notebook into smaller parts and try again.")
+    if (characters > 4_000_000)
+      throw new Error("Export is too large. Split the notebook into smaller parts and try again.")
     // Sample after a batch of lines, as the value formatter does for nested items.
-    if ((i + 1) % 128 === 0 && performance.now() > deadline) throw new Error("Export took too long. Split the notebook into smaller parts and try again.")
+    if ((i + 1) % 128 === 0 && performance.now() > deadline)
+      throw new Error("Export took too long. Split the notebook into smaller parts and try again.")
     lines.push(rendered)
   }
   return lines.join("\n")

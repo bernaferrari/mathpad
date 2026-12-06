@@ -39,7 +39,7 @@ Free and open source. No account. Notebooks stay on your device unless you share
 
 **2. Answers show their work.** Every answer opens up into the formula, the formula with the numbers plugged in, and the result. After you change a number, the working opens with a short note of what changed, like `Input 2 → 3 · Answer 8 → 12`. Printing a notebook prints the working too, so you can hand it in.
 
-**3. Errors explain themselves.** `“accel” isn’t defined yet — give it a value on a line above.` Units are checked, so `5 km + 3 kg` tells you that you can't add km and kg because they measure different things. A typo gets *Did you mean speed?* with a one-click fix.
+**3. Errors explain themselves.** `“accel” isn’t defined yet — give it a value on a line above.` Units are checked, so `5 km + 3 kg` tells you that you can't add km and kg because they measure different things. A typo gets _Did you mean speed?_ with a one-click fix.
 
 It also nudges you to ask **“what if?”**: drag any number, and every answer that depends on it moves.
 
@@ -70,7 +70,7 @@ It also nudges you to ask **“what if?”**: drag any number, and every answer 
 
 - **Step-by-step working** for every answer, typeset properly, which you can copy as LaTeX for a lab report
 - **Graphs.** One-input functions get a mini graph that you can open and explore.
-- **Diagrams.** ```` ```mermaid ```` blocks render as themed SVG, and `${rent}` puts a live value inside one. Drag the number and the chart redraws.
+- **Diagrams.** ` ```mermaid ` blocks render as themed SVG, and `${rent}` puts a live value inside one. Drag the number and the chart redraws.
 - **Images.** Paste, drop or take a photo. Images are stored on the device and included in backups.
 
 #### Keep and share
@@ -89,14 +89,14 @@ pnpm install
 pnpm dev          # http://localhost:3000 is the landing page, /app is the notebook
 ```
 
-| Command | What it does |
-|---|---|
-| `pnpm test` | Engine golden tests and notebook tests (Vitest) |
-| `pnpm e2e` | Playwright on a production build: desktop Chrome plus Android and iPhone emulation |
-| `pnpm lint` | Typecheck |
-| `pnpm build` | Production build |
+| Command              | What it does                                                                                                |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `pnpm test`          | Engine golden tests and notebook tests (Vitest)                                                             |
+| `pnpm e2e`           | Playwright on a production build: desktop Chrome plus Android and iPhone emulation                          |
+| `pnpm lint`          | Typecheck                                                                                                   |
+| `pnpm build`         | Production build                                                                                            |
 | `pnpm check:release` | Everything CI runs. On a new machine, run `pnpm exec playwright install --with-deps chromium webkit` first. |
-| `pnpm readme:images` | Re-render the README and social images from [`assets/readme/`](./assets/readme) |
+| `pnpm readme:images` | Re-render the README and social images from [`assets/readme/`](./assets/readme)                             |
 
 ### Deploying
 
@@ -110,17 +110,17 @@ MathPad is self-hosted, and there's no official public instance. The social-prev
 
 Next.js, React 19, TipTap for the editor, and a math engine written for MathPad.
 
-| Path | What lives there |
-|---|---|
-| `lib/math/` | Parser, evaluator, built-ins, units, calculus, solver, budgets, worker transport |
-| `lib/math-engine.ts` | Incremental notebook evaluation with per-line scope history |
-| `lib/notebook/` | Formatting, show-your-work, storage, sharing, templates, cheatsheet |
-| `components/editor/` | TipTap editor and the decorations that draw answers |
-| `components/app/` | The `/app` shell: notebooks, side panel, graph, commands |
-| `app/page.tsx`, `components/landing/` | Landing page with a live demo notebook |
-| `lib/site.ts` | Site settings. Set `repoUrl` to show a source-code link. |
-| `test/` | Golden tests. Every template and cheatsheet example has to evaluate. |
-| `e2e/` | Playwright: typing, suggestions, dragging, sharing, comma locales, phone keys, speed, axe |
+| Path                                  | What lives there                                                                          |
+| ------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `lib/math/`                           | Parser, evaluator, built-ins, units, calculus, solver, budgets, worker transport          |
+| `lib/math-engine.ts`                  | Incremental notebook evaluation with per-line scope history                               |
+| `lib/notebook/`                       | Formatting, show-your-work, storage, sharing, templates, cheatsheet                       |
+| `components/editor/`                  | TipTap editor and the decorations that draw answers                                       |
+| `components/app/`                     | The `/app` shell: notebooks, side panel, graph, commands                                  |
+| `app/page.tsx`, `components/landing/` | Landing page with a live demo notebook                                                    |
+| `lib/site.ts`                         | Site settings. Set `repoUrl` to show a source-code link.                                  |
+| `test/`                               | Golden tests. Every template and cheatsheet example has to evaluate.                      |
+| `e2e/`                                | Playwright: typing, suggestions, dragging, sharing, comma locales, phone keys, speed, axe |
 
 > [!IMPORTANT]
 > A wrong answer is the worst bug MathPad can have. Engine changes need a golden test (`test/golden_*.test.ts`).

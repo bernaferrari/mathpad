@@ -65,7 +65,14 @@ export type CommandAction =
 
 const ACTIONS: {
   group: string
-  items: { id: CommandAction; label: string; icon: typeof Plus; hint?: string; keywords?: string[]; renderedOnly?: boolean }[]
+  items: {
+    id: CommandAction
+    label: string
+    icon: typeof Plus
+    hint?: string
+    keywords?: string[]
+    renderedOnly?: boolean
+  }[]
 }[] = [
   {
     group: "Notebook",
@@ -83,27 +90,74 @@ const ACTIONS: {
     items: [
       { id: "share", label: "Copy share link", icon: Link2 },
       { id: "copy", label: "Copy with answers", icon: Copy },
-      { id: "copy-line-latex", label: "Copy current line as LaTeX", icon: Sigma, keywords: ["tex", "overleaf", "equation"] },
+      {
+        id: "copy-line-latex",
+        label: "Copy current line as LaTeX",
+        icon: Sigma,
+        keywords: ["tex", "overleaf", "equation"],
+      },
       { id: "copy-latex", label: "Copy notebook as LaTeX", icon: Sigma, keywords: ["tex", "overleaf", "document"] },
       { id: "download", label: "Download as text", icon: Download },
-      { id: "download-latex", label: "Download as LaTeX (.tex)", icon: FileCode2, keywords: ["tex", "overleaf", "latex"] },
-      { id: "download-markdown", label: "Download as Markdown (.md)", icon: FileText, keywords: ["md", "obsidian", "notion"] },
+      {
+        id: "download-latex",
+        label: "Download as LaTeX (.tex)",
+        icon: FileCode2,
+        keywords: ["tex", "overleaf", "latex"],
+      },
+      {
+        id: "download-markdown",
+        label: "Download as Markdown (.md)",
+        icon: FileText,
+        keywords: ["md", "obsidian", "notion"],
+      },
       { id: "print", label: "Print or save as PDF (with work)", icon: Printer, hint: "⌘P" },
       { id: "backup", label: "Back up all notebooks", icon: HardDriveDownload },
-      { id: "import", label: "Import notebooks, LaTeX (.tex), text or CSV", icon: FolderInput, keywords: ["csv", "data", "table", "tex", "latex", "overleaf"] },
+      {
+        id: "import",
+        label: "Import notebooks, LaTeX (.tex), text or CSV",
+        icon: FolderInput,
+        keywords: ["csv", "data", "table", "tex", "latex", "overleaf"],
+      },
     ],
   },
   {
     group: "View",
     items: [
-      { id: "notebooks", label: "Show or hide notebooks", icon: PanelLeft, hint: "⌘\\", keywords: ["sidebar", "files", "list", "navigation"] },
-      { id: "pin-notebooks", label: "Pin or unpin the notebook list", icon: Pin, keywords: ["sidebar", "dock", "keep open"] },
+      {
+        id: "notebooks",
+        label: "Show or hide notebooks",
+        icon: PanelLeft,
+        hint: "⌘\\",
+        keywords: ["sidebar", "files", "list", "navigation"],
+      },
+      {
+        id: "pin-notebooks",
+        label: "Pin or unpin the notebook list",
+        icon: Pin,
+        keywords: ["sidebar", "dock", "keep open"],
+      },
       { id: "values", label: "Show values", icon: Variable },
       { id: "graph", label: "Show graph", icon: LineChart },
       { id: "cheatsheet", label: "Find examples, cheatsheet and syntax help", icon: BookOpen },
-      { id: "theme", label: "Switch between light and dark mode", icon: Moon, keywords: ["theme", "night", "appearance"] },
-      { id: "all-work", label: "Show or hide all steps", icon: ListTree, keywords: ["work", "expand", "collapse", "unfold"], renderedOnly: true },
-      { id: "notation", label: "switch-view", icon: Sigma, keywords: ["plain text", "markdown", "notation", "source", "rendered"] },
+      {
+        id: "theme",
+        label: "Switch between light and dark mode",
+        icon: Moon,
+        keywords: ["theme", "night", "appearance"],
+      },
+      {
+        id: "all-work",
+        label: "Show or hide all steps",
+        icon: ListTree,
+        keywords: ["work", "expand", "collapse", "unfold"],
+        renderedOnly: true,
+      },
+      {
+        id: "notation",
+        label: "switch-view",
+        icon: Sigma,
+        keywords: ["plain text", "markdown", "notation", "source", "rendered"],
+      },
       { id: "decimal", label: "Switch decimal point / comma (3.5 ↔ 3,5)", icon: Hash },
     ],
   },
@@ -133,20 +187,26 @@ export function CommandMenu({ open, onOpenChange, notebooks, onAction, onOpenNot
             {g.items
               .filter((item) => !(item.renderedOnly && viewMode === "source"))
               .map(({ id, label, icon: Icon, hint, keywords }) => (
-              <CommandItem key={id} keywords={keywords} onSelect={() => run(() => onAction(id))}>
-                <Icon />
-                {label === "switch-view"
-                  ? viewMode === "source" ? "Switch to Rendered view" : "Switch to Source view"
-                  : label}
-                {hint && <CommandShortcut>{hint}</CommandShortcut>}
-              </CommandItem>
-            ))}
+                <CommandItem key={id} keywords={keywords} onSelect={() => run(() => onAction(id))}>
+                  <Icon />
+                  {label === "switch-view"
+                    ? viewMode === "source"
+                      ? "Switch to Rendered view"
+                      : "Switch to Source view"
+                    : label}
+                  {hint && <CommandShortcut>{hint}</CommandShortcut>}
+                </CommandItem>
+              ))}
           </CommandGroup>
         ))}
         {notebooks.length > 0 && (
           <CommandGroup heading="Open notebook">
             {notebooks.map((n) => (
-              <CommandItem key={n.id} value={`notebook ${n.title} ${n.id}`} onSelect={() => run(() => onOpenNotebook(n.id))}>
+              <CommandItem
+                key={n.id}
+                value={`notebook ${n.title} ${n.id}`}
+                onSelect={() => run(() => onOpenNotebook(n.id))}
+              >
                 <FileText />
                 {n.title}
               </CommandItem>
