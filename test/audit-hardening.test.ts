@@ -239,5 +239,99 @@ describe("Security, Editor & Notebook hardening", () => {
     expect(converted).not.toContain("$**x**")
     const doc = texDocumentToNotebook("x = 1\\\\% trailing comment\ny = 2")
     expect(doc.text).not.toContain("trailing comment")
+    const mixed = convertPastedLatex("First \\(a + b\\) then $c + d$")
+    expect(mixed).toContain("$a + b$")
+    expect(mixed).toContain("$c + d$")
+  })
+
+  it("blocks CDATA mXSS, CSS hex escapes, unknown tags, and external url() in sanitizeSvg", () => {
+    const cdata = sanitizeSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg"><desc><![CDATA[><img src=x onerror=alert(1)>]]></desc></svg>`,
+    )
+    expect(cdata).not.toContain("<![CDATA[")
+    expect(cdata).not.toMatch(/<img|onerror/i)
+
+    const cssEscape = sanitizeSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg"><rect style="background:\\75 rl(https://evil)" fill="url(https://evil)" stroke="url(#localGrad)"/></svg>`,
+    )
+    expect(cssEscape).not.toContain("evil")
+    expect(cssEscape).toContain("url(#localGrad)")
+
+    const extraTags = sanitizeSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg"><img src="https://evil"/><animateColor/><discard/><rect width="5" height="5"/></svg>`,
+    )
+    expect(extraTags).not.toMatch(/<img|<animateColor|<discard/i)
+    expect(extraTags).toContain("<rect")
+
+    expect(
+      sanitizeSvg(
+        `<!DOCTYPE svg [<!ENTITY xxe "boom">]><svg xmlns="http://www.w3.org/2000/svg"><text>&xxe;</text></svg>`,
+      ),
+    ).toBe("")
+  })
+
+  it("rejects tiny jump discontinuities in deriv while allowing large constant offsets and named cancellation identities", () => {
+    expect(evaluateExpression("deriv(1e-17 * floor(x), 0)").type).toBe("error")
+    expect(evaluateExpression("deriv(1e-17 * if(x >= 0, 1, 0), 0)").type).toBe("error")
+    expect(evalText("a = 1e7\nf(x) = a\nderiv(f, 1) =>")).toBe("0")
+    expect(evaluateExpression("deriv(floor(1e7 + x), 1.5)").value).toBe(0)
+    expect(evalText("f(x) = sin(2*x) - 2*sin(x)*cos(x)\nderiv(f, 1) =>")).toBe("0")
+  })
+
+  it("does not crash valid limit/deriv/solve expressions on exact rational overflow in polynomial.ts", () => {
+    expect(evaluateExpression("limit((x + 1e300)^8 / x^8, x, infinity)").value).toBe(1)
+    expect(String(evaluateExpression("deriv(1e300^7 * 0 + x, 1)").value)).not.toMatch(/Exact calculation is too large/i)
+    expect(evaluateExpression("deriv(1e100^2 * 0 + x, 1)").value).toBe(1)
+    expect(String(evaluateExpression("solve(1e300^7 * 0 + x = 5, x)").value)).not.toMatch(
+      /Exact calculation is too large/i,
+    )
+    expect(evaluateExpression("solve(1e100^2 * 0 + x = 5, x)").value).toBe(5)
+  })
+
+  it("finds tangent roots for irrational and trig equations while rejecting nonzero minima", () => {
+    const poly = evaluateExpression("solve((x^2 - 2)^2 * (x - 5) = 0, x)")
+    expect(Array.isArray(poly.value)).toBe(true)
+    const pVals = poly.value as number[]
+    expect(pVals.some((v) => Math.abs(v - Math.SQRT2) < 1e-6)).toBe(true)
+    expect(pVals.some((v) => Math.abs(v + Math.SQRT2) < 1e-6)).toBe(true)
+    expect(pVals.some((v) => Math.abs(v - 5) < 1e-6)).toBe(true)
+
+    const nonPeriodic = evaluateExpression("solve((atan(x) - 0.5)^2 * (x - 5) = 0, x)")
+    expect(Array.isArray(nonPeriodic.value)).toBe(true)
+    const npVals = nonPeriodic.value as number[]
+    expect(npVals.some((v) => Math.abs(v - Math.tan(0.5)) < 1e-6)).toBe(true)
+    expect(npVals.some((v) => Math.abs(v - 5) < 1e-6)).toBe(true)
+
+    // Periodic tangent roots: does not silently return only 5; with a guess finds pi/6.
+    const periodic = evaluateExpression("solve((sin(x) - 0.5)^2 * (x - 5) = 0, x)")
+    expect(periodic.type).toBe("error")
+    expect(String(periodic.value)).toMatch(/too many solutions/i)
+    const guided = evaluateExpression('solve("(sin(x) - 0.5)^2 * (x - 5) = 0", "x", 0.5)')
+    expect(Number(guided.value)).toBeCloseTo(Math.PI / 6, 6)
+
+    expect(evaluateExpression("solve((x - 1)^4 + 1e-20 = 0, x)").type).toBe("error")
+    expect(evaluateExpression("solve(x^4 + 1e-30 = 0, x)").type).toBe("error")
+  })
+
+  it("caps exponential branch explosion in symbolicSolve and rejects 1e-15 jump limits", () => {
+    let nested = "x + a"
+    for (let i = 0; i < 8; i++) nested = `abs(${nested}) - b`
+    const capped = evaluateExpression(`solve(${nested} = c, x)`)
+    expect(capped.type).toBe("error")
+    expect(String(capped.value)).toMatch(/too many symbolic branches/i)
+    expect(evaluateExpression("limit(1e-15 * abs(x) / x, x, 0)").type).toBe("error")
+  })
+
+  it("handles compound Ω unit targets, Greek function expansion in explainLine, and postfix self-ref equations", () => {
+    expect(evalText("(2 + 3) Ω =>")).toContain("5 Ω")
+    expect(evalText("1 / (5 Ω) in 1/Ω =>")).toContain("0.2")
+    const work = explainLine(
+      "φ(5) =>",
+      {},
+      { phi: { name: "phi", params: ["x"], body: "x^2 + 1" } },
+      { value: 26, type: "number" },
+    )
+    expect(work?.steps.some((s) => s.includes("5^2 + 1") || s.includes("5² + 1"))).toBe(true)
+    expect(evalText("x = x + 10% - 0.1*x + 5 - x =>")).toBe("5")
   })
 })

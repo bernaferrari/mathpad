@@ -148,13 +148,20 @@ function literalPolynomial(node: AstNode, variable: string, maxDegree = 2): Rati
   )
 }
 
+function isExactLimitError(error: unknown): boolean {
+  return (
+    error instanceof RangeError ||
+    (error instanceof Error && /\b(?:overflow|underflow|supported precision)\b/i.test(error.message))
+  )
+}
+
 /** Combine literal decimal coefficients exactly before projecting the residual to numbers. */
 export function literalPolynomialCoefficients(node: AstNode, variable: string, maxDegree = 2): number[] | null {
   try {
     const coefficients = literalPolynomial(node, variable, maxDegree)
     return coefficients?.map((r) => projectRational(r).value) ?? null
   } catch (error) {
-    if (error instanceof RangeError) return null
+    if (isExactLimitError(error)) return null
     throw error
   }
 }
@@ -165,7 +172,7 @@ export function isLiteralZeroPolynomial(node: AstNode, variable: string): boolea
     const coefficients = literalPolynomial(node, variable)
     return coefficients !== null && coefficients.every(rationalMath.isZero)
   } catch (error) {
-    if (error instanceof RangeError) return false
+    if (isExactLimitError(error)) return false
     throw error
   }
 }
@@ -193,7 +200,7 @@ export function exactQuadraticDiscriminant(
       return disc.numerator < 0n ? -Number.MIN_VALUE : Number.MIN_VALUE
     }
   } catch (error) {
-    if (error instanceof RangeError) return null
+    if (isExactLimitError(error)) return null
     throw error
   }
 }
@@ -220,7 +227,7 @@ export function literalAffineSlope(node: AstNode, variable: string): number | nu
     if (!coefficients || coefficients.length > 2) return null
     return projectRational(coefficients[1] ?? ZERO_RATIONAL).value
   } catch (error) {
-    if (error instanceof RangeError) return null
+    if (isExactLimitError(error)) return null
     throw error
   }
 }

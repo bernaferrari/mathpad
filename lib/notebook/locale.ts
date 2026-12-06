@@ -13,7 +13,7 @@
 
 import { codeMask, mapCode } from "../math/source"
 import { fencedLines } from "./diagrams"
-import { lineKind } from "./lines"
+import { classifyLine } from "./line-classify"
 
 export type DecimalMark = "." | ","
 export type DecimalPreference = "auto" | DecimalMark
@@ -137,7 +137,7 @@ export function localizeSource(text: string, decimal: DecimalMark = current.deci
   return lines
     .map((line, index) => {
       const t = line.trimStart()
-      if (lineKind(t) === "note" || t.startsWith("#") || fenced.has(index)) return line
+      if (classifyLine(t) === "note" || t.startsWith("#") || fenced.has(index)) return line
       return mapCode(line, (code) => {
         // Keep already-localized decimal commas; canonical separators use spacing.
         return code.replace(/(?<=\d)\.(?=\d)/g, ",").replace(/,(?!\d)|(?<!\d),/g, ";")
@@ -179,7 +179,7 @@ export function convertSource(text: string, from: DecimalMark, to: DecimalMark):
     fenced = fencedLines(lines)
   return lines
     .map((line, i) => {
-      if (fenced.has(i) || lineKind(line.trimStart()) !== "math") return line
+      if (fenced.has(i) || classifyLine(line.trimStart()) !== "math") return line
       const canonical = delocalize(line, from)
       return to === "."
         ? canonical

@@ -10,37 +10,10 @@ import { useEffect } from "react"
 export function OfflineRegistration() {
   useEffect(() => {
     if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return
-    let activeReg: ServiceWorkerRegistration | undefined
-    const hadController = Boolean(navigator.serviceWorker.controller)
-    let reloading = false
-    // Only ask a waiting worker to take over when the tab is actually leaving
-    // (pagehide), never on visibilitychange — otherwise old chunk caches would
-    // be purged underneath a live tab and break lazy imports.
-    const activateOnExit = () => {
-      if (activeReg?.waiting) {
-        activeReg.waiting.postMessage({ type: "SKIP_WAITING" })
-      }
-    }
-    // If another tab activates a newer worker while this tab is still open,
-    // reload once so dynamic imports never hit purged chunks from the old build.
-    const onControllerChange = () => {
-      if (!hadController || reloading) return
-      reloading = true
-      window.location.reload()
-    }
-    const wire = (reg: ServiceWorkerRegistration) => {
-      activeReg = reg
-    }
-    navigator.serviceWorker.addEventListener("controllerchange", onControllerChange)
-    void navigator.serviceWorker
-      .register("/offline-worker.js", { scope: "/", updateViaCache: "none" })
-      .then(wire)
-      .catch(() => {})
-    window.addEventListener("pagehide", activateOnExit)
-    return () => {
-      navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange)
-      window.removeEventListener("pagehide", activateOnExit)
-    }
+    // Let the browser's natural service-worker lifecycle activate updated
+    // workers once all controlled tabs close or navigate cleanly — never force
+    // SKIP_WAITING from one tab or reload live editing tabs mid-keystroke.
+    void navigator.serviceWorker.register("/offline-worker.js", { scope: "/", updateViaCache: "none" }).catch(() => {})
   }, [])
   return null
 }

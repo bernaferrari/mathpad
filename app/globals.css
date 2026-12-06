@@ -463,11 +463,6 @@ button.np-answer:focus-visible .np-answer-value {
   stroke-opacity: 0.35;
   stroke-width: 1;
 }
-@media print {
-  .np-spark {
-    background: none;
-  }
-}
 .np-fix {
   all: unset;
   font-family: var(--font-sans);
@@ -646,11 +641,6 @@ button.np-answer:focus-visible .np-answer-value {
 .np-work .np-work-copy:focus-visible {
   opacity: 1;
   background: color-mix(in oklch, var(--ink-soft) 12%, transparent);
-}
-@media print {
-  .np-work-copy {
-    display: none;
-  }
 }
 @keyframes np-unfold {
   from {
@@ -1027,11 +1017,6 @@ span.np-def {
     background-color: transparent;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .np-editor .np-paper p.np-line-flash {
-    animation-duration: 1ms;
-  }
-}
 .np-typeset .np-pending-eq {
   color: var(--ink-soft);
 }
@@ -1148,15 +1133,6 @@ span.np-def {
 .np-inline-plot-readout-on {
   opacity: 1;
 }
-@media print {
-  .np-inline-plot-readout {
-    display: none;
-  }
-  .np-inline-plot-frame {
-    box-shadow: none;
-    break-inside: avoid;
-  }
-}
 
 /* ───────────────────────── Diagrams (Pele) ───────────────────────── */
 
@@ -1243,13 +1219,6 @@ span.np-def {
   color: var(--ink);
   background: color-mix(in oklch, var(--ink-soft) 6%, transparent);
   padding-left: 10px;
-}
-@media print {
-  .np-diagram {
-    border: none;
-    padding: 0;
-    break-inside: avoid;
-  }
 }
 
 /* ───────────────────────── Images ───────────────────────── */
@@ -1359,22 +1328,6 @@ span.np-def {
 }
 .np-image-preview {
   cursor: default;
-}
-@media print {
-  .np-image {
-    break-inside: avoid;
-  }
-  .np-image-frame {
-    background: none;
-  }
-  .np-image-load {
-    display: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .np-image-loading {
-    animation: none;
-  }
 }
 
 /* Static notebook snippets (landing page) */
@@ -1562,19 +1515,26 @@ span.np-def {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .press:active {
-    transform: none;
+  .np-spark,
+  .np-image-frame {
+    background: none;
   }
-  .np-work {
-    animation: none;
+  .np-work-copy,
+  .np-inline-plot-readout,
+  .np-image-load {
+    display: none;
   }
-  [data-slot="dialog-content"],
-  [data-slot="dialog-overlay"] {
-    animation: none;
-    transition: none;
+  .np-inline-plot-frame {
+    box-shadow: none;
+    break-inside: avoid;
+  }
+  .np-diagram {
+    border: none;
+    padding: 0;
+    break-inside: avoid;
+  }
+  .np-image {
+    break-inside: avoid;
   }
 }
 
@@ -1633,12 +1593,6 @@ span.np-def {
     transform: rotate(calc(var(--np-swing) * -1));
   }
   to {
-    transform: rotate(var(--np-swing));
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .np-pendulum-arm {
-    animation: none;
     transform: rotate(var(--np-swing));
   }
 }
@@ -1724,11 +1678,6 @@ span.np-def {
     transform: translateY(-3px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .np-selection-graph {
-    animation: none;
-  }
-}
 .np-sg-name {
   font-family: "NP Math Letters", "STIX Two Math", "Cambria Math", math, serif;
   font-style: italic;
@@ -1777,4 +1726,27 @@ span.np-def {
   paint-order: stroke;
   stroke: var(--popover);
   stroke-width: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .press:active {
+    transform: none;
+  }
+  .np-work,
+  .np-image-loading,
+  .np-selection-graph {
+    animation: none;
+  }
+  .np-editor .np-paper p.np-line-flash {
+    animation-duration: 1ms;
+  }
+  .np-pendulum-arm {
+    animation: none;
+    transform: rotate(var(--np-swing));
+  }
+  [data-slot="dialog-content"],
+  [data-slot="dialog-overlay"] {
+    animation: none;
+    transition: none;
+  }
 }

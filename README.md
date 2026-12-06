@@ -138,8 +138,6 @@ Next.js, React 19, TipTap for the editor, and a math engine written for MathPad.
 
 **Release bar.** A candidate is ready when `pnpm check:release` passes with no known wrong-answer, data-loss or blocked-workflow defect. New features and visual changes go into the next candidate. Browser emulation doesn't cover a physical phone's keyboard or screen reader.
 
-**Studies.** The [usability study](./docs/USABILITY-TEST.md) has tasks, scoring and an observation worksheet. Agent walkthroughs are recorded separately from evidence from human participants. The [MathPad/Corca editing study](./docs/EDITOR-COMPARISON.md) uses the same four-division expression in both editors. Neither study has participant results yet.
-
 </details>
 
 ## Credits

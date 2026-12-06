@@ -176,7 +176,7 @@ function widgetObjKey(obj: unknown): string {
     mix(s.length)
     for (let i = 0; i < s.length; i++) mix(s.charCodeAt(i))
   }
-  let budget = 2048
+  let budget = 65536
   const visit = (v: unknown) => {
     if (--budget <= 0) return
     if (v === null) {
@@ -531,11 +531,12 @@ function build(
             },
             (entry) => formatValue(entry),
           )
+    const workPanelId = isOpen ? `np-work-${lineIndex}` : undefined
     decorations.push(
       Decoration.widget(
         end,
         (view, getPos) => {
-          const answer = answerEl(shown, pos, isOpen, precision, result.type === "dataframe", answerMath)
+          const answer = answerEl(shown, pos, isOpen, precision, result.type === "dataframe", answerMath, workPanelId)
           registerSourcePosition(answer, () => {
             const at = getPos()
             if (at === undefined) return undefined
@@ -577,7 +578,7 @@ function build(
           Decoration.widget(
             end,
             () => {
-              const element = dataFramePreviewEl(preview)
+              const element = dataFramePreviewEl(preview, workPanelId)
               if (pos !== openedLine) element.classList.add("np-work-static")
               return element
             },
@@ -605,13 +606,14 @@ function build(
                   functions: new Set(Object.keys(processed.functions)),
                 },
                 change,
+                workPanelId,
               )
               if (pos !== openedLine) element.classList.add("np-work-static")
               return element
             },
             {
               side: 2,
-              key: `w:${pos}:${shown}:${text}:${widgetObjKey(work)}:${change ?? ""}`,
+              key: `w:${shown}:${text}:${widgetObjKey(work)}:${change ?? ""}`,
               ignoreSelection: true,
             },
           ),
@@ -921,9 +923,9 @@ function patchSourceDecorations(tr: Transaction, prev: PluginState): DecorationS
     const keep: Decoration[] = []
     for (const decoration of existing) {
       const key = decoration.spec.key as string | undefined
-      if (!key || !/^(?:r:|w:|table:|e:|s:)/.test(key)) continue // source decorations are re-emitted
+      if (!key || !/^(?:r:|w:|table:|p:|e:|s:)/.test(key)) continue // source decorations are re-emitted
       // Inert widgets survive only while the line still produces them.
-      if (/^(?:r:|w:|table:)/.test(key) ? hasArrow : stillMath) keep.push(decoration)
+      if (/^(?:r:|w:|table:|p:)/.test(key) ? hasArrow : stillMath) keep.push(decoration)
     }
     const removal = existing.filter((d) => !keep.includes(d))
     if (removal.length) decorations = decorations.remove(removal)

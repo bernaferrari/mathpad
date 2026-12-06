@@ -603,15 +603,8 @@ function prepareHead(
           storedRecord = makeStub()
           const json = JSON.stringify({ version: 2, ...storedRecord })
           if (!staged) {
-            try {
-              localStorage.setItem(journalKey, notebook!.text)
-              journalWritten = true
-            } catch (journalError) {
-              // If localStorage is full (QuotaExceededError) and IndexedDB is available,
-              // spill directly to IndexedDB + tiny stub in localStorage rather than failing
-              // by trying to fit the full text into an already-full localStorage.
-              if (!idbReady()) throw journalError
-            }
+            localStorage.setItem(journalKey, notebook!.text)
+            journalWritten = true
           }
           try {
             localStorage.setItem(key, json)
@@ -672,31 +665,9 @@ function prepareHead(
 
 /** Mirror, hint, broadcast and parent cleanup for a published local head. */
 function finalizeHead(prepared: PreparedHead) {
-  const { record, storedRecord, key, blobKey, journalKey, staged, mirror } = prepared
+  const { record, storedRecord, blobKey, journalKey, staged, mirror } = prepared
   const revision = record.revision
   const notebook = record.notebook
-  // A revision is already synchronously durable in localStorage if it is
-  // inline (!blobKey), pre-staged in IndexedDB, or has a local spill journal.
-  // When localStorage was full and we spilled directly to IndexedDB without a
-  // journal, the parent MUST NOT be retired until IndexedDB commits.
-  const syncDurable = !blobKey || Boolean(staged) || Boolean(journalKey)
-  const retireParent = () => {
-    try {
-      // The durable successor makes only its direct parent reclaimable. Sibling
-      // heads have distinct keys and are never touched by this fast path.
-      if (record.parent) {
-        retireRevision({
-          id: record.id,
-          parent: null,
-          revision: record.parent,
-          notebook: null,
-          storageKey: V2_PREFIX + record.parent,
-        })
-      }
-    } catch {
-      /* A future save can retry cleanup; never hide a durable save. */
-    }
-  }
   if (idbReady()) {
     if (blobKey && notebook) idbBlobs.set(blobKey, notebook.text)
     idbRecords.set(revision, storedRecord)
@@ -716,31 +687,11 @@ function finalizeHead(prepared: PreparedHead) {
             } catch {
               /* best effort */
             }
-          if (!syncDurable) retireParent()
           broadcastNotebookChange()
         },
         () => {
-          if (!syncDurable) {
-            // Neither journal nor IndexedDB holds the blob: roll back the
-            // orphaned stub so the previous parent remains intact and the
-            // library is never bricked on reload.
-            try {
-              localStorage.removeItem(key)
-            } catch {
-              /* best effort */
-            }
-            idbRecords.delete(revision)
-            if (blobKey) idbBlobs.delete(blobKey)
-            if (record.parent) {
-              try {
-                localStorage.setItem(HEAD_PREFIX + record.id, record.parent)
-              } catch {
-                /* best effort */
-              }
-            }
-          }
-          // If syncDurable is true, keep the journal — it is the durable copy
-          // — and let a future hydration migrate it. Never rewrite heads here.
+          // Keep the journal — it is the durable copy — and let a future
+          // hydration migrate it. Never rewrite heads here.
           broadcastNotebookChange()
         },
       )
@@ -754,7 +705,21 @@ function finalizeHead(prepared: PreparedHead) {
   } catch {
     /* Siblings still resolve deterministically. */
   }
-  if (syncDurable) retireParent()
+  try {
+    // The durable successor makes only its direct parent reclaimable. Sibling
+    // heads have distinct keys and are never touched by this fast path.
+    if (record.parent) {
+      retireRevision({
+        id: record.id,
+        parent: null,
+        revision: record.parent,
+        notebook: null,
+        storageKey: V2_PREFIX + record.parent,
+      })
+    }
+  } catch {
+    /* A future save can retry cleanup; never hide a durable save. */
+  }
 }
 
 function appendHead(id: string, parent: string | null, notebook: Notebook | null): HeadRevision {
@@ -870,18 +835,25 @@ export function getNotebook(id: string): Notebook | undefined {
   return n ? { ...n, title: notebookTitle(n.text, n) } : undefined
 }
 
-export function createNotebook(input: { title: string; text: string; folder?: string }): Notebook {
+export function createNotebook(input: {
+  title: string
+  text: string
+  folder?: string
+  decimal?: DecimalMark
+  explicitTitle?: string
+}): Notebook {
   const folder = input.folder?.trim() || undefined
   const raw = input.title.trim()
   const title = !raw || raw === "Untitled" ? UNTITLED_NOTEBOOK : raw
   // A chosen name the text itself doesn't yield is provenance: it survives
   // edits, imports and even a first line that happens to read the same.
-  const chosen = title !== UNTITLED_NOTEBOOK && titleFromText(input.text) !== title ? title : undefined
+  const chosen =
+    input.explicitTitle ?? (title !== UNTITLED_NOTEBOOK && titleFromText(input.text) !== title ? title : undefined)
   const notebook: Notebook = {
     id: uid(),
     title,
     text: input.text,
-    decimal: getNumberStyle().decimal,
+    decimal: input.decimal ?? getNumberStyle().decimal,
     updatedAt: new Date().toISOString(),
     ...(folder ? { folder } : {}),
     ...(chosen ? { explicitTitle: chosen } : {}),

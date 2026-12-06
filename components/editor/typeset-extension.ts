@@ -163,13 +163,13 @@ function bindActiveNotation(
   hit: (el: HTMLElement, e: MouseEvent) => { from: number; to: number } = clickOffsetInProjection,
 ) {
   let lastTouchTime = -Infinity
-  element.addEventListener(
-    "pointerdown",
-    (e) => {
-      if (e.pointerType === "touch") lastTouchTime = performance.now()
-    },
-    { passive: true },
-  )
+  const trackPointer = (e: PointerEvent) => {
+    if (e.pointerType === "touch") lastTouchTime = performance.now()
+    else if (e.pointerType === "mouse") lastTouchTime = -Infinity
+  }
+  element.addEventListener("pointerdown", trackPointer, { passive: true })
+  element.addEventListener("pointerup", trackPointer, { passive: true })
+  element.addEventListener("pointercancel", trackPointer, { passive: true })
   element.addEventListener("mousedown", (e) => {
     // Touch scrolling must stay free; only primary mouse pointers place carets here.
     if (e.button !== 0) return
@@ -190,9 +190,13 @@ function bindActiveNotation(
     view.dispatch(closeHistory(tr))
     view.focus()
 
-    // Synthetic touch mousedown fires after pointerup: never attach window drag
-    // listeners there or they would leak with no matching pointerup.
-    if (isSyntheticTouch) return
+    // Synthetic touch mousedown fires after pointerup (would leak listeners),
+    // and double-click already selected a token (1px jitter must not collapse it).
+    if (isSyntheticTouch || e.detail >= 2) return
+
+    const downX = e.clientX
+    const downY = e.clientY
+    let dragging = false
 
     // Dragging selects a range across operands: the anchor stays where the
     // pointer went down, the head follows the mapped coordinates. When the
@@ -227,6 +231,10 @@ function bindActiveNotation(
       if (!(ev.buttons & 1) || view.isDestroyed) {
         cleanup()
         return
+      }
+      if (!dragging) {
+        if (Math.hypot(ev.clientX - downX, ev.clientY - downY) < 3) return
+        dragging = true
       }
       const headPos = headAt(ev)
       if (headPos === null) return
@@ -373,7 +381,7 @@ function decorationsForLine(ctx: LineCtx, node: PMNode, pos: number, index: numb
         decorations.push(
           Decoration.widget(from, (view, getPos) => inlineMathWidget(view, mathml, getPos), {
             side: -1,
-            key: `im:${index}:${span.from}:${span.expr}`,
+            key: `im:${index}:${span.from}:${decimal}:${mathml}`,
             ignoreSelection: true,
           }),
         )

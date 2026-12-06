@@ -107,7 +107,15 @@ function getSelectionClient() {
  * selection does as its input moves. Built from the notebook itself — the
  * scope above the line, the input's units, its current value marked.
  */
-export function SelectionGraphCard({ anchor, onClose }: { anchor: SelectionGraphAnchor; onClose: () => void }) {
+export function SelectionGraphCard({
+  anchor,
+  onClose,
+  onReturnFocus,
+}: {
+  anchor: SelectionGraphAnchor
+  onClose: () => void
+  onReturnFocus?: () => void
+}) {
   const { request } = anchor
   const key = JSON.stringify(request)
   const [pickedVar, setPickedVar] = useState<{ key: string; name: string } | null>(null)
@@ -136,12 +144,13 @@ export function SelectionGraphCard({ anchor, onClose }: { anchor: SelectionGraph
       if (active) setGraphState({ reqKey, data: g })
     }
     activeSelectionListener = listener
-    getSelectionClient().request({ kind: "selection", ...request, ...(variable ? { variable } : {}) })
+    const payload = JSON.parse(key) as SelectionGraphAnchor["request"]
+    getSelectionClient().request({ kind: "selection", ...payload, ...(variable ? { variable } : {}) })
     return () => {
       active = false
       if (activeSelectionListener === listener) activeSelectionListener = null
     }
-  }, [reqKey, request, variable])
+  }, [reqKey, key, variable])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose()
@@ -189,6 +198,15 @@ export function SelectionGraphCard({ anchor, onClose }: { anchor: SelectionGraph
       }}
       // Keep the selection (and focus) in the editor.
       onMouseDown={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.key === "Tab" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const focusables = ref.current?.querySelectorAll<HTMLElement>('button, [tabindex="0"]')
+          if (focusables?.length && document.activeElement === focusables[0]) {
+            e.preventDefault()
+            onReturnFocus?.()
+          }
+        }
+      }}
       onBlur={(e) => {
         if (!document.hasFocus()) return
         const next = e.relatedTarget

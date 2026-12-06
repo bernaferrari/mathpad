@@ -80,8 +80,16 @@ const GLYPH_RE = new RegExp(`[${Object.keys(GLYPH_NAMES).join("")}]`, "g")
 export function spellGreek(expr: string): string {
   if (!/[\u0370-\u03ff]/.test(expr)) return expr
   return mapCode(expr, (code) =>
-    code.replace(GLYPH_RE, (glyph, offset: number) =>
-      glyph === "Ω" && /(?:\d|\b(?:in|to|as))\s*$/i.test(code.slice(0, offset)) ? glyph : GLYPH_NAMES[glyph],
-    ),
+    code.replace(GLYPH_RE, (glyph, offset: number) => {
+      if (glyph === "Ω") {
+        const before = code.slice(0, offset)
+        // Preserve Ω as the ohm unit after numbers (`5 Ω`, `(2 + 3) Ω`) or inside
+        // unit conversion targets (`in Ω`, `in 1/Ω`, `in V/Ω`, `in m*Ω`).
+        if (/(?:\d|\)\s+)\s*$/.test(before) || /\b(?:in|to|as)\s+[A-Za-z0-9_/*^().\s-]*$/i.test(before)) {
+          return glyph
+        }
+      }
+      return GLYPH_NAMES[glyph]
+    }),
   )
 }

@@ -484,6 +484,25 @@ export function createSolver({
       const inner = Math.max(Math.abs(innerLeft), Math.abs(innerRight))
       return Number.isFinite(outer) && outer > 0 && inner < outer / 2 && Math.abs(y) <= outer * 1e-4
     }
+    const isTangentRoot = (x: number, y: number): boolean => {
+      if (!Number.isFinite(y)) return false
+      if (y === 0) return isRoot(x, y)
+      const span = 1e-5 * Math.max(1, Math.abs(x))
+      const innerLeft = safe(x - span / 16),
+        innerRight = safe(x + span / 16)
+      const outerLeft = safe(x - span),
+        outerRight = safe(x + span)
+      if (![innerLeft, innerRight, outerLeft, outerRight].every(Number.isFinite)) return false
+      const inner = Math.max(Math.abs(innerLeft), Math.abs(innerRight))
+      const outer = Math.max(Math.abs(outerLeft), Math.abs(outerRight))
+      if (inner <= 0 || outer <= 0 || inner >= outer / 4) return false
+      // A genuine quadratic tangency at an inexact float x has residual
+      // O(|f''(x)| * (EPSILON * |x|)^2); strictly nonzero minima like
+      // x^4 + 1e-30 = 0 (x = 0) or (x - 1)^2 + 1e-20 = 0 stay rejected.
+      const curvature = Math.abs(outerLeft + outerRight - 2 * y) / (span * span)
+      const roundoffFloor = 64 * curvature * (Number.EPSILON * Math.abs(x)) ** 2
+      return Math.abs(y) <= roundoffFloor && Math.abs(y) <= inner * 1e-8
+    }
     const bisect = (lo: number, hi: number, flo: number): number | null => {
       for (let k = 0; k < 200; k++) {
         const mid = (lo + hi) / 2
@@ -520,7 +539,27 @@ export function createSolver({
         x1 = x2
         if (Math.abs(x1 - x0) <= 1e-14 * Math.max(1, Math.abs(x1))) break
       }
-      if (Number.isFinite(x1) && isRoot(x1)) return { roots: [cleanRoot(x1, safe)], name, numerical: true }
+      if (Number.isFinite(x1)) {
+        if (isRoot(x1) || isTangentRoot(x1, safe(x1))) return { roots: [cleanRoot(x1, safe)], name, numerical: true }
+        // Secant converges slowly near even-multiplicity tangent roots and may
+        // stall ~1e-8 away from the minimum. Polish |f(x)| locally around x1.
+        const pad = 1e-5 * Math.max(1, Math.abs(x1))
+        let tLo = x1 - pad,
+          tHi = x1 + pad
+        for (let i = 0; i < 64; i++) {
+          const m1 = tLo + (tHi - tLo) / 3,
+            m2 = tHi - (tHi - tLo) / 3
+          if (m1 === tLo || m2 === tHi || m1 >= m2) break
+          const fm1 = safe(m1),
+            fm2 = safe(m2)
+          if (!Number.isFinite(fm1) || !Number.isFinite(fm2)) break
+          if (Math.abs(fm1) <= Math.abs(fm2)) tHi = m2
+          else tLo = m1
+        }
+        const polished = (tLo + tHi) / 2
+        if (isTangentRoot(polished, safe(polished)))
+          return { roots: [cleanRoot(polished, safe)], name, numerical: true }
+      }
     }
 
     const grid = new Set<number>()
@@ -602,14 +641,30 @@ export function createSolver({
             if (sm === sLo) dLo = mid
             else dHi = mid
           }
-          const polished = (dLo + dHi) / 2
+          let polished = (dLo + dHi) / 2
+          // Remove O(h^2) bias from finite-difference derivSign by minimizing |f(x)|
+          // locally to machine precision around the candidate extremum.
+          const pad = Math.min((hi - lo) / 2, 1e-11 * Math.max(1, Math.abs(polished)))
+          let tLo = polished - pad,
+            tHi = polished + pad
+          for (let i = 0; i < 48; i++) {
+            const m1 = tLo + (tHi - tLo) / 3,
+              m2 = tHi - (tHi - tLo) / 3
+            if (m1 === tLo || m2 === tHi || m1 >= m2) break
+            const fm1 = safe(m1),
+              fm2 = safe(m2)
+            if (!Number.isFinite(fm1) || !Number.isFinite(fm2)) break
+            if (Math.abs(fm1) <= Math.abs(fm2)) tHi = m2
+            else tLo = m1
+          }
+          const refined = (tLo + tHi) / 2
+          if (Math.abs(safe(refined)) < Math.abs(safe(polished))) polished = refined
           const yp = safe(polished)
-          const scale = Math.max(1, Math.abs(left), Math.abs(center), Math.abs(right))
-          if (Number.isFinite(yp) && Math.abs(yp) <= 1e-12 * scale && isRoot(polished, yp)) addRoot(polished)
+          if (isTangentRoot(polished, yp)) addRoot(polished)
           else {
             const rounded = Number(polished.toPrecision(12))
             const yr = safe(rounded)
-            if (Number.isFinite(yr) && Math.abs(yr) <= 1e-12 * scale && isRoot(rounded, yr)) addRoot(rounded)
+            if (isTangentRoot(rounded, yr)) addRoot(rounded)
           }
         }
       }
@@ -617,6 +672,7 @@ export function createSolver({
     let prevX = xs[0],
       prevY = safe(prevX),
       earlierY = NaN
+    const valleys: [number, number, number, number, number, number][] = []
     if (prevY === 0 && isRoot(prevX, prevY)) addRoot(prevX)
     for (let k = 1; k < xs.length; k++) {
       const x = xs[k],
@@ -627,11 +683,22 @@ export function createSolver({
         const r = bisect(prevX, x, prevY)
         if (r !== null) addRoot(r)
       }
-      if (k >= 2 && prevY !== 0 && Math.sign(prevY) === Math.sign(y)) refineExtremum(xs[k - 2], x, earlierY, prevY, y)
+      if (k >= 2 && prevY !== 0 && Math.sign(prevY) === Math.sign(y)) {
+        valleys.push([xs[k - 2], xs[k - 1], x, earlierY, prevY, y])
+      }
       earlierY = prevY
       prevX = x
       prevY = y
       if (found.length > 20) break
+    }
+    if (found.length <= 20 && valleys.length) {
+      // Refine valleys closest to the origin first so periodic functions on
+      // [-1e7, 1e7] never exhaust the refinement budget far out on the grid.
+      valleys.sort((a, b) => Math.abs(a[1]) - Math.abs(b[1]))
+      for (const [lo, , hi, left, center, right] of valleys) {
+        refineExtremum(lo, hi, left, center, right)
+        if (found.length > 20) break
+      }
     }
     if (found.length > 10)
       throw new Error(`Too many solutions to list — give a starting guess: solve("${eq.trim()}", "${name}", 1)`)

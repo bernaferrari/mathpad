@@ -27,7 +27,7 @@ import {
   isComparison,
   isExactDecimal,
 } from "./format"
-import { prettyName } from "./greek"
+import { prettyName, spellGreek } from "./greek"
 import { prettyMath } from "./math-text"
 export { prettyMath } from "./math-text"
 import { explainSolve } from "./solve-steps"
@@ -224,8 +224,15 @@ function substitute(expr: string, scope: Record<string, unknown>, group = true, 
   })
 }
 
+const IDENT_EXACT_RE = new RegExp(`^${IDENT}$`)
+const SOLVE_QUOTED_RE = new RegExp(`^\\s*solve\\(\\s*"([^"]+)"\\s*(?:,\\s*"(${IDENT})"\\s*)?\\)\\s*$`)
+
 function findFunction(functions: Record<string, CustomFunctionDefinition>, name: string) {
-  return functions[name] ?? functions[name.toLowerCase()]
+  const spelled = spellGreek(name)
+  for (const candidate of [name, name.toLowerCase(), spelled, spelled.toLowerCase()]) {
+    if (Object.hasOwn(functions, candidate)) return functions[candidate]
+  }
+  return undefined
 }
 
 /** Exactly one top-level `=` in the expression — not ==, !=, <=, >=, or =>. */
@@ -269,9 +276,9 @@ export function explainLine(
   }
 
   // solve("2x + 3 = 11"): the algebra, step by step.
-  const solveCall = expr.match(/^\s*solve\(\s*"([^"]+)"\s*(?:,\s*"([a-zA-Z_]\w*)"\s*)?\)\s*$/)
+  const solveCall = expr.match(SOLVE_QUOTED_RE)
   if (solveCall) {
-    const solved = explainSolve(solveCall[1], scope, solveCall[2], result)
+    const solved = explainSolve(solveCall[1], scope, solveCall[2] ? spellGreek(solveCall[2]) : undefined, result)
     if (solved) return { label: label && prettyName(label), steps: solved.steps, notes: solved.notes, equations: true }
   }
 
@@ -282,7 +289,7 @@ export function explainLine(
     const parts = splitArgs(unquotedSolve[1])
     const eq = parts[0]?.trim() ?? ""
     const targetRaw = parts[1]?.trim()
-    const target = targetRaw && /^[a-zA-Z_]\w*$/.test(targetRaw) ? targetRaw : undefined
+    const target = targetRaw && IDENT_EXACT_RE.test(targetRaw) ? spellGreek(targetRaw) : undefined
     if (eq && hasSingleTopLevelEquals(eq)) {
       const solved = explainSolve(eq, scope, target, result)
       if (solved)

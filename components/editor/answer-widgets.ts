@@ -22,6 +22,7 @@ export function answerEl(
   precision: AnswerPrecision,
   isDataFrame = false,
   mathml: string | null = null,
+  controlsId?: string,
 ) {
   const el = document.createElement("button")
   el.type = "button"
@@ -29,6 +30,7 @@ export function answerEl(
   el.contentEditable = "false"
   el.dataset.npAnswer = String(linePos)
   el.setAttribute("aria-expanded", String(isOpen))
+  if (controlsId) el.setAttribute("aria-controls", controlsId)
   const detail = isDataFrame ? "table preview" : "the work"
   const approximate = precision !== "unqualified"
   if (approximate) markApproximate(el, true)
@@ -60,11 +62,12 @@ export function answerEl(
   return el
 }
 
-export function dataFramePreviewEl(preview: DataFramePreview) {
-  const el = document.createElement("div")
+export function dataFramePreviewEl(preview: DataFramePreview, id?: string) {
+  const el = document.createElement("span")
+  if (id) el.id = id
   el.className = "np-work np-data-preview"
   el.contentEditable = "false"
-  const scroll = document.createElement("div")
+  const scroll = document.createElement("span")
   scroll.className = "np-data-scroll"
   scroll.tabIndex = 0
   scroll.setAttribute("role", "region")
@@ -134,8 +137,15 @@ export function errorEl(title: string, hint?: string, fix?: { label: string; app
   return el
 }
 
-export function workEl(work: Work, answer: string, notation: Omit<TypesetContext, "styleSymbols">, change?: string) {
+export function workEl(
+  work: Work,
+  answer: string,
+  notation: Omit<TypesetContext, "styleSymbols">,
+  change?: string,
+  id?: string,
+) {
   const el = document.createElement("span")
+  if (id) el.id = id
   el.className = "np-work"
   el.contentEditable = "false"
   if (change) {

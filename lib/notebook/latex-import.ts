@@ -1080,7 +1080,9 @@ function convertInlineMathInProse(text: string, convert = convertMathLine, forma
   let out2 = ""
   let rest = text
   for (;;) {
-    const m = rest.match(/\$([^$\n]+)\$/) ?? rest.match(/\\\((.+?)\\\)/)
+    const dollar = rest.match(/\$([^$\n]+)\$/)
+    const paren = rest.match(/\\\((.+?)\\\)/)
+    const m = dollar && paren ? ((dollar.index ?? 0) <= (paren.index ?? 0) ? dollar : paren) : (dollar ?? paren)
     if (!m) {
       out2 += prose(rest)
       break

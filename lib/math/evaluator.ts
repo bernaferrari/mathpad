@@ -94,19 +94,6 @@ import {
 } from "./units"
 export { clearCaches, registerUnit, registerConstant, isUnitName, MATH_CONSTANTS, UNIT_CONVERSIONS } from "./units"
 
-export const logs: string[] = []
-export function log(message: string) {
-  logs.push(`${new Date().toLocaleTimeString()}: ${message}`)
-}
-
-export function getLogs(): string[] {
-  return [...logs]
-}
-
-export function clearLogs(): void {
-  logs.length = 0
-}
-
 // Execution Safety
 const MAX_DEPTH = 128
 
@@ -150,10 +137,28 @@ export function identifiersIn(node: AstNode, out = new Set<string>()): Set<strin
   else if (node.type === "binary") {
     identifiersIn(node.left, out)
     identifiersIn(node.right, out)
-  } else if (node.type === "unary") identifiersIn(node.expr, out)
-  else if (node.type === "call") for (const a of node.args) identifiersIn(a, out)
-  else if (node.type === "comparison") for (const o of node.operands) identifiersIn(o, out)
-  else if (node.type === "array") for (const a of node.elements) identifiersIn(a, out)
+  } else if (node.type === "unary" || node.type === "postfix" || node.type === "convert") {
+    identifiersIn(node.expr, out)
+  } else if (node.type === "call") {
+    for (const a of node.args) identifiersIn(a, out)
+  } else if (node.type === "comparison") {
+    for (const o of node.operands) identifiersIn(o, out)
+  } else if (node.type === "array") {
+    for (const a of node.elements) identifiersIn(a, out)
+  } else if (node.type === "object") {
+    for (const p of node.properties) identifiersIn(p.value, out)
+  } else if (node.type === "pipe") {
+    identifiersIn(node.left, out)
+    identifiersIn(node.right, out)
+  } else if (node.type === "member") {
+    identifiersIn(node.object, out)
+  } else if (node.type === "index") {
+    identifiersIn(node.object, out)
+    identifiersIn(node.index, out)
+  } else if (node.type === "invocation") {
+    identifiersIn(node.callee, out)
+    for (const a of node.args) identifiersIn(a, out)
+  }
   return out
 }
 
@@ -730,19 +735,51 @@ export function evaluateAst(node: AstNode, ctx: ExecutionContext, item?: any): a
           try {
             return derivative(f, point)
           } catch (err) {
-            // If numeric probes saw zero variation (e.g. sin(x)^2 + cos(x)^2), verify symbolically
-            // whether the derivative is identically zero before reporting a precision error.
-            if (!isNamedCallable && err instanceof Error && /precision/i.test(err.message)) {
+            // If numeric probes failed on a smooth expression (inline or 1-arg custom function)
+            // with catastrophic cancellation around 0 (e.g. sin(2x) - 2*sin(x)*cos(x)),
+            // verify symbolically via differentiateAst (which rejects non-smooth floor/if/abs).
+            let targetAst: AstNode | null = null
+            let targetVar = varName
+            if (!isNamedCallable) {
+              targetAst = symbolicAstOf(expr)
+            } else if (expr.type === "identifier") {
+              const fn = customFunction(expr.name, ctx)
+              if (fn && Array.isArray(fn.params) && fn.params.length === 1) {
+                try {
+                  targetAst = parsedBody(fn.body)
+                  targetVar = fn.params[0]
+                } catch {
+                  targetAst = null
+                }
+              }
+            }
+            if (targetAst) {
               try {
-                const symAst = resolveSymbolicAst(symbolicAstOf(expr), ctx, new Set([varName]))
-                const dAst = differentiateAst(symAst, varName)
-                if (dAst.type === "number" && dAst.value === 0) {
-                  if (!Number.isFinite(f(point)))
-                    throw new Error(`${name}: the function isn't defined (or blows up) at that point`)
-                  return 0
+                const center = f(point)
+                if (Number.isFinite(center)) {
+                  const symAst = resolveSymbolicAst(targetAst, ctx, new Set([targetVar]))
+                  const dAst = differentiateAst(symAst, targetVar)
+                  if (dAst.type === "number" && dAst.value === 0) return 0
+                  if (Math.abs(center) <= 1e-12) {
+                    const df = numericIn(dAst, targetVar)
+                    const h = 1e-3 * Math.max(1, Math.abs(point))
+                    const d0 = df(point)
+                    const dL = df(point - h)
+                    const dR = df(point + h)
+                    if (
+                      Number.isFinite(d0) &&
+                      Number.isFinite(dL) &&
+                      Number.isFinite(dR) &&
+                      Math.abs(d0) <= 1e-12 &&
+                      Math.abs(dL) <= 1e-12 &&
+                      Math.abs(dR) <= 1e-12
+                    ) {
+                      return 0
+                    }
+                  }
                 }
               } catch {
-                /* keep the original precision error */
+                /* keep the original derivative error */
               }
             }
             throw err
@@ -1730,19 +1767,6 @@ export function parseVariableAssignment(text: string, vars: any = {}, funcs?: an
   } catch {
     return null
   }
-}
-
-export function parseExpressionAssignment(text: string, vars: any, funcs: any) {
-  return parseVariableAssignment(text, vars, funcs)
-}
-
-/**
- * Combine an existing variable with a compound-assignment operand
- * (`x += 2 km`). Throws on invalid combinations (undefined variable,
- * division by zero, incompatible units).
- */
-export function applyAssignmentOperator(prev: any, next: any, op: string): any {
-  return assignmentValue(prev, next, op).value
 }
 
 function assignmentValue(

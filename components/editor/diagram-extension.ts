@@ -114,6 +114,11 @@ function diagramEl(
       if ((e.target as HTMLElement).closest("button, a")) return
       reveal()
     })
+    el.addEventListener("keydown", (e) => {
+      // Keep ProseMirror's contenteditable key handlers from swallowing
+      // Enter/Space on nested diagram controls (such as Pele zoom buttons).
+      if ((e.target as HTMLElement).closest("button, a")) e.stopPropagation()
+    })
   }
 
   // A missing value is the whole story — don't add Mermaid's parse error on top.

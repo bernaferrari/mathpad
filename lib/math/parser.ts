@@ -326,11 +326,27 @@ export function tokenize(input: string): Token[] {
       i++
       continue
     }
+    const inConversionTarget = (): boolean => {
+      for (let j = tokens.length - 1; j >= 0; j--) {
+        const t = tokens[j]
+        if (t.type === "identifier" && /^(in|to|as)$/i.test(t.value ?? "")) return true
+        if (
+          t.type === "number" ||
+          t.type === "identifier" ||
+          t.type === "lparen" ||
+          t.type === "rparen" ||
+          (t.type === "operator" && ["*", "/", "^", "-"].includes(t.value ?? ""))
+        )
+          continue
+        return false
+      }
+      return false
+    }
     if (
       ch === "Ω" &&
-      (last()?.type === "number" || (last()?.type === "identifier" && /^(in|to|as)$/i.test(last()!.value ?? "")))
+      (last()?.type === "number" || (last()?.type === "rparen" && pendingSpace) || inConversionTarget())
     ) {
-      push({ type: "identifier", value: "Ω" }) // 5 Ω or "in Ω" — the ohm
+      push({ type: "identifier", value: "Ω" }) // 5 Ω, (2 + 3) Ω, or "in 1/Ω" — the ohm
       i++
       continue
     }

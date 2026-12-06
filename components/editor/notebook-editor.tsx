@@ -216,6 +216,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(function N
     onCaretLineRef.current = onCaretLine
     onFormatChangeRef.current = onFormatChange
     onAnswerAvailableRef.current = onAnswerAvailable
+    selectionGraphsRef.current = selectionGraphs
   })
   // Read once at editor creation: the extension is configured for this
   // document's lifetime and never re-applied per keystroke.
@@ -224,7 +225,6 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(function N
   const [suggest, setSuggest] = useState<SuggestView | null>(null)
   const [selectionGraph, setSelectionGraph] = useState<SelectionGraphAnchor | null>(null)
   const selectionGraphsRef = useRef(selectionGraphs)
-  selectionGraphsRef.current = selectionGraphs
   const selectionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const pointerHeld = useRef(false)
   // Wait for the selection to settle — after the drag ends, a beat after
@@ -573,22 +573,44 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(function N
   }, [editor, scheduleSelectionGraph])
 
   // The card sits in viewport space: it leaves when the page moves under it.
+  // Because it is portaled to document.body, pressing Tab inside the editor
+  // moves focus straight into the card instead of falling through to buttons
+  // after the editor (which would blur the editor and unmount the card first).
   useEffect(() => {
-    if (!selectionGraph) return
+    if (!selectionGraph || suggest || !editor) return
     const hide = () => setSelectionGraph(null)
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.key !== "Tab" || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return
+      const card = document.querySelector<HTMLElement>(".np-selection-graph")
+      const target = card?.querySelector<HTMLElement>('button, [tabindex="0"]')
+      if (!target) return
+      e.preventDefault()
+      target.focus()
+    }
+    const dom = editor.view.dom
+    dom.addEventListener("keydown", onKeyDown)
     window.addEventListener("scroll", hide, true)
     window.addEventListener("resize", hide)
     return () => {
+      dom.removeEventListener("keydown", onKeyDown)
       window.removeEventListener("scroll", hide, true)
       window.removeEventListener("resize", hide)
     }
-  }, [selectionGraph])
+  }, [selectionGraph, suggest, editor])
 
   return (
     <>
       <EditorContent editor={editor} className="np-editor" />
       {editor && selectionGraph && !suggest && (
-        <SelectionGraphCard anchor={selectionGraph} onClose={() => setSelectionGraph(null)} />
+        <SelectionGraphCard
+          anchor={selectionGraph}
+          onClose={() => {
+            const wasInside = document.activeElement?.closest(".np-selection-graph") != null
+            setSelectionGraph(null)
+            if (wasInside) editor.commands.focus()
+          }}
+          onReturnFocus={() => editor.commands.focus()}
+        />
       )}
       {editor && suggest && (
         <SuggestPopup

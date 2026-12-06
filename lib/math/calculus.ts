@@ -22,11 +22,11 @@ export function derivative(f: RealFn, x: number): number {
   let h = initialH
   let monotoneChange = false
   let observedVariation = false
-  // A huge vertical offset (e.g. 1e18 + x) can quantize every probe so that
+  // A huge vertical offset (e.g. 1e16 + x) can quantize every probe so that
   // f(x + h) === f(x) even though the true slope is O(1). For ordinary constant
-  // functions (5, pi, floor(x) at 1.5, sin(2x) - 2*sin(x)*cos(x)), the ULP at
+  // functions (including large constants like 1e7 or floor(1e7 + x)), the ULP at
   // center is far smaller than the initial step, so zero variation means slope 0.
-  const quantizedOffset = center !== 0 && Math.abs(center) * Number.EPSILON >= 1e-6 * initialH
+  const quantizedOffset = center !== 0 && Math.abs(center) * Number.EPSILON >= 0.25 * initialH
   const finish = (value: number, noise: number): number => {
     if (center !== 0 && ((!observedVariation && quantizedOffset) || (monotoneChange && noise > 1e-7 * Math.abs(value))))
       throw new Error("deriv could not resolve the slope at this precision")
@@ -41,16 +41,12 @@ export function derivative(f: RealFn, x: number): number {
   let previousExtrapolatedNoise = 0
   let stableExtrapolated = 0
   let stable = 0
-  let maxAbsSample = Math.abs(center)
-  let firstJump: number | undefined
-  let lastJump = 0
   for (let attempt = 0; attempt < 14; attempt++, h *= 0.37) {
     if (x + h === x || x - h === x) break
     const plus = finite(f(x + h), "deriv"),
       minus = finite(f(x - h), "deriv")
     const farPlus = finite(f(x + 2 * h), "deriv"),
       farMinus = finite(f(x - 2 * h), "deriv")
-    maxAbsSample = Math.max(maxAbsSample, Math.abs(plus), Math.abs(minus), Math.abs(farPlus), Math.abs(farMinus))
     // Subtract before applying stencil weights: large, nearly equal values
     // can have a small derivative even though 8 * f(x) would overflow.
     observedVariation ||= plus !== center || minus !== center || farPlus !== center || farMinus !== center
@@ -59,8 +55,6 @@ export function derivative(f: RealFn, x: number): number {
       right = (plus - center) / h
     if ((left > 0 && right > 0) || (left < 0 && right < 0)) monotoneChange = true
     const jump = Math.abs(left - right)
-    if (firstJump === undefined) firstJump = jump
-    lastJump = jump
     const noise = (32 * Number.EPSILON * Math.max(Math.abs(center), Math.abs(plus), Math.abs(minus))) / h
     const sideNoise = noise / 8
     const tolerance = Math.max(1e-7 * Math.max(Math.abs(d), Math.abs(previous ?? 0)), noise, Number.MIN_VALUE)
@@ -116,14 +110,6 @@ export function derivative(f: RealFn, x: number): number {
     previousNoise = noise
     previousSideNoise = sideNoise
   }
-  // Identically zero functions with floating-point cancellation around 0
-  // (e.g. sin(2x) - 2*sin(x)*cos(x)) have every sample within a few ULPs of 0
-  // and their finite-difference jump grows as O(eps/h) rather than staying constant like a corner.
-  if (
-    maxAbsSample <= 16 * Number.EPSILON &&
-    (lastJump === 0 || (firstJump !== undefined && lastJump > firstJump * 100))
-  )
-    return 0
   throw new Error(
     "deriv could not verify a derivative here — the function may have a corner, discontinuity, or oscillate too quickly",
   )

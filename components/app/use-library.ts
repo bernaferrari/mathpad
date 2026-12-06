@@ -459,15 +459,25 @@ export function useLibrary() {
         setNotebooks(rest)
         if (id === activeId) open(rest[0].id)
         if (removed) {
+          let undone = false
           toast(`Deleted “${removed.title}”`, {
             action: {
               label: "Undo",
               onClick: () => {
+                if (undone) return
+                undone = true
                 try {
-                  const restored = createNotebook({ title: removed.title, text: removed.text, folder: removed.folder })
+                  const restored = createNotebook({
+                    title: removed.title,
+                    text: removed.text,
+                    folder: removed.folder,
+                    decimal: removed.decimal,
+                    explicitTitle: removed.explicitTitle,
+                  })
                   refresh()
                   open(restored.id)
                 } catch (error) {
+                  undone = false
                   reportError(error)
                 }
               },

@@ -1711,6 +1711,7 @@ export function symbolicSolve(
     const done: Branch[] = []
     let branchError: unknown
     let guard = 0
+    const MAX_SOLVE_BRANCHES = 64
     while (branches.length && guard++ < 40) {
       const next: Branch[] = []
       for (const b of branches) {
@@ -1738,6 +1739,9 @@ export function symbolicSolve(
         }
         next.push({ ...progress, L: step.L, R: step.R })
         if (step.branch) next.push({ ...progress, ...step.branch })
+        if (next.length + done.length > MAX_SOLVE_BRANCHES) {
+          throw new Error("Equation has too many symbolic branches")
+        }
       }
       branches = next
     }
@@ -2231,11 +2235,10 @@ export function limitSymbolic(
       return null
     }
     const last2 = finite.slice(-2)
-    if (Math.abs(last2[1] - last2[0]) <= Math.max(1e-15, 1e-7 * Math.max(...last2.map(Math.abs)))) {
+    if (Math.abs(last2[1] - last2[0]) <= 1e-7 * Math.max(...last2.map(Math.abs), Number.MIN_VALUE)) {
       const decayingToZero =
-        Math.abs(last2[1]) <= 1e-12 &&
-        Math.abs(last2[0]) <= 1e-12 &&
-        (Math.abs(last2[1]) <= 1e-15 || Math.abs(last2[1]) < 0.5 * Math.abs(finite[0]))
+        last2[1] === 0 ||
+        (Math.abs(last2[1]) <= 1e-12 && Math.abs(last2[0]) <= 1e-12 && Math.abs(last2[1]) < 0.5 * Math.abs(finite[0]))
       if (decayingToZero) return 0
       const snapped = snapRational(finite[finite.length - 1])
       return snapped ? snapped.p / snapped.q : finite[finite.length - 1]
@@ -2283,9 +2286,9 @@ export function limitSymbolic(
     if (
       typeof leftL === "number" &&
       typeof rightL === "number" &&
-      Math.abs(leftL - rightL) <= Math.max(1e-15, 1e-7 * Math.max(Math.abs(leftL), Math.abs(rightL)))
+      Math.abs(leftL - rightL) <= 1e-7 * Math.max(Math.abs(leftL), Math.abs(rightL))
     ) {
-      const val = Math.abs(leftL) <= 1e-15 && Math.abs(rightL) <= 1e-15 ? 0 : rightL
+      const val = leftL === 0 && rightL === 0 ? 0 : rightL
       steps.push({ expr: formatNumber(val), note: "Approach from both sides" })
       return { value: val, steps }
     }

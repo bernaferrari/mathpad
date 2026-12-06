@@ -365,6 +365,10 @@ export function MathPadApp() {
     return () => {
       window.removeEventListener("beforeprint", beforePrint)
       window.removeEventListener("afterprint", afterPrint)
+      if (printFallbackTimer.current !== null) {
+        clearTimeout(printFallbackTimer.current)
+        printFallbackTimer.current = null
+      }
       afterPrint()
     }
   }, [preparePrint])
@@ -405,11 +409,14 @@ export function MathPadApp() {
         try {
           window.print()
           // Fallback for browsers (e.g. iOS Safari or canceled dialogs) that omit afterprint.
-          if (printFallbackTimer.current !== null) clearTimeout(printFallbackTimer.current)
-          printFallbackTimer.current = setTimeout(() => {
-            printFallbackTimer.current = null
-            if (printing.current) restore()
-          }, 2000)
+          // Guard on printing.current because synchronous afterprint may already have restored.
+          if (printing.current) {
+            if (printFallbackTimer.current !== null) clearTimeout(printFallbackTimer.current)
+            printFallbackTimer.current = setTimeout(() => {
+              printFallbackTimer.current = null
+              if (printing.current) restore()
+            }, 2000)
+          }
         } catch {
           restore()
           toast.error("Couldn't open the print dialog. Try again.")

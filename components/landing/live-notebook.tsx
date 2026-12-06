@@ -344,7 +344,7 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
         setOverrideText(null)
         editor.current?.setText(textRef.current)
       },
-      getText: () => editor.current?.getText() ?? draftRef.current ?? textRef.current,
+      getText: () => editor.current?.getText() ?? committedRef.current ?? initialRef.current,
       withAnswers: async () => {
         if (!editorReady.current) {
           setStarted(true)
