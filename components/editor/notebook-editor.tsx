@@ -119,6 +119,8 @@ export interface NotebookEditorHandle {
   refresh: () => void
   /** Replace the whole text (landing demo, other-tab edits). */
   setText: (text: string) => void
+  /** Replace one range on a line without stealing focus (interactive visual controls). */
+  replaceRange: (lineIndex: number, fromOffset: number, toOffset: number, text: string, scrub?: boolean) => boolean
   /** Is the student typing here right now? */
   hasFocus: () => boolean
   /** Add pictures after the caret's line. */
@@ -447,6 +449,21 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(function N
       },
       setText: (text: string) => {
         editor?.commands.setContent(textToDoc(text), { emitUpdate: false })
+      },
+      replaceRange: (lineIndex, fromOffset, toOffset, text, scrub = false) => {
+        if (!editor) return false
+        const doc = editor.state.doc
+        if (lineIndex < 0 || lineIndex >= doc.childCount) return false
+        let pos = 1
+        for (let i = 0; i < lineIndex; i++) pos += doc.child(i).nodeSize
+        const lineLen = doc.child(lineIndex).content.size
+        const from = pos + Math.max(0, Math.min(fromOffset, lineLen))
+        const to = pos + Math.max(from - pos, Math.min(toOffset, lineLen))
+        if (doc.textBetween(from, to) === text) return false
+        const tr = editor.state.tr.insertText(text, from, to)
+        if (scrub) tr.setMeta(mathPluginKey, { scrub: true })
+        editor.view.dispatch(tr)
+        return true
       },
       insertText: (text: string, caretOffset = 0) => {
         if (!editor) return

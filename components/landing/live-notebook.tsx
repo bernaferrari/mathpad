@@ -201,6 +201,8 @@ export interface LiveNotebookHandle {
   reset: () => void
   /** What's on the page now, edits included. */
   getText: () => string
+  /** Replace one range on a line without stealing focus. */
+  replaceRange: (lineIndex: number, fromOffset: number, toOffset: number, text: string, scrub?: boolean) => boolean
   /** The text with every answer filled in, once the editor is live. */
   withAnswers: () => Promise<string>
 }
@@ -263,11 +265,13 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
   const committedRef = useRef<string | null>(null)
   const initial = overrideText ?? draft ?? text
   const initialRef = useRef(initial)
+  const onChangeRef = useRef(onChange)
   useEffect(() => {
     textRef.current = text
     draftRef.current = draft
     initialRef.current = initial
-  }, [text, draft, initial])
+    onChangeRef.current = onChange
+  }, [text, draft, initial, onChange])
   // While a scrub gesture owns a preview number the swap must wait: hiding the
   // preview mid-drag would steal the token (and the gesture) from the pointer.
   const [scrubbing, setScrubbing] = useState(false)
@@ -345,6 +349,25 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
         editor.current?.setText(textRef.current)
       },
       getText: () => editor.current?.getText() ?? committedRef.current ?? initialRef.current,
+      replaceRange: (lineIndex, fromOffset, toOffset, nextText, scrub = false) => {
+        if (editor.current) {
+          return editor.current.replaceRange(lineIndex, fromOffset, toOffset, nextText, scrub)
+        }
+        const base = committedRef.current ?? initialRef.current
+        const lines = base.split("\n")
+        if (lineIndex < 0 || lineIndex >= lines.length) return false
+        const line = lines[lineIndex]
+        const from = Math.max(0, Math.min(fromOffset, line.length))
+        const to = Math.max(from, Math.min(toOffset, line.length))
+        if (line.slice(from, to) === nextText) return false
+        lines[lineIndex] = line.slice(0, from) + nextText + line.slice(to)
+        const next = lines.join("\n")
+        committedRef.current = next
+        setOverrideText(next)
+        setStarted(true)
+        onChangeRef.current?.(next)
+        return true
+      },
       withAnswers: async () => {
         if (!editorReady.current) {
           setStarted(true)

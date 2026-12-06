@@ -28,6 +28,7 @@ import {
   answerArrowIndex,
   isPictureLine,
   lineKind,
+  sanitizePendingEditLine,
   type LineOutcome,
   type NotebookSnapshot,
 } from "@/lib/notebook/lines"
@@ -146,9 +147,21 @@ export function refreshMath(view: EditorView) {
  * The engine reads lines in point notation. This view of the document is
  * length-preserving, so engine positions match editor positions.
  */
-function engineView(doc: PMNode, fenced: Set<number>) {
+function engineView(
+  doc: PMNode,
+  fenced: Set<number>,
+  rawLines: string[],
+  pending: { index: number; caret?: number } | null,
+) {
   // Diagram lines are not math: the engine sees them as blank.
-  const lineText = (node: PMNode, index: number) => (fenced.has(index) ? "" : delocalize(node.textContent))
+  // An actively edited line with a trailing pending operator (`L =`, `L = 1 m =`,
+  // `f(5) =`) or a caret resting on a missing operand (`sqrt(L*48 +| / g) =>`)
+  // is sanitized only while the caret stays there.
+  const lineText = (node: PMNode, index: number) => {
+    if (fenced.has(index)) return ""
+    const text = delocalize(node.textContent)
+    return pending && index === pending.index ? sanitizePendingEditLine(text, index, rawLines, pending.caret) : text
+  }
   const lines: string[] = []
   doc.forEach((node, _pos, index) => lines.push(lineText(node, index)))
   return {
@@ -157,6 +170,19 @@ function engineView(doc: PMNode, fenced: Set<number>) {
       doc.forEach((node, pos, index) => fn({ type: node.type, textContent: lineText(node, index) }, pos))
     },
   }
+}
+
+/** Actively edited line currently mid-typing a pending operator or missing operand, or null. */
+function activePendingEdit(view: EditorView): { index: number; caret?: number } | null {
+  if (!view.editable || !view.hasFocus()) return null
+  const { $from, $to, empty } = view.state.selection
+  if ($from.depth < 1 || !$from.sameParent($to)) return null
+  const index = $from.index(0)
+  const rawLines = docLines(view.state.doc)
+  if (fencedLines(rawLines).has(index)) return null
+  const text = delocalize($from.parent.textContent)
+  const caret = empty ? $from.parentOffset : undefined
+  return sanitizePendingEditLine(text, index, rawLines, caret) !== text ? { index, caret } : null
 }
 
 /**
@@ -914,18 +940,26 @@ function patchSourceDecorations(tr: Transaction, prev: PluginState): DecorationS
 
   let decorations = mapped
 
-  for (const { node, pos } of targets) {
+  const caretLine = tr.selection.empty && tr.selection.$from.depth >= 1 ? tr.selection.$from.index(0) : -1
+  const caretOffset = tr.selection.empty && tr.selection.$from.depth >= 1 ? tr.selection.$from.parentOffset : undefined
+
+  for (const { node, pos, index } of targets) {
     const end = pos + node.nodeSize
     const text = node.textContent
     const stillMath = lineKind(text) === "math"
     const hasArrow = answerArrowIndex(text) !== -1
+    const delocalized = delocalize(text)
+    const isPendingOp =
+      sanitizePendingEditLine(delocalized, index, allLines, index === caretLine ? caretOffset : undefined) !==
+      delocalized
     const existing = decorations.find(pos, end)
     const keep: Decoration[] = []
     for (const decoration of existing) {
       const key = decoration.spec.key as string | undefined
       if (!key || !/^(?:r:|w:|table:|p:|e:|s:)/.test(key)) continue // source decorations are re-emitted
       // Inert widgets survive only while the line still produces them.
-      if (/^(?:r:|w:|table:|p:)/.test(key) ? hasArrow : stillMath) keep.push(decoration)
+      if (/^(?:r:|w:|table:|p:)/.test(key) ? hasArrow : key.startsWith("e:") ? stillMath && !isPendingOp : stillMath)
+        keep.push(decoration)
     }
     const removal = existing.filter((d) => !keep.includes(d))
     if (removal.length) decorations = decorations.remove(removal)
@@ -1156,15 +1190,26 @@ export const MathExtension = Extension.create<MathOptions>({
           let timer: ReturnType<typeof setTimeout> | undefined
           let submitted = view.state.doc
           let submittedDecimal = getNumberStyle().decimal
+          let submittedPendingIndex: number | null = null
           const waiters = new Set<WaitingEvaluation>()
           evaluationWaiters.set(view, waiters)
           const client = new MathWorkerClient<NotebookRequest, NotebookEvaluation>(
             (evaluation) => {
-              if (!view.isDestroyed && view.state.doc === submitted && submittedDecimal === getNumberStyle().decimal)
+              if (
+                !view.isDestroyed &&
+                view.state.doc === submitted &&
+                submittedDecimal === getNumberStyle().decimal &&
+                (activePendingEdit(view)?.index ?? null) === submittedPendingIndex
+              )
                 view.dispatch(view.state.tr.setMeta(mathPluginKey, { evaluation } satisfies WorkMeta))
             },
             (message) => {
-              if (view.isDestroyed || view.state.doc !== submitted || submittedDecimal !== getNumberStyle().decimal)
+              if (
+                view.isDestroyed ||
+                view.state.doc !== submitted ||
+                submittedDecimal !== getNumberStyle().decimal ||
+                (activePendingEdit(view)?.index ?? null) !== submittedPendingIndex
+              )
                 return
               const errors = new Map<number, string>()
               submitted.forEach((node, pos) => {
@@ -1181,17 +1226,29 @@ export const MathExtension = Extension.create<MathOptions>({
           const submit = () => {
             submitted = view.state.doc
             submittedDecimal = getNumberStyle().decimal
+            const pending = activePendingEdit(view)
+            submittedPendingIndex = pending?.index ?? null
             const lines: NotebookRequest["lines"] = []
-            const fenced = fencedLines(docLines(submitted))
-            const source = engineView(submitted, fenced)
+            const rawLines = docLines(submitted)
+            const fenced = fencedLines(rawLines)
+            const source = engineView(submitted, fenced, rawLines, pending)
             source.descendants((node, pos) => lines.push({ text: node.textContent, pos }))
             client.request({
               kind: "notebook",
               lines,
-              rawLines: docLines(submitted),
+              rawLines,
               decimal: getNumberStyle().decimal,
             })
           }
+          const syncFocus = () => {
+            if (view.isDestroyed) return
+            if ((activePendingEdit(view)?.index ?? null) === submittedPendingIndex) return
+            clearTimeout(timer)
+            timer = undefined
+            submit()
+          }
+          view.dom.addEventListener("focus", syncFocus)
+          view.dom.addEventListener("blur", syncFocus)
           submit()
           return {
             update(_view, previous) {
@@ -1215,8 +1272,16 @@ export const MathExtension = Extension.create<MathOptions>({
                   waiter.reject(new Error("The notebook changed during export. Retry with the current calculation."))
                 else if (current?.snapshot) waiter.resolve(current.snapshot)
               }
-              if (previous.doc === view.state.doc && mathPluginKey.getState(previous)?.decimal === current?.decimal)
+              const docUnchanged =
+                previous.doc === view.state.doc && mathPluginKey.getState(previous)?.decimal === current?.decimal
+              const pendingChanged = (activePendingEdit(view)?.index ?? null) !== submittedPendingIndex
+              if (docUnchanged && !pendingChanged) return
+              if (docUnchanged && pendingChanged) {
+                clearTimeout(timer)
+                timer = undefined
+                submit()
                 return
+              }
               // Typing waits for a pause; scrubbing samples the latest number at
               // a bounded cadence even when pointer events keep arriving.
               if (current?.pendingScrub && timer !== undefined) return
@@ -1228,6 +1293,8 @@ export const MathExtension = Extension.create<MathOptions>({
             },
             destroy() {
               clearTimeout(timer)
+              view.dom.removeEventListener("focus", syncFocus)
+              view.dom.removeEventListener("blur", syncFocus)
               client.dispose()
               for (const waiter of waiters) waiter.reject(new Error("This notebook is no longer open"))
               evaluationWaiters.delete(view)

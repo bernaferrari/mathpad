@@ -919,8 +919,13 @@ span.np-def {
  * so moving the caret onto a line changes notation, never the size of the text.
  */
 .np-editor .np-paper p.np-line-math {
+  position: relative;
   font-family: "NP Math Letters", "STIX Two Math", "Cambria Math", "Latin Modern Math", math, serif;
   font-size: calc(var(--np-font-size) * 1.12);
+}
+.np-editor .np-paper p.np-line-math.np-line-source-edit {
+  font-family: var(--font-mono);
+  font-size: var(--np-font-size);
 }
 .np-editor .np-paper p.np-line-math .np-typeset math {
   font-size: 1em;
@@ -934,6 +939,61 @@ span.np-def {
 }
 .np-editor .np-paper p.np-line-math .np-greek::after {
   font-size: calc(var(--np-font-size) * 1.12);
+}
+
+/* Quiet left-gutter toggle on the active math line to switch just this line
+ * between rendered math and literal raw source without leaving the editor. */
+.np-line-source-toggle {
+  position: absolute;
+  inset-inline-start: -1.95rem;
+  top: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition:
+    opacity 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+.np-editor .np-paper p.np-line-frac > .np-line-source-toggle {
+  top: 10px;
+}
+.np-editor .np-paper p.np-line-tall > .np-line-source-toggle {
+  top: 14px;
+}
+.np-editor .np-paper.ProseMirror-focused .np-line-source-toggle {
+  opacity: 0.45;
+  pointer-events: auto;
+}
+.np-editor .np-paper.ProseMirror-focused .np-line-source-toggle:hover,
+.np-editor .np-paper.ProseMirror-focused .np-line-source-toggle:focus-visible {
+  opacity: 1;
+  color: var(--ink);
+  background: color-mix(in oklch, var(--ink) 7%, transparent);
+}
+.np-editor .np-paper.ProseMirror-focused .np-line-source-toggle[aria-pressed="true"] {
+  opacity: 1;
+  color: var(--var-ink);
+  background: color-mix(in oklch, var(--var-ink) 12%, transparent);
+  border-color: color-mix(in oklch, var(--var-ink) 28%, transparent);
+}
+@media (max-width: 639px) {
+  .np-line-source-toggle {
+    inset-inline-start: -1.05rem;
+    width: 18px;
+  }
 }
 
 /*
@@ -1480,7 +1540,8 @@ span.np-def {
   .np-app-shell main {
     display: block;
   }
-  .no-print {
+  .no-print,
+  .np-line-source-toggle {
     display: none !important;
   }
   .np-sheet {
@@ -1578,23 +1639,33 @@ span.np-def {
   min-block-size: 25.5rem;
 }
 
-/* The landing pendulum swings at the period its notebook computes. The
- * ease is the shape of sin(t) between the turning points, so the bob
- * lingers at each end and is fastest at the bottom, like the real thing. */
-.np-pendulum-arm {
-  animation-name: np-swing;
-  animation-iteration-count: infinite;
-  animation-direction: alternate;
-  animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1);
-  transition: transform 300ms var(--ease-out);
+/* Interactive pendulum bob: invites touch/drag without visual clutter. */
+.np-pendulum-bob {
+  cursor: grab;
+  outline: none;
 }
-@keyframes np-swing {
-  from {
-    transform: rotate(calc(var(--np-swing) * -1));
+.np-pendulum-bob[data-dragging] {
+  cursor: grabbing;
+}
+.np-pendulum-halo {
+  fill: color-mix(in oklch, var(--def-ink) 12%, transparent);
+  stroke: color-mix(in oklch, var(--def-ink) 38%, transparent);
+  stroke-width: 1;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .np-pendulum-bob:hover .np-pendulum-halo {
+    opacity: 0.7;
   }
-  to {
-    transform: rotate(var(--np-swing));
-  }
+}
+.np-pendulum-bob[data-dragging] .np-pendulum-halo,
+.np-pendulum-bob:focus-visible .np-pendulum-halo {
+  opacity: 1;
+}
+.np-pendulum-bob:focus-visible .np-pendulum-halo {
+  stroke: var(--def-ink);
+  stroke-width: 1.5;
 }
 
 /* The featured pendulum notebook reads a touch larger on desktop — the phone
@@ -1604,7 +1675,7 @@ span.np-def {
   [data-example="pendulum"] .np-paper {
     --np-font-size: 18px;
   }
-  [data-example="pendulum"] .np-paper p:has(.np-answer) {
+  [data-example="pendulum"] .np-paper p:has(.np-answer:not(.np-answer-error)) {
     font-size: 1.25em;
   }
 }
@@ -1652,6 +1723,7 @@ span.np-def {
 
 /* The quiet "what changed" line atop opened work — text only, no chrome. */
 .np-work-change {
+  grid-column: 1 / -1;
   display: block;
   font-size: 0.8125em;
   color: var(--ink-soft);
@@ -1661,7 +1733,7 @@ span.np-def {
 
 /* A pending recalculation must never show a comparison from before the edit. */
 .np-paper[aria-busy="true"] .np-work-change {
-  display: none;
+  visibility: hidden;
 }
 
 /*
@@ -1739,10 +1811,6 @@ span.np-def {
   }
   .np-editor .np-paper p.np-line-flash {
     animation-duration: 1ms;
-  }
-  .np-pendulum-arm {
-    animation: none;
-    transform: rotate(var(--np-swing));
   }
   [data-slot="dialog-content"],
   [data-slot="dialog-overlay"] {

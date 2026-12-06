@@ -218,3 +218,42 @@ test("a converted number compares across the edit", async ({ page }) => {
   await expect(page.locator(".np-work").first()).toBeVisible()
   await expect(page.locator(".np-work-change")).toHaveText("Input: 1 → 2 · Answer: 100 cm → 200 cm")
 })
+
+test("scrubbing 2 in pendulum with expanded work keeps step columns steady (no left/right flash)", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.goto("/")
+  const demo = page.getByRole("region", { name: "Interactive example" })
+  const paper = demo.locator(".np-paper")
+  await expect(paper.locator(".np-answer-value").first()).toContainText("2.0061 s", { timeout: 15000 })
+
+  // Expand the work on `T = 2 * pi * sqrt(L / g) =>`.
+  await paper.locator("[data-np-answer]").first().click()
+  const work = paper.locator(".np-work").first()
+  await expect(work).toBeVisible()
+
+  const baselineX = (await work.locator(".np-work-rhs").first().boundingBox())!.x
+
+  // Scrub the `2` in `T = 2 * pi * sqrt(L / g) =>` to the right while work stays open.
+  const two = paper.locator("p").nth(6).locator(".np-typeset .np-num").first()
+  await expect(two).toHaveText("2")
+  const box = (await two.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  const observedX: number[] = []
+  for (let i = 1; i <= 6; i++) {
+    await page.mouse.move(box.x + box.width / 2 + i * 24, box.y + box.height / 2, { steps: 3 })
+    const rhsBox = await work.locator(".np-work-rhs").first().boundingBox()
+    if (rhsBox) observedX.push(rhsBox.x)
+  }
+  await page.mouse.up()
+
+  await expect(work.locator(".np-work-change")).toBeVisible()
+  const finalX = (await work.locator(".np-work-rhs").first().boundingBox())!.x
+  observedX.push(finalX)
+
+  // Every sample during and after the scrub must keep `.np-work-rhs` horizontally steady
+  // (no column-1 expansion/collapse flashing left and right).
+  for (const x of observedX) {
+    expect(Math.abs(x - baselineX)).toBeLessThan(8)
+  }
+})

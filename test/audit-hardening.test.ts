@@ -5,8 +5,9 @@ import { sanitizeSvg } from "@/lib/notebook/diagram-renderer"
 import { interpolate } from "@/lib/notebook/diagrams"
 import { explainLine } from "@/lib/notebook/explain"
 import { convertPastedLatex, texDocumentToNotebook } from "@/lib/notebook/latex-import"
-import { parseImageLine } from "@/lib/notebook/lines"
+import { isIncompleteAtCaret, parseImageLine, sanitizePendingEditLine } from "@/lib/notebook/lines"
 import { scrubbedNumber } from "@/lib/notebook/scrub"
+import { findLengthEdit } from "@/components/landing/pendulum"
 
 function evalNotebookLine(source: string) {
   const lines = source.split("\n")
@@ -333,5 +334,46 @@ describe("Security, Editor & Notebook hardening", () => {
     )
     expect(work?.steps.some((s) => s.includes("5^2 + 1") || s.includes("5² + 1"))).toBe(true)
     expect(evalText("x = x + 10% - 0.1*x + 5 - x =>")).toBe("5")
+  })
+
+  it("sanitizes only actively edited trailing-operator lines without breaking complete syntax", () => {
+    expect(sanitizePendingEditLine("L =", 2, ["L = 1 m", "", "L ="])).toBe("")
+    expect(sanitizePendingEditLine("L = ", 2, ["L = 1 m", "", "L = "])).toBe("")
+    expect(sanitizePendingEditLine("θ =", 0, ["θ ="])).toBe("")
+    expect(sanitizePendingEditLine("x +=", 1, ["x = 1", "x +="])).toBe("")
+    expect(sanitizePendingEditLine("L = 1 m =", 0, ["L = 1 m ="])).toBe("L = 1 m ")
+    expect(
+      sanitizePendingEditLine("T = 2*pi*sqrt(L/g) =", 2, ["L = 1 m", "g = 9.81 m/s^2", "T = 2*pi*sqrt(L/g) ="]),
+    ).toBe("T = 2*pi*sqrt(L/g) ")
+    expect(sanitizePendingEditLine("f(5) =", 1, ["f(x) = x^2", "f(5) ="])).toBe("f(5) ")
+    expect(sanitizePendingEditLine("f(x) =", 0, ["f(x) ="])).toBe("f(x) ")
+    // Complete multi-line function with matching end stays intact.
+    expect(sanitizePendingEditLine("f(x) =", 0, ["f(x) =", "x * 2", "end"])).toBe("f(x) =")
+    // Complete arrows, comparisons, and trailing '=' inside comments stay untouched.
+    expect(sanitizePendingEditLine("L =>", 0, ["L =>"])).toBe("L =>")
+    expect(sanitizePendingEditLine("L ==", 0, ["L =="])).toBe("L ==")
+    expect(sanitizePendingEditLine("x = 5 // note =", 0, ["x = 5 // note ="])).toBe("x = 5 // note =")
+
+    // Mid-typing missing operand right at the caret (`sqrt(L*48 +| / g) =>`, `1 +| =>`, `sqrt(|)`).
+    const expr = "T = 2 * pi * sqrt(L*48 + / g) =>"
+    const afterPlus = expr.indexOf("+") + 1
+    expect(isIncompleteAtCaret(expr, afterPlus)).toBe(true)
+    expect(isIncompleteAtCaret(expr, afterPlus + 1)).toBe(true)
+    expect(isIncompleteAtCaret(expr, expr.length)).toBe(false)
+    expect(sanitizePendingEditLine(expr, 0, [expr], afterPlus)).toBe("")
+    expect(sanitizePendingEditLine(expr, 0, [expr], expr.length)).toBe(expr)
+    expect(isIncompleteAtCaret("1 + =>", 3)).toBe(true)
+    expect(isIncompleteAtCaret("1 * -2 =>", 3)).toBe(false)
+    expect(isIncompleteAtCaret("sqrt()", 5)).toBe(true)
+    expect(isIncompleteAtCaret('s = "1 +"', 8)).toBe(false)
+  })
+
+  it("formats interactive pendulum length edits while preserving unit and decimal style", () => {
+    const src = "L = 1 m\ng = 9.81 m/s^2\nT = 2*pi*sqrt(L/g) =>"
+    expect(findLengthEdit(src, 4, ".")).toEqual({ lineIndex: 0, from: 4, to: 5, next: "4" })
+    expect(findLengthEdit(src, 2.4, ",")).toEqual({ lineIndex: 0, from: 4, to: 5, next: "2,4" })
+    expect(findLengthEdit("L = 100 cm\nT =>", 2.5, ".")).toEqual({ lineIndex: 0, from: 4, to: 7, next: "250" })
+    expect(findLengthEdit("L = 1,5 m\nT =>", 0.5, ".")).toEqual({ lineIndex: 0, from: 4, to: 7, next: "0,5" })
+    expect(findLengthEdit("g = 9.81 m/s^2", 2, ".")).toBeNull()
   })
 })

@@ -1,6 +1,7 @@
 import Link from "next/link"
-import { ArrowRight, Calculator, Copy, Download, FileCode2, LineChart, Plus, Printer, Sigma } from "lucide-react"
+import { ArrowRight, Calculator, LineChart, Plus, Sigma } from "lucide-react"
 import { Logo } from "@/components/app/logo"
+import { ExportDemo } from "@/components/landing/export-demo"
 import { LiveDemo } from "@/components/landing/live-demo"
 import { renderPreview, renderPreviews, templateExcerpt } from "@/components/landing/demo-preview"
 import { StaticNotebook } from "@/components/landing/static-notebook"
@@ -196,12 +197,9 @@ export default function LandingPage() {
               }
               body="Copy a calculation with its answers, paste a line or the whole notebook as LaTeX, download Markdown, or print with every step shown."
             >
-              <div role="img" aria-label="Export menu preview">
-                <ExportMock />
-                <p aria-hidden className="mt-2 text-center text-xs text-muted-foreground">
-                  Export menu preview
-                </p>
-              </div>
+              <ExportDemo
+                lines={renderPreview({ source: "r = 5\narea = pi * r^2 =>", answers: { 1: "78.5398" } }, ".")}
+              />
             </FeatureRow>
 
             <h2 className="sr-only">More features</h2>
@@ -426,60 +424,6 @@ function SuggestMock() {
           </span>
           <span>↵ insert · esc close</span>
         </div>
-      </div>
-    </div>
-  )
-}
-
-/** The Export menu, as it opens in the app. */
-function ExportMock() {
-  const items = [
-    { icon: Copy, label: "Copy with answers" },
-    { icon: Sigma, label: "Copy notebook as LaTeX", active: true },
-    { icon: FileCode2, label: "Download as LaTeX (.tex)" },
-    { icon: Printer, label: "Print with work shown" },
-  ]
-  const lines = renderPreview({ source: "r = 5\narea = pi * r^2 =>", answers: { 1: "78.5398" } }, ".")
-  return (
-    <div aria-hidden className="mx-auto w-full max-w-[540px] select-none">
-      {/* The notebook, with its Export menu open */}
-      <div className="relative rounded-xl bg-card shadow-(--elevation-paper)">
-        <div className="flex h-11 items-center gap-2 border-b border-border/70 px-4">
-          <span className="flex-1 text-[13px] font-semibold text-foreground">Circle area</span>
-          <span className="grid size-7 place-items-center rounded-md bg-accent text-foreground">
-            <Download className="size-3.5" />
-          </span>
-        </div>
-        <div className="np-sheet rounded-b-xl px-5 pb-16 pt-3">
-          <div className="np-editor">
-            <div className="np-paper np-compact">
-              {lines.map((line, i) => (
-                <p key={i} className={line.className} dangerouslySetInnerHTML={{ __html: line.html }} />
-              ))}
-            </div>
-          </div>
-        </div>
-        <div className="relative z-10 mx-auto -mt-12 mb-3 w-56 overflow-hidden sm:absolute sm:right-2 sm:top-10 sm:m-0 rounded-xl bg-popover p-1 text-[13px] text-popover-foreground shadow-(--elevation-popover)">
-          {items.map(({ icon: Icon, label, active }) => (
-            <div key={label} className={cn("flex items-center gap-2 rounded-md px-2 py-1.5", active && "bg-accent")}>
-              <Icon className="size-4 text-muted-foreground" />
-              {label}
-            </div>
-          ))}
-        </div>
-      </div>
-      {/* …and where it lands */}
-      <div className="relative mx-4 -mt-px rounded-b-xl border border-t-0 border-border bg-secondary/60 px-4 pb-3 pt-2.5">
-        <span className="font-mono text-[10.5px] uppercase tracking-[0.06em] text-muted-foreground">
-          Pasted into main.tex
-        </span>
-        <pre className="mt-1 overflow-x-auto font-mono text-[12.5px] leading-6 text-foreground">
-          <span className="text-[color:var(--fn-ink)]">{"\\mathrm"}</span>
-          {"{area} = "}
-          <span className="text-[color:var(--fn-ink)]">{"\\pi"}</span>{" "}
-          <span className="text-[color:var(--fn-ink)]">{"\\times"}</span>
-          {" r^{2} = 78.5398"}
-        </pre>
       </div>
     </div>
   )

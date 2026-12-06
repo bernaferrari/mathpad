@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEMOS, type DemoId, type DemoPreviews } from "./demos"
 import { LiveNotebook, type LiveNotebookHandle } from "./live-notebook"
-import { Pendulum } from "./pendulum"
+import { Pendulum, findLengthEdit } from "./pendulum"
 
 /**
  * The hero: MathPad itself, in a window. One strip of notebooks, the live
@@ -146,7 +146,17 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
                     }}
                   />
                 </div>
-                {featured && <Pendulum variables={pendulumVariables} />}
+                {featured && (
+                  <Pendulum
+                    variables={pendulumVariables}
+                    onLengthChange={(metres, scrub) => {
+                      const handle = notebook.current
+                      if (!handle) return
+                      const edit = findLengthEdit(handle.getText(), metres)
+                      if (edit) handle.replaceRange(edit.lineIndex, edit.from, edit.to, edit.next, scrub)
+                    }}
+                  />
+                )}
               </div>
             )}
           </TabsContent>

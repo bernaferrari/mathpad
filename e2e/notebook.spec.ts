@@ -623,6 +623,60 @@ test("the pendulum follows evaluated quantities and pauses when its period is in
   await expect(demo.locator(".np-pendulum-arm")).toHaveCount(0)
 })
 
+test("dragging or keyboard-stepping the pendulum bob resizes L and updates T live", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/")
+  const demo = page.getByRole("region", { name: "Interactive example" })
+  const editor = demo.getByRole("textbox", { name: "Notebook" })
+  const bob = demo.locator(".np-pendulum-bob")
+  await expect(bob).toBeVisible()
+  await expect(editor.locator(".np-answer-value")).toHaveText("2.0061 s")
+
+  // Keyboard resize: Shift+ArrowDown lengthens L by 1 m (1 m -> 2 m).
+  await bob.focus()
+  await page.keyboard.press("Shift+ArrowDown")
+  await expect(editor).toContainText("2 m")
+  await expect(editor.locator(".np-answer-value")).toHaveText("2.837 s")
+
+  // Dragging the bob downward further lengthens L and recomputes T without layout shift.
+  const svgBoxBefore = await demo.locator(".np-pendulum svg").boundingBox()
+  const bobBox = await bob.boundingBox()
+  expect(bobBox).not.toBeNull()
+  const startX = bobBox!.x + bobBox!.width / 2
+  const startY = bobBox!.y + bobBox!.height / 2
+  await page.mouse.move(startX, startY)
+  await page.mouse.down()
+  await page.mouse.move(startX + 18, startY + 55, { steps: 10 })
+  await page.mouse.up()
+  await expect(demo.locator("figcaption")).not.toContainText("2.84 s")
+  const svgBoxAfter = await demo.locator(".np-pendulum svg").boundingBox()
+  expect(svgBoxAfter!.height).toBeCloseTo(svgBoxBefore!.height, 1)
+})
+
+test("landing page Copy it anywhere export menu previews on hover and runs actions on click", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto("/")
+  const group = page.getByRole("group", { name: "Export options" })
+  await group.scrollIntoViewIfNeeded()
+  await expect(group).toBeVisible()
+
+  // Hovering switches the live output preview instantly.
+  const copyAnswers = group.getByRole("button", { name: "Copy with answers" })
+  await copyAnswers.hover()
+  await expect(page.getByText("Pasted into Notes · Slack")).toBeVisible()
+
+  const printWork = group.getByRole("button", { name: "Print with work shown" })
+  await printWork.hover()
+  await expect(page.getByText("Print sheet · work unfolded")).toBeVisible()
+  await printWork.click()
+  await expect(printWork).toContainText("Work unfolded")
+
+  const downloadTex = group.getByRole("button", { name: "Download as LaTeX (.tex)" })
+  const [download] = await Promise.all([page.waitForEvent("download"), downloadTex.click()])
+  expect(download.suggestedFilename()).toBe("circle-area.tex")
+  await expect(downloadTex).toContainText("Downloaded")
+})
+
 test("custom calls and matrix rows survive rendering, a decimal switch, and reload", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await blankNotebook(page)

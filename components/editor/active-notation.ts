@@ -19,10 +19,6 @@ import { isCompactGlyph, tokenOffset } from "@/lib/notebook/token-offset"
 
 export type RenderLine = (source: string) => TypesetLine | null
 
-/** Elements that make a line worth projecting — editable structured math. */
-const STRUCTURED =
-  /<(mfrac|msup|msub|msqrt|mroot|mtable|msubsup|munderover|munder|mover)\b|class="(?:np-group|np-inline-division)"/
-
 /** Parses as a plain identifier, collides with nothing a student types. */
 const SENTINEL = "qqnpqq"
 
@@ -167,13 +163,16 @@ interface SlotLeaf {
   to: number
 }
 
-/** Is the caret somewhere an operand is missing? (`1/|`, `x^|`, `sqrt(|)`, `(a)/(|)`). */
+/** Is the caret somewhere an operand is missing? (`1/|`, `x^|`, `sqrt(|)`, `(a)/(|)`, `L =|`, `sqrt(L*48 +| / g)`). */
 function missingOperandAt(text: string, caret: number): boolean {
   const before = text.slice(0, caret).replace(/\s+$/, "")
   const after = text.slice(caret).trimStart()
-  // After `/` or `^` — unless the real operand already starts right there:
-  // joining the sentinel onto it would only rename it.
-  if (/[/^]$/.test(before)) return !after || after.startsWith("=>") || /^[)\],;]/.test(after)
+  // After an operator or assignment/comparison (with an operand before it, so
+  // a bare leading `-` bullet stays raw text) — unless a real operand already
+  // starts right ahead.
+  if (/\S\s*(?:[+\-*×·/÷^]|(?<![=<>!])=|:=|==|!=|<=|>=)$/.test(before)) {
+    return !after || after.startsWith("=>") || /^[)\],;*×·/÷^]/.test(after)
+  }
   // Inside an empty pair: caret after `(` with `)` immediately ahead.
   if (before.endsWith("(") && after.startsWith(")")) return true
   return false
@@ -286,17 +285,17 @@ export function activeNotation(text: string, from: number, to: number, render: R
   const collapsed = from === to
   const caret = from
 
-  // A missing operand renders nothing on its own — but only a verified
-  // missing-operand position may borrow the sentinel identifier: the sentinel
-  // forces the structure to parse, then becomes the empty slot. Anything else
-  // would be a counterfeit identifier in the student's formula.
+  // A missing operand renders nothing on its own — borrowing the sentinel
+  // identifier lets both structured (`1/|`, `sqrt(L*48 +| / g)`) and flat
+  // (`L = 1 +|`) lines stay rendered with an empty slot instead of collapsing
+  // back to raw monospace mid-typing.
   const wantSentinel = collapsed && missingOperandAt(text, caret)
   let t = render(text)
   let sentinelAt = -1
   if (wantSentinel) {
     const withSentinel = text.slice(0, caret) + SENTINEL + text.slice(caret)
     const s = render(withSentinel)
-    if (s && STRUCTURED.test(s.mathml)) {
+    if (s) {
       t = s
       sentinelAt = caret
     }
@@ -439,6 +438,18 @@ export function activeNotation(text: string, from: number, to: number, render: R
         const closer = math.lastElementChild ?? math
         ink.caret = { el: closer, from: 0, to: 0, edge: "end" }
       }
+      if (!ink.caret) {
+        // Caret resting in pure whitespace between mapped leaves (e.g. pressing
+        // Space inside `2  * pi`): anchor to the adjacent leaf so pressing
+        // Space never collapses a rendered formula back to raw monospace.
+        const prev = leaves.filter((l) => isLeaf(l.el) && l.to <= caret).sort((a, b) => b.to - a.to)[0]
+        const next = leaves.filter((l) => isLeaf(l.el) && l.from >= caret).sort((a, b) => a.from - b.from)[0]
+        if (prev && /^\s+$/.test(text.slice(prev.to, caret))) {
+          ink.caret = { el: prev.el, from: 0, to: 0, edge: "end" }
+        } else if (next && /^\s+$/.test(text.slice(caret, next.from))) {
+          ink.caret = { el: next.el, from: 0, to: 0, edge: "start" }
+        }
+      }
       if (!ink.caret) return null
     }
   } else {
@@ -578,11 +589,47 @@ function leavesOf(span: HTMLElement): { el: Element; from: number; to: number; l
   return out
 }
 
+interface CallBounds {
+  el: Element
+  outerStart: number
+  outerEnd: number
+  innerStart: number
+  innerEnd: number
+}
+
+function callStructureBounds(entries: { el: Element; from: number; to: number; leaf: boolean }[]): CallBounds[] {
+  const calls: CallBounds[] = []
+  for (const entry of entries) {
+    if (!entry.el.matches(CALL_STRUCTURE)) continue
+    let innerStart = Number.POSITIVE_INFINITY
+    let innerEnd = Number.NEGATIVE_INFINITY
+    for (const d of entries) {
+      if (d.el === entry.el || !entry.el.contains(d.el)) continue
+      if (d.from > entry.from && d.to < entry.to) {
+        if (d.from < innerStart) innerStart = d.from
+        if (d.to > innerEnd) innerEnd = d.to
+      }
+    }
+    if (innerStart <= innerEnd) {
+      calls.push({
+        el: entry.el,
+        outerStart: entry.from,
+        outerEnd: entry.to,
+        innerStart,
+        innerEnd,
+      })
+    }
+  }
+  return calls
+}
+
 /**
  * Horizontal arrows across what the projection hides: one key crosses a
- * compact glyph's spelling or the elided `/`/`÷`/`^` bridge (whitespace
- * included), and swaps an exactly selected operand leaf for its bridge
- * neighbour. Everything else keeps its native behavior.
+ * compact glyph's spelling, enters/exits a rendered call structure (`sqrt`,
+ * `cbrt`, `root`, `sum`/`prod`) without exposing hidden call syntax, crosses
+ * the elided `/`/`÷`/`^` bridge (whitespace included), and swaps an exactly
+ * selected operand leaf for its bridge neighbour. Everything else keeps its
+ * native behavior.
  */
 export function horizontalSlotTarget(
   span: HTMLElement,
@@ -599,6 +646,51 @@ export function horizontalSlotTarget(
       if (direction === 1 && from >= l.from && from < l.to) return { from: l.to, to: l.to }
       if (direction === -1 && from > l.from && from <= l.to) return { from: l.from, to: l.from }
     }
+
+    // Rendered call structures (`sqrt(...)`, `cbrt(...)`, `root(...)`, `sum(...)`):
+    // step cleanly into/out of inner operands and across argument commas in one
+    // key so arrowing never steps into hidden `sqrt(` or `)` syntax.
+    const calls = callStructureBounds(entries)
+    if (calls.length) {
+      if (direction === 1) {
+        // Enter from outer left edge (outermost call matching `outerStart`).
+        const entering = calls
+          .filter((c) => from >= c.outerStart && from < c.innerStart)
+          .sort((a, b) => b.outerEnd - b.outerStart - (a.outerEnd - a.outerStart))[0]
+        if (entering) return { from: entering.innerStart, to: entering.innerStart }
+
+        // Exit from inner right edge (innermost call matching `innerEnd`).
+        const exiting = calls
+          .filter((c) => from >= c.innerEnd && from < c.outerEnd)
+          .sort((a, b) => a.outerEnd - a.outerStart - (b.outerEnd - b.outerStart))[0]
+        if (exiting) return { from: exiting.outerEnd, to: exiting.outerEnd }
+
+        // Cross an unmapped `, ` argument separator inside a call (e.g. `root(x, 3)`).
+        if (calls.some((c) => from > c.outerStart && from < c.outerEnd)) {
+          const comma = /^\s*,\s*/.exec(text.slice(from))
+          if (comma) return { from: from + comma[0].length, to: from + comma[0].length }
+        }
+      } else {
+        // Enter from outer right edge (outermost call matching `outerEnd`).
+        const entering = calls
+          .filter((c) => from > c.innerEnd && from <= c.outerEnd)
+          .sort((a, b) => b.outerEnd - b.outerStart - (a.outerEnd - a.outerStart))[0]
+        if (entering) return { from: entering.innerEnd, to: entering.innerEnd }
+
+        // Exit from inner left edge (innermost call matching `innerStart`).
+        const exiting = calls
+          .filter((c) => from > c.outerStart && from <= c.innerStart)
+          .sort((a, b) => a.outerEnd - a.outerStart - (b.outerEnd - b.outerStart))[0]
+        if (exiting) return { from: exiting.outerStart, to: exiting.outerStart }
+
+        // Cross an unmapped `, ` argument separator backwards inside a call.
+        if (calls.some((c) => from > c.outerStart && from < c.outerEnd)) {
+          const comma = /\s*,\s*$/.exec(text.slice(0, from))
+          if (comma) return { from: from - comma[0].length, to: from - comma[0].length }
+        }
+      }
+    }
+
     // Commit movement inside a projected token before an evaluation repaint
     // can overwrite the browser's still-pending selectionchange.
     const next = from + direction
@@ -636,6 +728,129 @@ export function horizontalSlotTarget(
     const [source, target] = direction === -1 ? [after, before] : [before, after]
     if (source?.from === from && source.to === to && target) return { from: target.from, to: target.to }
   }
+  return null
+}
+
+export type CallDeleteAction =
+  | { kind: "select"; from: number; to: number }
+  | { kind: "replace"; from: number; to: number; text: string; caret: number }
+
+/**
+ * When returning a line from raw-source editing to rendered notation, the caret
+ * may be resting inside syntax that the rendered form hides (e.g. `cbrt|(x)`
+ * or `p|i`). Snap to the nearest renderable boundary so the line always renders
+ * cleanly on toggle.
+ */
+export function nearestRenderableOffset(text: string, caret: number, render: RenderLine): number {
+  if (activeNotation(text, caret, caret, render)) return caret
+  const t = render(text)
+  if (!t) return caret
+  const probe = document.createElement("span")
+  probe.innerHTML = `<math>${t.mathml}</math>`
+  const candidates = new Set<number>()
+  for (const el of probe.querySelectorAll("[data-np-src], [data-np-k]")) {
+    const k = el.getAttribute("data-np-k")
+    if (k !== null) {
+      const n = t.numbers[Number(k)]
+      if (n) {
+        candidates.add(n.start)
+        candidates.add(n.start + n.text.length)
+      }
+      continue
+    }
+    const raw = el.getAttribute("data-np-src")
+    if (!raw) continue
+    const parts = raw.split(":").map(Number)
+    if (parts.length === 2 && parts.every(Number.isFinite)) {
+      candidates.add(parts[0])
+      candidates.add(parts[1])
+    }
+  }
+  let best = caret
+  let bestDist = Number.POSITIVE_INFINITY
+  for (const pos of candidates) {
+    const dist = Math.abs(pos - caret)
+    // Prefer stepping forward on ties (e.g. `cbrt|(x)` -> `cbrt(|x)`).
+    if (dist < bestDist || (dist === bestDist && pos > best)) {
+      if (activeNotation(text, pos, pos, render)) {
+        best = pos
+        bestDist = dist
+      }
+    }
+  }
+  return best
+}
+
+/**
+ * Clean Backspace / Delete at the hidden syntax boundaries of a rendered call
+ * (`sqrt(...)`, `cbrt(...)`, `root(...)`, `sum(...)`):
+ * - Backspace at the start of `sqrt(|x)` unwraps `sqrt(x)` → `x` (or deletes empty `sqrt()`).
+ * - Backspace right after `sqrt(x)|` (or Delete right before `|sqrt(x)`) selects
+ *   the whole call as one object (or deletes empty `sqrt()` immediately) instead
+ *   of stranding an unmatched parenthesis.
+ */
+export function callStructureDeleteTarget(
+  span: HTMLElement,
+  text: string,
+  caret: number,
+  direction: -1 | 1,
+): CallDeleteAction | null {
+  const calls = callStructureBounds(leavesOf(span))
+  if (!calls.length) return null
+
+  const unwrapSingleArg = (call: CallBounds, caretAtEnd: boolean): CallDeleteAction | null => {
+    const prefix = text.slice(call.outerStart, call.innerStart)
+    if (!/^(?:sqrt|cbrt)\(\s*$/.test(prefix) || text[call.outerEnd - 1] !== ")") return null
+    const inner = text.slice(call.innerStart, call.outerEnd - 1).trimEnd()
+    return {
+      kind: "replace",
+      from: call.outerStart,
+      to: call.outerEnd,
+      text: inner,
+      caret: caretAtEnd ? call.outerStart + inner.length : call.outerStart,
+    }
+  }
+
+  if (direction === -1) {
+    // At inner start of a radical (`sqrt(|x)`): unwrap cleanly.
+    const inner = calls
+      .filter((c) => caret === c.innerStart)
+      .sort((a, b) => a.outerEnd - a.outerStart - (b.outerEnd - b.outerStart))[0]
+    if (inner) {
+      const unwrapped = unwrapSingleArg(inner, false)
+      if (unwrapped) return unwrapped
+    }
+    // Right after outer end (`sqrt(x)|`): delete if empty, else select whole call.
+    const outer = calls
+      .filter((c) => caret === c.outerEnd)
+      .sort((a, b) => b.outerEnd - b.outerStart - (a.outerEnd - a.outerStart))[0]
+    if (outer) {
+      if (outer.innerStart === outer.innerEnd) {
+        return { kind: "replace", from: outer.outerStart, to: outer.outerEnd, text: "", caret: outer.outerStart }
+      }
+      return { kind: "select", from: outer.outerStart, to: outer.outerEnd }
+    }
+  } else {
+    // Right before outer start (`|sqrt(x)`): delete if empty, else select whole call.
+    const outer = calls
+      .filter((c) => caret === c.outerStart)
+      .sort((a, b) => b.outerEnd - b.outerStart - (a.outerEnd - a.outerStart))[0]
+    if (outer) {
+      if (outer.innerStart === outer.innerEnd) {
+        return { kind: "replace", from: outer.outerStart, to: outer.outerEnd, text: "", caret: outer.outerStart }
+      }
+      return { kind: "select", from: outer.outerStart, to: outer.outerEnd }
+    }
+    // At inner end right before hidden `)` (`sqrt(x|)`): unwrap cleanly.
+    const inner = calls
+      .filter((c) => caret === c.innerEnd)
+      .sort((a, b) => a.outerEnd - a.outerStart - (b.outerEnd - b.outerStart))[0]
+    if (inner) {
+      const unwrapped = unwrapSingleArg(inner, true)
+      if (unwrapped) return unwrapped
+    }
+  }
+
   return null
 }
 
