@@ -9,7 +9,7 @@ function cdf(expression: string): number {
 
 describe("normal distribution CDF", () => {
   it("resolves values between table entries", () => {
-    expect(cdf("normal().cdf(0.004)")).toBeCloseTo(0.5015957648631833, 7)
+    expect(cdf("normal().cdf(0.004)")).toBeCloseTo(0.5015957648631832, 7)
     expect(cdf("normal().cdf(0)")).toBe(0.5)
     expect(cdf("normal().cdf(-0.000000001)")).toBeLessThan(0.5)
     expect(cdf("normal().cdf(0.000000001)")).toBeGreaterThan(0.5)

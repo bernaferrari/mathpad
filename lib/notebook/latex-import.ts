@@ -86,15 +86,26 @@ function tokenize(src: string): Tok[] {
   return toks
 }
 
+const MAX_LATEX_DEPTH = 64
+let activeLatexDepth = 0
+
 class Parser {
   pos = 0
   constructor(public toks: Tok[]) {}
   peek(): Tok | undefined { return this.toks[this.pos] }
   next(): Tok | undefined { return this.toks[this.pos++] }
   parseComplete(): Out {
-    const result = this.parseExpr()
-    if (this.peek()) throw new UnsupportedLatex()
-    return result
+    if (++activeLatexDepth > MAX_LATEX_DEPTH) {
+      activeLatexDepth--
+      throw new UnsupportedLatex()
+    }
+    try {
+      const result = this.parseExpr()
+      if (this.peek()) throw new UnsupportedLatex()
+      return result
+    } finally {
+      activeLatexDepth--
+    }
   }
 
   close(kind: Tok["kind"]) {
@@ -150,7 +161,12 @@ class Parser {
   }
 
   parseExpr(): Out {
-    let left = this.parseAddSub()
+    if (++activeLatexDepth > MAX_LATEX_DEPTH) {
+      activeLatexDepth--
+      throw new UnsupportedLatex()
+    }
+    try {
+      let left = this.parseAddSub()
     for (;;) {
       const t = this.peek()
       if (!t) break
@@ -188,6 +204,9 @@ class Parser {
       break
     }
     return left
+    } finally {
+      activeLatexDepth--
+    }
   }
 
   parseAddSub(): Out {

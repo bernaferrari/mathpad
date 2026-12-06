@@ -14,6 +14,7 @@ import { applyVariableChange, copyBindings, ownMetadata, type VariableChange } f
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { answerArrowIndex, isPictureLine, lineKind } from "@/lib/notebook/lines"
 import { spellGreek } from "@/lib/notebook/greek"
+import { unitVocabularyVersion } from "./math/units"
 
 export interface MathEngineOptions {
   showSteps: boolean
@@ -39,6 +40,7 @@ export interface ProcessedDocument {
 /** Worker-owned state reused across notebook edits; never sent back to the editor. */
 export interface MathEngineCache {
   showSteps?: boolean
+  unitVocabularyVersion?: number
   limited?: boolean
   lineKeys: string[]
   lines: CachedLine[]
@@ -128,7 +130,8 @@ export class MathEngine {
     this.budget = new ExecutionBudget()
     const { items } = analyzeDocument(doc)
     const keys = items.map((item) => `${item.pos}:${item.key}`)
-    const previous = cache && !cache.limited && cache.lines && cache.showSteps === this.options.showSteps ? cache : undefined
+    const previous = cache && !cache.limited && cache.lines && cache.showSteps === this.options.showSteps &&
+      cache.unitVocabularyVersion === unitVocabularyVersion ? cache : undefined
     if (previous && keys.length === previous.lineKeys.length && keys.every((key, i) => key === previous.lineKeys[i])) {
       const scope = new ScopeReader(previous.scopes).at(previous.scopes.lines.length - 1)
       this.variables = copyBindings(scope?.variables ?? {})
@@ -212,6 +215,7 @@ export class MathEngine {
     }
     const nextCache: MathEngineCache = {
       showSteps: this.options.showSteps,
+      unitVocabularyVersion,
       limited: limited || this.budget.exhausted,
       lineKeys: keys,
       lines,
@@ -232,16 +236,14 @@ export class MathEngine {
     // Same grammar for assignment detection and answer display; == is a comparison.
     const target = expression.match(/^([a-zA-Z_]\w*)\s*(?:[=:](?![=>])|\+=|-=|\*=|\/=)/)?.[1]
     let failure: string | null = null
-    let notice: string | undefined
-    let method: EvaluationResult["method"]
+    let assignedResult: EvaluationResult | undefined
     let change: VariableChange | undefined
     if (target) {
       try {
         const assignment = parseVariableAssignment(expression, this.variables, this.functions, this.budget)
         if (!assignment) throw new Error("The assignment needs a value after the operator")
         if (assignment.result.type === "error") throw new Error(String(assignment.result.value))
-        notice = assignment.result.notice
-        method = assignment.result.method
+        assignedResult = assignment.result
         change = assignVariable(this.variables, assignment, this.budget)
       } catch (error) {
         if (error instanceof ExecutionLimitError) this.budget.exhausted = true
@@ -258,7 +260,13 @@ export class MathEngine {
     if (arrowIndex < 0) return change
     try {
       const result = evaluateExpression(target ?? expression, this.variables, this.options.showSteps, this.functions, this.budget)
-      this.results.set(pos, notice || method ? {...result, ...(notice && {notice}), ...(method && {method})} : result)
+      this.results.set(pos, assignedResult ? {
+        ...result,
+        ...(assignedResult.notice && { notice: assignedResult.notice }),
+        ...(assignedResult.method && { method: assignedResult.method }),
+        ...(assignedResult.precision && { precision: assignedResult.precision }),
+        ...(assignedResult.steps?.length && { steps: assignedResult.steps }),
+      } : result)
     } catch (error) {
       if (error instanceof ExecutionLimitError) this.budget.exhausted = true
       this.errors.set(pos, humanError(error))

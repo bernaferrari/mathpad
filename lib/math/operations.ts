@@ -161,6 +161,8 @@ function quantityBinary(op: string, left: any, right: any, approximate = true): 
         if (!qLeft) break;
         return quantity(evalNumber(op, qv.val, n), qv.unit);
       default:
+        if (op === "==") return 0;
+        if (op === "!=") return 1;
         if (COMPARISON_OPS.has(op))
           return compareNumbers(op, qLeft ? qv.val : n, qLeft ? n : qv.val, approximate);
     }
@@ -187,7 +189,7 @@ function quantityBinary(op: string, left: any, right: any, approximate = true): 
     ensureSameDimension(op, l, r, li, ri);
     let rVal: number;
     if (li.type === "temperature") {
-      if (li.base !== ri.base && (op === "+" || op === "-"))
+      if (li.base !== ri.base && op === "+")
         throw new Error(
           `Adding temperatures in different scales (${l.unit}, ${r.unit}) is ambiguous — convert first, e.g. (${r.val} ${r.unit} in ${l.unit})`,
         );
@@ -201,10 +203,11 @@ function quantityBinary(op: string, left: any, right: any, approximate = true): 
   }
 
   const dimsEqual = dimSignature(li.dims) === dimSignature(ri.dims);
-  const affine = li.type === "temperature" || ri.type === "temperature";
+  const isAffineTemp = (info: typeof li) => info.type === "temperature" && info.base !== "K";
+  const affine = isAffineTemp(li) || isAffineTemp(ri);
 
   if (op === "/") {
-    if (li.type === "temperature" || ri.type === "temperature")
+    if (affine)
       throw new Error("Dividing temperatures isn't meaningful");
     if (r.val === 0) throw new Error("Division by zero");
     if (dimsEqual) {
@@ -275,7 +278,7 @@ function dateBinary(op: string, left: any, right: any): any {
   const ld = left instanceof Date, rd = right instanceof Date;
   if (ld && rd) {
     if (op === "-") return quantity((left.getTime() - right.getTime()) / 86400000, "days");
-    if (COMPARISON_OPS.has(op)) return compareNumbers(op, left.getTime(), right.getTime());
+    if (COMPARISON_OPS.has(op)) return compareNumbers(op, left.getTime(), right.getTime(), false);
     throw new Error(`Can't use "${op}" between two dates`);
   }
   const d = ld ? left : right;
@@ -393,13 +396,14 @@ function evalNumber(op: string, l: number, r: number): any {
       return power;
     }
     case "%":
-    case "mod":
+    case "mod": {
       if (r === 0) throw new Error("Modulo by zero");
       // Floored modulo (sign follows the divisor): -7 mod 3 = 2
       // Native remainder avoids loss of all low bits in a huge quotient.
       const remainder = l % r;
       if (remainder === 0) return 0;
       return (remainder < 0) !== (r < 0) ? remainder + r : remainder;
+    }
     case "&&":
       return l && r ? 1 : 0;
     case "||":

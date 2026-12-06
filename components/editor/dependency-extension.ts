@@ -21,6 +21,7 @@ interface DepState {
   external: string | null
   decorations: DecorationSet
   activeSymbol: string | null
+  trace: Trace | null
   mathRef: unknown
 }
 
@@ -95,15 +96,6 @@ interface TraceMatch {
 interface Trace {
   symbol: string
   matches: TraceMatch[]
-}
-
-const traceCache = new WeakMap<EditorState, Trace | null>()
-
-function trace(state: EditorState): Trace | null {
-  if (traceCache.has(state)) return traceCache.get(state)!
-  const result = computeTrace(state)
-  traceCache.set(state, result)
-  return result
 }
 
 function knownSymbols(math: { variables: Record<string, unknown>; functions: Record<string, { name: string }> }): Set<string> {
@@ -186,6 +178,7 @@ function buildDepState(state: EditorState, external: string | null): DepState {
     external,
     decorations: decorationsFromTrace(state, t),
     activeSymbol: t?.symbol ?? null,
+    trace: t,
     mathRef: mathPluginKey.getState(state),
   }
 }
@@ -201,7 +194,7 @@ function activeSymbolFor(state: EditorState, external: string | null): string | 
 function markTypeset(view: EditorView, marked: Element[]) {
   for (const el of marked) el.classList.remove("np-dep-def", "np-dep-ref")
   marked.length = 0
-  const t = trace(view.state)
+  const t = dependencyPluginKey.getState(view.state)?.trace ?? null
   if (!t) return
   const symbol = t.symbol.toLowerCase()
   for (const m of t.matches) {

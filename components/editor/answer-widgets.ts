@@ -50,10 +50,10 @@ export function answerEl(text: string, linePos: number, isOpen: boolean, precisi
 }
 
 export function dataFramePreviewEl(preview: DataFramePreview) {
-  const el = document.createElement("span")
+  const el = document.createElement("div")
   el.className = "np-work np-data-preview"
   el.contentEditable = "false"
-  const scroll = document.createElement("span")
+  const scroll = document.createElement("div")
   scroll.className = "np-data-scroll"
   scroll.tabIndex = 0
   scroll.setAttribute("role", "region")
@@ -98,7 +98,6 @@ export function errorEl(title: string, hint?: string, fix?: { label: string; app
   const el = document.createElement("span")
   el.className = "np-answer np-answer-error"
   el.contentEditable = "false"
-  el.setAttribute("role", "status")
   const value = document.createElement("span")
   value.className = "np-answer-value"
   value.textContent = title

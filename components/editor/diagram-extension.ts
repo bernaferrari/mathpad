@@ -20,6 +20,7 @@ import { notebookView } from "./notebook-view-mode"
 
 const renderer = new DiagramRenderer()
 const cache = new Map<string, RenderedDiagram>()
+const zoomCleanups = new WeakMap<Node, () => void>()
 const CACHE_LIMIT = 120
 let idCounter = 0
 
@@ -28,12 +29,28 @@ function remember(key: string, r: RenderedDiagram) {
   cache.set(key, r)
 }
 
+function uniquifySvgIds(svg: string): string {
+  const match = svg.match(/id="(np-d\d+-)/)
+  if (!match) return svg
+  const oldPrefix = match[1]
+  const newPrefix = `np-d${++idCounter}-`
+  return svg.replaceAll(oldPrefix, newPrefix)
+}
+
 function paint(el: HTMLElement, r: RenderedDiagram, maxWidth: number) {
-  const canvas = el.querySelector<HTMLElement>(".np-diagram-canvas")!
+  zoomCleanups.get(el)?.()
+  zoomCleanups.delete(el)
+  const canvas = el.querySelector<HTMLElement>(".np-diagram-canvas")
+  if (!canvas) return
   if (r.svg) {
-    canvas.innerHTML = r.svg // Pele's output: escaped text, no scripts, images disabled
+    canvas.innerHTML = uniquifySvgIds(r.svg) // sanitized Pele SVG: no scripts, links or remote images
     canvas.classList.remove("np-diagram-error")
-    if ((r.width ?? 0) > maxWidth) renderer.enableZoom(canvas)
+    if ((r.width ?? 0) > maxWidth) {
+      const handle = renderer.enableZoom(canvas)
+      if (handle && typeof handle.destroy === "function") {
+        zoomCleanups.set(el, () => handle.destroy())
+      }
+    }
   } else {
     canvas.textContent = r.error ?? "" // error text can quote the diagram: text only
     canvas.classList.add("np-diagram-error")
@@ -63,35 +80,39 @@ function diagramEl(
     el.appendChild(note)
   }
 
-  // Clicking or activating the diagram opens its source for editing.
+  // Clicking the diagram or activating its separate edit button opens its source.
+  // Keep the edit control separate from zoom buttons so interactive roles are never nested.
   if (!editable) {
-    el.tabIndex = 0
-    el.setAttribute("role", "button")
-    el.setAttribute("aria-label", "Diagram — press Enter or Space to edit its source")
     const reveal = () => {
       const target = findLineStart(view, firstSourceLine(view, el))
       if (target === null) return
       view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target)))
       view.focus()
     }
-    el.addEventListener("mousedown", (e) => {
-      if ((e.target as HTMLElement).closest("button, a")) return // zoom controls, links
-      e.preventDefault()
-    })
-    el.addEventListener("click", (e) => {
-      if ((e.target as HTMLElement).closest("button, a")) return
+    const edit = document.createElement("button")
+    edit.type = "button"
+    edit.className = "np-image-edit"
+    edit.textContent = "Edit diagram source"
+    edit.addEventListener("mousedown", (e) => e.preventDefault())
+    edit.addEventListener("click", (e) => {
+      e.stopPropagation()
       reveal()
     })
-    el.addEventListener("keydown", (e) => {
-      if ((e.target as HTMLElement).closest("button, a")) {
-        e.stopPropagation() // Keep the editor's shortcuts away from zoom controls and links.
-        return
-      }
+    edit.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault()
         e.stopPropagation()
         reveal()
       }
+    })
+    el.appendChild(edit)
+    el.addEventListener("mousedown", (e) => {
+      if ((e.target as HTMLElement).closest("button, a")) return // zoom controls, edit button
+      e.preventDefault()
+    })
+    el.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement).closest("button, a")) return
+      reveal()
     })
   }
 
@@ -129,10 +150,11 @@ function findLineStart(view: EditorView, lineIndex: number): number | null {
   return found
 }
 
-function build(state: EditorState): DecorationSet {
+function build(state: EditorState, prevInterpolated?: Map<string, { source: string; problems: { expr: string; message: string }[] }>): { decorations: DecorationSet; interpolated: Map<string, { source: string; problems: { expr: string; message: string }[] }> } {
   const lines = docLines(state.doc)
   const fences = findFences(lines)
-  if (fences.length === 0) return DecorationSet.empty
+  const nextInterpolated = new Map<string, { source: string; problems: { expr: string; message: string }[] }>()
+  if (fences.length === 0) return { decorations: DecorationSet.empty, interpolated: nextInterpolated }
 
   const starts: number[] = []
   state.doc.forEach((_node, offset) => starts.push(offset))
@@ -146,8 +168,13 @@ function build(state: EditorState): DecorationSet {
     const from = starts[fence.start]
     const to = lineEnd(fence.end)
     const editing = caret >= from && caret <= to - 1
-    const {source, problems} = math?.evaluation?.diagrams?.[fence.start] ??
-      interpolate(fence.source, () => ({error: "Calculating…"}))
+    // Reuse the last successful interpolation while the worker is recomputing
+    // during typing so ${expr} diagrams never flash "Calculating…" on keystrokes.
+    const resolved = math?.evaluation?.diagrams?.[fence.start]
+      ?? prevInterpolated?.get(fence.source)
+      ?? interpolate(fence.source, () => ({ error: "Calculating…" }))
+    nextInterpolated.set(fence.source, resolved)
+    const { source, problems } = resolved
 
     for (let i = fence.start; i <= fence.end; i++) {
       const isFence = i === fence.start || (i === fence.end && fence.closed)
@@ -156,15 +183,16 @@ function build(state: EditorState): DecorationSet {
     }
 
     const widget = (v: EditorView) => diagramEl(v, source, problems, editing || !fence.closed ? { line: fence.start } : null)
+    const destroy = (node: Node) => { zoomCleanups.get(node)?.(); zoomCleanups.delete(node) }
     const key = `d:${editing || !fence.closed ? "edit" : "view"}:${source}:${problems.map((p) => `${p.expr}:${p.message}`).join(",")}`
     decorations.push(
       editing || !fence.closed
         ? // After the fence, between lines — inside the dimmed ``` line it would fade too.
-          Decoration.widget(to, widget, { side: -1, key, ignoreSelection: true })
-        : Decoration.widget(from, widget, { side: -1, key, ignoreSelection: true }),
+          Decoration.widget(to, widget, { side: -1, key, ignoreSelection: true, destroy })
+        : Decoration.widget(from, widget, { side: -1, key, ignoreSelection: true, destroy }),
     )
   }
-  return DecorationSet.create(state.doc, decorations)
+  return { decorations: DecorationSet.create(state.doc, decorations), interpolated: nextInterpolated }
 }
 
 export const diagramPluginKey = new PluginKey<DiagramState>("mathpad-diagram")
@@ -175,6 +203,7 @@ interface DiagramState {
   /** Comma-joined fence start indices containing the caret — cheap change detector. */
   activeFenceStarts: string
   diagramsRef: unknown
+  interpolated: Map<string, { source: string; problems: { expr: string; message: string }[] }>
   mode: "rendered" | "source"
 }
 
@@ -187,22 +216,24 @@ function activeFenceStarts(state: EditorState, fences: Fence[], starts: number[]
     .join(",")
 }
 
-function buildState(state: EditorState): DiagramState {
+function buildState(state: EditorState, prevInterpolated?: Map<string, { source: string; problems: { expr: string; message: string }[] }>): DiagramState {
   const mode = notebookView(state)
   if (mode === "source") {
     // Source mode shows the fence and its contents as literal typed text.
-    return { decorations: DecorationSet.empty, fences: [], activeFenceStarts: "", diagramsRef: null, mode }
+    return { decorations: DecorationSet.empty, fences: [], activeFenceStarts: "", diagramsRef: null, interpolated: prevInterpolated ?? new Map(), mode }
   }
   const lines = docLines(state.doc)
   const fences = findFences(lines)
   const starts: number[] = []
   state.doc.forEach((_node, offset) => starts.push(offset))
   const math = mathPluginKey.getState(state)
+  const built = build(state, prevInterpolated)
   return {
-    decorations: build(state),
+    decorations: built.decorations,
     fences,
     activeFenceStarts: fences.length ? activeFenceStarts(state, fences, starts) : "",
     diagramsRef: math?.evaluation?.diagrams,
+    interpolated: built.interpolated,
     mode,
   }
 }
@@ -224,11 +255,11 @@ export const DiagramExtension = Extension.create({
               if (prev.mode === "source") return prev
               return { ...prev, decorations: DecorationSet.empty, mode }
             }
-            if (prev.mode === "source") return buildState(newState)
+            if (prev.mode === "source") return buildState(newState, prev.interpolated)
             if (!tr.docChanged && !tr.selectionSet) {
               const math = mathPluginKey.getState(newState)
               if (math?.evaluation?.diagrams === prev.diagramsRef) return prev
-              return buildState(newState) // interpolated values arrived
+              return buildState(newState, prev.interpolated) // interpolated values arrived
             }
             // No fences anywhere: nothing can change except a fence being typed.
             if (prev.fences.length === 0 && !tr.docChanged) return prev
@@ -244,10 +275,10 @@ export const DiagramExtension = Extension.create({
               const math = mathPluginKey.getState(newState)
               if (active === prev.activeFenceStarts && math?.evaluation?.diagrams === prev.diagramsRef)
                 return { ...prev, activeFenceStarts: active }
-              return buildState(newState)
+              return buildState(newState, prev.interpolated)
             }
 
-            return buildState(newState)
+            return buildState(newState, prev.interpolated)
           },
         },
         props: {

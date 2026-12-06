@@ -181,8 +181,71 @@ export class DecimalIntervals {
     return { low: sum.low - term.high, high: sum.high + term.high }
   }
 
+  private cachedPi?: DecimalInterval
+
+  private atanReciprocal(k: bigint): DecimalInterval {
+    const k2 = k * k
+    let term = this.byInteger(this.one, k)
+    let sum = term
+    for (let i = 1; i <= this.digits + 8; i++) {
+      this.checkpoint(i)
+      term = this.byInteger(term, k2)
+      if (term.high === 0n) break
+      const contrib = this.byInteger(term, BigInt(2 * i + 1))
+      sum = this.add(sum, i % 2 ? this.negate(contrib) : contrib)
+    }
+    return { low: sum.low - term.high - 2n, high: sum.high + term.high + 2n }
+  }
+
+  private piInterval(): DecimalInterval {
+    if (!this.cachedPi) {
+      // Machin's formula: pi = 16*atan(1/5) - 4*atan(1/239)
+      const a = this.atanReciprocal(5n)
+      const b = this.atanReciprocal(239n)
+      const sixteen = { low: 16n * this.scale, high: 16n * this.scale }
+      const four = { low: 4n * this.scale, high: 4n * this.scale }
+      this.cachedPi = this.add(this.multiply(sixteen, a), this.negate(this.multiply(four, b)))
+    }
+    return this.cachedPi
+  }
+
+  private trigReduced(value: DecimalInterval, sine: boolean): DecimalInterval {
+    const halfPi = this.byInteger(this.piInterval(), 2n)
+    const mid = (value.low + value.high) / 2n
+    const halfPiMid = (halfPi.low + halfPi.high) / 2n
+    // Nearest integer multiple k of pi/2
+    const k = mid >= 0n
+      ? (mid + halfPiMid / 2n) / halfPiMid
+      : -((-mid + halfPiMid / 2n) / halfPiMid)
+    if ((k < 0n ? -k : k) > 100_000_000n) throw new UnsupportedPrecisionOperation()
+    const kInterval = { low: k * this.scale, high: k * this.scale }
+    const reduced = this.add(value, this.negate(this.multiply(kInterval, halfPi)))
+    if (reduced.low < -this.scale || reduced.high > this.scale) throw new UnsupportedPrecisionOperation()
+    const quadrant = Number(((k % 4n) + 4n) % 4n)
+    const evalSmall = (s: boolean) => {
+      if (reduced.low === reduced.high) return this.trigPoint(reduced.low, s)
+      if (s) return { low: this.trigPoint(reduced.low, true).low, high: this.trigPoint(reduced.high, true).high }
+      const near = reduced.low >= 0n ? reduced.low : reduced.high <= 0n ? -reduced.high : 0n
+      const far = max(-reduced.low, reduced.high)
+      return { low: this.trigPoint(far, false).low, high: this.trigPoint(near, false).high }
+    }
+    if (sine) {
+      if (quadrant === 0) return evalSmall(true)
+      if (quadrant === 1) return evalSmall(false)
+      if (quadrant === 2) return this.negate(evalSmall(true))
+      return this.negate(evalSmall(false))
+    } else {
+      if (quadrant === 0) return evalSmall(false)
+      if (quadrant === 1) return this.negate(evalSmall(true))
+      if (quadrant === 2) return this.negate(evalSmall(false))
+      return evalSmall(true)
+    }
+  }
+
   trig(value: DecimalInterval, sine: boolean): DecimalInterval {
-    if (value.low < -this.scale || value.high > this.scale) throw new UnsupportedPrecisionOperation()
+    if (value.low < -this.scale || value.high > this.scale) {
+      return this.trigReduced(value, sine)
+    }
     if (value.low === value.high) return this.trigPoint(value.low, sine)
     // On this interval sin increases. cos decreases with distance from zero.
     if (sine) return { low: this.trigPoint(value.low, true).low, high: this.trigPoint(value.high, true).high }

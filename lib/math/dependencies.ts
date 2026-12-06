@@ -13,7 +13,7 @@ type Variables = Record<string, unknown>
 type Functions = Record<string, CustomFunctionDefinition>
 const MAX_BINDINGS = 512
 const MAX_NODES = 10_000
-const DYNAMIC_NAMES = new Set(["now", "today", "yesterday", "tomorrow", "solve", "linsolve", "deriv", "integrate", "limit", "taylor", "grad", "simplify", "expand", "factor", "plot", "parametric", "polar", "implicit"])
+const DYNAMIC_NAMES = new Set(["now", "today", "yesterday", "tomorrow", "solve", "linsolve", "deriv", "diff", "integrate", "limit", "taylor", "grad", "simplify", "expand", "factor", "plot", "parametric", "polar", "implicit"])
 
 /**
  * Use the evaluator's parser, including implicit multiplication and units. Unknown
@@ -60,7 +60,7 @@ export function captureDependencies(source: string, variables: Variables, functi
         const name = node.name.toLowerCase()
         // Solvers infer unknowns; calculus may parse hidden strings/function values.
         // Parameter calls can dispatch to aliases passed by the caller.
-        if (["solve", "linsolve", "deriv", "integrate"].includes(name) || locals.has(node.name)) throw new Error("Dynamic expression")
+        if (["solve", "linsolve", "deriv", "diff", "integrate"].includes(name) || locals.has(node.name)) throw new Error("Dynamic expression")
         readVariable(node.name, locals); readFunction(node.name, locals)
         node.args.forEach(argument => visit(argument, locals)); return
       }

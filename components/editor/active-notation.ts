@@ -174,7 +174,7 @@ function missingOperandAt(text: string, caret: number): boolean {
   // joining the sentinel onto it would only rename it.
   if (/[/^]$/.test(before)) return !after || after.startsWith("=>") || /^[)\],;]/.test(after)
   // Inside an empty pair: caret after `(` with `)` immediately ahead.
-  if (/\($/.test(before) && after.startsWith(")")) return true
+  if (before.endsWith("(") && after.startsWith(")")) return true
   return false
 }
 

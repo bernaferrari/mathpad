@@ -81,7 +81,15 @@ export function selectionExpression(
   const b = a + expression.length
   if ((a > 0 && word.test(lineText[a - 1]) && word.test(lineText[a])) ||
       (b < lineText.length && word.test(lineText[b - 1]) && word.test(lineText[b]))) return null
-  if (!expression || /[=<>;\n]/.test(expression) || !balanced(expression)) return null
+  if (!expression || /[=<>\n]/.test(expression) || !balanced(expression)) return null
+  // Reject top-level semicolons (statement separators), while allowing `;`
+  // inside parentheses/brackets for comma-decimal locales like `max(x; 5)`.
+  let semiDepth = 0
+  for (const ch of expression) {
+    if ("([{".includes(ch)) semiDepth++
+    else if (")]}".includes(ch)) semiDepth--
+    else if (ch === ";" && semiDepth === 0) return null
+  }
   // A name or a number alone has no shape to show.
   if (!/[A-Za-z_Ͱ-Ͽ]/.test(expression) || /^[A-Za-z_Ͱ-Ͽ][\wͰ-Ͽ]*$/.test(expression)) return null
   const params = fn ? fn[1].split(",").map((p) => p.trim()).filter(Boolean) : undefined

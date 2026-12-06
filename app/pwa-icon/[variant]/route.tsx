@@ -11,6 +11,7 @@ const VARIANTS = {
 type Variant = keyof typeof VARIANTS
 
 export const dynamic = "force-static"
+export const dynamicParams = false
 
 export function generateStaticParams() {
   return Object.keys(VARIANTS).map((variant) => ({ variant }))
@@ -18,10 +19,9 @@ export function generateStaticParams() {
 
 export async function GET(_req: Request, { params }: { params: Promise<{ variant: string }> }) {
   const { variant } = await params
+  if (!Object.hasOwn(VARIANTS, variant)) return new Response("Not found", { status: 404 })
   const spec = VARIANTS[variant as Variant]
-  if (!spec) return new Response("Not found", { status: 404 })
   return new ImageResponse(
-    // eslint-disable-next-line @next/next/no-img-element
     <img src={iconDataUri({ maskable: spec.maskable })} width={spec.size} height={spec.size} alt="" />,
     { width: spec.size, height: spec.size },
   )

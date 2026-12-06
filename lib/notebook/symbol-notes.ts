@@ -31,10 +31,13 @@ export function trailingComment(line: string): string {
 
 export function symbolNotes(lines: string[], history: ScopeHistory) {
   const definitions = definitionLines(history)
-  const notesFor = (indices: Map<string, number>) =>
-    Object.fromEntries([...indices].flatMap(([name, index]) => {
+  const notesFor = (indices: Map<string, number>) => {
+    const out: Record<string, string> = Object.create(null)
+    for (const [name, index] of indices) {
       const text = trailingComment(lines[index] ?? "")
-      return text ? [[name, text]] : []
-    }))
+      if (text) out[name] = text
+    }
+    return out
+  }
   return {variables: notesFor(definitions.variables), functions: notesFor(definitions.functions)}
 }

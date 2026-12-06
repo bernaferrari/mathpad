@@ -553,7 +553,10 @@ export const SuggestExtension = Extension.create<Options>({
           // before a ")" steps over it.
           handleTextInput(view, from, to, text) {
             if (view.composing) return false
-            if (text === "(" || text === ")") return handleMathParen(view, from, to, text)
+            if (text === "(" || text === ")") {
+              if (adoptSlotBrackets(view, from, to, text)) return true
+              return handleMathParen(view, from, to, text)
+            }
             if (exitSlotFor(view, from, to, text) || adoptSlotBrackets(view, from, to, text)) return true
             if (extendSlot(view, from, to, text)) return true
             // A selected range under √ becomes a real square root; anything

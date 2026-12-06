@@ -139,7 +139,7 @@ function texUnitString(unit: string): string {
       if (part === "(" || part === ")") return part
       if (!part) return ""
       const pow = part.match(/^([^0-9^]+?)(?:\^(-?\d+))?$/)
-      if (!pow) return `\\mathrm{${part}}`
+      if (!pow) return `\\mathrm{${escapeLatexText(part)}}`
       const base = texBase(pow[1], true)
       return pow[2] ? `${base}^{${pow[2]}}` : base
     })
@@ -590,8 +590,10 @@ export function notebookToLatex(title: string, text: string, outcomes: LineOutco
     const image = parseImageLine(line)
     if (image) {
       flushMath()
+      const safeCommentAlt = (image.alt || "untitled").replace(/[\r\n]+/g, " ")
+      const safeCommentSrc = image.src.replace(/[\r\n]+/g, "")
       body.push(
-        `% Image: ${image.alt || "untitled"} (${image.src})\n\\begin{figure}[h]\\centering\\fbox{\\textit{[Image: ${escapeLatexText(image.alt || "Untitled image")}]}}${image.alt ? `\\caption{${escapeLatexText(image.alt)}}` : ""}\\end{figure}`,
+        `% Image: ${safeCommentAlt} (${safeCommentSrc})\n\\begin{figure}[h]\\centering\\fbox{\\textit{[Image: ${escapeLatexText(image.alt || "Untitled image")}]}}${image.alt ? `\\caption{${escapeLatexText(image.alt)}}` : ""}\\end{figure}`,
       )
       return
     }

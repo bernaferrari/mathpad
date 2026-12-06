@@ -91,7 +91,7 @@ export function downloadText(filename: string, text: string, mime = "text/plain;
   document.body.appendChild(a)
   a.click()
   a.remove()
-  URL.revokeObjectURL(url)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 export function slugify(title: string) {

@@ -1,13 +1,10 @@
 import type React from "react"
 import type { Metadata, Viewport } from "next"
-import { headers } from "next/headers"
 import { Fraunces, Geist, JetBrains_Mono } from "next/font/google"
 import "./globals.css"
 import { OfflineRegistration } from "@/components/offline-registration"
-import { configuredSiteUrl, requestOrigin } from "@/lib/site-origin"
+import { configuredSiteUrl } from "@/lib/site-origin"
 import { ThemeProvider } from "@/components/theme-provider"
-import { Toaster } from "@/components/ui/sonner"
-import { TooltipProvider } from "@/components/ui/tooltip"
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" })
 const jetbrains = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains" })
@@ -37,20 +34,12 @@ const shared: Metadata = {
 const socialImage = { url: "/og.png", width: 1200, height: 630, alt: "MathPad — a math notebook that shows its work" }
 
 /**
- * Absolute social-preview URLs need a real origin. A configured deployment
- * (SITE_URL / Vercel) is static, so the pages stay prerendered. Self-hosted
- * builds derive the origin per request from the Host header — no invented
- * domain, and one build works behind any hostname. When the authority is
- * missing or malformed the absolute images are simply omitted.
+ * Absolute social-preview URLs use only an explicitly configured origin
+ * (SITE_URL / Vercel). Never trust the Host header in shared metadata —
+ * keeping metadata static preserves prerendering and prevents cache-poisoned OG URLs.
  */
-export async function generateMetadata(): Promise<Metadata> {
-  // headers() is only awaited when nothing is configured, so configured
-  // deployments keep their prerendered static metadata.
-  let origin = configuredSiteUrl()
-  if (!origin) {
-    const h = await headers()
-    origin = requestOrigin(h.get("host"), h.get("x-forwarded-proto"))
-  }
+export function generateMetadata(): Metadata {
+  const origin = configuredSiteUrl()
   if (!origin) return shared
   return {
     ...shared,
@@ -80,11 +69,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     >
       <body className="font-sans">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          <TooltipProvider delay={400}>
-            {children}
-            <OfflineRegistration />
-            <Toaster position="bottom-center" />
-          </TooltipProvider>
+          {children}
+          <OfflineRegistration />
         </ThemeProvider>
       </body>
     </html>

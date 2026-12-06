@@ -83,6 +83,7 @@ export function currentFormat(editor: Editor): LineFormat | null {
   if (state.doc.childCount === 0) return null
   const { from, to } = state.selection
   const $from = state.doc.resolve(from)
+  if ($from.depth < 1) return null
   const line = $from.index(0)
   const node = state.doc.child(line)
   const start = $from.start(1)

@@ -5,7 +5,8 @@ import { assertFiniteValue, flattenValues } from "./values";
 import { exactCos, exactSin, exactTan, complexPow, isComplex, complex, isQuantity, quantity, describe, toNum, evalBinary, strictNumericCompare, requireMatrix, requireSquare } from "./operations";
 import { derivative, integral } from "./calculus";
 import { compensatedSum, scaledNumbers, median, standardDeviation, correlation, linearRegression, mean as statisticsMean } from "./statistics";
-import { LinearSimplifier } from "./simplify";
+import { parseExpression } from "./parse";
+import { simplifyAst, expandAst, factorAst, formatSymbolicAst } from "./symbolic-algebra";
 import { LinearAlgebra } from "../matrix";
 import { resolveUnit, powerDims, canonicalUnitForDims, isDimensionless } from "./units";
 import { DataFrame } from "../dataframe";
@@ -127,7 +128,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     slice: [2,3], len: [1,1], lookup: [3,3], pmt: [3,3], pv: [3,3], fv: [3,3], plot: [1,4], scatter: [2,2],
     checkbox: [1,1], slider: [1,3], deriv: [2,2], integrate: [3,3], read_csv: [1,1], dataframe: [1,1],
     linreg: [2,2], regress: [2,2], normal: [0,2], first: [1,1], last: [1,1], complex: [0,2], solve: [1,3],
-    pow: [2,2], length: [1,1], sort: [1,2], pluck: [2,2], simplify: [1,1], _simplifyFull: [1,1],
+    pow: [2,2], length: [1,1], sort: [1,2], pluck: [2,2], simplify: [1,1], expand: [1,1], factor: [1,1],
     today: [0,0], now: [0,0], yesterday: [0,0], tomorrow: [0,0], corr: [2,2], correl: [2,2],
   };
 
@@ -287,7 +288,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     rref: (a: any[]) => LinearAlgebra.rref(requireMatrix(a[0], "rref")),
     rank: (a: any[]) => LinearAlgebra.rank(requireMatrix(a[0], "rank")),
     norm: (a: any[]) => {
-      let p: any = 2;
+      let p: any = undefined;
       if (a.length === 2) {
         p = a[1];
         if (typeof p === "string" && p.trim().toLowerCase() === "inf") p = Infinity;
@@ -447,7 +448,9 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     filter: (a: any[], ctx) =>
       Array.isArray(a[0]) ? a[0].filter((it) => evaluateAst(a[1], ctx, it)) : [],
     pluck: (a: any[]) =>
-      Array.isArray(a[0]) ? a[0].map((it: any) => it[a[1]]) : [],
+      Array.isArray(a[0])
+        ? a[0].map((it: any) => (it !== null && typeof it === "object" && Object.hasOwn(it, a[1]) ? it[a[1]] : undefined))
+        : [],
     sort: (a: any[]) => {
       if (!Array.isArray(a[0])) throw new Error("sort needs a list");
       const keyed = a[0].map((item: unknown) => ({
@@ -493,7 +496,17 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       const y = Array.isArray(a[1]) ? a[1] : [];
       if (x.length !== y.length || x.length < 2)
         throw new Error("linreg needs two lists of the same length (at least 2 points)");
-      return linearRegression(x.map((v: any) => toNum(v, "linreg")), y.map((v: any) => toNum(v, "linreg")));
+      const reg = linearRegression(x.map((v: any) => toNum(v, "linreg")), y.map((v: any) => toNum(v, "linreg")));
+      return {
+        ...reg,
+        predict: (args: any) => {
+          if (Array.isArray(args)) {
+            if (args.length !== 1) throw new Error(`predict expects 1 argument, got ${args.length}`);
+            return reg.predict(toNum(args[0], "predict"));
+          }
+          return reg.predict(toNum(args, "predict"));
+        },
+      };
     },
     regress: (a: any[]) => FUNCTIONS.linreg(a),
     median: (a: any[]) => median(numberList(a, "median")),
@@ -577,16 +590,9 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       return modes.length === 1 ? modes[0] : modes;
     },
     solve: runtime.solve,
-    simplify: (a: any[]) => {
-      const expr = String(a[0]);
-      if (!LinearSimplifier.canSimplify(expr))
-        throw new Error(
-          "simplify only handles linear expressions in one variable, like 2x + 3x - 4",
-        );
-      return LinearSimplifier.simplify(expr).result;
-    },
-    // Helper to get full object if needed
-    _simplifyFull: (a: any[]) => LinearSimplifier.simplify(String(a[0])),
+    simplify: (a: any[]) => formatSymbolicAst(simplifyAst(parseExpression(String(a[0])))),
+    expand: (a: any[]) => formatSymbolicAst(expandAst(parseExpression(String(a[0])))),
+    factor: (a: any[]) => formatSymbolicAst(factorAst(parseExpression(String(a[0])))),
   };
 
   for (const [name, fn] of Object.entries(FUNCTIONS)) {

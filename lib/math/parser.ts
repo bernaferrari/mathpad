@@ -257,8 +257,8 @@ export function tokenize(input: string): Token[] {
       i++;
       continue;
     }
-    if (ch === "Ω" && last()?.type === "number") {
-      push({ type: "identifier", value: "Ω" }); // 5 Ω — the ohm
+    if (ch === "Ω" && (last()?.type === "number" || (last()?.type === "identifier" && /^(in|to|as)$/i.test(last()!.value ?? "")))) {
+      push({ type: "identifier", value: "Ω" }); // 5 Ω or "in Ω" — the ohm
       i++;
       continue;
     }

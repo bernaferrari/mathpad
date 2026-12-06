@@ -36,7 +36,8 @@ function short(n: number): string {
 
 /** Vertical window: robust to poles (tan, 1/x), and keeps 0 when it's near. */
 function yWindow(points: (number | null)[]): [number, number, number, number] {
-  const finite = points.filter((y): y is number => y !== null).sort((a, b) => a - b)
+  const finite = points.filter((y): y is number => y !== null && Number.isFinite(y)).sort((a, b) => a - b)
+  if (finite.length === 0) return [-1, 1, 0, 0]
   const q = (p: number) => finite[Math.min(finite.length - 1, Math.max(0, Math.round(p * (finite.length - 1))))]
   let lo = finite[0]
   let hi = finite[finite.length - 1]
@@ -48,9 +49,24 @@ function yWindow(points: (number | null)[]): [number, number, number, number] {
   const span = hi - lo || Math.abs(hi) || 1
   if (lo > 0 && lo < 0.35 * span) lo = 0
   if (hi < 0 && -hi < 0.35 * span) hi = 0
-  const pad = (hi - lo) * 0.1
+  const pad = Math.max((hi - lo) * 0.1, span * 0.1, 1e-6)
   // Window padded for breathing room; labels name the real extremes.
   return [lo - pad, hi + pad, Math.max(lo, finite[0]), Math.min(hi, finite[finite.length - 1])]
+}
+
+// Reuse a single warm worker across selections so selectionCache stays hot
+// and selecting text never spawns/terminates a brand-new Web Worker.
+let sharedSelectionClient: MathWorkerClient<SelectionGraphRequest, SelectionGraph | null> | null = null
+let activeSelectionListener: ((g: SelectionGraph | null) => void) | null = null
+
+function getSelectionClient() {
+  if (!sharedSelectionClient) {
+    sharedSelectionClient = new MathWorkerClient<SelectionGraphRequest, SelectionGraph | null>(
+      (g) => activeSelectionListener?.(g),
+      () => activeSelectionListener?.(null),
+    )
+  }
+  return sharedSelectionClient
 }
 
 /**
@@ -59,31 +75,27 @@ function yWindow(points: (number | null)[]): [number, number, number, number] {
  * scope above the line, the input's units, its current value marked.
  */
 export function SelectionGraphCard({ anchor, onClose }: { anchor: SelectionGraphAnchor; onClose: () => void }) {
-  const [variable, setVariable] = useState<string | undefined>()
+  const key = JSON.stringify(anchor.request)
+  const [pickedVar, setPickedVar] = useState<{ key: string; name: string } | null>(null)
+  const variable = pickedVar?.key === key ? pickedVar.name : undefined
   const [graph, setGraph] = useState<SelectionGraph | null | undefined>(undefined)
   const [hover, setHover] = useState<number | null>(null)
   const [placeAbove, setPlaceAbove] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
-  const client = useRef<MathWorkerClient<SelectionGraphRequest, SelectionGraph | null> | null>(null)
 
   useEffect(() => {
-    const c = new MathWorkerClient<SelectionGraphRequest, SelectionGraph | null>(
-      (g) => setGraph(g),
-      () => setGraph(null),
-    )
-    client.current = c
-    return () => c.dispose()
-  }, [])
-
-  const key = JSON.stringify(anchor.request)
-  useEffect(() => {
-    setVariable(undefined)
+    let active = true
     setGraph(undefined)
     setHover(null)
-  }, [key])
-  useEffect(() => {
-    client.current?.request({ kind: "selection", ...anchor.request, ...(variable ? { variable } : {}) })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const listener = (g: SelectionGraph | null) => {
+      if (active) setGraph(g)
+    }
+    activeSelectionListener = listener
+    getSelectionClient().request({ kind: "selection", ...anchor.request, ...(variable ? { variable } : {}) })
+    return () => {
+      active = false
+      if (activeSelectionListener === listener) activeSelectionListener = null
+    }
   }, [key, variable])
 
   useEffect(() => {
@@ -98,7 +110,7 @@ export function SelectionGraphCard({ anchor, onClose }: { anchor: SelectionGraph
   }, [anchor.bottom, anchor.top, graph])
 
   const plot = useMemo(() => {
-    if (!graph) return null
+    if (!graph || graph.points.length < 2 || !Number.isFinite(graph.min) || !Number.isFinite(graph.max) || graph.max === graph.min) return null
     const [ylo, yhi, low, high] = yWindow(graph.points)
     const n = graph.points.length - 1
     const sx = (i: number) => PAD.l + ((W - PAD.l - PAD.r) * i) / n
@@ -165,7 +177,7 @@ export function SelectionGraphCard({ anchor, onClose }: { anchor: SelectionGraph
                 role="radio"
                 aria-checked={c === graph.variable}
                 aria-label={`Vary ${prettyName(c)}`}
-                onClick={() => setVariable(c)}
+                onClick={() => setPickedVar({ key, name: c })}
                 style={hueStyle(c)}
                 className={cn(
                   "np-sg-name h-6 min-w-6 rounded-md px-1.5 text-[13px] transition-colors",
@@ -183,11 +195,34 @@ export function SelectionGraphCard({ anchor, onClose }: { anchor: SelectionGraph
       </div>
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="block w-full touch-none"
+        tabIndex={0}
+        role="slider"
+        aria-label={`Inspect ${anchor.request.expression} along ${name}`}
+        aria-valuemin={graph.min}
+        aria-valuemax={graph.max}
+        aria-valuenow={hoverX ?? graph.current?.x ?? graph.min}
+        className="block w-full touch-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
         style={graph ? hueStyle(graph.variable) : undefined}
         onPointerMove={onMove}
         onPointerDown={onMove}
         onPointerLeave={() => setHover(null)}
+        onKeyDown={(e) => {
+          if (!plot) return
+          const step = e.shiftKey ? Math.max(1, Math.round(plot.n / 10)) : 1
+          if (e.key === "ArrowRight") {
+            e.preventDefault()
+            setHover((h) => Math.min(plot.n, (h ?? Math.floor(plot.n / 2)) + step))
+          } else if (e.key === "ArrowLeft") {
+            e.preventDefault()
+            setHover((h) => Math.max(0, (h ?? Math.floor(plot.n / 2)) - step))
+          } else if (e.key === "Home") {
+            e.preventDefault()
+            setHover(0)
+          } else if (e.key === "End") {
+            e.preventDefault()
+            setHover(plot.n)
+          }
+        }}
       >
         {plot && graph && (
           <>

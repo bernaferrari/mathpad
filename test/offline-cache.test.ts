@@ -89,7 +89,7 @@ function installHarness(options: { activeWorker?: boolean } = {}) {
 it("precaches the static JS/CSS chunks the shell pages reference during install", async () => {
   const { added, addedAll, install } = installHarness()
   await install()
-  expect(addedAll[0]).toEqual(["/", "/app", "/manifest.webmanifest", "/icons/icon.svg"])
+  expect(addedAll[0]).toEqual(["/", "/app", "/manifest.webmanifest", "/icons/icon.svg", "/fonts/libertinus-math-letters.woff2", "/pwa-icon/192", "/pwa-icon/512"])
   expect(added.sort()).toEqual([
     "/_next/static/chunks/main-c3d4.js",
     "/_next/static/chunks/react-e5f6.js",

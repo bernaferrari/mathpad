@@ -1,22 +1,35 @@
 "use client"
 
 import { useId } from "react"
-import { convertValue } from "@/lib/math/units"
 import { formatDecimal } from "@/lib/notebook/locale"
 
 const SWING_DEG = 14
 
-function positiveQuantity(value: unknown, unit: string): number | null {
+// Inline unit factors so the landing page doesn't pull the full 48 KB unit catalog.
+const LENGTH_TO_M: Record<string, number> = {
+  m: 1, meter: 1, meters: 1, metre: 1, metres: 1,
+  cm: 0.01, mm: 0.001, km: 1000, um: 1e-6, µm: 1e-6, nm: 1e-9,
+  in: 0.0254, inch: 0.0254, inches: 0.0254,
+  ft: 0.3048, foot: 0.3048, feet: 0.3048,
+  yd: 0.9144, mi: 1609.344,
+}
+const TIME_TO_S: Record<string, number> = {
+  s: 1, sec: 1, second: 1, seconds: 1,
+  ms: 0.001, us: 1e-6, µs: 1e-6, ns: 1e-9,
+  min: 60, minute: 60, minutes: 60,
+  h: 3600, hr: 3600, hour: 3600, hours: 3600,
+}
+
+function positiveQuantity(value: unknown, unit: "m" | "s"): number | null {
   if (!value || typeof value !== "object" ||
       !("__custom_type" in value) || value.__custom_type !== "quantity" ||
       !("val" in value) || typeof value.val !== "number" ||
       !("unit" in value) || typeof value.unit !== "string") return null
-  try {
-    const converted = convertValue(value.val, value.unit, unit)
-    return Number.isFinite(converted) && converted > 0 ? converted : null
-  } catch {
-    return null
-  }
+  const table = unit === "m" ? LENGTH_TO_M : TIME_TO_S
+  const factor = Object.hasOwn(table, value.unit) ? table[value.unit] : undefined
+  if (factor === undefined) return null
+  const converted = value.val * factor
+  return Number.isFinite(converted) && converted > 0 ? converted : null
 }
 
 export function Pendulum({ variables }: { variables: Record<string, unknown> | null }) {

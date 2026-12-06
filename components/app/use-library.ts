@@ -41,7 +41,6 @@ export function useLibrary() {
   const [notebooks, setNotebooks] = useState<Notebook[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [editorRevision, setEditorRevision] = useState(0)
-  const [external, setExternal] = useState<{ id: string; text: string } | null>(null)
   const [ready, setReady] = useState(false)
   // Read inside callbacks without re-creating them on every switch.
   const activeIdRef = useRef<string | null>(null)
@@ -94,7 +93,6 @@ export function useLibrary() {
   const open = useCallback(
     (id: string) => {
       if (!flush()) return
-      setExternal(null)
       try {
         setActiveNotebookId(id)
         activeIdRef.current = id
@@ -213,7 +211,7 @@ export function useLibrary() {
         }
         setNotebooks(all)
         const current = all.find((n) => n.id === activeIdRef.current)
-        if (current && current.text !== notebooksRef.current.find((n) => n.id === current.id)?.text) { setExternal({ id: current.id, text: current.text }); setEditorRevision((n) => n + 1) }
+        if (current && current.text !== notebooksRef.current.find((n) => n.id === current.id)?.text) { setEditorRevision((n) => n + 1) }
         else if (current) return
         else if (all[0]) open(all[0].id) // deleted elsewhere
         else setBootRevision((n) => n + 1)
@@ -221,13 +219,10 @@ export function useLibrary() {
     }
     const onStorage = (e: StorageEvent) => {
       if (e.key !== null && !e.key.startsWith(LIBRARY_KEY)) return
-      if (e.newValue?.includes('"textRef"')) {
-        // Another tab wrote a spilled stub whose text lives in IndexedDB:
-        // hydrate the blob before reading, or the notebook looks empty.
-        void hydrateNotebookStorage().then(onExternalChange, onExternalChange)
-        return
-      }
-      onExternalChange()
+      // Hydrate IndexedDB before reading state so spilled stubs, staged >64 KB
+      // imports (HEAD_PREFIX events), and spill-journal cleanups (newValue === null)
+      // never hit a synchronous missing-blob NotebookStorageError.
+      void hydrateNotebookStorage().then(onExternalChange, onExternalChange)
     }
     window.addEventListener("storage", onStorage)
     // IndexedDB writes raise no storage event; large notebooks sync this way.
@@ -263,10 +258,9 @@ export function useLibrary() {
   const saveText = useCallback(
     (text: string) => {
       if (!activeId) return
-      setExternal(null)
       {
         const base = notebooksRef.current.find((n) => n.id === activeId)
-        autosave.queue(activeId, text, base?.revision, base ? { text: base.text, title: base.title } : undefined)
+        autosave.queue(activeId, text, base?.revision, base ? { text: base.text, title: base.title, explicitTitle: base.explicitTitle } : undefined)
       }
       setSaving(true)
       if (timer.current) clearTimeout(timer.current)
@@ -296,7 +290,7 @@ export function useLibrary() {
         // show the pending renamed text, or subsequent edits would apply on
         // top of the pre-rename text and silently drop the new title.
         if (text !== body) {
-          autosave.queue(id, text, nb.revision, { text: nb.text, title: nb.title })
+          autosave.queue(id, text, nb.revision, { text: nb.text, title: nb.title, explicitTitle: nb.explicitTitle })
           flush()
         }
         return text
@@ -435,5 +429,5 @@ export function useLibrary() {
     setShareLinkError(false)
   }
 
-  return { ready, getSnapshot, editorRevision, notebooks, saving, saveError, shareLinkError, dismissShareLinkError, retrySave, active, open, create, rename, duplicate, renameFolder, moveToFolder, remove, saveText, flush, external, reload }
+  return { ready, getSnapshot, editorRevision, notebooks, saving, saveError, shareLinkError, dismissShareLinkError, retrySave, active, open, create, rename, duplicate, renameFolder, moveToFolder, remove, saveText, flush, reload }
 }

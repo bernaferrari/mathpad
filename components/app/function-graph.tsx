@@ -86,6 +86,14 @@ export function FunctionGraph({
   const frameRef = useRef<HTMLDivElement>(null)
 
   const focused = focus?.definition
+  const focusKey = focus ? `${focus.definition.name}:${focus.line}:${focus.definition.body}` : ""
+  useEffect(() => {
+    setPan(undefined)
+    setZoom(undefined)
+    setYManual(null)
+    setPinned(null)
+    setHoverX(null)
+  }, [focusKey])
   const available = Object.values(focused ? {...functions, [focused.name.toLowerCase()]: focused} : functions).filter((f) => f.params.length === 1)
   const explicitBounds = !available.length && plots.length ? plotXBounds(plots) : undefined
   const defaultCenter = explicitBounds ? explicitBounds[0] / 2 + explicitBounds[1] / 2 : 0
@@ -249,10 +257,11 @@ export function FunctionGraph({
       const x = sampleRange.min + ((sampleRange.max - sampleRange.min) * idx) / SAMPLES
       const prev = s.points[idx - 1]
       const jump = prev != null && y != null && Math.abs(sy(y) - sy(prev)) > H * 1.5
-      if (y === null || jump || y < yMin - (yMax - yMin) * 4 || y > yMax + (yMax - yMin) * 4) {
+      if (y === null || !Number.isFinite(y) || y < yMin - (yMax - yMin) * 4 || y > yMax + (yMax - yMin) * 4) {
         pen = false
-        if (y === null) return
+        return
       }
+      if (jump) pen = false
       d += `${pen ? "L" : "M"}${sx(x).toFixed(1)},${sy(y).toFixed(1)}`
       pen = true
     })
@@ -344,6 +353,7 @@ export function FunctionGraph({
             role="img"
             aria-label={plottable.length ? `Graph of ${plottable.map((f) => f.name).join(", ")}` : "Graph of notebook plots"}
             onPointerDown={(e) => {
+              if (e.button !== 0) return
               const yc = yManual?.center ?? (yMin + yMax) / 2
               const yh = yManual?.halfSpan ?? Math.max(0.001, (yMax - yMin) / 2)
               drag.current = { x: e.clientX, y: e.clientY, center, yCenter: yc, yHalf: yh }
@@ -351,7 +361,8 @@ export function FunctionGraph({
             }}
             onPointerMove={(e) => {
               if (drag.current) {
-                const rect = svgRef.current!.getBoundingClientRect()
+                const rect = svgRef.current?.getBoundingClientRect()
+                if (!rect || rect.width <= 0 || rect.height <= 0) return
                 const dxPx = e.clientX - drag.current.x
                 const dyPx = e.clientY - drag.current.y
                 if (Math.abs(dxPx) < 3 && Math.abs(dyPx) < 3) return
@@ -502,7 +513,6 @@ export function FunctionGraph({
           {/* Readout: the values under the cursor. */}
           {!initial && !blocking && sampledX !== null && (
             <div
-              aria-live="polite"
               className="pointer-events-none absolute top-2 left-2 max-w-[calc(100%-3rem)] rounded-lg bg-background/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur-sm"
             >
               <div className="space-y-0.5 font-mono tabular-nums">

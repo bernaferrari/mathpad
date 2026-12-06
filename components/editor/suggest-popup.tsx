@@ -1,6 +1,6 @@
 "use client"
 
-import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { prettyName } from "@/lib/notebook/greek"
 import type { SuggestionKind } from "@/lib/notebook/suggestions"
@@ -90,6 +90,13 @@ export function SuggestPopup({
     setPlaceAbove(view.bottom + 8 + h > window.innerHeight && view.top - 8 - h > 0)
   }, [view.bottom, view.top, view.items.length])
 
+  useEffect(() => {
+    const activeEl = ref.current?.querySelector(`#np-suggest-${view.index}`)
+    if (activeEl && "scrollIntoView" in activeEl) {
+      activeEl.scrollIntoView({ block: "nearest" })
+    }
+  }, [view.index])
+
   const width = Math.min(390, window.innerWidth - 16)
   const left = Math.max(8, Math.min(view.left - 12, window.innerWidth - width - 8))
 
@@ -105,9 +112,9 @@ export function SuggestPopup({
           ? { bottom: window.innerHeight - view.top + 6 }
           : { top: view.bottom + 6 }),
       }}
-      // Keep focus (and the phone keyboard) in the editor.
-      onMouseDown={(e) => e.preventDefault()}
-      onPointerDown={(e) => e.preventDefault()}
+      // Keep focus (and the phone keyboard) in the editor, without blocking scrollbar drags.
+      onMouseDown={(e) => { if ((e.target as HTMLElement | null)?.tagName !== "UL") e.preventDefault() }}
+      onPointerDown={(e) => { if ((e.target as HTMLElement | null)?.tagName !== "UL") e.preventDefault() }}
     >
       <ul id="np-suggest-list" role="listbox" aria-label="Suggestions" className="max-h-72 overflow-y-auto p-1">
         {view.items.map((s, i) => {

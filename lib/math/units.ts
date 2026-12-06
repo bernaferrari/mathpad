@@ -288,6 +288,7 @@ export const UNIT_SEEDS: Record<string, UnitSeed> = {
   kV: u(1e3, { M: 1, L: 2, T: -3, I: -1 }, "V"),
   ohm: u(1, { M: 1, L: 2, T: -3, I: -2 }, "ohm"),
   "Ω": u(1, { M: 1, L: 2, T: -3, I: -2 }, "ohm"),
+  Omega: u(1, { M: 1, L: 2, T: -3, I: -2 }, "ohm"),
   kohm: u(1e3, { M: 1, L: 2, T: -3, I: -2 }, "ohm"),
   Mohm: u(1e6, { M: 1, L: 2, T: -3, I: -2 }, "ohm"),
   coulomb: u(1, { I: 1, T: 1 }, "coulomb"),
@@ -609,15 +610,17 @@ export function convertValue(val: number, fromUnit: string, toUnit: string): num
   const toInfo = resolveUnit(toUnit);
   if (!fromInfo) throw new Error(`Unknown unit: ${fromUnit}`);
   if (!toInfo) throw new Error(`Unknown unit: ${toUnit}`);
-  if (fromInfo.type !== toInfo.type)
-    throw new Error(
-      `Cannot convert ${fromUnit} to ${toUnit} — they measure different things`,
-    );
-  if (fromInfo.type === "temperature")
+  if (fromInfo.type !== toInfo.type) {
+    const affineFrom = fromInfo.type === "temperature" && fromInfo.base !== "K";
+    const affineTo = toInfo.type === "temperature" && toInfo.base !== "K";
+    if (affineFrom || affineTo || dimsKey(normalizeDims(fromInfo.dims)) !== dimsKey(normalizeDims(toInfo.dims)))
+      throw new Error(
+        `Cannot convert ${fromUnit} to ${toUnit} — they measure different things`,
+      );
+  }
+  if (fromInfo.type === "temperature" && toInfo.type === "temperature")
     return convertTemperature(val, fromInfo.base, toInfo.base);
-  const converted = val * (fromInfo.factor / toInfo.factor);
-  // Binary factors (0.001, 1e-6) carry noise far below measurement precision.
-  return Number.isSafeInteger(converted) ? converted : Number(converted.toPrecision(12));
+  return val * (fromInfo.factor / toInfo.factor);
 }
 
 /** `m^2` formatting helper: the power form of a simple unit, or null. */

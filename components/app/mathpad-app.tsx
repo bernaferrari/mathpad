@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AlertCircle, BookOpen, Command, Copy, Download, Eye, FileCode2, FileText, ImagePlus, LineChart, Link2, MoreHorizontal, PanelLeft, PanelRight, Pencil, Printer, Sigma, Variable, type LucideIcon } from "lucide-react"
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
@@ -116,12 +116,14 @@ export function MathPadApp() {
   const scroller = useRef<HTMLDivElement>(null)
   // Where you were in each notebook, so switching back lands in the same place.
   const places = useRef(new Map<string, { scroll: number; selection: { from: number; to: number } | null }>())
-  // Applied during the first render, before the editor evaluates anything.
-  const [decimalPref, setDecimalPref] = useState<DecimalPreference>(() => {
-    const pref = readDecimalPreference()
-    applyDecimalPreference(pref, false)
-    return pref
-  })
+  const activeIdRef = useRef<string | null>(library.active?.id ?? null)
+  useEffect(() => {
+    activeIdRef.current = library.active?.id ?? null
+  }, [library.active?.id])
+  const [decimalPref, setDecimalPref] = useState<DecimalPreference>(() => readDecimalPreference())
+  useEffect(() => {
+    applyDecimalPreference(decimalPref, false)
+  }, [decimalPref])
   const changeDecimal = (pref: DecimalPreference) => {
     const oldDecimal = getNumberStyle().decimal
     const text = editorRef.current?.getText()
@@ -190,7 +192,6 @@ export function MathPadApp() {
     } catch {
       window.prompt("Copy this link", url)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, library])
 
   const copyWithAnswers = async () => {
@@ -308,7 +309,11 @@ export function MathPadApp() {
         toast("The notebook changed before printing. Retry with the current calculation.")
         return
       }
-      try { window.print() }
+      try {
+        window.print()
+        // Fallback for browsers (e.g. iOS Safari or canceled dialogs) that omit afterprint.
+        setTimeout(() => { if (printing.current) restore() }, 2000)
+      }
       catch { restore(); toast.error("Couldn't open the print dialog. Try again.") }
     }))
   }
@@ -509,7 +514,7 @@ export function MathPadApp() {
   toggleNavRef.current = toggleNav
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey)) return
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return
       const key = e.key.toLowerCase()
       if (key === "k") {
         e.preventDefault()
@@ -579,7 +584,18 @@ export function MathPadApp() {
     editorRef.current?.highlightSymbol(name)
   }, [])
 
-  const panel = (
+  const plots = useMemo(
+    () =>
+      snapshot.lines.flatMap((line) =>
+        line.result?.type === "plot" && line.result.value && typeof line.result.value === "object" &&
+        (line.result.value as Record<string, unknown>).__custom_type === "plot"
+          ? [line.result.value as never]
+          : [],
+      ),
+    [snapshot.lines],
+  )
+
+  const panel = panelOpen ? (
     <SidePanel
       tab={panelTab}
       onTabChange={setPanelTab}
@@ -588,12 +604,7 @@ export function MathPadApp() {
       functions={snapshot.functions}
       notes={snapshot.notes}
       notebookSource={panelTab === "graph" ? delocalize(currentText()) : undefined}
-      plots={snapshot.lines.flatMap((line) =>
-        line.result?.type === "plot" && line.result.value && typeof line.result.value === "object" &&
-        (line.result.value as Record<string, unknown>).__custom_type === "plot"
-          ? [line.result.value as never]
-          : [],
-      )}
+      plots={plots}
       graphFocus={graphFocus?.notebookId === active?.id ? graphFocus : undefined}
       onInsert={insert}
       onInsertText={(text, caret) => editorRef.current?.insertText(text, caret)}
@@ -604,7 +615,7 @@ export function MathPadApp() {
       }}
       onBackup={() => void backupApi.backup()}
     />
-  )
+  ) : null
 
   return (
     <div className="np-app-shell flex h-dvh overflow-hidden bg-background">
@@ -915,7 +926,7 @@ export function MathPadApp() {
                       const id = active.id
                       requestAnimationFrame(() => {
                         const editor = editorRef.current
-                        if (!editor || id !== library.active?.id) return
+                        if (!editor || id !== activeIdRef.current) return
                         if (allWork) editor.showAllWork(true)
                         const place = places.current.get(id)
                         if (place?.selection) editor.setSelection(place.selection)
@@ -954,7 +965,7 @@ export function MathPadApp() {
         </aside>
       )}
 
-      <Sheet open={navOpen} onOpenChange={setNavOpen}>
+      <Sheet open={navOpen && !navDocked} onOpenChange={setNavOpen}>
         <SheetContent
           side="left"
           className="w-[85vw] max-w-xs p-0 md:data-[side=left]:inset-y-2 md:data-[side=left]:left-2 md:data-[side=left]:h-auto md:data-[side=left]:w-[17.5rem] md:data-[side=left]:overflow-hidden md:data-[side=left]:rounded-xl md:data-[side=left]:border md:data-[side=left]:border-border/70 md:data-[side=left]:shadow-(--elevation-popover)"

@@ -332,7 +332,7 @@ export function Sidebar({
       ) : (
         <div className="mt-2.5 min-h-0 flex-1 space-y-3 overflow-y-auto px-2.5 pb-2">
           {grouped.groups.map(([folder, items]) => {
-            const isClosed = Boolean(collapsed[folder])
+            const isClosed = Object.hasOwn(collapsed, folder) && Boolean(collapsed[folder])
             if (draft?.kind === "folder" && draft.folder === folder) {
               return <div key={folder}>{draftField(`Rename “${folder}”`, folder)}</div>
             }

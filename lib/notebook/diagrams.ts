@@ -65,7 +65,9 @@ function plainDecimal(value: number): string {
 }
 
 function labelText(value: string): string {
-  return value.replace(/["`\r\n]/g, " ")
+  // Strip quotes, newlines, Mermaid directive markers (%%), and syntax delimiters
+  // so interpolated notebook values cannot inject Mermaid statements or directives.
+  return value.replace(/%%/g, " ").replace(/["`\r\n;[\](){}]/g, " ")
 }
 
 /**

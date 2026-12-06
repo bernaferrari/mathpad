@@ -1260,7 +1260,7 @@ span.np-def {
   padding: 0;
   margin: -1px;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }
@@ -1446,9 +1446,13 @@ span.np-def {
 }
 
 @media screen and (orientation: landscape) and (pointer: coarse) and (max-height: 220px) {
-  .np-notebook-toolbar,
   .np-first-calculation {
     display: none;
+  }
+
+  .np-notebook-toolbar {
+    min-height: 28px;
+    padding-block: 1px;
   }
 
   .np-print-root > div {

@@ -188,6 +188,7 @@ export class LinearAlgebra {
 
   static det(m: Matrix): number {
     this.validateMatrix(m, true);
+    if (m.length > 128) throw new ExecutionLimitError("Matrix is too large for det (max 128×128)");
     const direct = this.determinantFactors(m);
     if (direct) return this.product(direct);
     const balanced = this.equilibrate(m);
@@ -269,14 +270,15 @@ export class LinearAlgebra {
 
   static rref(m: Matrix): Matrix {
     this.validateMatrix(m, false);
+    const rows = m.length, cols = m[0].length;
+    if (rows > 128 || cols > 128) throw new ExecutionLimitError("Matrix is too large for rref (max 128×128)");
     // Scaling an individual row preserves its span. A small independent row
     // should get the same pivot tolerance as a large one.
     const a = m.map((row) => {
       const scale = row.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
       return scale === 0 ? row.slice() : row.map(value => value / scale);
     });
-    const rows = a.length, cols = a[0].length;
-    const eps = 1e-12;
+    const eps = 64 * Number.EPSILON * Math.max(rows, cols);
     let lead = 0;
     for (let r = 0; r < rows && lead < cols; r++) {
       let col = lead;
@@ -318,18 +320,19 @@ export class LinearAlgebra {
     return rank;
   }
 
-  static norm(v: Vector | Matrix, p: number | "inf" | "fro" = 2): number {
+  static norm(v: Vector | Matrix, p?: number | "inf" | "fro"): number {
     if (this.isVector(v) && v.every(Number.isFinite)) {
-      if (p === Infinity || p === "inf") return v.reduce((best, x) => Math.max(best, Math.abs(x)), 0);
-      if (p === 1) return v.reduce((acc, x) => acc + Math.abs(x), 0);
-      if (typeof p === "number" && Number.isFinite(p) && p > 0) {
+      const vp = p ?? 2;
+      if (vp === Infinity || vp === "inf") return v.reduce((best, x) => Math.max(best, Math.abs(x)), 0);
+      if (vp === 1) return v.reduce((acc, x) => acc + Math.abs(x), 0);
+      if (typeof vp === "number" && Number.isFinite(vp) && vp > 0) {
         // Scale before powering: naive powers overflow/underflow the
         // intermediate terms long before the norm itself leaves range.
         const scale = v.reduce((best, x) => Math.max(best, Math.abs(x)), 0);
         if (scale === 0) return 0;
-        const sum = v.reduce((acc, x) => acc + (Math.abs(x) / scale) ** p, 0);
-        const multiplier = sum ** (1 / p);
-        return Number.isFinite(multiplier) ? scale * multiplier : Math.exp(Math.log(scale) + Math.log(sum) / p);
+        const sum = v.reduce((acc, x) => acc + (Math.abs(x) / scale) ** vp, 0);
+        const multiplier = sum ** (1 / vp);
+        return Number.isFinite(multiplier) ? scale * multiplier : Math.exp(Math.log(scale) + Math.log(sum) / vp);
       }
       throw new Error("Vector norm needs p = 1, 2, inf, or a positive number");
     }
@@ -351,10 +354,66 @@ export class LinearAlgebra {
         for (const row of v) best = Math.max(best, row.reduce((acc, x) => acc + Math.abs(x), 0));
         return best;
       }
-      if (p === 2 || p === "fro") return this.norm(v.flat(), 2);
-      throw new Error("Matrix norm needs p = 1, 2 (Frobenius), or inf");
+      if (p === undefined || p === "fro") return this.norm(v.flat(), 2);
+      if (p === 2) return this.spectralNorm(v);
+      throw new Error("Matrix norm needs p = 1, 2, \"fro\", or inf");
     }
     throw new Error("norm needs a vector or matrix");
+  }
+
+  /** Spectral 2-norm = largest singular value = sqrt(max eigenvalue of A^T A). */
+  private static spectralNorm(m: Matrix): number {
+    const rows = m.length, cols = m[0].length;
+    const fro = this.norm(m.flat(), 2);
+    if (fro === 0) return 0;
+    // Scale by Frobenius norm to avoid overflow/underflow in A^T A.
+    const scaled = m.map((r) => r.map((x) => x / fro));
+    // Form the smaller Gram matrix (A^T A or A A^T) and compute its largest eigenvalue via power iteration + Jacobi fallback.
+    const gram: Matrix = rows >= cols
+      ? Array.from({ length: cols }, (_, i) =>
+          Array.from({ length: cols }, (_, j) => {
+            let s = 0;
+            for (let k = 0; k < rows; k++) s += scaled[k][i] * scaled[k][j];
+            return s;
+          }),
+        )
+      : Array.from({ length: rows }, (_, i) =>
+          Array.from({ length: rows }, (_, j) => {
+            let s = 0;
+            for (let k = 0; k < cols; k++) s += scaled[i][k] * scaled[j][k];
+            return s;
+          }),
+        );
+    const n = gram.length;
+    if (n === 1) return fro * Math.sqrt(Math.max(0, gram[0][0]));
+    // Symmetric Jacobi eigenvalues on the PSD Gram matrix are exact and fast.
+    const a = gram.map((r) => r.slice());
+    for (let sweep = 0; sweep < 50; sweep++) {
+      let maxOff = 0, p = 0, q = 1;
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          const val = Math.abs(a[i][j]);
+          if (val > maxOff) { maxOff = val; p = i; q = j; }
+        }
+      }
+      if (maxOff <= 1e-15) break;
+      const app = a[p][p], aqq = a[q][q], apq = a[p][q];
+      const tau = (aqq - app) / (2 * apq);
+      const t = tau >= 0 ? 1 / (tau + Math.sqrt(1 + tau * tau)) : -1 / (-tau + Math.sqrt(1 + tau * tau));
+      const c = 1 / Math.sqrt(1 + t * t), s = t * c;
+      for (let i = 0; i < n; i++) {
+        if (i === p || i === q) continue;
+        const aip = a[i][p], aiq = a[i][q];
+        a[i][p] = a[p][i] = c * aip - s * aiq;
+        a[i][q] = a[q][i] = s * aip + c * aiq;
+      }
+      a[p][p] = app - t * apq;
+      a[q][q] = aqq + t * apq;
+      a[p][q] = a[q][p] = 0;
+    }
+    let maxEig = 0;
+    for (let i = 0; i < n; i++) if (a[i][i] > maxEig) maxEig = a[i][i];
+    return fro * Math.sqrt(maxEig);
   }
 
   /** Characteristic-polynomial solve for a 2x2 block; returns real or complex eigenvalues.
@@ -539,6 +598,7 @@ export class LinearAlgebra {
 
   static inv(m: Matrix): Matrix {
     this.validateMatrix(m, true);
+    if (m.length > 128) throw new ExecutionLimitError("Matrix is too large for inv (max 128×128)");
     const direct = this.inverseElimination(m);
     if (direct && direct.every(row => row.every(Number.isFinite))) return direct;
     const balanced = this.equilibrate(m);

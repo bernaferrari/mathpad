@@ -108,10 +108,10 @@ export function parseImageLine(text: string): ImageLine | null {
   const [, alt, src] = m
   if (/^local:[\w-]+$/.test(src)) return { alt, src, kind: "local" }
   if (/^missing:[\w-]+$/.test(src)) return { alt, src, kind: "missing" }
-  if (/^https?:\/\//i.test(src)) {
+  if (/^https:\/\//i.test(src)) {
     try {
       const url = new URL(src)
-      if (url.hostname && !url.username && !url.password) return { alt, src, kind: "remote" }
+      if (url.protocol === "https:" && url.hostname && !url.username && !url.password) return { alt, src, kind: "remote" }
     } catch { /* Malformed shared text stays editable instead of crashing. */ }
   }
   return null

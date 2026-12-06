@@ -361,14 +361,42 @@ function readState(): {notebooks: Notebook[]; heads: Map<string, HeadRevision>} 
 
 function readAll(): Notebook[] { return readState().notebooks }
 
-/** Reclaim specific validated superseded revisions only after the successor is durable. Never rewrite another live head. */
+const TOMBSTONE_TTL_MS = 10 * 60 * 1000
+
+/** Reclaim specific validated superseded revisions and expired tombstones. Never rewrite another live head. */
 function compactStorage() {
   const records = headRecords()
   const parents = new Set(records.map(r => r.parent))
+  const liveIds = new Set<string>()
+  const now = Date.now()
   for (const record of records) {
-    if (!parents.has(record.revision)) continue
-    retireRevision(record)
+    if (parents.has(record.revision)) {
+      retireRevision(record)
+      continue
+    }
+    if (record.notebook) {
+      liveIds.add(record.id)
+      continue
+    }
+    // Reclaim aged tombstones that are no longer referenced as parents.
+    const ts = parseInt(record.revision.split("-")[0], 36)
+    if (Number.isFinite(ts) && now - ts > TOMBSTONE_TTL_MS) {
+      retireRevision(record)
+    } else {
+      liveIds.add(record.id)
+    }
   }
+  // Remove orphaned HEAD_PREFIX hints for deleted notebooks.
+  try {
+    const staleHeads: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith(HEAD_PREFIX) && !liveIds.has(k.slice(HEAD_PREFIX.length))) {
+        staleHeads.push(k)
+      }
+    }
+    for (const k of staleHeads) localStorage.removeItem(k)
+  } catch { /* best effort */ }
 }
 
 /** Remove one superseded revision's durable copies everywhere, including its journal. */
@@ -406,6 +434,7 @@ interface PreparedHead {
   key: string
   blobKey?: string
   journalKey?: string
+  staged?: boolean
   mirror: StoredRevisionRecord
 }
 
@@ -456,8 +485,15 @@ function prepareHead(id: string, parent: string | null, notebook: Notebook | nul
           storedRecord = makeStub()
           const json = JSON.stringify({version: 2, ...storedRecord})
           if (!staged) {
-            localStorage.setItem(journalKey, notebook!.text)
-            journalWritten = true
+            try {
+              localStorage.setItem(journalKey, notebook!.text)
+              journalWritten = true
+            } catch (journalError) {
+              // If localStorage is full (QuotaExceededError) and IndexedDB is available,
+              // spill directly to IndexedDB + tiny stub in localStorage rather than failing
+              // by trying to fit the full text into an already-full localStorage.
+              if (!idbReady()) throw journalError
+            }
           }
           try { localStorage.setItem(key, json) }
           catch (stubError) {
@@ -490,12 +526,12 @@ function prepareHead(id: string, parent: string | null, notebook: Notebook | nul
     version: 2, id, parent, revision,
     notebook: storedRecord.notebook ? {...storedRecord.notebook} as StoredRevisionRecord["notebook"] & object : null,
   }
-  return {record, storedRecord, key, blobKey, journalKey: journalWritten ? journalKey : undefined, mirror}
+  return {record, storedRecord, key, blobKey, journalKey: journalWritten ? journalKey : undefined, staged, mirror}
 }
 
 /** Mirror, hint, broadcast and parent cleanup for a published local head. */
 function finalizeHead(prepared: PreparedHead) {
-  const {record, storedRecord, blobKey, journalKey, mirror} = prepared
+  const {record, storedRecord, blobKey, journalKey, staged, mirror} = prepared
   const revision = record.revision
   const notebook = record.notebook
   if (idbReady()) {
@@ -505,7 +541,7 @@ function finalizeHead(prepared: PreparedHead) {
     // a pre-staged batch blob is already durable in IndexedDB and must not be
     // rewritten. Broadcast only after the blob is durable either way: another
     // tab that reads the spilled stub must already find the text there.
-    const mirrorBlob = journalKey && blobKey ? notebook?.text : undefined
+    const mirrorBlob = !staged && blobKey ? notebook?.text : undefined
     pendingIdbWrites.set(revision, {record: storedRecord, blobKey: blobKey || undefined, blob: mirrorBlob})
     idbPutRevision(mirror, mirrorBlob).then(
       () => {

@@ -7,11 +7,17 @@
  * build serves any domain it is deployed behind.
  */
 
-/** The configured canonical origin, or null when self-hosted/unknown. */
+/** The configured canonical origin, or null when self-hosted/unknown/malformed. */
 export function configuredSiteUrl(env: Record<string, string | undefined> = process.env): string | null {
-  if (env.SITE_URL) return env.SITE_URL
-  if (env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`
-  return null
+  const raw = env.SITE_URL || (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : null)
+  if (!raw) return null
+  try {
+    const parsed = new URL(raw)
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password) return null
+    return parsed.origin
+  } catch {
+    return null
+  }
 }
 
 const INVALID_HOST_CHARS = /[/\\@?#,\s]/

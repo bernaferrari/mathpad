@@ -79,7 +79,7 @@ function replaceNames(source: string, replace: (name: string, called: boolean, n
       if (token.type === "rparen" || token.type === "rbracket" || token.type === "rbrace") depth++
       if (token.type === "lparen" || token.type === "lbracket" || token.type === "lbrace") depth--
       if (conversionTokens.has(i) || token.type !== "identifier" || !token.value || tokens[i-1]?.type === "dot" || tokens[i+1]?.type === "colon") continue
-      const spelling = source.slice(token.start).match(/^[a-zA-Z_]\w*|^[π∞]/)?.[0]
+      const spelling = source.slice(token.start).match(/^(?:[a-zA-Z_]|[α-ωΑ-Ωϕϑ])[a-zA-Z0-9_]*|^[π∞]/)?.[0]
       if (!spelling) continue
       const replacement = replace(token.value, tokens[i+1]?.type === "lparen", depth > 0)
       const multiply = replacement !== token.value && tokens[i-1]?.type === "number" ? " * " : ""
@@ -229,7 +229,7 @@ export function explainLine(
 
   // solve(2x + 3 = 11) unquoted: same work card, unless symbolic solve already
   // produced its own richer steps.
-  const unquotedSolve = !solveCall && expr.match(/^\s*solve\(([^]*)\)\s*$/)
+  const unquotedSolve = !solveCall && expr.match(/^\s*solve\(([\s\S]*)\)\s*$/)
   if (unquotedSolve && !(result.steps && result.steps.length)) {
     const parts = splitArgs(unquotedSolve[1])
     const eq = parts[0]?.trim() ?? ""

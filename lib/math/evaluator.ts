@@ -22,7 +22,7 @@ export type { EvaluationResult, CustomFunctionDefinition, Complex, Quantity, Exe
 import { createBuiltins } from "./builtins";
 import { derivative, integral } from "./calculus";
 import { literalAffineSlope } from "./polynomial";
-import { simplifyAst, expandAst, factorAst, formatSymbolicAst, differentiateAst, differentiateWithSteps, integrateWithSteps, symbolicSolve, taylorAst, limitSymbolic, type SymbolicStep } from "./symbolic-algebra";
+import { simplifyAst, expandAst, factorAst, formatSymbolicAst, differentiateAst, differentiateWithSteps, integrateWithSteps, symbolicSolve, taylorAst, limitSymbolic, dependsOn, type SymbolicStep } from "./symbolic-algebra";
 import { ExecutionBudget, ExecutionLimitError, PrecisionError } from "./limits";
 import { assertFiniteValue as checkFinite, compareValues } from "./values";
 import { builtinCallName, indexedSeriesVariable, parseExpression as parseMathExpression, relativePercentOperand, tokenize, type AstNode } from "./parser";
@@ -251,10 +251,20 @@ function callableFromAst(node: AstNode, ctx: ExecutionContext, where: string): R
         throw new Error(`${where} needs a function — ${node.name} is a value`);
       }
     }
-    if (userVal !== undefined && !isFunctionAlias(userVal))
+    if (userVal !== undefined && !isFunctionAlias(userVal)) {
+      if (where === "deriv" && typeof userVal === "number") return () => userVal;
       throw new Error(`${where} needs a function — ${node.name} is a value`);
+    }
     const fn = lookupCallable(isFunctionAlias(userVal) ? userVal.__customFn : node.name, ctx);
     if (fn) return fn;
+    if (where === "deriv") {
+      try {
+        const c = evaluateAst(node, ctx);
+        if (typeof c === "number") return () => c;
+      } catch {
+        // Not a known constant — fall through to unknown function error.
+      }
+    }
     if (node.name !== "x") throw new Error(`${where}: unknown function ${node.name}`);
   }
   if (node.type === "string") return callableFromValue(node.value, ctx, where);
@@ -573,15 +583,44 @@ export function evaluateAst(
         };
         const numericDeriv = (point: number, variable?: string): number => {
           const expr = node.args[0];
+          const varName = variable ?? "x";
           const f = variable ? numericIn(expr, variable) : callableFromAst(expr, ctx, name);
-          const slope = literalSlopeOf(expr, variable ?? "x");
+          const slope = literalSlopeOf(expr, varName);
           // Even a written-down slope only counts where the function itself is
           // defined — validate the point before trusting the literals.
           if (slope !== null) {
             if (!Number.isFinite(f(point))) throw new Error(`${name}: the function isn't defined (or blows up) at that point`);
             return slope;
           }
-          return derivative(f, point);
+          // Constant expression not referencing the differentiation variable (e.g. deriv(pi, 1), a=5; deriv(a, 1))
+          const isNamedCallable = expr.type === "identifier" && (
+            Boolean(customFunction(expr.name, ctx)) ||
+            Object.hasOwn(FUNCTIONS, builtinCallName(expr.name))
+          );
+          if (!isNamedCallable) {
+            const symAst = resolveSymbolicAst(symbolicAstOf(expr), ctx, new Set([varName]));
+            if (!dependsOn(symAst, varName)) {
+              if (!Number.isFinite(f(point))) throw new Error(`${name}: the function isn't defined (or blows up) at that point`);
+              return 0;
+            }
+          }
+          try {
+            return derivative(f, point);
+          } catch (err) {
+            // If numeric probes saw zero variation (e.g. sin(x)^2 + cos(x)^2), verify symbolically
+            // whether the derivative is identically zero before reporting a precision error.
+            if (!isNamedCallable && err instanceof Error && /precision/i.test(err.message)) {
+              try {
+                const symAst = resolveSymbolicAst(symbolicAstOf(expr), ctx, new Set([varName]));
+                const dAst = differentiateAst(symAst, varName);
+                if (dAst.type === "number" && dAst.value === 0) {
+                  if (!Number.isFinite(f(point))) throw new Error(`${name}: the function isn't defined (or blows up) at that point`);
+                  return 0;
+                }
+              } catch { /* keep the original precision error */ }
+            }
+            throw err;
+          }
         };
         if (name === "integrate") {
           if (node.args.length === 3) {
@@ -1238,8 +1277,21 @@ export function evaluateExpression(
     });
 
     // `name = expr` / `name: expr` → value of the right-hand side
-    const assign = p.match(/^([a-zA-Z_]\w*)\s*(?:=(?![=>])|:)\s*(.+)$/);
-    if (assign) return evaluateExpression(assign[2], vars, showSteps, funcs, budget, capturePrecision);
+    // If using `=`, `name` is unbound, and the RHS references `name` (e.g. `x = 2*x - 5`),
+    // treat it as an equation to solve rather than a self-referential assignment.
+    const assign = p.match(/^([a-zA-Z_]\w*)\s*(=|:)(?![=>])\s*(.+)$/);
+    if (assign) {
+      const [, lhsName, assignOp, rhsStr] = assign;
+      const isSelfEquation = assignOp === "=" &&
+        readBinding(vars, lhsName) === undefined &&
+        (() => {
+          const parsedRhs = safeParse(rhsStr);
+          return parsedRhs !== null && identifiersIn(parsedRhs).has(lhsName);
+        })();
+      if (!isSelfEquation) {
+        return evaluateExpression(rhsStr, vars, showSteps, funcs, budget, capturePrecision);
+      }
+    }
 
     // Equation: exactly one top-level "=" → solve for the unknown
     const eqPos = findEquationSign(p);
@@ -1511,7 +1563,7 @@ function formatValue(v: unknown, exact?: string | ExactIntegers): string {
 
 export function formatResult(r: any) {
   if (r.exactInteger !== undefined) return r.exactInteger;
-  if (!r.value && r.value !== 0) return "";
+  if (r.value === undefined || r.value === null || r.value === "") return "";
   if (r.type === "error") return String(r.value);
   if (r.type === "plot") return "[Plot]";
   if (r.type === "table") return `[Table ${r.value.length}]`;

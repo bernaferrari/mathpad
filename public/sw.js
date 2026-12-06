@@ -5,7 +5,7 @@
 // (see app/offline-worker.js). A visitor on the previous direct worker has
 // neither and keeps the legacy discovery install below.
 const CACHE = self.MATHPAD_BUILD ? `mathpad-shell-${self.MATHPAD_BUILD}` : "mathpad-v2"
-const SHELL = ["/", "/app", "/manifest.webmanifest", "/icons/icon.svg"]
+const SHELL = ["/", "/app", "/manifest.webmanifest", "/icons/icon.svg", "/fonts/libertinus-math-letters.woff2", "/pwa-icon/192", "/pwa-icon/512"]
 // Hashed asset paths this build ships; they must survive runtime eviction.
 const required = new Set(self.MATHPAD_ASSETS || [])
 // Keep a bounded recent working set of hashed assets across deployments.
@@ -115,9 +115,10 @@ function cached(key) {
   return caches.open(CACHE).then((cache) => cache.match(key)).catch(() => undefined)
 }
 
-function network(event, key) {
+function network(event, key, allowCache = true) {
   return fetch(event.request).then((response) => {
-    if (response.ok) {
+    // Only cache complete 200 OK responses (206 Partial Content throws on cache.put).
+    if (allowCache && response.status === 200) {
       const copy = response.clone()
       event.waitUntil(store(key, copy, new URL(event.request.url).pathname.includes("/_next/static/")))
     }
@@ -150,20 +151,24 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode === "navigate") {
     // Cache each page by path (ignoring query/hash) so /app works offline.
+    // Never overwrite the active cache with newer deploy HTML when a newer
+    // worker is waiting — that would create a split-brain between HTML and chunks.
     const key = new URL(request.url).pathname
+    const allowCache = !(self.registration && self.registration.waiting)
     event.respondWith(
-      network(event, key)
+      network(event, key, allowCache)
         .then(async response => response.status >= 500 ? await cached(key) || response : response)
         .catch(async () => await cached(key) || await cached("/app") || Response.error()),
     )
     return
   }
 
-  if (/\/_next\/static\/|\.(?:js|css|woff2?|svg|png|ico|json)$/.test(new URL(request.url).pathname)) {
+  const pathname = new URL(request.url).pathname
+  if (/^\/pwa-icon\/|\/_next\/static\/|\.(?:js|css|woff2?|svg|png|ico|json|webmanifest)$/.test(pathname)) {
     event.respondWith(
       cached(request).then((hit) => {
         if (!hit) return network(event, request).then((res) => preservingFragment(request, res))
-        if (new URL(request.url).pathname.includes("/_next/static/")) touch(request)
+        if (pathname.includes("/_next/static/")) touch(request)
         return preservingFragment(request, hit)
       }),
     )

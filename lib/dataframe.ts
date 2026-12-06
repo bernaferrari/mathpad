@@ -47,7 +47,7 @@ export class DataFrame {
     return new DataFrame(
       this.data.map((row) => {
         const newRow: any = Object.create(null);
-        cols.forEach((c) => (newRow[c] = row[c] ?? null));
+        cols.forEach((c) => (newRow[c] = Object.hasOwn(row, c) ? (row[c] ?? null) : null));
         return newRow;
       }), cols,
     );
@@ -60,14 +60,16 @@ export class DataFrame {
   sort(col: string, asc: boolean = true): DataFrame {
     this.requireColumn(col);
     const missing = (v: unknown) => v === null || v === undefined || (typeof v === "number" && Number.isNaN(v));
+    const read = (row: any, col: string) => (row && typeof row === "object" && Object.hasOwn(row, col) ? row[col] : undefined);
     const sorted = [...this.data].sort((a, b) => {
-      const am = missing(a[col]), bm = missing(b[col]);
+      const va = read(a, col), vb = read(b, col);
+      const am = missing(va), bm = missing(vb);
       // missing values always sort to the end, regardless of direction
       if (am && bm) return 0;
       if (am) return 1;
       if (bm) return -1;
-      if (a[col] < b[col]) return asc ? -1 : 1;
-      if (a[col] > b[col]) return asc ? 1 : -1;
+      if (va < vb) return asc ? -1 : 1;
+      if (va > vb) return asc ? 1 : -1;
       return 0;
     });
     return new DataFrame(sorted, this.columns);
@@ -77,7 +79,7 @@ export class DataFrame {
     this.requireColumn(col);
     const groups = new Map<unknown, any[]>();
     this.data.forEach((row) => {
-      const key = row[col] ?? null;
+      const key = row && typeof row === "object" && Object.hasOwn(row, col) ? (row[col] ?? null) : null;
       if (key !== null && !["string", "number", "boolean"].includes(typeof key))
         throw new Error("Group keys must be text, numbers, booleans or null");
       const rows = groups.get(key) ?? [];
@@ -90,7 +92,7 @@ export class DataFrame {
   // Statistical helpers
   col(name: string): number[] {
     this.requireColumn(name);
-    return numericValues(this.data.map((r) => r[name]));
+    return numericValues(this.data.map((r) => (r && typeof r === "object" && Object.hasOwn(r, name) ? r[name] : undefined)));
   }
 
   describe(): any {

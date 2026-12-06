@@ -10,7 +10,7 @@ export default function ErrorPage({ reset }: { error: Error; reset: () => void }
   return (
     <PaperMessage
       title="Something went wrong"
-      line="MathPad =>"
+      line="MathPad"
       mistake={{ title: "That wasn’t supposed to happen", hint: "Try again — your notebooks are saved on this device" }}
     >
       <div className="mt-6 flex justify-center gap-3">

@@ -81,8 +81,9 @@ self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest | Selection
     let variables = request.variables
     let functions = request.functions
     if (request.source) {
+      let baseVariables: Record<string, unknown>
       if (graphCache && graphCache.source === request.source) {
-        variables = graphCache.variables
+        baseVariables = graphCache.variables
         functions = graphCache.functions
       } else {
         const paragraphs = request.source.split("\n")
@@ -91,22 +92,25 @@ self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest | Selection
           for (const text of paragraphs) { visit({type: {name: "paragraph"}, textContent: text}, pos); pos += text.length + 2 }
         }})
         const evaluated = new MathEngine().process(makeDoc(), graphCache?.engineCache)
-        const nextVariables = copyBindings(evaluated.doc.variables)
-        for (const [name, value] of Object.entries(request.variables)) {
-          if (Object.is(value, nextVariables[name])) continue
-          if (value === null || typeof value !== "object" || Array.isArray(value) || value instanceof Date ||
-              (value as Record<string, unknown>).__custom_type && (value as Record<string, unknown>).__custom_type !== "display")
-            applyVariableChange(nextVariables, [name, value])
-        }
         graphCache = {
           source: request.source,
-          variables: nextVariables,
+          variables: copyBindings(evaluated.doc.variables),
           functions: evaluated.doc.functions,
           engineCache: evaluated.cache,
         }
-        variables = nextVariables
+        baseVariables = graphCache.variables
         functions = evaluated.doc.functions
       }
+      // Always apply request.variables overrides on top of the cached notebook bindings
+      // so changing slider/external variables never serves stale graph values.
+      const merged = copyBindings(baseVariables)
+      for (const [name, value] of Object.entries(request.variables)) {
+        if (Object.is(value, merged[name])) continue
+        if (value === null || typeof value !== "object" || Array.isArray(value) || value instanceof Date ||
+            (value as Record<string, unknown>).__custom_type && (value as Record<string, unknown>).__custom_type !== "display")
+          applyVariableChange(merged, [name, value])
+      }
+      variables = merged
     }
     const finalFunctions = functions
     let focusedScope: NotebookScope | undefined
@@ -167,7 +171,20 @@ self.onmessage = (event: MessageEvent<NotebookRequest | GraphRequest | Selection
   const budget = sparklineBudget()
   const sparklines: Record<number, Sparkline> = {}
   const sparkScopes = new ScopeReader(evaluated.cache.scopes)
+  const fenced = new Set<number>()
+  for (const fence of findFences(request.rawLines ?? [])) {
+    for (let idx = fence.start; idx <= fence.end; idx++) fenced.add(idx)
+  }
+  let inFnBody = false
   request.lines.forEach((line, i) => {
+    if (fenced.has(i)) { inFnBody = false; return }
+    const trimmed = line.text.trim()
+    if (!trimmed) { inFnBody = false; return }
+    if (inFnBody) {
+      if (/^\s+/.test(line.text)) return
+      inFnBody = false
+    }
+    if (/^\s*[a-zA-Z_]\w*\s*\([^)]*\)\s*=\s*$/.test(line.text)) { inFnBody = true; return }
     const match = line.text.match(/^\s*([a-zA-Z_]\w*)\s*\(\s*[a-zA-Z_]\w*\s*\)\s*=(?![=>])/)
     if (!match || Date.now() - budget.started > budget.maxTimeMs || budget.operations > budget.maxOperations) return
     const scope = sparkScopes.at(i)

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react"
 import { ArrowUpRight, Download, RotateCcw } from "lucide-react"
-import { toast } from "sonner"
 import { localizeSource } from "@/lib/notebook/locale"
 import { holdImageSession } from "@/lib/notebook/image-session"
 import { cn } from "@/lib/utils"
@@ -19,6 +18,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
   const notebook = useRef<LiveNotebookHandle>(null)
   const [activeId, setActiveId] = useState<DemoId>("pendulum")
   const [edited, setEdited] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [pendulumVariables, setPendulumVariables] = useState<Record<string, unknown> | null>(null)
   // Each demo's visitor draft survives tab switches; an empty page is a draft too.
   const drafts = useRef<Partial<Record<DemoId, string>>>({})
@@ -55,13 +55,14 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
       const { downloadText, slugify } = await import("@/lib/notebook/export")
       downloadText(`${slugify(demo.title)}.txt`, text)
     } catch {
-      toast.error("Couldn’t download this notebook", { description: "Try again once the answers appear." })
+      setActionError("Couldn’t download this notebook — try again once the answers appear.")
     }
   }
 
   const open = async () => {
     if (opening.current) return
     opening.current = true
+    setActionError(null)
     // Capture before the first await: hydration can take long enough for the
     // visitor to switch demos, and exporting another demo's draft under this
     // title would silently lose the distinction.
@@ -77,7 +78,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
       location.assign("/app")
     } catch {
       // Nothing navigated away: the edits are still on the page, so retrying is safe.
-      toast.error("Couldn’t open this notebook", { description: "Your edits are still here — try again." })
+      setActionError("Couldn’t open this notebook — your edits are still here, try again.")
       opening.current = false
     }
   }
@@ -190,6 +191,11 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
             </button>
           </div>
         </div>
+        {actionError && (
+          <p role="alert" className="mt-2 text-right text-xs text-destructive">
+            {actionError}
+          </p>
+        )}
       </Tabs>
     </section>
   )

@@ -150,9 +150,9 @@ function bindActiveNotation(
   element: HTMLSpanElement,
   hit: (el: HTMLElement, e: MouseEvent) => { from: number; to: number } = clickOffsetInProjection,
 ) {
-  element.addEventListener("mousedown", (e) => {
-    // Touch scrolling must stay free; only primary mouse pointers place carets here.
-    if (e.button !== 0) return
+  element.addEventListener("pointerdown", (e) => {
+    // Touch scrolling must stay free; only primary mouse/pen pointers place carets here.
+    if (e.pointerType === "touch" || e.button !== 0) return
     e.preventDefault()
     const at = getPos()
     if (at === undefined) return
@@ -513,7 +513,7 @@ function fullBuild(state: EditorState, composing = false): TypesetState {
   const functions = new Set(Object.keys(math?.functions ?? {}))
   const lines = docLines(state.doc)
   const fenced = fencedLines(lines)
-  const fencedKey = lines.map((l, i) => (l.startsWith("```") ? `${i}` : "")).join("|")
+  const fencedKey = lines.map((l, i) => (/^\s*```/.test(l) ? `${i}:${l.trim()}` : "")).join("|")
   const ctx: LineCtx = { state, rawVars, variables, functions, composing }
   const decorations: Decoration[] = []
   state.doc.forEach((node, pos, index) => {
@@ -629,9 +629,40 @@ export const TypesetExtension = Extension.create({
             }
           }
 
+          if (!tr.docChanged && !mathChanged && typesetMeta?.composing !== undefined) {
+            // Only rebuild the caret line on IME compositionstart/compositionend
+            // rather than rebuilding the entire document synchronously mid-composition.
+            const { from, to } = newState.selection
+            const indices = new Set<number>()
+            const curLine = lineIndexAt(newState.doc, from)
+            if (curLine >= 0) indices.add(curLine)
+            if (prev.caretFromLine >= 0) indices.add(prev.caretFromLine)
+            let decorations = prev.decorations
+            const ctx = buildCtx(newState)
+            const removal: Decoration[] = []
+            const addition: { node: PMNode; pos: number; index: number }[] = []
+            forEachParagraph(newState.doc, indices, (node, pos, index) => {
+              removal.push(...ownDecorations(decorations, pos, node))
+              addition.push({ node, pos, index })
+            })
+            if (removal.length) decorations = decorations.remove(removal)
+            for (const { node, pos, index } of addition) {
+              const fresh = prev.fenced.has(index) ? [] : decorationsForLine(ctx, node, pos, index)
+              if (fresh.length) decorations = decorations.add(newState.doc, fresh)
+            }
+            return {
+              ...prev,
+              decorations,
+              caretFromLine: curLine,
+              caretToLine: lineIndexAt(newState.doc, to),
+              caretPos: newState.selection.empty ? from : -1,
+              composing,
+            }
+          }
+
           if (tr.docChanged && !mathChanged && !typesetMeta) {
             const lines = docLines(newState.doc)
-            const fencedKey = lines.map((l, i) => (l.startsWith("```") ? `${i}` : "")).join("|")
+            const fencedKey = lines.map((l, i) => (/^\s*```/.test(l) ? `${i}:${l.trim()}` : "")).join("|")
             if (fencedKey !== prev.fencedKey) return fullBuild(newState, composing) // fence structure changed
 
             let decorations = prev.decorations.map(tr.mapping, tr.doc)

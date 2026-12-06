@@ -18,7 +18,13 @@ import { notebookView } from "./notebook-view-mode"
 
 type Anchors = Map<symbol, number | null>
 type ImageMeta = { anchor: { id: symbol; pos: number } } | { forget: symbol } | { refresh: true }
-export const imagePluginKey = new PluginKey<Anchors>("mathpad-image")
+interface ImagePluginState {
+  anchors: Anchors
+  decorations: DecorationSet
+  mode: "rendered" | "source"
+}
+
+export const imagePluginKey = new PluginKey<ImagePluginState>("mathpad-image")
 const refreshMeta = { refresh: true }
 const cleanups = new WeakMap<Node, () => void>()
 
@@ -90,13 +96,14 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
     frame.textContent = "This photo wasn't included. Restore its original notebook from backup, or edit this image source to reconnect it."
     frame.classList.add("np-image-missing")
   } else {
-    const host = new URL(image.src).host
-    if (allowedImageHosts.has(host)) showImage(image.src)
+    const url = new URL(image.src)
+    const origin = url.origin
+    if (allowedImageHosts.has(origin)) showImage(image.src)
     else {
       const button = document.createElement("button")
       button.type = "button"
       button.className = "np-image-load"
-      button.textContent = `Load image from ${host}`
+      button.textContent = `Load image from ${url.host}`
       button.title = "Images from the web load only when you ask — the site will see your visit"
       button.addEventListener("mousedown", (e) => e.preventDefault())
       button.addEventListener("keydown", (e) => {
@@ -108,7 +115,7 @@ function figureEl(view: EditorView, image: ImageLine, editing: boolean) {
       })
       button.addEventListener("click", (e) => {
         e.stopPropagation()
-        allowedImageHosts.add(host)
+        allowedImageHosts.add(origin)
         view.dispatch(view.state.tr.setMeta(imagePluginKey, refreshMeta))
       })
       frame.appendChild(button)
@@ -159,7 +166,7 @@ function build(state: EditorState): DecorationSet {
     if (!image) return
     const end = pos + node.nodeSize
     const editing = caret > pos && caret < end
-    const key = `img:${editing ? "edit" : "view"}:${image.src}:${image.alt}:${image.kind === "remote" && allowedImageHosts.has(new URL(image.src).host)}`
+    const key = `img:${editing ? "edit" : "view"}:${image.src}:${image.alt}:${image.kind === "remote" && allowedImageHosts.has(new URL(image.src).origin)}`
     decorations.push(Decoration.node(pos, end, { class: editing ? "np-image-source" : "np-image-hidden" }))
     decorations.push(
       editing
@@ -201,14 +208,14 @@ export function prepareImageInsertion(view: EditorView, atPos?: number): ImageIn
     if (!images.length) { cancel(); return false }
     const lines: string[] = []
     try {
-      const imageIds = await saveImageFiles(images, () => pending && !view.isDestroyed && imagePluginKey.getState(view.state)?.get(id) != null)
+      const imageIds = await saveImageFiles(images, () => pending && !view.isDestroyed && imagePluginKey.getState(view.state)?.anchors.get(id) != null)
       if (!pending || view.isDestroyed) return false
       for (const [index, file] of images.entries()) {
         const caption = file.name ? file.name.replace(/\.[^.]+$/, "").replace(/[[\]()]/g, "") : "image"
         lines.push(`![${caption}](local:${imageIds[index]})`)
       }
       const state = view.state
-      const anchor = imagePluginKey.getState(state)?.get(id)
+      const anchor = imagePluginKey.getState(state)?.anchors.get(id)
       if (anchor == null) throw new Error("The insertion line was removed. Choose the image again at the new location.")
       const resolved = state.doc.resolve(anchor)
       const paragraph = resolved.depth === 0 ? resolved.nodeAfter : null
@@ -235,26 +242,40 @@ export const ImageExtension = Extension.create<{onImportFiles?: (files: File[]) 
   addProseMirrorPlugins() {
     const {onImportFiles} = this.options
     return [
-      new Plugin<Anchors>({
+      new Plugin<ImagePluginState>({
         key: imagePluginKey,
         state: {
-          init: () => new Map(),
-          apply(tr, previous) {
+          init: (_config, state) => ({
+            anchors: new Map(),
+            decorations: build(state),
+            mode: notebookView(state),
+          }),
+          apply(tr, previous, _oldState, newState) {
             const meta = tr.getMeta(imagePluginKey) as ImageMeta | undefined
-            if (!tr.docChanged && (!meta || "refresh" in meta)) return previous
-            const anchors = new Map(previous)
-            if (tr.docChanged) for (const [id, pos] of anchors) {
-              if (pos === null) continue
-              const mapped = tr.mapping.mapResult(pos, 1)
-              anchors.set(id, mapped.deleted ? null : mapped.pos)
+            const mode = notebookView(newState)
+            const modeChanged = mode !== previous.mode
+            const refresh = Boolean(meta && "refresh" in meta)
+            let anchors = previous.anchors
+            if (tr.docChanged || (meta && ("anchor" in meta || "forget" in meta))) {
+              anchors = new Map(previous.anchors)
+              if (tr.docChanged) for (const [id, pos] of anchors) {
+                if (pos === null) continue
+                const mapped = tr.mapping.mapResult(pos, 1)
+                anchors.set(id, mapped.deleted ? null : mapped.pos)
+              }
+              if (meta && "anchor" in meta) anchors.set(meta.anchor.id, meta.anchor.pos)
+              if (meta && "forget" in meta) anchors.delete(meta.forget)
             }
-            if (meta && "anchor" in meta) anchors.set(meta.anchor.id, meta.anchor.pos)
-            if (meta && "forget" in meta) anchors.delete(meta.forget)
-            return anchors
+            if (!tr.docChanged && !tr.selectionSet && !modeChanged && !refresh) {
+              return anchors === previous.anchors ? previous : { ...previous, anchors }
+            }
+            return { anchors, decorations: build(newState), mode }
           },
         },
         props: {
-          decorations: build,
+          decorations(state) {
+            return imagePluginKey.getState(state)?.decorations ?? DecorationSet.empty
+          },
           handlePaste(view, event) {
             const files = [...(event.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"))
             if (files.length === 0) return false

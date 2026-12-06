@@ -1,6 +1,6 @@
 "use client"
 
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react"
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { EditorContent, useEditor, type Editor } from "@tiptap/react"
 import Document from "@tiptap/extension-document"
 import Paragraph from "@tiptap/extension-paragraph"
@@ -24,6 +24,8 @@ import { SelectionGraphCard, type SelectionGraphAnchor } from "./selection-graph
 import { selectionExpression } from "@/lib/notebook/selection-graph-types"
 import type { FractionLayout } from "@/lib/notebook/mathml"
 import { delocalize } from "@/lib/notebook/locale"
+import { lineKind } from "@/lib/notebook/lines"
+import { fencedLines } from "@/lib/notebook/diagrams"
 
 /** What a one-line selection would graph, and where to put the card. */
 function selectionAnchor(editor: Editor): SelectionGraphAnchor | null {
@@ -32,6 +34,9 @@ function selectionAnchor(editor: Editor): SelectionGraphAnchor | null {
   const { $from, $to } = selection
   if ($from.depth < 1 || $from.parent !== $to.parent) return null
   const text = $from.parent.textContent
+  if (lineKind(text) !== "math") return null
+  const lines = docToText(editor).split("\n")
+  if (fencedLines(lines).has($from.index(0))) return null
   const picked = selectionExpression(text, $from.parentOffset, $to.parentOffset)
   if (!picked) return null
   const dom = editor.view.nodeDOM($from.before(1))
@@ -144,24 +149,26 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
   function NotebookEditor({ docKey, initialText, onChange, onEvaluate, onImportFiles, onReady, compact = false, onOpenGraph, onCaretLine, onAnswerAvailable, fractionLayout = "stacked", initialViewMode, selectionGraphs = true, onFormatChange }, ref) {
     // Callbacks change every render; the editor reads them through refs.
     const onReadyRef = useRef(onReady)
-    onReadyRef.current = onReady
     const initialTextRef = useRef(initialText)
-    initialTextRef.current = initialText
     const onChangeRef = useRef(onChange)
     const onEvaluateRef = useRef(onEvaluate)
-    onChangeRef.current = onChange
-    onEvaluateRef.current = onEvaluate
     const onImportFilesRef = useRef(onImportFiles)
-    onImportFilesRef.current = onImportFiles
     const onOpenGraphRef = useRef(onOpenGraph)
-    onOpenGraphRef.current = onOpenGraph
     const onCaretLineRef = useRef(onCaretLine)
-    onCaretLineRef.current = onCaretLine
     const onFormatChangeRef = useRef(onFormatChange)
-    onFormatChangeRef.current = onFormatChange
     const caretLine = useRef(-1)
     const onAnswerAvailableRef = useRef(onAnswerAvailable)
-    onAnswerAvailableRef.current = onAnswerAvailable
+    useLayoutEffect(() => {
+      onReadyRef.current = onReady
+      initialTextRef.current = initialText
+      onChangeRef.current = onChange
+      onEvaluateRef.current = onEvaluate
+      onImportFilesRef.current = onImportFiles
+      onOpenGraphRef.current = onOpenGraph
+      onCaretLineRef.current = onCaretLine
+      onFormatChangeRef.current = onFormatChange
+      onAnswerAvailableRef.current = onAnswerAvailable
+    })
     // Read once at editor creation: the extension is configured for this
     // document's lifetime and never re-applied per keystroke.
     const initialMode = useRef<NotebookViewMode>(initialViewMode ?? "rendered")
@@ -248,7 +255,6 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(
     // Only read when the editor is created. Must keep its identity: TipTap
     // re-applies changed options with view.updateState(), which would throw
     // away keystrokes the browser has typed but the editor hasn't read yet.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     const initialContent = useMemo(() => textToDoc(initialText), [docKey])
 
     const editor = useEditor({

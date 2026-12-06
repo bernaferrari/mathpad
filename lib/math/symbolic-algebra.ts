@@ -5,6 +5,56 @@
  */
 import type { AstNode } from "./parser";
 import { literalPolynomialCoefficients } from "./polynomial";
+import { addRational, fromLiteral, type Rational } from "./rational";
+
+// --- symbolic complexity budget ----------------------------------------------
+const MAX_SYMBOLIC_NODES = 20_000;
+const MAX_SYMBOLIC_DEPTH = 64;
+
+function countAstNodes(node: AstNode, limit = MAX_SYMBOLIC_NODES): number {
+  let count = 0;
+  const stack: AstNode[] = [node];
+  while (stack.length) {
+    const n = stack.pop()!;
+    if (++count > limit) return count;
+    switch (n.type) {
+      case "binary": case "pipe": stack.push(n.left, n.right); break;
+      case "unary": case "postfix": case "convert": stack.push(n.expr); break;
+      case "call": for (const a of n.args) stack.push(a); break;
+      case "comparison": for (const o of n.operands) stack.push(o); break;
+      case "array": for (const e of n.elements) stack.push(e); break;
+      case "object": for (const p of n.properties) stack.push(p.value); break;
+      case "member": stack.push(n.object); break;
+      case "index": stack.push(n.object, n.index); break;
+      case "invocation": stack.push(n.callee, ...n.args); break;
+    }
+  }
+  return count;
+}
+
+function assertSymbolicSize(node: AstNode, op = "Symbolic operation"): void {
+  if (countAstNodes(node) > MAX_SYMBOLIC_NODES) {
+    throw new Error(`${op} exceeded the symbolic complexity limit`);
+  }
+}
+
+function toExactRational(n: number): Rational | null {
+  if (!Number.isFinite(n)) return null;
+  if (n === 0) return { numerator: 0n, denominator: 1n };
+  try {
+    const neg = n < 0;
+    const r = fromLiteral(String(Math.abs(n)));
+    if (!r) return null;
+    return neg ? { numerator: -r.numerator, denominator: r.denominator } : r;
+  } catch {
+    return null;
+  }
+}
+
+function rationalToNumber(r: Rational): number {
+  if (r.numerator === 0n) return 0;
+  return Number(r.numerator) / Number(r.denominator);
+}
 
 // --- constructors ------------------------------------------------------------
 const num = (value: number): AstNode => ({ type: "number", value });
@@ -23,10 +73,19 @@ function sameAst(a: AstNode, b: AstNode): boolean {
 }
 function stripMeta(n: AstNode): unknown {
   if (n.type === "number") return { t: "n", v: n.value };
+  if (n.type === "string") return { t: "s", v: n.value };
   if (n.type === "identifier") return { t: "i", n: n.name };
   if (n.type === "unary") return { t: "u", o: n.op, e: stripMeta(n.expr) };
+  if (n.type === "postfix") return { t: "pf", o: n.op, e: stripMeta(n.expr) };
+  if (n.type === "convert") return { t: "cv", e: stripMeta(n.expr), u: n.unit, k: n.keyword };
   if (n.type === "binary") return { t: "b", o: n.op, l: stripMeta(n.left), r: stripMeta(n.right) };
+  if (n.type === "pipe") return { t: "p", l: stripMeta(n.left), r: stripMeta(n.right) };
   if (n.type === "call") return { t: "c", n: n.name, a: n.args.map(stripMeta) };
+  if (n.type === "member") return { t: "m", o: stripMeta(n.object), p: n.property };
+  if (n.type === "index") return { t: "ix", o: stripMeta(n.object), i: stripMeta(n.index) };
+  if (n.type === "comparison") return { t: "cmp", o: n.operators, a: n.operands.map(stripMeta) };
+  if (n.type === "array") return { t: "arr", e: n.elements.map(stripMeta) };
+  if (n.type === "invocation") return { t: "inv", c: stripMeta(n.callee), a: n.args.map(stripMeta) };
   return JSON.parse(JSON.stringify(n));
 }
 const key = (n: AstNode): string => JSON.stringify(stripMeta(n));
@@ -61,7 +120,16 @@ function factorize(n: AstNode): Term {
         else factors.set(k, { base, exp });
         return;
       }
-      coef *= base.value ** exp;
+      const powered = base.value ** exp;
+      const nextCoef = coef * powered;
+      if (!Number.isFinite(powered) || !Number.isFinite(nextCoef)) {
+        const k = key(base);
+        const existing = factors.get(k);
+        if (existing) existing.exp += exp;
+        else factors.set(k, { base, exp });
+        return;
+      }
+      coef = nextCoef;
       return;
     }
     const k = key(base);
@@ -121,7 +189,7 @@ function buildTerm(t: Term): AstNode | null {
 /** Combine like terms of a sum; returns a rebuilt sum node (or null if zero). */
 function combineLikeTerms(n: AstNode): AstNode | null {
   const terms = sumTerms(n);
-  const merged = new Map<string, Term>();
+  const merged = new Map<string, Term & { exact: Rational | null }>();
   const order: string[] = [];
   for (const { sign, node } of terms) {
     const t = factorize(node);
@@ -129,13 +197,29 @@ function combineLikeTerms(n: AstNode): AstNode | null {
     if (t.coef === 0) continue;
     const fk = [...t.factors.entries()].sort().map(([k2, f]) => `${k2}^${f.exp}`).join("*");
     const existing = merged.get(fk);
-    if (existing) existing.coef += t.coef;
-    else { merged.set(fk, t); order.push(fk); }
+    const tExact = toExactRational(t.coef);
+    if (existing) {
+      if (existing.exact !== null && tExact !== null) {
+        try {
+          existing.exact = addRational(existing.exact, tExact);
+          existing.coef = rationalToNumber(existing.exact);
+        } catch {
+          existing.exact = null;
+          existing.coef += t.coef;
+        }
+      } else {
+        existing.exact = null;
+        existing.coef += t.coef;
+      }
+    } else {
+      merged.set(fk, { ...t, exact: tExact });
+      order.push(fk);
+    }
   }
   let out: AstNode | null = null;
   for (const fk of order) {
     const t = merged.get(fk)!;
-    if (t.coef === 0) continue;
+    if (t.coef === 0 || (t.exact !== null && t.exact.numerator === 0n)) continue;
     const built = buildTerm(t);
     if (!built) continue;
     if (!out) out = built;
@@ -293,43 +377,61 @@ function simplifyOnce(node: AstNode): AstNode {
 // --- expand -------------------------------------------------------------------
 
 export function expandAst(node: AstNode): AstNode {
-  const expanded = distribute(node);
+  assertSymbolicSize(node, "expand");
+  const state = { ops: 0 };
+  const expanded = distribute(node, 0, state);
+  assertSymbolicSize(expanded, "expand");
   return simplifyAst(expanded);
 }
 
-function distribute(node: AstNode): AstNode {
+function distribute(node: AstNode, depth = 0, state: { ops: number } = { ops: 0 }): AstNode {
+  if (depth > MAX_SYMBOLIC_DEPTH || ++state.ops > 50_000) {
+    throw new Error("Expression is too large to expand symbolically");
+  }
   switch (node.type) {
     case "binary": {
-      const l = distribute(node.left);
-      const r = distribute(node.right);
+      const l = distribute(node.left, depth + 1, state);
+      const r = distribute(node.right, depth + 1, state);
       const op = node.op;
       if (op === "*") {
         // distribute products over sums
-        if (isSum(l)) return rebuildSum(sumTerms(l).map((t) => ({ sign: t.sign, node: distribute(bin("*", t.node, r)) })));
-        if (isSum(r)) return rebuildSum(sumTerms(r).map((t) => ({ sign: t.sign, node: distribute(bin("*", l, t.node)) })));
+        if (isSum(l)) {
+          const lt = sumTerms(l);
+          const rtCount = isSum(r) ? sumTerms(r).length : 1;
+          if (lt.length * rtCount > 2000) throw new Error("Expression is too large to expand symbolically");
+          return rebuildSum(lt.map((t) => ({ sign: t.sign, node: distribute(bin("*", t.node, r), depth + 1, state) })));
+        }
+        if (isSum(r)) {
+          const rt = sumTerms(r);
+          if (rt.length > 2000) throw new Error("Expression is too large to expand symbolically");
+          return rebuildSum(rt.map((t) => ({ sign: t.sign, node: distribute(bin("*", l, t.node), depth + 1, state) })));
+        }
         return bin("*", l, r);
       }
       if (op === "/") {
-        if (isSum(l) && !isSum(r)) return rebuildSum(sumTerms(l).map((t) => ({ sign: t.sign, node: distribute(bin("/", t.node, r)) })));
+        if (isSum(l) && !isSum(r)) return rebuildSum(sumTerms(l).map((t) => ({ sign: t.sign, node: distribute(bin("/", t.node, r), depth + 1, state) })));
         return bin("/", l, r);
       }
       if (op === "^" && isNum(r) && Number.isInteger(r.value) && r.value >= 0 && r.value <= 12) {
         if (r.value === 0) return num(1);
         let out: AstNode = l;
-        for (let k = 1; k < r.value; k++) out = distribute(bin("*", out, l));
+        for (let k = 1; k < r.value; k++) {
+          out = simplifyAst(distribute(bin("*", out, l), depth + 1, state));
+          assertSymbolicSize(out, "expand");
+        }
         return out;
       }
       if ((op === "+" || op === "-")) return bin(op, l, r);
       return { type: "binary", op, left: l, right: r };
     }
     case "unary": {
-      const e = distribute(node.expr);
+      const e = distribute(node.expr, depth + 1, state);
       if (node.op === "-" && isSum(e))
         return rebuildSum(sumTerms(e).map((t) => ({ sign: -t.sign as 1 | -1, node: t.node })));
       return un(node.op, e);
     }
     case "call":
-      return { type: "call", name: node.name, args: node.args.map(distribute) };
+      return { type: "call", name: node.name, args: node.args.map((a) => distribute(a, depth + 1, state)) };
     default:
       return node;
   }
@@ -390,14 +492,17 @@ export function factorAst(node: AstNode): AstNode {
   if (!variable) return simplified;
   const coeffs = polynomialDense(simplified, variable);
   if (!coeffs || coeffs.length < 2) return simplified;
-  // reject fractions beyond rational capability: scale to integers
-  const scale = coeffs.reduce((s, c) => {
+  // reject fractions beyond rational capability: scale to integers using the max decimal places
+  const maxDecimals = coeffs.reduce((m, c) => {
     const str = String(c);
+    if (/[eE]/.test(str)) return 7;
     const decimals = str.includes(".") ? str.split(".")[1].length : 0;
-    return s * 10 ** Math.min(decimals, 6);
-  }, 1);
+    return Math.max(m, decimals);
+  }, 0);
+  if (maxDecimals > 6) return simplified;
+  const scale = 10 ** maxDecimals;
   const ints = coeffs.map((c) => Math.round(c * scale));
-  if (ints.some((c, i) => Math.abs(c - coeffs[i] * scale) > 1e-9)) return simplified;
+  if (ints.some((c, i) => (coeffs[i] !== 0 && c === 0) || Math.abs(c - coeffs[i] * scale) > 1e-12)) return simplified;
   // extract numeric gcd and common x^k
   const gcd = ints.reduce((g, c) => (c === 0 ? g : g === 0 ? Math.abs(c) : gcdOf(g, Math.abs(c))), 0);
   let rest = ints.map((c) => c / (gcd || 1));
@@ -560,10 +665,18 @@ function polyToAst(coeffs: number[], variable: string): AstNode {
 function singleVariable(node: AstNode): string | null {
   const names = new Set<string>();
   const walk = (n: AstNode) => {
-    if (n.type === "identifier") names.add(n.name);
-    else if (n.type === "binary") { walk(n.left); walk(n.right); }
-    else if (n.type === "unary") walk(n.expr);
-    else if (n.type === "call") n.args.forEach(walk);
+    switch (n.type) {
+      case "identifier": names.add(n.name); break;
+      case "binary": case "pipe": walk(n.left); walk(n.right); break;
+      case "unary": case "postfix": case "convert": walk(n.expr); break;
+      case "call": n.args.forEach(walk); break;
+      case "member": walk(n.object); break;
+      case "index": walk(n.object); walk(n.index); break;
+      case "comparison": n.operands.forEach(walk); break;
+      case "array": n.elements.forEach(walk); break;
+      case "object": n.properties.forEach((p) => walk(p.value)); break;
+      case "invocation": walk(n.callee); n.args.forEach(walk); break;
+    }
   };
   walk(node);
   const filtered = [...names].filter((n2) => !["pi", "e", "π", "tau", "phi"].includes(n2));
@@ -577,12 +690,20 @@ export function differentiateAst(node: AstNode, variable: string): AstNode {
   return out;
 }
 
-const dependsOn = (n: AstNode, variable: string): boolean => {
-  if (n.type === "identifier") return n.name === variable;
-  if (n.type === "binary") return dependsOn(n.left, variable) || dependsOn(n.right, variable);
-  if (n.type === "unary") return dependsOn(n.expr, variable);
-  if (n.type === "call") return n.args.some((a) => dependsOn(a, variable));
-  return false;
+export const dependsOn = (n: AstNode, variable: string): boolean => {
+  switch (n.type) {
+    case "identifier": return n.name === variable;
+    case "binary": case "pipe": return dependsOn(n.left, variable) || dependsOn(n.right, variable);
+    case "unary": case "postfix": case "convert": return dependsOn(n.expr, variable);
+    case "call": return n.args.some((a) => dependsOn(a, variable));
+    case "member": return dependsOn(n.object, variable);
+    case "index": return dependsOn(n.object, variable) || dependsOn(n.index, variable);
+    case "comparison": return n.operands.some((o) => dependsOn(o, variable));
+    case "array": return n.elements.some((e) => dependsOn(e, variable));
+    case "object": return n.properties.some((p) => dependsOn(p.value, variable));
+    case "invocation": return dependsOn(n.callee, variable) || n.args.some((a) => dependsOn(a, variable));
+    default: return false;
+  }
 };
 
 function deriveRaw(node: AstNode, v: string): AstNode {
@@ -778,8 +899,11 @@ function uSubstitution(node: AstNode, v: string): AstNode | null {
           try {
             const a2 = constTerm.type === "number" ? constTerm.value : null;
             if (a2 && a2 > 0) {
-              const a = Math.sqrt(a2);
-              return bin("/", call("atan", [bin("/", x, num(a))]), num(a));
+              const root = Math.sqrt(a2);
+              const aNode: AstNode = Number.isInteger(root) && root * root === a2
+                ? num(root)
+                : call("sqrt", [constTerm]);
+              return bin("/", call("atan", [bin("/", x, aNode)]), aNode);
             }
           } catch { /* fall through */ }
         }
@@ -801,17 +925,27 @@ function uSubstitution(node: AstNode, v: string): AstNode | null {
     if (comp.exp !== 1) continue;
     const innerArg = compositeInner(comp.base);
     if (!innerArg) continue;
-    const du = simplifyAst(deriveRaw(innerArg, v));
+    let du: AstNode;
+    try {
+      du = simplifyAst(deriveRaw(innerArg, v));
+    } catch {
+      continue;
+    }
     const others = entries.filter((_, j) => j !== i);
     const restNode = buildTerm({ coef: t.coef, factors: new Map(others.map((o) => [key(o.base), o])) });
     if (!restNode) continue;
     // restNode should be du up to a constant factor
     const ratio = constantRatio(restNode, du);
     if (ratio === null) continue;
-    // integrate h(u) du where h is comp.base with innerArg replaced by u
-    const uIdent = ident("u");
+    // Pick a fresh substitution variable that does not collide with any parameter in comp.base or innerArg.
+    let subName = "__u";
+    let suffix = 1;
+    while (dependsOn(comp.base, subName) || dependsOn(innerArg, subName) || subName === v) {
+      subName = `__u${suffix++}`;
+    }
+    const uIdent = ident(subName);
     const hu = substitute(comp.base, innerArg, uIdent);
-    const integrated = integrateInner(hu, "u");
+    const integrated = integrateInner(hu, subName);
     if (integrated === null) return null;
     const back = substitute(integrated, uIdent, innerArg);
     return ratio === 1 ? back : bin("*", num(ratio), back);
@@ -895,8 +1029,38 @@ function print(node: AstNode, parentPrec: number): string {
     case "call":
       out = `${node.name}(${node.args.map((a) => print(a, 0)).join(", ")})`;
       break;
+    case "postfix":
+      out = `${print(node.expr, 4)}${node.op}`;
+      break;
+    case "convert":
+      out = `${print(node.expr, 1)} ${node.keyword} ${node.unit}`;
+      break;
+    case "member":
+      out = `${print(node.object, 4)}.${node.property}`;
+      break;
+    case "index":
+      out = `${print(node.object, 4)}[${print(node.index, 0)}]`;
+      break;
+    case "pipe":
+      out = `${print(node.left, 0)} | ${print(node.right, 0)}`;
+      break;
+    case "string":
+      out = JSON.stringify(node.value);
+      break;
+    case "array":
+      out = `[${node.elements.map((e) => print(e, 0)).join(", ")}]`;
+      break;
+    case "comparison":
+      out = node.operands.map((o, i) => (i === 0 ? print(o, 0) : `${node.operators[i - 1]} ${print(o, 0)}`)).join(" ");
+      break;
+    case "invocation":
+      out = `${print(node.callee, 4)}(${node.args.map((a) => print(a, 0)).join(", ")})`;
+      break;
+    case "object":
+      out = `{${node.properties.map((p) => `${p.key}: ${print(p.value, 0)}`).join(", ")}}`;
+      break;
     default:
-      out = JSON.stringify(node);
+      out = "";
   }
   return my < parentPrec ? `(${out})` : out;
 }
@@ -1099,26 +1263,54 @@ function peelOnce(L: AstNode, R: AstNode, v: string): { L: AstNode; R: AstNode; 
     const { left: a, right: b } = L;
     const aHas = dependsOn(a, v), bHas = dependsOn(b, v);
     if (aHas && !bHas) return { L: a, R: bin("*", R, b), note: `Multiply both sides by ${f(b)}` };
-    if (bHas && !aHas) return { L: b, R: bin("/", a, R), note: `Invert both sides` };
+    if (bHas && !aHas) {
+      const right = simplifyAst(R);
+      if (right.type === "number" && right.value === 0) throw new Error("No solutions — a fraction can't equal zero unless its numerator is zero");
+      const condition = right.type === "number" ? undefined : `${f(right)} ≠ 0`;
+      return { L: b, R: bin("/", a, R), note: `Invert both sides`, condition };
+    }
     return null;
   }
   if (L.type === "binary" && L.op === "^") {
     const { left: base, right: ex } = L;
     if (dependsOn(base, v) && !dependsOn(ex, v)) {
       const exNum = ex.type === "number" ? ex.value : null;
-      if (exNum === 2)
-        return { L: base, R: call("sqrt", [R]), note: "Take the square root of both sides", branch: { L: base, R: un("-", call("sqrt", [R])) } };
-      if (exNum === -1) return { L: base, R: bin("/", num(1), R), note: "Invert both sides" };
+      const right = simplifyAst(R);
+      if (exNum === 2) {
+        if (right.type === "number" && right.value < 0) throw new Error("No real solutions — a square is nonnegative");
+        if (right.type === "number" && right.value === 0) return { L: base, R: num(0), note: "Take the square root of both sides" };
+        const condition = right.type === "number" ? undefined : `${f(right)} ≥ 0`;
+        return { L: base, R: call("sqrt", [R]), note: "Take the square root of both sides", condition, branch: { L: base, R: un("-", call("sqrt", [R])) } };
+      }
+      if (exNum === -1) {
+        if (right.type === "number" && right.value === 0) throw new Error("No solutions — a reciprocal can't equal zero");
+        const condition = right.type === "number" ? undefined : `${f(right)} ≠ 0`;
+        return { L: base, R: bin("/", num(1), R), note: "Invert both sides", condition };
+      }
       if (exNum !== null && Number.isInteger(exNum) && exNum > 2) {
         const root = bin("^", R, bin("/", num(1), ex));
         if (exNum % 2 === 1) return { L: base, R: root, note: `Take the ${exNum}th root` };
-        return { L: base, R: root, note: `Take the ${exNum}th root`, branch: { L: base, R: un("-", root) } };
+        if (right.type === "number" && right.value < 0) throw new Error("No real solutions — an even power is nonnegative");
+        if (right.type === "number" && right.value === 0) return { L: base, R: num(0), note: `Take the ${exNum}th root` };
+        const condition = right.type === "number" ? undefined : `${f(right)} ≥ 0`;
+        return { L: base, R: root, note: `Take the ${exNum}th root`, condition, branch: { L: base, R: un("-", root) } };
+      }
+      // Check fractional even roots like x^0.5 or x^(1/2): real values are nonnegative.
+      const reciprocal = exNum !== null && exNum > 0 && exNum < 1 ? 1 / exNum
+        : (ex.type === "binary" && ex.op === "/" && isNum(ex.left, 1) && isNum(ex.right) && ex.right.value > 0 ? ex.right.value : null);
+      if (reciprocal !== null && Math.abs(reciprocal - Math.round(reciprocal)) < 1e-12 && Math.round(reciprocal) % 2 === 0) {
+        if (right.type === "number" && right.value < 0) throw new Error("No real solutions — an even root is nonnegative");
+        const condition = right.type === "number" ? undefined : `${f(right)} ≥ 0`;
+        return { L: base, R: bin("^", R, num(Math.round(reciprocal))), note: `Raise both sides to ${Math.round(reciprocal)}`, condition };
       }
       return { L: base, R: bin("^", R, bin("/", num(1), ex)), note: `Raise both sides to 1/${f(ex)}` };
     }
     if (!dependsOn(base, v) && dependsOn(ex, v)) {
-      if (base.type === "identifier" && base.name === "e") return { L: ex, R: call("ln", [R]), note: "Take the natural log of both sides" };
-      return { L: ex, R: bin("/", call("ln", [R]), call("ln", [base])), note: "Take the log of both sides" };
+      const right = simplifyAst(R);
+      if (right.type === "number" && right.value <= 0) throw new Error("No real solutions — an exponential is always positive");
+      const condition = right.type === "number" ? undefined : `${f(right)} > 0`;
+      if (base.type === "identifier" && base.name === "e") return { L: ex, R: call("ln", [R]), note: "Take the natural log of both sides", condition };
+      return { L: ex, R: bin("/", call("ln", [R]), call("ln", [base])), note: "Take the log of both sides", condition };
     }
     return null;
   }
@@ -1132,13 +1324,24 @@ function peelOnce(L: AstNode, R: AstNode, v: string): { L: AstNode; R: AstNode; 
         return { L: inner, R: bin("^", R, num(2)), note: "Square both sides", condition };
       }
       case "cbrt": return { L: inner, R: bin("^", R, num(3)), note: "Cube both sides" };
-      case "exp": return { L: inner, R: call("ln", [R]), note: "Take the natural log of both sides" };
+      case "exp": {
+        const right = simplifyAst(R);
+        if (right.type === "number" && right.value <= 0) throw new Error("No real solutions — an exponential is always positive");
+        const condition = right.type === "number" ? undefined : `${f(right)} > 0`;
+        return { L: inner, R: call("ln", [R]), note: "Take the natural log of both sides", condition };
+      }
       case "ln": return { L: inner, R: call("exp", [R]), note: "Exponentiate both sides" };
       case "log": return { L: inner, R: bin("^", num(10), R), note: "Exponentiate both sides base 10" };
       case "sin": return { L: inner, R: call("asin", [R]), note: "Apply arcsin to both sides on the principal branch", principal: true , condition: `−1 ≤ ${f(R)} ≤ 1` };
       case "cos": return { L: inner, R: call("acos", [R]), note: "Apply arccos to both sides on the principal branch", principal: true , condition: `−1 ≤ ${f(R)} ≤ 1` };
       case "tan": return { L: inner, R: call("atan", [R]), note: "Apply arctan to both sides on the principal branch", principal: true };
-      case "abs": return { L: inner, R, note: "Drop absolute value (positive branch)", branch: { L: inner, R: un("-", R) } };
+      case "abs": {
+        const right = simplifyAst(R);
+        if (right.type === "number" && right.value < 0) throw new Error("No real solutions — an absolute value is nonnegative");
+        if (right.type === "number" && right.value === 0) return { L: inner, R: num(0), note: "Drop absolute value" };
+        const condition = right.type === "number" ? undefined : `${f(right)} ≥ 0`;
+        return { L: inner, R, note: "Drop absolute value (positive branch)", condition, branch: { L: inner, R: un("-", R) } };
+      }
     }
   }
   return null;
@@ -1209,7 +1412,11 @@ export function symbolicSolve(lhs: AstNode, rhs: AstNode, variable: string): { s
     }
     const solved = done.filter((b) => b.L.type === "identifier" && b.L.name === variable && !dependsOn(b.R, variable));
     if (solved.length) {
-      const solutions = solved.map((b) => simplifyAst(b.R));
+      const rawSolutions = solved.map((b) => simplifyAst(b.R));
+      const solutions: AstNode[] = [];
+      for (const s of rawSolutions) {
+        if (!solutions.some((existing) => sameAst(existing, s))) solutions.push(s);
+      }
       const finalSteps = solved[0].steps;
       finalSteps.push({ expr: solutions.map(fmt).join(", "), note: "Simplify" });
       const conditions = solved.map(({ conditions }) => conditions.join(" and "));
@@ -1249,22 +1456,31 @@ export function symbolicSolve(lhs: AstNode, rhs: AstNode, variable: string): { s
         bin("*", num(2), A)));
       const s1 = mk(1), s2 = mk(-1);
       if (dependsOn(s1, variable) || dependsOn(s2, variable)) return null;
+      const solutions = sameAst(s1, s2) ? [s1] : [s1, s2];
       const stepsOut: SymbolicStep[] = [...steps,
         { expr: `${fmt(A)} * ${variable}^2 + ${fmt(B)} * ${variable} + ${fmt(C)} = 0`, note: `Collect terms in ${variable}` },
         { expr: `${variable} = (-${fmt(B)} ± sqrt(${fmt(B)}^2 - 4 * ${fmt(A)} * ${fmt(C)})) / (2 * ${fmt(A)})`, note: "Apply quadratic formula" },
-        { expr: `${fmt(s1)}, ${fmt(s2)}`, note: "Simplify" }];
-      return { solutions: [s1, s2], steps: dedupeSteps(stepsOut).slice(0, 10) };
+        { expr: solutions.map(fmt).join(", "), note: "Simplify" }];
+      return { solutions, steps: dedupeSteps(stepsOut).slice(0, 10) };
     }
   }
   return null;
 }
 
 function countOccurrences(n: AstNode, v: string): number {
-  if (n.type === "identifier") return n.name === v ? 1 : 0;
-  if (n.type === "binary") return countOccurrences(n.left, v) + countOccurrences(n.right, v);
-  if (n.type === "unary") return countOccurrences(n.expr, v);
-  if (n.type === "call") return n.args.reduce((s, a) => s + countOccurrences(a, v), 0);
-  return 0;
+  switch (n.type) {
+    case "identifier": return n.name === v ? 1 : 0;
+    case "binary": case "pipe": return countOccurrences(n.left, v) + countOccurrences(n.right, v);
+    case "unary": case "postfix": case "convert": return countOccurrences(n.expr, v);
+    case "call": return n.args.reduce((s, a) => s + countOccurrences(a, v), 0);
+    case "member": return countOccurrences(n.object, v);
+    case "index": return countOccurrences(n.object, v) + countOccurrences(n.index, v);
+    case "comparison": return n.operands.reduce((s, o) => s + countOccurrences(o, v), 0);
+    case "array": return n.elements.reduce((s, e) => s + countOccurrences(e, v), 0);
+    case "object": return n.properties.reduce((s, p) => s + countOccurrences(p.value, v), 0);
+    case "invocation": return countOccurrences(n.callee, v) + n.args.reduce((s, a) => s + countOccurrences(a, v), 0);
+    default: return 0;
+  }
 }
 
 function dedupeSteps(steps: SymbolicStep[]): SymbolicStep[] {
@@ -1324,7 +1540,10 @@ export function taylorAst(node: AstNode, variable: string, center: number, order
       const derivLabel = k === 0 ? `f(${fmtNum(center)})` : `f^(${k})(${fmtNum(center)}) / ${k}!`;
       steps.push({ expr: (sign < 0 ? "-" : "") + fmt(absTerm), note: `${derivLabel} term` });
     }
-    if (k < order) cur = differentiateAst(cur, variable);
+    if (k < order) {
+      cur = differentiateAst(cur, variable);
+      assertSymbolicSize(cur, "taylor");
+    }
   }
   let result: AstNode;
   if (!signed.length) result = num(0);
@@ -1541,8 +1760,16 @@ export function limitSymbolic(
           const vd = safeEval(evalNumeric, curD, point);
           if (Number.isFinite(vn) && Number.isFinite(vd) && vd !== 0 && Number.isFinite(vn / vd)) {
             const val = vn / vd;
-            steps.push(...ruleSteps, { expr: formatNumber(val), note: "Direct substitution" });
-            return { value: val, steps };
+            const scale = Math.max(1, Math.abs(point));
+            const definedOnSide = (side: -1 | 1) =>
+              [1e-3, 1e-4, 1e-5].every((h) => Number.isFinite(safeEval(evalNumeric, node, point + side * scale * h)));
+            const leftOk = dir === "+" || definedOnSide(-1);
+            const rightOk = dir === "-" || definedOnSide(1);
+            if (leftOk && rightOk) {
+              steps.push(...ruleSteps, { expr: formatNumber(val), note: "Direct substitution" });
+              return { value: val, steps };
+            }
+            break;
           }
           if (vn === 0 && vd === 0) form = "0/0";
           else if (isInfinity(vn) && isInfinity(vd)) form = "∞/∞";
@@ -1578,7 +1805,8 @@ export function limitSymbolic(
       return null;
     }
     const last2 = finite.slice(-2);
-    if (Math.abs(last2[1] - last2[0]) <= 1e-7 * Math.max(...last2.map(Math.abs))) {
+    if (Math.abs(last2[1] - last2[0]) <= Math.max(1e-12, 1e-7 * Math.max(...last2.map(Math.abs)))) {
+      if (Math.abs(last2[1]) <= 1e-12 && Math.abs(last2[0]) <= 1e-12) return 0;
       const snapped = snapRational(finite[finite.length - 1]);
       return snapped ? snapped.p / snapped.q : finite[finite.length - 1];
     }
@@ -1618,9 +1846,11 @@ export function limitSymbolic(
     return { value: pick, steps };
   }
   if (!dir) {
-    if (typeof leftL === "number" && typeof rightL === "number" && Math.abs(leftL - rightL) <= 1e-7 * Math.max(Math.abs(leftL), Math.abs(rightL))) {
-      steps.push({ expr: formatNumber(rightL), note: "Approach from both sides" });
-      return { value: rightL, steps };
+    if (typeof leftL === "number" && typeof rightL === "number" &&
+        Math.abs(leftL - rightL) <= Math.max(1e-12, 1e-7 * Math.max(Math.abs(leftL), Math.abs(rightL)))) {
+      const val = Math.abs(leftL) <= 1e-12 && Math.abs(rightL) <= 1e-12 ? 0 : rightL;
+      steps.push({ expr: formatNumber(val), note: "Approach from both sides" });
+      return { value: val, steps };
     }
     if (leftL === rightL && typeof leftL === "string") {
       steps.push({ expr: leftL, note: "Diverges" });

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import {
   backupFileName,
@@ -255,12 +255,13 @@ export function useBackup({ flush, onImported, notebooks, getSnapshot }: {
   const age = lastBackup ? Date.now() - Date.parse(lastBackup) : Infinity
   // Gentle: only once there's real work to lose.
   const needsBackup = written > 300 && age > 14 * DAY
+  const safariWarning = isSafari() && !isInstalled()
 
-  return {
+  return useMemo(() => ({
     backup,
     importFiles,
     lastBackup,
     needsBackup,
-    safariWarning: isSafari() && !isInstalled(),
-  }
+    safariWarning,
+  }), [backup, importFiles, lastBackup, needsBackup, safariWarning])
 }

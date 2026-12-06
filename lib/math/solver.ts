@@ -60,7 +60,7 @@ function unknownsIn(src: string, vars: any, funcs: any): string[] {
   tokens.forEach((t, k) => {
     if (t.type !== "identifier") return;
     const v = t.value!;
-    if (tokens[k + 1]?.type === "lparen") return; // function call
+    if (tokens[k + 1]?.type === "lparen" && (knownIdentifier(v) || funcs?.[v.toLowerCase()])) return; // function call
     if (readBinding(vars, v) !== undefined) return;
     if (knownIdentifier(v) || funcs?.[v.toLowerCase()]) return;
     out.add(v);
@@ -100,10 +100,21 @@ function polynomialDegree(node: AstNode, name: string): number | null {
   }
 }
 
-function cleanRoot(r: number): number {
+function cleanRoot(r: number, residual?: (x: number) => number): number {
   const rounded = Math.round(r);
-  if (rounded !== 0 && Math.abs(r - rounded) < 1e-12 * Math.abs(r)) return rounded;
-  return Number(r.toPrecision(12));
+  if (rounded !== 0 && Math.abs(r - rounded) < 1e-12 * Math.abs(r)) {
+    if (!residual) return rounded;
+    const fRound = Math.abs(residual(rounded));
+    const fRaw = Math.abs(residual(r));
+    if (Number.isFinite(fRound) && (!Number.isFinite(fRaw) || fRound <= fRaw)) return rounded;
+  }
+  const snapped = Number(r.toPrecision(12));
+  if (residual) {
+    const fSnap = Math.abs(residual(snapped));
+    const fRaw = Math.abs(residual(r));
+    if (Number.isFinite(fRaw) && (!Number.isFinite(fSnap) || fSnap > fRaw * 100 + 1e-15)) return r;
+  }
+  return snapped;
 }
 
 /**
@@ -279,7 +290,7 @@ function solveForRoots(
       const magnitude = Math.sqrt(Math.abs(rawC)) / Math.sqrt(Math.abs(rawA));
       if (!Number.isFinite(magnitude) || magnitude === 0) throw new Error("The solutions are outside the representable numeric range");
       if (Math.sign(rawA) === Math.sign(rawC)) return {roots: [complex(0, -cleanRoot(magnitude)), complex(0, cleanRoot(magnitude))], name};
-      const roots = [-cleanRoot(magnitude), cleanRoot(magnitude)];
+      const roots = [-cleanRoot(magnitude, safe), cleanRoot(magnitude, safe)];
       if (guess !== undefined) {
         roots.sort((a,b) => Math.abs(a - guess) - Math.abs(b - guess));
         return {roots: [roots[0]], name};
@@ -295,7 +306,7 @@ function solveForRoots(
       ? exactQuadraticDiscriminant(lhs, rhs, name, coefficientScale) ?? approximateDisc
       : approximateDisc;
     if (disc === 0)
-      return { roots: [cleanRoot(-b / (2 * a))], name };
+      return { roots: [cleanRoot(-b / (2 * a), safe)], name };
     if (disc < 0) {
       const re = cleanRoot(-b / (2 * a)), im = cleanRoot(Math.sqrt(-disc) / (2 * Math.abs(a)));
       return { roots: [complex(re, -im), complex(re, im)], name };
@@ -304,7 +315,7 @@ function solveForRoots(
     const qv = -(b + (b >= 0 ? sq : -sq)) / 2;
     const rawRoots = [qv / a, c / qv].sort((x, y) => x - y);
     if (rawRoots[0] === rawRoots[1]) throw new Error("The roots are too close to distinguish at this precision");
-    const rounded = rawRoots.map(cleanRoot);
+    const rounded = rawRoots.map((r) => cleanRoot(r, safe));
     const roots = rounded[0] === rounded[1] ? rawRoots : rounded;
     if (guess !== undefined) {
       const nearest = Math.abs(rawRoots[0] - guess) <= Math.abs(rawRoots[1] - guess) ? 0 : 1;
@@ -427,7 +438,7 @@ function solveForRoots(
       x1 = x2;
       if (Math.abs(x1 - x0) <= 1e-14 * Math.max(1, Math.abs(x1))) break;
     }
-    if (Number.isFinite(x1) && isRoot(x1)) return { roots: [cleanRoot(x1)], name, numerical: true };
+    if (Number.isFinite(x1) && isRoot(x1)) return { roots: [cleanRoot(x1, safe)], name, numerical: true };
   }
 
   const grid = new Set<number>();
@@ -469,7 +480,36 @@ function solveForRoots(
       const first = bisect(lo, candidate, left), second = bisect(candidate, hi, y);
       if (first !== null) addRoot(first);
       if (second !== null) addRoot(second);
-    } else if (y === 0 && isRoot(candidate, y)) addRoot(candidate);
+    } else if (y === 0 && isRoot(candidate, y)) {
+      addRoot(candidate);
+    } else {
+      // Polish the extremum by bisecting the numerical derivative f'(x) = 0,
+      // which converges to full 53-bit precision for tangent roots like (x - 1.234)^2 = 0
+      // while still rejecting strictly nonzero minima like x^4 + 1e-30 = 0.
+      const derivSign = (x: number): number => {
+        const h = 1e-7 * Math.max(1, Math.abs(x));
+        const d = (safe(x + h) - safe(x - h)) / (2 * h);
+        return Number.isFinite(d) ? Math.sign(d) : 0;
+      };
+      let dLo = lo, dHi = hi;
+      const sLo = derivSign(dLo), sHi = derivSign(dHi);
+      if (sLo !== 0 && sHi !== 0 && sLo !== sHi) {
+        for (let i = 0; i < 64; i++) {
+          const mid = (dLo + dHi) / 2;
+          if (mid === dLo || mid === dHi) break;
+          const sm = derivSign(mid);
+          if (sm === 0) { dLo = dHi = mid; break; }
+          if (sm === sLo) dLo = mid; else dHi = mid;
+        }
+        const polished = (dLo + dHi) / 2;
+        const yp = safe(polished);
+        if (yp === 0 && isRoot(polished, yp)) addRoot(polished);
+        else {
+          const rounded = Number(polished.toPrecision(12));
+          if (safe(rounded) === 0 && isRoot(rounded, 0)) addRoot(rounded);
+        }
+      }
+    }
   };
   let prevX = xs[0], prevY = safe(prevX), earlierY = NaN;
   if (prevY === 0 && isRoot(prevX, prevY)) addRoot(prevX);
@@ -494,7 +534,7 @@ function solveForRoots(
       `Too many solutions to list — give a starting guess: solve("${eq.trim()}", "${name}", 1)`,
     );
   if (!found.length) throw new Error("No root located in the search range — this does not prove there is no real solution. Try solve(equation, variable, guess).");
-  let roots = found.map(cleanRoot).sort((p, q2) => p - q2);
+  let roots = found.map((r) => cleanRoot(r, safe)).sort((p, q2) => p - q2);
   if (guess !== undefined) {
     roots.sort((p, q2) => Math.abs(p - guess) - Math.abs(q2 - guess));
     roots = [roots[0]];
@@ -572,7 +612,7 @@ function solveLinearSystemNxN(eqs: string[], ctx: any): string {
     A.push(coefficients.slice(1).map((coefficient) => coefficient / scale));
   }
   const solution = LinearAlgebra.solve(A, b);
-  const cleaned = solution.map(cleanRoot);
+  const cleaned = solution.map((r) => cleanRoot(r));
   checkFinite(cleaned);
   return names.map((unknown, k) => `${unknown} = ${cleaned[k]}`).join(", ");
 }

@@ -15,7 +15,7 @@ export interface StaticSource {
   scope?: string
 }
 
-const escape = (s: string) =>
+const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 
 /**
@@ -39,12 +39,12 @@ export function renderPreview(demo: StaticSource, decimal: DecimalMark): Preview
     const kind = lineKind(text)
     if (kind === "blank") return { html: "<br>" }
     if (kind === "heading") {
-      return { className: "np-heading", html: `<span class="np-marker"># </span>${escape(text.slice(2))}` }
+      return { className: "np-heading", html: `<span class="np-marker"># </span>${escapeHtml(text.slice(2))}` }
     }
     if (kind === "note") {
-      const html = escape(text).replace(/\$\{([a-zA-Z_]\w*)\}/g, (raw, name: string) =>
+      const html = escapeHtml(text).replace(/\$\{([a-zA-Z_]\w*)\}/g, (raw, name: string) =>
         demo.inline?.[name] !== undefined
-          ? `<span class="np-inline-val">${escape(localizeNumberText(demo.inline[name], decimal))}</span>`
+          ? `<span class="np-inline-val">${escapeHtml(localizeNumberText(demo.inline[name], decimal))}</span>`
           : raw,
       )
       return { className: "np-note", html }
@@ -56,15 +56,15 @@ export function renderPreview(demo: StaticSource, decimal: DecimalMark): Preview
     const answerHtml = (answer === undefined
       ? ""
       : typeof answer === "string"
-        ? `<span class="np-answer">${relation}<span class="np-answer-value">${escape(localizeNumberText(answer, decimal))}</span></span>`
-        : `<span class="np-answer np-answer-error"><span class="np-answer-value">${escape(answer.error)}</span><span class="np-answer-hint">${escape(answer.hint)}</span></span>`)
+        ? `<span class="np-answer">${relation}<span class="np-answer-value">${escapeHtml(localizeNumberText(answer, decimal))}</span></span>`
+        : `<span class="np-answer np-answer-error"><span class="np-answer-value">${escapeHtml(answer.error)}</span><span class="np-answer-hint">${escapeHtml(answer.hint)}</span></span>`)
       + (work ? workHtml(work, { decimal, variables, functions }) : "")
     const t = typesetLine(text, { decimal, variables, functions, styleSymbols: true })
-    if (!t) return { html: escape(text) + answerHtml }
+    if (!t) return { html: escapeHtml(text) + answerHtml }
     const math = t.mathml.replace(/data-np-k="(\d+)"/g, (_, k) =>
       t.numbers[Number(k)] ? `class="np-num" data-np-num="" data-np-k="${k}" data-np-off="${t.numbers[Number(k)].start}"` : "",
     )
-    const rest = escape(text.slice(t.replaces)).replace(
+    const rest = escapeHtml(text.slice(t.replaces)).replace(
       "=&gt;",
       `<span class="np-arrow np-result-arrow">=&gt;</span>`,
     )
@@ -86,9 +86,9 @@ function workHtml(work: { label?: string; steps: string[]; approximate?: boolean
     const math = typesetStep(step, notation)
     const rhs = math
       ? `<math>${math}</math>`
-      : typeset(step).map((seg) => (seg.sup ? `<sup>${escape(seg.text)}</sup>` : escape(seg.text))).join("")
+      : typeset(step).map((seg) => (seg.sup ? `<sup>${escapeHtml(seg.text)}</sup>` : escapeHtml(seg.text))).join("")
     const relation = work.approximate && i === work.steps.length - 1 ? "≈" : "="
-    const lhs = i === 0 ? (work.label ? `${escape(work.label)} =` : "") : relation
+    const lhs = i === 0 ? (work.label ? `${escapeHtml(work.label)} =` : "") : relation
     const final = i === work.steps.length - 1 ? " np-work-final" : ""
     return `<span class="np-work-row"><span class="np-work-lhs">${lhs}</span><span class="np-work-rhs${final}${math ? " np-work-math" : ""}">${rhs}</span><span class="np-work-note"></span></span>`
   })

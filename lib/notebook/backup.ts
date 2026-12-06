@@ -56,10 +56,14 @@ export function backupNotebook(value: unknown): Notebook | null {
   }
 }
 
+const SAFE_BACKUP_IMAGE_TYPES = new Set([
+  "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif", "image/avif", "image/bmp",
+])
+
 export function backupImage(id: string, value: unknown): BackupImage | null {
   return imageId(id) && isRecord(value) && isString(value.data) && isString(value.type) &&
-    /^image\/[\w.+-]+$/.test(value.type) && isBase64(value.data)
-    ? {type: value.type, data: value.data} : null
+    SAFE_BACKUP_IMAGE_TYPES.has(value.type.toLowerCase()) && isBase64(value.data)
+    ? {type: value.type.toLowerCase(), data: value.data} : null
 }
 
 export function isBackupImageId(id: string): boolean { return imageId(id) }

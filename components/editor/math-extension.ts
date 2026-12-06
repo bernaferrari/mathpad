@@ -125,6 +125,14 @@ function engineView(doc: PMNode, fenced: Set<number>) {
 }
 
 /** Lines of the document as plain text. */
+const widgetIds = new WeakMap<object, number>()
+let nextWidgetId = 1
+function widgetObjKey(obj: object): number {
+  let id = widgetIds.get(obj)
+  if (!id) { id = nextWidgetId++; widgetIds.set(obj, id) }
+  return id
+}
+
 export function docLines(doc: PMNode): string[] {
   const lines: string[] = []
   doc.forEach((node) => lines.push(node.textContent))
@@ -421,7 +429,7 @@ function build(
       decorations.push(
         Decoration.widget(end, () => inlinePlotEl(payload), {
           side: 2,
-          key: `p:${JSON.stringify(payload)}`,
+          key: `p:${widgetObjKey(payload)}`,
           ignoreSelection: true,
         }),
       )
@@ -434,7 +442,7 @@ function build(
           const element = dataFramePreviewEl(preview)
           if (pos !== openedLine) element.classList.add("np-work-static")
           return element
-        }, {side: 2, key: `table:${JSON.stringify(preview)}`, ignoreSelection: true}))
+        }, {side: 2, key: `table:${widgetObjKey(preview)}`, ignoreSelection: true}))
         return
       }
       const scope = workScopes.at(lineIndex - 1)
@@ -454,7 +462,7 @@ function build(
             return element
           }, {
             side: 2,
-            key: `w:${shown}:${JSON.stringify(work)}:${change ?? ""}`,
+            key: `w:${pos}:${shown}:${text}:${widgetObjKey(work)}:${change ?? ""}`,
             ignoreSelection: true,
           }),
         )
@@ -539,8 +547,26 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
   const initial = Number(original.replaceAll("_", "").replace(",", "."))
   if (!Number.isFinite(initial)) return false
   // Typeset numbers carry their source position; plain ones are found in the DOM.
-  const from = sourcePosition(target) ?? view.posAtDOM(target, 0)
+  let from = sourcePosition(target) ?? view.posAtDOM(target, 0)
   if (from < 0) return false
+  // Include an immediately preceding unary minus so scrubbing -5 rightward yields -4.
+  let scrubOriginal = original
+  if (!original.startsWith("-") && from > 1) {
+    const resolved = view.state.doc.resolve(Math.min(from, view.state.doc.content.size))
+    if (resolved.depth >= 1 && resolved.parent.isTextblock) {
+      const lineStart = resolved.start()
+      const offset = from - lineStart
+      const lineText = resolved.parent.textContent
+      if (offset >= 1 && lineText[offset - 1] === "-") {
+        const beforeMinus = lineText.slice(0, offset - 1).trimEnd()
+        const prevChar = beforeMinus[beforeMinus.length - 1]
+        if (!prevChar || /[=:(,[;+\-*/^]/.test(prevChar)) {
+          from -= 1
+          scrubOriginal = "-" + original
+        }
+      }
+    }
+  }
   // The comparison baseline for the whole gesture: the settled state right
   // now, captured once — intermediate drag snapshots never become the origin.
   const gestureOrigin = (() => {
@@ -553,7 +579,7 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
 
   const startX = event.clientX
   const startY = event.clientY
-  let length = original.length
+  let length = scrubOriginal.length
   let dragging = false
 
   const onMove = (e: PointerEvent) => {
@@ -564,7 +590,7 @@ function startScrub(view: EditorView, target: HTMLElement, event: PointerEvent) 
     if (!dragging && Math.abs(dx) < (event.pointerType === "touch" ? 8 : 3)) return
     if (!dragging) document.body.classList.add("np-scrubbing")
     dragging = true
-    const text = scrubbedNumber(original, dx, { altKey: e.altKey, shiftKey: e.shiftKey }, getNumberStyle().decimal)
+    const text = scrubbedNumber(scrubOriginal, dx, { altKey: e.altKey, shiftKey: e.shiftKey }, getNumberStyle().decimal)
     if (text === view.state.doc.textBetween(from, from + length)) return
     view.dispatch(view.state.tr.insertText(text, from, from + length).setMeta(mathPluginKey, {scrub: true, origin: gestureOrigin} satisfies WorkMeta))
     length = text.length

@@ -5,20 +5,14 @@ import dynamic from "next/dynamic"
 import type { NotebookEditorHandle } from "@/components/editor/notebook-editor"
 import type { NotebookSnapshot } from "@/lib/notebook/lines"
 import { applyDecimalPreference, delocalize, localizeSource, readDecimalPreference, type DecimalMark } from "@/lib/notebook/locale"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { scrubbedNumber } from "@/lib/notebook/scrub"
 import { tokenOffset } from "@/lib/notebook/token-offset"
-import { GraphSkeleton } from "@/components/app/graph-frame"
 import type { PreviewLine } from "./demos"
 
 export const loadEditor = () => import("@/components/editor/notebook-editor")
 const NotebookEditor = dynamic(() => loadEditor().then((m) => m.NotebookEditor), { ssr: false })
-// The graph is heavy and only ever needed on demand: never in the landing
-// bundle. Its chunk is fetched once the editor wakes up (sparks only exist
-// then), and if it still isn't there on open, the fallback is the graph's own
-// frame — so the dialog never changes size between loading and drawing.
-const loadGraph = () => import("@/components/app/function-graph")
-const FunctionGraph = dynamic(() => loadGraph().then((m) => m.FunctionGraph), { ssr: false, loading: () => <GraphSkeleton /> })
+const loadGraph = () => import("./live-notebook-graph-dialog")
+const LiveNotebookGraphDialog = dynamic(() => loadGraph().then((m) => m.LiveNotebookGraphDialog), { ssr: false })
 
 interface ClickIntent {
   lineIndex: number
@@ -411,29 +405,14 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
           />
         </div>
       )}
-      <Dialog open={graphOpen} onOpenChange={setGraphOpen}>
-        <DialogContent
-          className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl"
-          // Focus the dismiss control first: without this the first tabbable
-          // element inside the lazy graph wins the race depending on chunk
-          // timing, and its tooltip then swallows the first Escape.
-          initialFocus={() => document.querySelector<HTMLElement>('[data-slot="dialog-content"] [data-slot="dialog-close"]')}
-          finalFocus={() => (sparkToRestore.current?.isConnected ? sparkToRestore.current : undefined)}
-        >
-          <DialogTitle>Graph of {graph?.focus.definition.name ?? "function"}</DialogTitle>
-          {/* The heavy graph mounts only while the dialog is open; closing the
-              dialog is what unmounts it, so Escape/outside clicks all behave
-              the same and focus returns to the spark that opened it. */}
-          {graphOpen && graph && (
-            <FunctionGraph
-              functions={graph.functions}
-              variables={graph.variables}
-              source={graph.source}
-              focus={graph.focus}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      {graphOpen && (
+        <LiveNotebookGraphDialog
+          open={graphOpen}
+          onOpenChange={setGraphOpen}
+          graph={graph}
+          sparkToRestore={sparkToRestore}
+        />
+      )}
     </div>
   )
 })
