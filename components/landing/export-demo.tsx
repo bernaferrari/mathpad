@@ -148,7 +148,7 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
           </button>
         </div>
 
-        <div className="np-sheet rounded-b-xl px-5 pb-16 pt-3">
+        <div className="np-sheet rounded-b-xl px-5 pb-4 pt-3 sm:pb-16">
           <div className="np-editor">
             <div className="np-paper np-compact">
               {lines.map((line, i) => (
@@ -173,7 +173,7 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
           <div
             role="group"
             aria-label="Export options"
-            className="relative z-10 mx-auto -mt-12 mb-3 w-60 overflow-hidden rounded-xl bg-popover p-1 text-[13px] text-popover-foreground shadow-(--elevation-popover) sm:absolute sm:right-2 sm:top-10 sm:m-0"
+            className="relative z-10 mx-3 mb-3 overflow-hidden rounded-xl bg-popover p-1 text-[13px] text-popover-foreground shadow-(--elevation-popover) sm:absolute sm:right-2 sm:top-10 sm:m-0 sm:w-60"
           >
             {ITEMS.map(({ id, icon: Icon, label }, index) => {
               const isSelected = active === id
@@ -238,7 +238,7 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
           </button>
         </div>
 
-        <pre className="mt-1 min-h-[3rem] overflow-x-auto font-mono text-[12.5px] leading-6 text-foreground">
+        <pre className="mt-1 min-h-[3rem] overflow-x-auto font-mono text-[11.5px] sm:text-[12.5px] leading-6 text-foreground">
           {active === "answers" && (
             <>
               <span className="text-muted-foreground">r = 5</span>
@@ -281,7 +281,8 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
       </div>
 
       <p className="mt-2 text-center text-xs text-muted-foreground">
-        Hover to preview · click any option to try it
+        <span className="pointer-coarse:hidden">Hover to preview · click any option to try it</span>
+        <span className="hidden pointer-coarse:inline">Tap an option to try it</span>
         <span className="sr-only" aria-live="polite">
           {feedback ? `${current.label}: ${feedback.label}` : ""}
         </span>

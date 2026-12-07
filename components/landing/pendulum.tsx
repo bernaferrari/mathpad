@@ -393,6 +393,9 @@ export function Pendulum({ variables, onLengthChange }: PendulumProps) {
   }
 
   const handlePointerDown = (e: ReactPointerEvent<SVGGElement>) => {
+    // On phones the pendulum is a picture of the answer, not a toy: a finger
+    // landing on it must scroll the page. L is changed in the notebook instead.
+    if (e.pointerType === "touch") return
     if (e.button !== 0 && e.pointerType === "mouse") return
     e.preventDefault()
     e.stopPropagation()
@@ -506,11 +509,11 @@ export function Pendulum({ variables, onLengthChange }: PendulumProps) {
   const pillTextX = dragMode === "resize" ? pillWidth / 2 - 2 : 5.5
 
   return (
-    <figure className="np-pendulum mt-2 grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] items-center gap-2 border-t border-border/50 pt-1 select-none lg:mx-auto lg:mt-0 lg:block lg:w-full lg:max-w-60 lg:border-0 lg:pt-0">
+    <figure className="np-pendulum mt-2 grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] items-center gap-2 border-t border-border/50 pt-1 select-none lg:mx-auto lg:mt-0 lg:block lg:w-full lg:max-w-60 lg:border-0 lg:pt-0">
       <svg
         ref={svgRef}
         viewBox="0 0 220 228"
-        className="h-[clamp(6.25rem,16dvh,8.25rem)] w-full overflow-visible lg:h-auto"
+        className="h-[clamp(7.5rem,22dvh,10.5rem)] w-full overflow-visible lg:h-auto"
       >
         <defs>
           <radialGradient id={`${id}-bob`} cx="35%" cy="32%" r="75%">
@@ -664,7 +667,6 @@ export function Pendulum({ variables, onLengthChange }: PendulumProps) {
             aria-valuetext={`${formatDecimal(metres, 2, 0)} metres`}
             data-dragging={dragMode !== "idle" ? dragMode : undefined}
             className="np-pendulum-bob"
-            style={{ touchAction: "none" }}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={(e) => endDrag(e.pointerId, false)}
@@ -719,7 +721,10 @@ export function Pendulum({ variables, onLengthChange }: PendulumProps) {
             ) : dragMode === "swing" ? (
               <span className="block text-[11px] text-foreground/80">Release to swing · pull down to lengthen</span>
             ) : (
-              <span className="block text-[11px] text-muted-foreground/80">Drag bob to swing or resize</span>
+              <span className="block text-[11px] text-muted-foreground/80">
+                <span className="pointer-coarse:hidden">Drag the bob to swing or resize</span>
+                <span className="hidden pointer-coarse:inline">Edit L to change the swing</span>
+              </span>
             )}
           </>
         )}

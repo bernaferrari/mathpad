@@ -59,9 +59,9 @@ export default function LandingPage() {
             <ThemeToggle />
             <Link
               href={site.appPath}
-              className={cn(buttonVariants({ className: "press min-h-11 px-3 sm:h-9 sm:min-h-0 sm:px-4" }))}
+              className={cn(buttonVariants({ className: "press h-10 px-3.5 text-[13.5px] sm:h-9 sm:px-4 sm:text-sm" }))}
             >
-              My notebooks
+              Get started
             </Link>
           </div>
         </div>
@@ -70,14 +70,14 @@ export default function LandingPage() {
       <main id="main" tabIndex={-1} className="scroll-mt-16">
         {/* Hero: the claim, then the app itself */}
         <section className="np-sheet-fade relative overflow-hidden">
-          <div className="mx-auto max-w-6xl px-5 pb-16 pt-5 sm:pb-24 sm:pt-12">
-            <div className="grid items-end gap-3 sm:gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
+          <div className="mx-auto max-w-6xl px-4 pb-12 pt-6 sm:px-5 sm:pb-24 sm:pt-12">
+            <div className="grid items-end gap-3.5 sm:gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
               <h1 className="text-balance font-display text-[clamp(2.125rem,9.5vw,5.25rem)] sm:text-[clamp(2.75rem,7vw,5.25rem)] font-semibold leading-[0.98] tracking-[-0.025em] text-foreground">
                 Math that
                 <br className="sm:hidden" /> <span className="highlight-stroke">shows its work</span>.
               </h1>
               <div className="min-w-0 lg:pb-2">
-                <p className="max-w-[42ch] text-pretty text-sm leading-relaxed text-muted-foreground sm:text-lg">
+                <p className="max-w-[42ch] text-pretty text-[15px] leading-relaxed text-muted-foreground sm:text-lg">
                   Write a calculation beside your notes. Change a number and open the answer to see how it was worked
                   out.
                 </p>
@@ -86,26 +86,29 @@ export default function LandingPage() {
                     href={site.appPath}
                     className={cn(buttonVariants({ size: "lg", className: "press h-12 pl-5 pr-4 text-[15px]" }))}
                   >
-                    Open my workspace
+                    Get started
                     <ArrowRight className="size-4" aria-hidden />
                   </Link>
                   <span className="text-[13px] text-muted-foreground">Free · No account · Works offline</span>
                 </div>
+                <p className="mt-2.5 font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground sm:hidden">
+                  Free · No account · Works offline
+                </p>
               </div>
             </div>
 
-            <div className="mt-4 sm:mt-9">
+            <div className="mt-6 sm:mt-9">
               <LiveDemo previews={renderPreviews()} />
             </div>
           </div>
         </section>
 
         {/* How it works: every snippet is a live notebook */}
-        <section id="how" className="scroll-mt-16 border-t border-border/70 py-16 sm:py-24">
-          <div className="mx-auto max-w-6xl px-5">
+        <section id="how" className="scroll-mt-16 border-t border-border/70 py-12 sm:py-24">
+          <div className="mx-auto max-w-6xl px-4 sm:px-5">
             <div className="max-w-2xl">
               <p className="font-mono text-xs uppercase tracking-[0.08em] text-muted-foreground">How it works</p>
-              <h2 className="mt-2.5 text-balance font-display text-[clamp(2rem,4vw,3rem)] font-semibold leading-[1.06] tracking-[-0.02em]">
+              <h2 className="mt-2.5 text-balance font-display text-[clamp(1.875rem,4vw,3rem)] font-semibold leading-[1.06] tracking-[-0.02em]">
                 Your work, <Muted>line by line.</Muted>
               </h2>
               <p className="mt-3 max-w-[54ch] text-pretty text-base leading-relaxed text-muted-foreground">
@@ -113,7 +116,7 @@ export default function LandingPage() {
               </p>
             </div>
 
-            <ol className="mt-12 divide-y divide-border/70 border-t border-border/70">
+            <ol className="mt-8 divide-y sm:mt-12 divide-border/70 border-t border-border/70">
               <WalkthroughRow
                 title="Open the working"
                 body="Click an answer to unfold the formula with your values substituted in, ready to copy into homework."
@@ -144,8 +147,8 @@ export default function LandingPage() {
         </section>
 
         {/* Features: one claim, one real piece of the app */}
-        <section id="features" className="scroll-mt-16 border-t border-border/70 bg-card/55 py-16 sm:py-24">
-          <div className="mx-auto max-w-6xl space-y-12 px-5 sm:space-y-16">
+        <section id="features" className="scroll-mt-16 border-t border-border/70 bg-card/55 py-12 sm:py-24">
+          <div className="mx-auto max-w-6xl space-y-14 px-4 sm:space-y-16 sm:px-5">
             <FeatureRow
               title={
                 <>
@@ -203,7 +206,7 @@ export default function LandingPage() {
             </FeatureRow>
 
             <h2 className="sr-only">More features</h2>
-            <ul className="grid gap-x-10 gap-y-8 border-t border-border/70 pt-10 sm:grid-cols-3">
+            <ul className="grid gap-x-10 gap-y-6 border-t border-border/70 pt-10 sm:grid-cols-3 sm:gap-y-8">
               {MORE_FEATURES.map(({ icon: Icon, title, body }) => (
                 <li key={title}>
                   <div className="flex items-center gap-2.5">
@@ -218,10 +221,10 @@ export default function LandingPage() {
         </section>
 
         {/* Starter notebooks: each card shows its own formulas */}
-        <section id="subjects" className="scroll-mt-16 border-t border-border/70 py-16 sm:py-24">
-          <div className="mx-auto max-w-6xl px-5">
+        <section id="subjects" className="scroll-mt-16 border-t border-border/70 py-12 sm:py-24">
+          <div className="mx-auto max-w-6xl px-4 sm:px-5">
             <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
-              <h2 className="text-balance font-display text-[clamp(2rem,4vw,3rem)] font-semibold leading-[1.06] tracking-[-0.02em]">
+              <h2 className="text-balance font-display text-[clamp(1.875rem,4vw,3rem)] font-semibold leading-[1.06] tracking-[-0.02em]">
                 Start from <Muted>a real notebook.</Muted>
               </h2>
               <p className="max-w-[38ch] text-pretty text-sm leading-relaxed text-muted-foreground sm:text-base">
@@ -229,9 +232,9 @@ export default function LandingPage() {
               </p>
             </div>
 
-            <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className="-mx-4 mt-8 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:mx-0 sm:mt-10 sm:grid sm:snap-none sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3 [&::-webkit-scrollbar]:hidden">
               {TEMPLATES.filter((t) => t.id !== "welcome").map((t) => (
-                <li key={t.id} className="min-w-0">
+                <li key={t.id} className="w-[78%] max-w-80 min-w-0 shrink-0 snap-start sm:w-auto sm:max-w-none">
                   <Link
                     href={`${site.appPath}#template=${t.id}`}
                     className="press group flex h-full flex-col overflow-hidden rounded-xl bg-paper shadow-(--elevation-subtle) transition-shadow hover:shadow-(--elevation-subtle-hover)"
@@ -265,7 +268,7 @@ export default function LandingPage() {
                   </Link>
                 </li>
               ))}
-              <li>
+              <li className="w-[78%] max-w-80 shrink-0 snap-start sm:w-auto sm:max-w-none">
                 <Link
                   href={`${site.appPath}#new`}
                   className="press group flex h-full min-h-48 flex-col justify-between rounded-xl border border-dashed border-border p-4 transition-colors hover:border-foreground/30 hover:bg-paper/70"
@@ -285,20 +288,23 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section className="border-t border-border/70 bg-card/55 py-12 sm:py-16">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-5 px-5">
+        <section className="border-t border-border/70 bg-card/55 py-10 sm:py-16">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-5 px-4 sm:px-5">
             <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
               No account needed. Your notebooks and photos stay in this browser. You can back them up to a file anytime.
             </p>
-            <Link href={site.appPath} className={cn(buttonVariants({ size: "lg", className: "press h-12" }))}>
-              Open my workspace <ArrowRight className="size-4" aria-hidden />
+            <Link
+              href={site.appPath}
+              className={cn(buttonVariants({ size: "lg", className: "press h-12 w-full sm:w-auto" }))}
+            >
+              Get started <ArrowRight className="size-4" aria-hidden />
             </Link>
           </div>
         </section>
       </main>
 
       <footer className="border-t border-border/70">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-5 py-8 text-sm text-muted-foreground sm:flex-row">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 sm:px-5 text-sm text-muted-foreground sm:flex-row">
           <div className="flex items-center gap-3">
             <Logo />
             <span className="text-xs">Open source under the MIT license.</span>
@@ -332,7 +338,7 @@ function WalkthroughRow({
   children: React.ReactNode
 }) {
   return (
-    <li className="grid items-start gap-6 py-8 sm:py-10 lg:grid-cols-[0.82fr_1.18fr] lg:items-center lg:gap-12">
+    <li className="grid items-start gap-5 py-8 sm:gap-6 sm:py-10 lg:grid-cols-[0.82fr_1.18fr] lg:items-center lg:gap-12">
       <div className="min-w-0">
         <h3 className="mt-1.5 font-display text-xl font-semibold tracking-[-0.01em] text-foreground sm:text-2xl">
           {title}
@@ -363,12 +369,14 @@ function FeatureRow({
   children: React.ReactNode
 }) {
   return (
-    <div className="grid items-center gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
+    <div className="grid items-center gap-6 sm:gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
       <div className="min-w-0">
-        <h2 className="text-balance font-display text-[clamp(2rem,4vw,3rem)] font-semibold leading-[1.06] tracking-[-0.02em] text-foreground">
+        <h2 className="text-balance font-display text-[clamp(1.875rem,4vw,3rem)] font-semibold leading-[1.06] tracking-[-0.02em] text-foreground">
           {title}
         </h2>
-        <p className="mt-4 max-w-[46ch] text-pretty text-base leading-relaxed text-muted-foreground">{body}</p>
+        <p className="mt-3 max-w-[46ch] text-pretty text-[15px] sm:mt-4 sm:text-base leading-relaxed text-muted-foreground">
+          {body}
+        </p>
       </div>
       <div className="min-w-0">{children}</div>
     </div>

@@ -103,13 +103,13 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
         <TabsList
           variant="line"
           aria-label="Example notebooks"
-          className="grid h-auto w-full min-w-0 grid-cols-3 justify-start gap-0 border-b border-border/60 px-1 py-0 min-[350px]:grid-cols-5 sm:flex sm:gap-1 sm:px-5"
+          className="flex h-auto w-full min-w-0 justify-start gap-0.5 overflow-x-auto overflow-y-hidden border-b border-border/60 px-2 py-0 [scrollbar-width:none] sm:gap-1 sm:px-5 [&::-webkit-scrollbar]:hidden"
         >
           {DEMOS.map((item) => (
             <TabsTrigger
               key={item.id}
               value={item.id}
-              className="h-11 min-w-0 px-1 text-xs after:bottom-0 sm:flex-none sm:px-4 sm:text-sm"
+              className="h-11 flex-none px-3 text-[13px] after:bottom-0 sm:px-4 sm:text-sm"
             >
               {item.label}
             </TabsTrigger>
@@ -121,7 +121,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
             key={item.id}
             value={item.id}
             data-example={item.id}
-            className="np-sheet np-demo-sheet px-4 py-3 sm:px-12 sm:py-8"
+            className="np-sheet np-demo-sheet px-5 pb-3 pt-4 sm:px-12 sm:py-8"
           >
             {item.id === activeId && (
               <div

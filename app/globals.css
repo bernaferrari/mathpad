@@ -1643,6 +1643,14 @@ span.np-def {
 .np-pendulum-bob {
   cursor: grab;
   outline: none;
+  touch-action: none;
+}
+/* Touch screens: decorative only, so a thumb on it scrolls the page. */
+@media (pointer: coarse) {
+  .np-pendulum-bob {
+    pointer-events: none;
+    touch-action: auto;
+  }
 }
 .np-pendulum-bob[data-dragging] {
   cursor: grabbing;
@@ -1705,19 +1713,16 @@ span.np-def {
     min-block-size: 28.5rem;
   }
 }
+/* Phones reserve only what the tallest demo needs, so the window never
+ * shows a block of empty paper under a short one. */
 @media (max-width: 767.98px) {
   .np-demo-sheet {
-    min-block-size: 28rem;
-  }
-}
-@media (max-width: 420px) {
-  .np-demo-sheet {
-    min-block-size: 29rem;
+    min-block-size: 26rem;
   }
 }
 @media (max-width: 374px) {
   .np-demo-sheet {
-    min-block-size: 33.5rem;
+    min-block-size: 28rem;
   }
 }
 
