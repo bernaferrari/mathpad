@@ -190,26 +190,23 @@ test.describe("on a phone", () => {
     expect(overflow).toBeLessThanOrEqual(0)
   })
 
-  test("landing pendulum edits by tapping the length, opens the work, no overflow", async ({ page }) => {
+  test("landing ball toss edits by tapping the speed, opens the work, no overflow", async ({ page }) => {
     await page.goto("/")
     const win = page.locator(".np-app-window")
     const notebook = win.getByRole("textbox", { name: "Notebook" })
     await expect(notebook).toBeVisible()
-    await expect(notebook.locator(".np-answer-value")).toHaveText(["2.0061 s"])
-    const pendulum = win.locator(".np-pendulum")
-    await expect(pendulum).toBeVisible()
-    await expect(pendulum).toContainText("2.01 s")
-    expect(await win.getByRole("tablist").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
-    // The 1 m on L's line, tapped while the line is inactive, selects the number.
-    const one = notebook.locator("p").nth(3).locator("[data-np-num]:visible").first()
-    await expect(one).toHaveText("1")
-    await one.tap()
-    await page.keyboard.type("4")
-    await expect(notebook.locator(".np-answer-value")).toHaveText(["4.0121 s"])
-    await expect(pendulum).toContainText("4.01 s")
-    await notebook.getByRole("button", { name: /Answer 4\.0121/ }).tap()
+    const answers = notebook.locator(".np-answer:not(.np-answer-error) .np-answer-value")
+    await expect(answers.nth(0)).toHaveText("4.0816")
+    await expect(notebook.locator(".np-inline-plot")).toBeVisible()
+    // The 20 on v's line, tapped while the line is inactive, selects the number.
+    const twenty = notebook.locator("p").nth(3).locator("[data-np-num]:visible").first()
+    await expect(twenty).toHaveText("20")
+    await twenty.tap()
+    await page.keyboard.type("30")
+    await expect(answers.nth(0)).toHaveText("6.1224")
+    await notebook.getByRole("button", { name: /Answer 6\.1224/ }).tap()
     await expect(notebook.locator(".np-work")).toBeVisible()
-    await expect(notebook.locator(".np-work")).toContainText("4")
+    await expect(notebook.locator(".np-work")).toContainText("30")
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
   })
 })
@@ -480,11 +477,11 @@ test.describe("radical structures", () => {
   })
 })
 
-test("the opening phone viewport shows the live calculation and pendulum", async ({ page }) => {
+test("the opening phone viewport shows the live calculation and the start of its graph", async ({ page }) => {
   await page.goto("/")
   const demo = page.getByRole("region", { name: "Interactive example" })
-  await expect(demo.locator(".np-answer-value")).toBeInViewport({ ratio: 0.95 })
-  await expect(demo.locator(".np-pendulum svg")).toBeInViewport({ ratio: 0.95 })
+  await expect(demo.locator(".np-answer-value").first()).toBeInViewport({ ratio: 0.95 })
+  await expect(demo.locator(".np-inline-plot")).toBeInViewport()
 })
 
 test("tapping the lower part of the sheet starts typing", async ({ page }) => {

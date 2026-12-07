@@ -178,20 +178,21 @@ describe("Landing LiveDemo preview numbers match engine output", () => {
     expect(formatAnswer("spread = stdev(trials)", spread)).toBe("0.0228")
   })
 
-  it("matches the pendulum fixture's authored answer, from the fixture itself", () => {
-    const pendulum = DEMOS.find((d) => d.id === "pendulum")!
-    const lines = pendulum.source.split("\n")
-    // Evaluate the fixture's own assignment lines in order — no second copy.
+  it("matches the ball toss fixture's authored answers, from the fixture itself", () => {
+    const ball = DEMOS.find((d) => d.id === "ball")!
+    const lines = ball.source.split("\n")
+    // Evaluate the fixture's own lines in order — no second copy of the math.
     const rhs = (line: string) => line.replace(/^\s*[A-Za-z_]\w*\s*=\s*/, "").replace(/\s*=>.*$/, "")
-    const scope: Record<string, unknown> = {}
-    scope.L = evaluateExpression(rhs(lines[3]), scope).value
-    scope.g = evaluateExpression(rhs(lines[4]), scope).value
-    const answerLine = lines[6]
-    const result = evaluateExpression(rhs(answerLine), scope)
-    const shown = formatAnswer(answerLine.replace(/\s*=>.*$/, ""), result)
-    expect(shown).toBe("2.0061 s")
-    expect(pendulum.answers[6]).toBe(shown)
-    // The instruction stays a plain note: no decoy number inputs above the real length.
+    const v = evaluateExpression(rhs(lines[3]), {}).value as number
+    const body = lines[4].replace(/^\s*h\(t\)\s*=\s*/, "")
+    const h = (t: number) => evaluateExpression(body, { v, t }).value as number
+    const land = evaluateExpression(rhs(lines[5]), { v })
+    expect(formatAnswer(lines[5].replace(/\s*=>.*$/, ""), land)).toBe(ball.answers[5])
+    const peakTime = evaluateExpression("v / 9.8", { v }).value as number
+    expect(formatAnswer(lines[6].replace(/\s*=>.*$/, ""), { ...land, value: h(peakTime) })).toBe(ball.answers[6])
+    // The ball lands where the plotted curve meets the ground.
+    expect(Math.abs(h(land.value as number))).toBeLessThan(1e-9)
+    // The instruction stays a plain note: no decoy number inputs above the real speed.
     expect(lineKind(lines[1])).toBe("note")
   })
 })

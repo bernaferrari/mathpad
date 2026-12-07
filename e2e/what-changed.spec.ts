@@ -219,23 +219,25 @@ test("a converted number compares across the edit", async ({ page }) => {
   await expect(page.locator(".np-work-change")).toHaveText("Input: 1 → 2 · Answer: 100 cm → 200 cm")
 })
 
-test("scrubbing 2 in pendulum with expanded work keeps step columns steady (no left/right flash)", async ({ page }) => {
+test("scrubbing 4.9 in the ball toss with expanded work keeps step columns steady (no left/right flash)", async ({
+  page,
+}) => {
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.goto("/")
   const demo = page.getByRole("region", { name: "Interactive example" })
-  const paper = demo.locator(".np-paper")
-  await expect(paper.locator(".np-answer-value").first()).toContainText("2.0061 s", { timeout: 15000 })
+  const paper = demo.locator(".np-paper:visible")
+  await expect(paper.locator(".np-answer-value").first()).toContainText("4.0816", { timeout: 15000 })
 
-  // Expand the work on `T = 2 * pi * sqrt(L / g) =>`.
+  // Expand the work on `land = v / 4.9 =>`.
   await paper.locator("[data-np-answer]").first().click()
   const work = paper.locator(".np-work").first()
   await expect(work).toBeVisible()
 
   const baselineX = (await work.locator(".np-work-rhs").first().boundingBox())!.x
 
-  // Scrub the `2` in `T = 2 * pi * sqrt(L / g) =>` to the right while work stays open.
-  const two = paper.locator("p").nth(6).locator(".np-typeset .np-num").first()
-  await expect(two).toHaveText("2")
+  // Scrub the `4.9` in `land = v / 4.9 =>` to the right while work stays open.
+  const two = paper.locator("p").nth(5).locator(".np-typeset .np-num").first()
+  await expect(two).toHaveText("4.9")
   const box = (await two.boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.down()

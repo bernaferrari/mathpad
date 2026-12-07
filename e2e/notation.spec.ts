@@ -1071,21 +1071,21 @@ test("typing L = on the way to L => shows no error, keeps L a variable, and pres
   await expect(line(page, 3).locator(".np-answer-error")).toBeVisible()
 })
 
-test("pendulum demo keeps font size steady when typing L = on the way to L =>", async ({ page }) => {
+test("featured demo keeps font size steady when typing v = on the way to v =>", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto("/")
-  const demo = page.locator('[data-example="pendulum"]')
+  const demo = page.locator('[data-example="ball"]')
   await expect(demo).toBeVisible()
-  // Activate the live editor by clicking the last line.
-  await demo.locator(".np-paper p").last().click()
+  // Activate the live editor, then open a new line under `v = 20`.
+  await demo.locator(".np-paper:visible p").nth(3).click()
   const paper = demo.locator('.np-paper[contenteditable="true"]')
   await expect(paper).toBeVisible()
-  await paper.locator("p").last().click()
+  await paper.locator("p").nth(3).click()
   await page.keyboard.press("End")
   await page.keyboard.press("Enter")
-  await page.keyboard.type("L")
-  const p = paper.locator("p").last()
-  await expect(p.locator(".np-active-notation mi.np-var")).toHaveText("L")
+  await page.keyboard.type("v")
+  const p = paper.locator("p").nth(4)
+  await expect(p.locator(".np-active-notation mi.np-var")).toHaveText("v")
   const before = await p.evaluate((el) => ({
     fontSize: parseFloat(getComputedStyle(el).fontSize),
     height: el.getBoundingClientRect().height,
@@ -1094,7 +1094,7 @@ test("pendulum demo keeps font size steady when typing L = on the way to L =>", 
   await page.keyboard.type(" =")
   await page.waitForTimeout(250)
   await expect(p.locator(".np-answer-error")).toHaveCount(0)
-  await expect(p.locator(".np-active-notation mi.np-var")).toHaveText("L")
+  await expect(p.locator(".np-active-notation mi.np-var")).toHaveText("v")
   const during = await p.evaluate((el) => ({
     fontSize: parseFloat(getComputedStyle(el).fontSize),
     height: el.getBoundingClientRect().height,
@@ -1102,8 +1102,8 @@ test("pendulum demo keeps font size steady when typing L = on the way to L =>", 
   expect(during.fontSize).toBeCloseTo(before.fontSize, 1)
   expect(during.height).toBeCloseTo(before.height, 1)
 
-  // Even if the user leaves `L =` abandoned, the error must not blow up the line's font size.
-  await paper.locator("p").nth(3).click()
+  // Even if the user leaves `v =` abandoned, the error must not blow up the line's font size.
+  await paper.locator("p").nth(1).click()
   await expect(p.locator(".np-answer-error")).toBeVisible()
   const errored = await p.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
   expect(errored).toBeCloseTo(before.fontSize, 1)

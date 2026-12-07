@@ -2,7 +2,7 @@ import type { DecimalMark } from "@/lib/notebook/locale"
 
 /* Landing-page demo notebooks. Data only: the client bundle imports this. */
 
-export type DemoId = "pendulum" | "quick" | "physics" | "algebra" | "stats"
+export type DemoId = "ball" | "quick" | "physics" | "algebra" | "stats"
 
 export interface Demo {
   id: DemoId
@@ -21,23 +21,25 @@ export interface Demo {
 
 export const DEMOS: Demo[] = [
   {
-    id: "pendulum",
-    label: "Pendulum",
-    title: "How long is one swing?",
-    hint: "For small swings, T is the time for one full trip out and back.",
-    source: `# How long is one swing?
-Try a four-metre string and see how the swing time changes.
+    id: "ball",
+    label: "Ball toss",
+    title: "When does the ball land?",
+    hint: "Change v from 20 to 30: both answers and the graph follow.",
+    source: `# When does the ball land?
+Throw a ball straight up at v metres per second.
 
-L = 1 m
-g = 9.81 m/s^2
+v = 20
+h(t) = v * t - 4.9 * t^2
+land = v / 4.9 =>
+top = h(v / 9.8) =>
 
-T = 2 * pi * sqrt(L / g) =>`,
-    answers: { 6: "2.0061 s" },
-    approximate: [6],
+plot(h, 0, land) =>`,
+    answers: { 5: "4.0816", 6: "20.4082", 8: "graph" },
+    approximate: [5, 6],
   },
   {
     id: "quick",
-    label: "Quick math",
+    label: "Pizza",
     title: "Pizza night",
     hint: "Change the pizza count to 6, then open the cost per friend.",
     source: `# Pizza night
@@ -83,7 +85,7 @@ integrate(f, 0, 3) =>`,
   },
   {
     id: "stats",
-    label: "Lab stats",
+    label: "Stats",
     title: "Pendulum lab",
     hint: "Paste trial data, compute the spread, and quote values in your notes with ${avg}.",
     source: `# Pendulum lab

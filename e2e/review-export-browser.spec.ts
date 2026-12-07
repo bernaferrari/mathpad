@@ -59,7 +59,7 @@ test("a preview can download its answers before idle editor hydration", async ({
   })
   await page.goto("/")
   const demo = page.getByRole("region", { name: "Interactive example" })
-  await demo.getByRole("tab", { name: "Quick math" }).click()
+  await demo.getByRole("tab", { name: "Pizza" }).click()
   await expect(demo.getByRole("textbox")).toHaveCount(0)
   const download = page.waitForEvent("download")
   await demo.getByRole("button", { name: "Download Pizza night with answers" }).click()

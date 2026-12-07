@@ -490,10 +490,7 @@ function decorationsForLine(ctx: LineCtx, node: PMNode, pos: number, index: numb
       const live = activeNotation(text, relFrom0, relTo0, (src) => cachedTypeset(src, variables, functions, fractions))
       if (live) {
         decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: lineClass(live.mathml) }))
-        const arrowAt = answerArrowIndex(text)
-        if (arrowAt !== -1) {
-          decorations.push(Decoration.inline(start + arrowAt, start + arrowAt + 2, { class: "np-result-arrow" }))
-        }
+        pushArrowDecorations(decorations, text, start)
         decorations.push(Decoration.inline(start, start + live.replaces, { class: "np-notation-source" }))
         decorations.push(
           Decoration.widget(start, (view, getPos) => sourceToggleWidget(view, getPos, false), {
@@ -517,10 +514,7 @@ function decorationsForLine(ctx: LineCtx, node: PMNode, pos: number, index: numb
 
   if (!t) return decorations
   decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: lineClass(t.mathml) }))
-  const arrow = answerArrowIndex(text)
-  if (arrow !== -1) {
-    decorations.push(Decoration.inline(start + arrow, start + arrow + 2, { class: "np-result-arrow" }))
-  }
+  pushArrowDecorations(decorations, text, start)
   if (onCaretLine) {
     // Drawn as their notation glyphs so the line keeps its width: `*` is ×,
     // and a minus (not `->`, not the `e-` of 1e-5) is the wider −.
@@ -1013,3 +1007,17 @@ export const TypesetExtension = Extension.create({
     ]
   },
 })
+
+/**
+ * The `=>` and the whitespace typed before it. However many spaces the source
+ * has (none, one, three), the gap drawn before the arrow is one fixed width —
+ * the same width as the gaps after it — so every answer line reads alike.
+ */
+function pushArrowDecorations(decorations: Decoration[], text: string, start: number) {
+  const arrow = answerArrowIndex(text)
+  if (arrow === -1) return
+  let gap = arrow
+  while (gap > 0 && (text[gap - 1] === " " || text[gap - 1] === "\t")) gap--
+  if (gap < arrow) decorations.push(Decoration.inline(start + gap, start + arrow, { class: "np-arrow-gap" }))
+  decorations.push(Decoration.inline(start + arrow, start + arrow + 2, { class: "np-result-arrow" }))
+}

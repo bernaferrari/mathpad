@@ -21,6 +21,7 @@
  */
 
 :root {
+  --np-answer-gap: calc(var(--np-font-size, 16px) * 0.4);
   --background: oklch(0.96 0.008 82);
   --foreground: oklch(0.22 0.018 255);
   --card: oklch(0.98 0.006 82);
@@ -1039,7 +1040,8 @@ span.np-def {
   display: inline-block;
   white-space: pre;
   inline-size: 2ch;
-  margin-inline: 0.42em 0.12em;
+  /* One gap width, --np-answer-gap, separates formula, arrow, ≈ and answer. */
+  margin-inline: var(--np-answer-gap) var(--np-answer-gap);
   font-family: var(--font-mono);
   font-size: var(--np-font-size, 16px);
   font-variant-ligatures: none;
@@ -1052,7 +1054,18 @@ span.np-def {
 }
 .np-result-arrow ~ .np-answer {
   margin-inline-start: 0;
-  column-gap: 0.32em;
+  column-gap: var(--np-answer-gap);
+}
+/* Typed spaces before `=>` draw as exactly one gap, however many there are. */
+.np-arrow-gap {
+  display: inline-block;
+  inline-size: var(--np-answer-gap);
+  overflow: hidden;
+  white-space: pre;
+  vertical-align: baseline;
+}
+.np-arrow-gap + .np-result-arrow {
+  margin-inline-start: 0;
 }
 .np-answer-relation {
   color: var(--ink-soft);
@@ -1149,10 +1162,17 @@ span.np-def {
   margin: 6px 0 10px;
   position: relative;
 }
+/* The editor's end-of-line caret helper would add an empty line under the
+ * card; the card already ends the line. */
+.np-inline-plot ~ img.ProseMirror-separator,
+.np-inline-plot ~ br.ProseMirror-trailingBreak {
+  /* ProseMirror's own rule pins the separator inline with !important. */
+  display: none !important;
+}
 .np-inline-plot-frame {
   display: block;
-  width: min(100%, 460px);
-  aspect-ratio: 460 / 200;
+  width: min(100%, 520px);
+  aspect-ratio: 460 / 220;
   border-radius: 10px;
   background: var(--paper);
   border: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
@@ -1163,7 +1183,20 @@ span.np-def {
   display: block;
   width: 100%;
   height: 100%;
-  touch-action: none;
+  /* A finger dragging across reads the curve; a vertical swipe still scrolls. */
+  touch-action: pan-y;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.np-inline-plot-frame .np-plot-label {
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.np-plot-cursor {
+  pointer-events: none;
+  transition: opacity 120ms var(--ease-out);
 }
 .np-inline-plot-inspect {
   position: absolute;
@@ -1629,100 +1662,29 @@ span.np-def {
   }
 }
 
-/*
- * The hero demo sheet reserves enough room for the tallest authored notebook
- * at every width, so switching demos never moves the window, the tabs, or the
- * section below. A minimum, never a fixed height: longer drafts, wrapping,
- * zoom and expanded work still grow it naturally.
- */
-.np-demo-sheet {
-  min-block-size: 25.5rem;
-}
-
-/* Interactive pendulum bob: invites touch/drag without visual clutter. */
-.np-pendulum-bob {
-  cursor: grab;
-  outline: none;
-  touch-action: none;
-}
-/* Touch screens: decorative only, so a thumb on it scrolls the page. */
-@media (pointer: coarse) {
-  .np-pendulum-bob {
-    pointer-events: none;
-    touch-action: auto;
-  }
-}
-.np-pendulum-bob[data-dragging] {
-  cursor: grabbing;
-}
-.np-pendulum-halo {
-  fill: color-mix(in oklch, var(--def-ink) 12%, transparent);
-  stroke: color-mix(in oklch, var(--def-ink) 38%, transparent);
-  stroke-width: 1;
-  opacity: 0;
-  transition: opacity 160ms var(--ease-out);
-}
-@media (hover: hover) and (pointer: fine) {
-  .np-pendulum-bob:hover .np-pendulum-halo {
-    opacity: 0.7;
-  }
-}
-.np-pendulum-bob[data-dragging] .np-pendulum-halo,
-.np-pendulum-bob:focus-visible .np-pendulum-halo {
-  opacity: 1;
-}
-.np-pendulum-bob:focus-visible .np-pendulum-halo {
-  stroke: var(--def-ink);
-  stroke-width: 1.5;
-}
-
-/* The featured pendulum notebook reads a touch larger on desktop — the phone
- * keeps the editor's own size. The answer line stands out as the result, the
- * source and its work stay real text. */
+/* The featured notebook reads a touch larger on desktop — the phone keeps the
+ * editor's own size. */
 @media (min-width: 1024px) {
-  [data-example="pendulum"] .np-paper {
+  .np-featured .np-paper {
     --np-font-size: 18px;
-  }
-  [data-example="pendulum"] .np-paper p:has(.np-answer:not(.np-answer-error)) {
-    font-size: 1.25em;
   }
 }
 @media (max-width: 639.98px) {
-  [data-example="pendulum"] .np-paper {
+  .np-featured .np-paper {
     line-height: 26px;
   }
-  [data-example="pendulum"] .np-paper .np-heading {
+  .np-featured .np-paper .np-heading {
     font-size: clamp(1.25rem, 6.4vw, 1.625rem);
     line-height: 1.18;
   }
-  [data-example="pendulum"] .np-paper .np-note {
+  .np-featured .np-paper .np-note {
     font-size: 0.875rem;
     line-height: 1.4;
   }
-  [data-example="pendulum"] .np-paper > p:empty,
-  [data-example="pendulum"] .np-paper > p:has(> br:only-child) {
+  .np-featured .np-paper > p:empty,
+  .np-featured .np-paper > p:has(> br:only-child) {
     min-height: 8px;
     line-height: 8px;
-  }
-}
-
-/* Reserve room for the longest demo. Very narrow screens need extra space
- * for wrapped equations, while authored content can grow past this minimum. */
-@media (pointer: coarse) {
-  .np-demo-sheet {
-    min-block-size: 28.5rem;
-  }
-}
-/* Phones reserve only what the tallest demo needs, so the window never
- * shows a block of empty paper under a short one. */
-@media (max-width: 767.98px) {
-  .np-demo-sheet {
-    min-block-size: 26rem;
-  }
-}
-@media (max-width: 374px) {
-  .np-demo-sheet {
-    min-block-size: 28rem;
   }
 }
 

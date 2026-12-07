@@ -7,7 +7,6 @@ import { explainLine } from "@/lib/notebook/explain"
 import { convertPastedLatex, texDocumentToNotebook } from "@/lib/notebook/latex-import"
 import { isIncompleteAtCaret, parseImageLine, sanitizePendingEditLine } from "@/lib/notebook/lines"
 import { scrubbedNumber } from "@/lib/notebook/scrub"
-import { findLengthEdit } from "@/components/landing/pendulum"
 
 function evalNotebookLine(source: string) {
   const lines = source.split("\n")
@@ -366,14 +365,5 @@ describe("Security, Editor & Notebook hardening", () => {
     expect(isIncompleteAtCaret("1 * -2 =>", 3)).toBe(false)
     expect(isIncompleteAtCaret("sqrt()", 5)).toBe(true)
     expect(isIncompleteAtCaret('s = "1 +"', 8)).toBe(false)
-  })
-
-  it("formats interactive pendulum length edits while preserving unit and decimal style", () => {
-    const src = "L = 1 m\ng = 9.81 m/s^2\nT = 2*pi*sqrt(L/g) =>"
-    expect(findLengthEdit(src, 4, ".")).toEqual({ lineIndex: 0, from: 4, to: 5, next: "4" })
-    expect(findLengthEdit(src, 2.4, ",")).toEqual({ lineIndex: 0, from: 4, to: 5, next: "2,4" })
-    expect(findLengthEdit("L = 100 cm\nT =>", 2.5, ".")).toEqual({ lineIndex: 0, from: 4, to: 7, next: "250" })
-    expect(findLengthEdit("L = 1,5 m\nT =>", 0.5, ".")).toEqual({ lineIndex: 0, from: 4, to: 7, next: "0,5" })
-    expect(findLengthEdit("g = 9.81 m/s^2", 2, ".")).toBeNull()
   })
 })

@@ -2,6 +2,10 @@ import { lineKind } from "@/lib/notebook/lines"
 import { localizeNumberText, localizeSource, type DecimalMark } from "@/lib/notebook/locale"
 import { lineClass, typesetLine, typesetStep } from "@/lib/notebook/mathml"
 import { typeset } from "@/lib/notebook/typeset"
+import { MathEngine } from "@/lib/math-engine"
+import { isPlotPayload } from "@/lib/notebook/plot-types"
+import { sparkline } from "@/lib/notebook/sparkline"
+import { inlinePlotMarkup, sparkMarkup } from "@/components/editor/plot-widgets"
 import { DEMOS, type DemoPreviews, type PreviewLine } from "./demos"
 
 /** A notebook drawn statically: answers (or mistakes) and unfolded work by line index. */
@@ -15,6 +19,46 @@ export interface StaticSource {
   scope?: string
 }
 
+/**
+ * The pictures the editor draws beside lines — the mini graph after `f(x) = …`
+ * and the card under `plot(…) =>` — by line index, from the real engine, so
+ * the static page shows exactly what the live notebook will.
+ */
+function lineWidgets(source: string): Record<number, string> {
+  const lines = source.split("\n")
+  const at = new Map<number, number>()
+  const doc = {
+    textContent: source,
+    descendants(visit: (node: { type: { name: string }; textContent: string }, pos: number) => void) {
+      let pos = 0
+      lines.forEach((textContent, index) => {
+        at.set(pos, index)
+        visit({ type: { name: "paragraph" }, textContent }, pos)
+        pos += textContent.length + 2
+      })
+    },
+  }
+  const out: Record<number, string> = {}
+  let processed
+  try {
+    processed = new MathEngine().process(doc).doc
+  } catch {
+    return out
+  }
+  lines.forEach((line, index) => {
+    const fn = line.match(/^\s*([a-zA-Z_]\w*)\s*\(\s*[a-zA-Z_]\w*\s*\)\s*=(?![=>])/)
+    if (!fn) return
+    const spark = sparkline(fn[1], processed.variables, processed.functions)
+    if (spark) out[index] = sparkMarkup(fn[1], spark)
+  })
+  for (const [pos, result] of processed.results) {
+    const index = at.get(pos)
+    if (index !== undefined && isPlotPayload(result.value))
+      out[index] = (out[index] ?? "") + inlinePlotMarkup(result.value)
+  }
+  return out
+}
+
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 
@@ -25,6 +69,7 @@ const escapeHtml = (s: string) =>
  */
 export function renderPreview(demo: StaticSource, decimal: DecimalMark): PreviewLine[] {
   const lines = localizeSource(demo.source, decimal).split("\n")
+  const widgets = lineWidgets(demo.source)
   const variables = new Set<string>()
   const functions = new Set<string>()
   for (const line of demo.scope ? demo.scope.split("\n") : lines) {
@@ -59,7 +104,8 @@ export function renderPreview(demo: StaticSource, decimal: DecimalMark): Preview
         : typeof answer === "string"
           ? `<span class="np-answer">${relation}<span class="np-answer-value">${escapeHtml(localizeNumberText(answer, decimal))}</span></span>`
           : `<span class="np-answer np-answer-error"><span class="np-answer-value">${escapeHtml(answer.error)}</span><span class="np-answer-hint">${escapeHtml(answer.hint)}</span></span>`) +
-      (work ? workHtml(work, { decimal, variables, functions }) : "")
+      (work ? workHtml(work, { decimal, variables, functions }) : "") +
+      (widgets[index] ?? "")
     const t = typesetLine(text, { decimal, variables, functions, styleSymbols: true })
     if (!t) return { html: escapeHtml(text) + answerHtml }
     const math = t.mathml.replace(/data-np-k="(\d+)"/g, (_, k) =>
@@ -67,9 +113,11 @@ export function renderPreview(demo: StaticSource, decimal: DecimalMark): Preview
         ? `class="np-num" data-np-num="" data-np-k="${k}" data-np-off="${t.numbers[Number(k)].start}"`
         : "",
     )
+    // Same shape as the live editor: typed spaces before `=>` draw as one gap.
     const rest = escapeHtml(text.slice(t.replaces)).replace(
-      "=&gt;",
-      `<span class="np-arrow np-result-arrow">=&gt;</span>`,
+      /([ \t]*)=&gt;/,
+      (_, gap: string) =>
+        (gap ? `<span class="np-arrow-gap">${gap}</span>` : "") + `<span class="np-arrow np-result-arrow">=&gt;</span>`,
     )
     return {
       className: lineClass(t.mathml),

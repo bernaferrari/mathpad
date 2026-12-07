@@ -27,7 +27,7 @@ test.describe("landing page", () => {
   test("explains itself and opens the app", async ({ page }) => {
     await page.goto("/")
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Math that shows its work")
-    await page.getByRole("link", { name: "Open my workspace", exact: true }).first().click()
+    await page.getByRole("link", { name: "Get started", exact: true }).first().click()
     await expect(page).toHaveURL(/\/app$/)
     await expect(page.locator(".np-paper")).toContainText("Welcome to MathPad")
   })
@@ -41,9 +41,10 @@ test.describe("landing page", () => {
     await page.setViewportSize({ width: 320, height: 720 })
     await page.goto("/")
     const demo = page.getByRole("region", { name: "Interactive example" })
-    await expect(demo.locator(".np-answer-value")).toHaveText(["2.0061 s"])
+    await expect(demo.locator(".np-answer-value:visible")).toHaveText(["4.0816", "20.4082", "graph"])
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
-    await page.getByRole("link", { name: "My notebooks", exact: true }).first().click()
+    await page.getByRole("link", { name: "Get started", exact: true }).first().click()
+    await expect(page).toHaveURL(/\/app$/)
     const editor = page.getByRole("textbox", { name: "Notebook", exact: true })
     await expect(editor.locator(".np-answer-value")).toHaveText("50.00 USD")
     await expect(editor.locator(".np-answer-error")).toHaveCount(0)
@@ -54,7 +55,7 @@ test.describe("landing page", () => {
     await page.emulateMedia({ reducedMotion: "reduce" })
     await page.goto("/")
     const demo = page.getByRole("region", { name: "Interactive example" })
-    await demo.getByRole("tab", { name: "Quick math" }).click()
+    await demo.getByRole("tab", { name: "Pizza" }).click()
     const notebook = demo.getByRole("textbox", { name: "Notebook" })
     await expect(notebook).toBeVisible()
     const pizzas = notebook.locator("p").nth(1).locator("[data-np-num]:visible")
@@ -72,7 +73,7 @@ test.describe("landing page", () => {
     // Switching demos keeps the visitor's draft: Algebra, then back to Pizza.
     await demo.getByRole("tab", { name: "Algebra" }).first().click()
     await expect(demo.getByRole("tab", { name: "Algebra" }).first()).toHaveAttribute("aria-selected", "true")
-    await demo.getByRole("tab", { name: "Quick math" }).first().click()
+    await demo.getByRole("tab", { name: "Pizza" }).first().click()
     await expect(notebook.locator(".np-answer-value")).toHaveText(["48", "9.6", "87", "17.4"])
     await expect(notebook.locator("p").nth(1)).toContainText("pizzas = 6")
 
@@ -80,47 +81,46 @@ test.describe("landing page", () => {
     await expect(notebook.locator(".np-answer-value")).toHaveText(["24", "4.8", "43.5", "8.7"])
   })
 
-  test("the pendulum demo answers live, edits exactly, opens its work, and resets", async ({ page }) => {
+  test("the ball toss demo answers live, edits exactly, plots, opens its work, and resets", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" })
     await page.goto("/")
     const demo = page.getByRole("region", { name: "Interactive example" })
-    // Pendulum is the primary default: no tab click required.
-    await expect(demo.getByRole("tab", { name: "Pendulum" })).toHaveAttribute("aria-selected", "true")
+    // Ball toss is the primary default: no tab click required.
+    await expect(demo.getByRole("tab", { name: "Ball toss" })).toHaveAttribute("aria-selected", "true")
     const notebook = demo.getByRole("textbox", { name: "Notebook" })
     await expect(notebook).toBeVisible()
-    await expect(notebook.locator(".np-answer-value")).toHaveText(["2.0061 s"])
+    const answers = notebook.locator(".np-answer:not(.np-answer-error) .np-answer-value")
+    await expect(answers.nth(0)).toHaveText("4.0816")
+    await expect(answers.nth(1)).toHaveText("20.4082")
+    // The notebook draws its own graph — the picture is the product, not a decoration.
+    await expect(notebook.locator(".np-inline-plot")).toBeVisible()
 
-    // The period is a root of a fraction: the live notation carries both.
-    const math = notebook.locator("p").nth(6)
-    await expect(math.locator("msqrt")).toBeVisible()
-    await expect(math.locator("mfrac")).toBeVisible()
+    // Click the 20 on v's line and change it.
+    const speed = notebook.locator("p").nth(3)
+    const twenty = speed.locator("[data-np-num]:visible").first()
+    await expect(twenty).toHaveText("20")
+    // Clicking a number on an inactive line selects it, so typing replaces it.
+    await twenty.click()
+    await page.keyboard.type("30")
+    await expect(answers.nth(0)).toHaveText("6.1224")
+    await expect(answers.nth(1)).toHaveText("45.9184")
 
-    // Click the 1 on L's line — not the first number in the notebook — and edit it.
-    const length = notebook.locator("p").nth(3)
-    const one = length.locator("[data-np-num]:visible").first()
-    await expect(one).toHaveText("1")
-    await one.click()
-    await page.keyboard.type("4")
-    await expect(notebook.locator(".np-answer-value")).toHaveText(["4.0121 s"])
-
-    // Open the answer: the expanded work carries the value just edited, and
-    // says quietly what changed — input and answer, units included.
-    await notebook.getByRole("button", { name: /Answer 4\.0121/ }).click()
+    // Open the answer: the expanded work carries the value just edited.
+    await notebook.getByRole("button", { name: /Answer 6\.1224/ }).click()
     const work = notebook.locator(".np-work")
     await expect(work).toBeVisible()
-    await expect(work).toContainText("4")
-    await expect(work.locator(".np-work-change")).toHaveText("Input: 1 → 4 · Answer: 2.0061 s → 4.0121 s")
+    await expect(work).toContainText("30")
 
     // Drafts survive tab switches both ways.
     await demo.getByRole("tab", { name: "Algebra" }).click()
     await expect(demo.getByRole("tab", { name: "Algebra" })).toHaveAttribute("aria-selected", "true")
-    await demo.getByRole("tab", { name: "Pendulum" }).click()
-    await expect(notebook.locator(".np-answer-value")).toHaveText(["4.0121 s"])
-    await expect(notebook.locator("p").nth(3)).toContainText("L = 4 m")
+    await demo.getByRole("tab", { name: "Ball toss" }).click()
+    await expect(answers.nth(0)).toHaveText("6.1224")
+    await expect(notebook.locator("p").nth(3)).toContainText("v = 30")
 
     await demo.getByRole("button", { name: "Reset", exact: true }).click()
-    await expect(notebook.locator(".np-answer-value")).toHaveText(["2.0061 s"])
-    await expect(notebook.locator("p").nth(3)).toContainText("L = 1 m")
+    await expect(answers.nth(0)).toHaveText("4.0816")
+    await expect(notebook.locator("p").nth(3)).toContainText("v = 20")
   })
 
   test("the first drag changes a number while the static preview is still on screen", async ({ page }) => {
@@ -154,16 +154,16 @@ test.describe("landing page", () => {
   test("landing example tabs activate from the keyboard", async ({ page }) => {
     await page.goto("/")
     const demo = page.getByRole("region", { name: "Interactive example" })
-    const pendulum = demo.getByRole("tab", { name: "Pendulum" })
-    const quick = demo.getByRole("tab", { name: "Quick math" })
-    await pendulum.focus()
-    await pendulum.press("ArrowRight")
+    const ball = demo.getByRole("tab", { name: "Ball toss" })
+    const quick = demo.getByRole("tab", { name: "Pizza" })
+    await ball.focus()
+    await ball.press("ArrowRight")
     await expect(quick).toBeFocused()
     await expect(quick).toHaveAttribute("aria-selected", "true")
-    await expect(demo.getByRole("tabpanel", { name: "Quick math" })).toBeVisible()
+    await expect(demo.getByRole("tabpanel", { name: "Pizza" })).toBeVisible()
     await quick.press("Home")
-    await expect(pendulum).toBeFocused()
-    await expect(pendulum).toHaveAttribute("aria-selected", "true")
+    await expect(ball).toBeFocused()
+    await expect(ball).toHaveAttribute("aria-selected", "true")
   })
 
   test("the algebra spark opens the live graph by keyboard and follows edits", async ({ page }) => {
@@ -221,7 +221,7 @@ test.describe("landing page", () => {
   test("a photo pasted into the live demo opens in MathPad and survives a reload", async ({ page }) => {
     await page.goto("/")
     const demo = page.getByRole("region", { name: "Interactive example" })
-    await demo.getByRole("tab", { name: "Quick math" }).click()
+    await demo.getByRole("tab", { name: "Pizza" }).click()
     const notebook = demo.getByRole("textbox", { name: "Notebook" })
     await expect(notebook).toBeVisible()
     const png = readFileSync("e2e/fixtures/triangle.png").toString("base64")
@@ -513,7 +513,7 @@ test("cold preview click on the denominator selects exactly that digit", async (
   await page.goto("/")
   const demo = page.getByRole("region", { name: "Interactive example" })
   await demo.getByRole("tab", { name: "Physics" }).click()
-  const sheet = demo.locator(".np-paper")
+  const sheet = demo.locator(".np-paper:visible")
   await expect(sheet).toBeVisible()
   await expect(sheet).not.toHaveAttribute("contenteditable", /.*/)
   // The denominator 2 of the peak line — distinct from the exponent 2 above it.
@@ -558,7 +558,7 @@ test("cold preview click on theta lands on a spelling edge", async ({ page }) =>
   await page.goto("/")
   const demo = page.getByRole("region", { name: "Interactive example" })
   await demo.getByRole("tab", { name: "Physics" }).click()
-  const sheet = demo.locator(".np-paper")
+  const sheet = demo.locator(".np-paper:visible")
   await expect(sheet).toBeVisible()
   await expect(sheet).not.toHaveAttribute("contenteditable", /.*/)
   // θ inside sin(theta) on the peak line, clicked right of center.
@@ -580,77 +580,6 @@ test("cold preview click on theta lands on a spelling edge", async ({ page }) =>
   })
   // Right of center: the far edge of the spelling — never inside it.
   expect(landed.offset).toBe(landed.end)
-})
-
-test("the pendulum follows evaluated quantities and pauses when its period is invalid", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto("/")
-  const demo = page.getByRole("region", { name: "Interactive example" })
-  const editor = demo.getByRole("textbox", { name: "Notebook" })
-  const caption = demo.locator("figcaption")
-  await expect(caption).toContainText("2.01 s")
-  const replaceLine = async (index: number, text: string) => {
-    // Replace the source line, including characters hidden by rendered notation.
-    await editor.evaluate(
-      (el, { index, text }) => {
-        const notebook = (el as HTMLElement & { editor: import("@tiptap/core").Editor }).editor
-        let from = 1
-        for (let i = 0; i < index; i++) from += notebook.state.doc.child(i).nodeSize
-        notebook.commands.insertContentAt(
-          { from, to: from + notebook.state.doc.child(index).content.size },
-          { type: "text", text },
-        )
-      },
-      { index, text },
-    )
-    await expect
-      .poll(() =>
-        editor.evaluate(
-          (el, i) =>
-            (el as HTMLElement & { editor: import("@tiptap/core").Editor }).editor.state.doc.child(i).textContent,
-          index,
-        ),
-      )
-      .toBe(text)
-  }
-  await replaceLine(4, "g = 981 cm/s^2")
-  await expect(editor.locator(".np-answer-value")).toHaveText("2.0061 s")
-  await expect(caption).toContainText("2.01 s")
-  await replaceLine(6, "T = 3 * 1000 ms =>")
-  await expect(caption).toContainText("3.00 s")
-  await replaceLine(6, "T = 3 kg =>")
-  await expect(caption).toContainText("positive length L and time T")
-  await expect(demo.locator(".np-pendulum-arm")).toHaveCount(0)
-})
-
-test("dragging or keyboard-stepping the pendulum bob resizes L and updates T live", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto("/")
-  const demo = page.getByRole("region", { name: "Interactive example" })
-  const editor = demo.getByRole("textbox", { name: "Notebook" })
-  const bob = demo.locator(".np-pendulum-bob")
-  await expect(bob).toBeVisible()
-  await expect(editor.locator(".np-answer-value")).toHaveText("2.0061 s")
-
-  // Keyboard resize: Shift+ArrowDown lengthens L by 1 m (1 m -> 2 m).
-  await bob.focus()
-  await page.keyboard.press("Shift+ArrowDown")
-  await expect(editor).toContainText("2 m")
-  await expect(editor.locator(".np-answer-value")).toHaveText("2.837 s")
-
-  // Dragging the bob downward further lengthens L and recomputes T without layout shift.
-  const svgBoxBefore = await demo.locator(".np-pendulum svg").boundingBox()
-  const bobBox = await bob.boundingBox()
-  expect(bobBox).not.toBeNull()
-  const startX = bobBox!.x + bobBox!.width / 2
-  const startY = bobBox!.y + bobBox!.height / 2
-  await page.mouse.move(startX, startY)
-  await page.mouse.down()
-  await page.mouse.move(startX + 18, startY + 55, { steps: 10 })
-  await page.mouse.up()
-  await expect(demo.locator("figcaption")).not.toContainText("2.84 s")
-  const svgBoxAfter = await demo.locator(".np-pendulum svg").boundingBox()
-  expect(svgBoxAfter!.height).toBeCloseTo(svgBoxBefore!.height, 1)
 })
 
 test("landing page Copy it anywhere export menu previews on hover and runs actions on click", async ({ page }) => {

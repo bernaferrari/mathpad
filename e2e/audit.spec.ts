@@ -123,7 +123,7 @@ test("theme returns to system and the landing editor loads on demand", async ({ 
   await page.goto("/")
   const demo = page.getByRole("region", { name: "Interactive example" })
   await expect(demo).toBeVisible()
-  await expect(demo.locator(".np-answer").first()).toBeVisible()
+  await expect(demo.locator(".np-answer:visible").first()).toBeVisible()
   await page.screenshot({ path: "test-results/audit-landing.png", fullPage: false })
   await page.goto("/app#template=welcome")
   await expect(page.locator("button.np-answer")).toBeVisible()

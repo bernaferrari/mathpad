@@ -52,7 +52,9 @@ test("a miniature graph opens its own binding, and a stale pin disappears", asyn
 test("graph view fits explicit data and inline plots offer precise keyboard coordinates", async ({ page }) => {
   const notebook = await write(page, "plot(x,0,0.001) =>\nplot(x,100,105) =>")
   const small = notebook.locator(".np-inline-plot").first()
-  await expect(small.locator("svg text").first()).not.toHaveText("0")
+  // Tiny ranges keep distinct tick labels instead of rounding them all to 0.
+  await expect(small.locator("svg text.np-plot-tick").nth(1)).not.toHaveText("0")
+  expect(new Set(await small.locator("svg text.np-plot-tick").allTextContents()).size).toBeGreaterThan(4)
   const reader = small.getByRole("slider", { name: "Inspect plotted coordinates" })
   await reader.focus()
   await reader.press("End")

@@ -501,7 +501,7 @@ test("the demo sheet grows as lines are added", async ({ page }) => {
     )
   const beforeGrow = await measurePanel()
   await page.evaluate(() => {
-    const ed = (document.querySelector(".np-demo-sheet:not([hidden]) .np-paper") as any).editor
+    const ed = (document.querySelector(".np-demo-sheet:not([hidden]) .np-paper[contenteditable]") as any).editor
     ed.commands.focus()
     ed.commands.setTextSelection(ed.state.doc.content.size)
   })

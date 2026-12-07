@@ -253,7 +253,9 @@ export const LiveNotebook = forwardRef<LiveNotebookHandle, Props>(function LiveN
   const textRef = useRef(text)
   const draftRef = useRef(draft)
   const draftDiffers = draftText != null && draftText !== text
-  const started = observerStarted || eager || draftDiffers
+  // Once live, the editor stays mounted: a Reset that clears the draft must
+  // not unmount it while the preview is already hidden (an empty notebook).
+  const started = observerStarted || eager || draftDiffers || ready
   // A preserved draft wins over the original source: tabs restore exactly what
   // the visitor typed, empty page included.
   // A preview scrub commits into this override: it becomes the editor's text

@@ -8,7 +8,6 @@ import { cn } from "@/lib/utils"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEMOS, type DemoId, type DemoPreviews } from "./demos"
 import { LiveNotebook, type LiveNotebookHandle } from "./live-notebook"
-import { Pendulum, findLengthEdit } from "./pendulum"
 
 /**
  * The hero: MathPad itself, in a window. One strip of notebooks, the live
@@ -16,16 +15,15 @@ import { Pendulum, findLengthEdit } from "./pendulum"
  */
 export function LiveDemo({ previews }: { previews: DemoPreviews }) {
   const notebook = useRef<LiveNotebookHandle>(null)
-  const [activeId, setActiveId] = useState<DemoId>("pendulum")
+  const [activeId, setActiveId] = useState<DemoId>("ball")
   const [edited, setEdited] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [pendulumVariables, setPendulumVariables] = useState<Record<string, unknown> | null>(null)
   // Each demo's visitor draft survives tab switches; an empty page is a draft too.
   const drafts = useRef<Partial<Record<DemoId, string>>>({})
   const [activeDraft, setActiveDraft] = useState<string | undefined>(undefined)
   const opening = useRef(false)
   const demo = DEMOS.find((d) => d.id === activeId) ?? DEMOS[0]
-  const featured = demo.id === "pendulum"
+  const featured = demo.id === DEMOS[0].id
 
   // While a live editor is mounted its photos must not be collected by another
   // tab's session — hold the shared image lock (releasing even if we unmount first).
@@ -109,7 +107,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
             <TabsTrigger
               key={item.id}
               value={item.id}
-              className="h-11 flex-none px-3 text-[13px] after:bottom-0 sm:px-4 sm:text-sm"
+              className="h-11 min-w-0 flex-1 px-1.5 text-[13px] after:bottom-0 sm:flex-none sm:px-4 sm:text-sm"
             >
               {item.label}
             </TabsTrigger>
@@ -121,42 +119,52 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
             key={item.id}
             value={item.id}
             data-example={item.id}
-            className="np-sheet np-demo-sheet px-5 pb-3 pt-4 sm:px-12 sm:py-8"
+            className="np-sheet np-demo-sheet grid px-5 pb-3 pt-4 sm:px-12 sm:py-8"
           >
+            {/* Every tab is as tall as the tallest example: the others'
+                static drawings sit invisibly in the same grid cell, so
+                switching examples never moves the page below. */}
+            {item.id === activeId &&
+              DEMOS.filter((other) => other.id !== activeId).map((other) => (
+                <div
+                  key={other.id}
+                  aria-hidden
+                  inert
+                  data-demo-sizer={other.id}
+                  className={cn(
+                    "invisible pointer-events-none col-start-1 row-start-1 min-w-0",
+                    other.id === DEMOS[0].id && "np-featured lg:mx-auto lg:w-full lg:max-w-3xl",
+                  )}
+                >
+                  <div className="np-editor">
+                    <div className="np-paper np-compact">
+                      {previews[other.id]["."].map((line, i) => (
+                        <p key={i} className={line.className} dangerouslySetInnerHTML={{ __html: line.html }} />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ))}
             {item.id === activeId && (
               <div
                 className={cn(
-                  featured &&
-                    "lg:mx-auto lg:grid lg:max-w-3xl lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-center lg:gap-10",
+                  "col-start-1 row-start-1 min-w-0",
+                  featured && "np-featured lg:mx-auto lg:w-full lg:max-w-3xl",
                 )}
               >
-                <div className="min-w-0">
-                  <LiveNotebook
-                    key={activeId}
-                    eager={featured}
-                    ref={notebook}
-                    label={`${demo.title} example notebook`}
-                    source={demo.source}
-                    previews={previews[activeId]}
-                    draft={activeDraft}
-                    onEvaluate={featured ? (snapshot) => setPendulumVariables(snapshot.variables) : undefined}
-                    onChange={(text) => {
-                      drafts.current[activeId] = text
-                      setEdited(text !== localizeSource(demo.source))
-                    }}
-                  />
-                </div>
-                {featured && (
-                  <Pendulum
-                    variables={pendulumVariables}
-                    onLengthChange={(metres, scrub) => {
-                      const handle = notebook.current
-                      if (!handle) return
-                      const edit = findLengthEdit(handle.getText(), metres)
-                      if (edit) handle.replaceRange(edit.lineIndex, edit.from, edit.to, edit.next, scrub)
-                    }}
-                  />
-                )}
+                <LiveNotebook
+                  key={activeId}
+                  eager={featured}
+                  ref={notebook}
+                  label={`${demo.title} example notebook`}
+                  source={demo.source}
+                  previews={previews[activeId]}
+                  draft={activeDraft}
+                  onChange={(text) => {
+                    drafts.current[activeId] = text
+                    setEdited(text !== localizeSource(demo.source))
+                  }}
+                />
               </div>
             )}
           </TabsContent>
