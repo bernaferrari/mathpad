@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { ChevronRight, Undo2 } from "lucide-react"
+import { cn } from "@/lib/utils"
 import { useTap } from "./use-tap"
 
 /** Keys that are awkward on phone keyboards. `caret` moves the cursor after insert. */
@@ -34,7 +35,12 @@ export function LandscapeMathActions({ onAnswer, onUndo }: { onAnswer: () => voi
       <button type="button" aria-label="Undo" title="Undo" {...tap(onUndo)} className={KEY_STYLE}>
         <Undo2 className="size-4" aria-hidden />
       </button>
-      <button type="button" aria-label="Show answer" {...tap(onAnswer)} className={`${KEY_STYLE} font-mono`}>
+      <button
+        type="button"
+        aria-label="Show answer"
+        {...tap(onAnswer)}
+        className={`${KEY_STYLE} font-mono [font-variant-ligatures:none]`}
+      >
         =&gt;
       </button>
     </div>
@@ -74,12 +80,22 @@ export function MathKeys({
           const el = event.currentTarget
           setAtEnd(el.scrollLeft + el.clientWidth >= el.scrollWidth - 2)
         }}
-        className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] [scrollbar-width:none]"
+        className={cn(
+          "flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] [scrollbar-width:none]",
+          // The cut-off key fades out instead of ending in a hard edge
+          // against the arrow, so the row reads as "more this way".
+          !atEnd && "[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]",
+        )}
       >
         <button type="button" aria-label="Undo" title="Undo" {...tap(onUndo)} className={KEY_STYLE}>
           <Undo2 className="size-4" aria-hidden />
         </button>
-        <button type="button" aria-label="Show answer" {...tap(onAnswer)} className={`${KEY_STYLE} font-mono`}>
+        <button
+          type="button"
+          aria-label="Show answer"
+          {...tap(onAnswer)}
+          className={`${KEY_STYLE} font-mono [font-variant-ligatures:none]`}
+        >
           =&gt;
         </button>
         {KEYS.map((k) => (

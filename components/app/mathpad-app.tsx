@@ -905,11 +905,18 @@ export function MathPadApp() {
                 onMouseDown={keepEditorFocus}
                 onClick={nextIssue}
                 title="Jump to the line with a problem"
+                aria-label={`${issueCount === 1 ? "1 problem" : `${issueCount} problems`} — ${issueCount === 1 ? "show it" : "go to the next"}`}
                 className="press inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-muted-foreground ring-1 ring-border transition-colors hover:bg-accent hover:text-foreground"
               >
                 <span aria-hidden className="size-1.5 rounded-full bg-[color:var(--error-ink)]" />
-                {issueCount === 1 ? "1 problem" : `${issueCount} problems`}
-                <span className="text-muted-foreground/70">· {issueCount === 1 ? "Show" : "Next"}</span>
+                {/* On a phone the count alone keeps the notebook's title readable. */}
+                <span aria-hidden>
+                  {issueCount}
+                  <span className="hidden sm:inline">{issueCount === 1 ? " problem" : " problems"}</span>
+                </span>
+                <span aria-hidden className="hidden text-muted-foreground/70 sm:inline">
+                  · {issueCount === 1 ? "Show" : "Next"}
+                </span>
               </button>
             )}
           </div>

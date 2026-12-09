@@ -187,19 +187,30 @@ export function FunctionGraph({
     return () => el.removeEventListener("wheel", onWheel)
   }, [hasFunctions, hasPlots, setHalfSpan])
 
+  // The notebook hands over fresh objects after every evaluation, even when
+  // nothing changed. Keyed by content, an unchanged notebook keeps its curve
+  // instead of resampling and flashing back to "loading".
+  const inputKey = useMemo(() => {
+    try {
+      return JSON.stringify([source ?? null, source === undefined ? variables : null, functions, focusKey], (_, v) =>
+        typeof v === "bigint" ? `${v}n` : v,
+      )
+    } catch {
+      return {}
+    }
+  }, [functions, variables, source, focusKey])
+  const [inputs, setInputs] = useState({ key: inputKey, value: { functions, variables, source, focus } })
+  if (inputs.key !== inputKey) setInputs({ key: inputKey, value: { functions, variables, source, focus } })
   const request = useMemo<GraphRequest>(
     () => ({
       kind: "graph",
-      functions,
-      variables,
-      source,
-      focus,
+      ...inputs.value,
       functionNames: JSON.parse(selectedKey),
       min: xMin,
       max: xMax,
       samples: SAMPLES,
     }),
-    [functions, variables, source, focus, selectedKey, xMin, xMax],
+    [inputs, selectedKey, xMin, xMax],
   )
   const [result, setResult] = useState<{ request: GraphRequest; series: Series[]; error?: true }>()
   const scheduleSamples = useRef<((request: GraphRequest) => void) | null>(null)

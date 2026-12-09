@@ -175,7 +175,7 @@ export default function LandingPage() {
             <FeatureRow
               title={
                 <>
-                  <Muted>Units that</Muted> check themselves.
+                  Units that <Muted>check themselves.</Muted>
                 </>
               }
               body="Convert kilometres to miles or °F to °C, divide minutes by kilometres for a pace, and get a plain explanation when two quantities don’t mix."
@@ -225,7 +225,7 @@ export default function LandingPage() {
           <div className="mx-auto max-w-6xl px-4 sm:px-5">
             <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
               <h2 className="text-balance font-display text-[clamp(1.875rem,4vw,3rem)] font-semibold leading-[1.06] tracking-[-0.02em]">
-                Start from <Muted>a real notebook.</Muted>
+                Start from <Muted className="whitespace-nowrap">a real notebook.</Muted>
               </h2>
               <p className="max-w-[38ch] text-pretty text-sm leading-relaxed text-muted-foreground sm:text-base">
                 Each one opens as your own copy. Change any number and watch it work.
@@ -290,9 +290,15 @@ export default function LandingPage() {
 
         <section className="border-t border-border/70 bg-card/55 py-10 sm:py-16">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-5 px-4 sm:px-5">
-            <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
-              No account needed. Your notebooks and photos stay in this browser. You can back them up to a file anytime.
-            </p>
+            <div className="min-w-0">
+              <h2 className="text-balance font-display text-[clamp(1.625rem,3.2vw,2.25rem)] font-semibold leading-[1.08] tracking-[-0.02em]">
+                Your next problem, <Muted>worked out.</Muted>
+              </h2>
+              <p className="mt-2 max-w-prose text-pretty text-sm leading-relaxed text-muted-foreground">
+                No account needed. Your notebooks and photos stay in this browser. You can back them up to a file
+                anytime.
+              </p>
+            </div>
             <Link
               href={site.appPath}
               className={cn(buttonVariants({ size: "lg", className: "press h-12 w-full sm:w-auto" }))}
@@ -355,8 +361,8 @@ function WalkthroughRow({
   )
 }
 
-function Muted({ children }: { children: React.ReactNode }) {
-  return <span className="text-muted-foreground">{children}</span>
+function Muted({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <span className={cn("text-muted-foreground", className)}>{children}</span>
 }
 
 function FeatureRow({

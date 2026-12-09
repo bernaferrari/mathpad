@@ -301,9 +301,19 @@ function buildPlot(plot: PlotPayload) {
     // inward side, just over the axis — clear of a curve leaving it upward.
     let lx = cx + (nearLeft ? -2 : nearRight ? 2 : 0)
     let ly = m.kind === "min" ? cy + 18 : cy - 9
+    let zeroAnchor = "start"
     if (m.kind === "zero") {
-      lx = cx + (nearRight ? -9 : 9)
-      ly = cy - 7
+      // A crossing's label goes in the empty quarter beside its dot: above
+      // on the side the curve comes from below, never on the branch itself.
+      const after = samples.find((p) => p.x > m.x + xSpan * 1e-6)
+      const rising = after ? after.y > 0 : false
+      let left = rising
+      let below = false
+      if (left && nearLeft) [left, below] = [false, true]
+      else if (!left && nearRight) [left, below] = [true, true]
+      lx = cx + (left ? -9 : 9)
+      ly = below ? cy + 18 : cy - 7
+      zeroAnchor = left ? "end" : "start"
     }
     if (m.kind === "zero" && zeroOnFloor) {
       // On the floor: the crossing's x value, emphasised in the tick row below its dot.
@@ -315,7 +325,7 @@ function buildPlot(plot: PlotPayload) {
       })
     } else
       text(lx, ly, label, {
-        "text-anchor": m.kind === "zero" ? (nearRight ? "end" : "start") : anchor,
+        "text-anchor": m.kind === "zero" ? zeroAnchor : anchor,
         fill: "var(--ink)",
         "font-size": "12.5",
         "font-weight": "500",

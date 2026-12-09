@@ -662,6 +662,9 @@ function build(
   if (evaluation && cache !== prev.cache)
     queueMicrotask(() =>
       options.onEvaluate({
+        // The evaluated text itself: the saved copy lags behind typing, and
+        // the graph must sample the same notebook these answers came from.
+        text: allLines.join("\n"),
         variables: processed.variables as Record<string, unknown>,
         functions: processed.functions,
         lines,

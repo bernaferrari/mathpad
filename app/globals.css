@@ -1169,6 +1169,11 @@ span.np-def {
   /* ProseMirror's own rule pins the separator inline with !important. */
   display: none !important;
 }
+/* The card is the answer: a "graph" chip beside the arrow says nothing. The
+ * chip stays in the DOM (copy and export still read it), just not drawn. */
+.np-answer:has(~ .np-inline-plot) {
+  display: none !important;
+}
 .np-inline-plot-frame {
   display: block;
   width: min(100%, 520px);

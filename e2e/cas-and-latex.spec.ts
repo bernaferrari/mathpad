@@ -131,7 +131,7 @@ test("tab-navigable snippet autocomplete fills a taylor template", async ({ page
 test("plot-only notebooks render the graph panel and unquoted solve typesets with work", async ({ page }) => {
   await blankNotebook(page)
   await page.keyboard.type("plot(sin(x), -pi, pi) =>")
-  await expect(page.locator(".np-answer-value").first()).toBeVisible({ timeout: 15000 })
+  await expect(page.locator(".np-inline-plot").first()).toBeVisible({ timeout: 15000 })
   // open the Graph panel (wide screens expose the tab as a direct toggle button)
   await page.getByRole("button", { name: "Graph", exact: true }).click()
   // a plot-only notebook must not stay stuck on the loading state
