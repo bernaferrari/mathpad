@@ -20,10 +20,10 @@ const jobs = [
     theme: "light",
     out: "assets/readme/features-light.png",
     width: 1280,
-    height: 800,
+    height: 880,
     scale: 2,
   },
-  { page: "features.html", theme: "dark", out: "assets/readme/features-dark.png", width: 1280, height: 800, scale: 2 },
+  { page: "features.html", theme: "dark", out: "assets/readme/features-dark.png", width: 1280, height: 880, scale: 2 },
   // GitHub: Settings → Social preview. 1280×640, must stay under 1 MB.
   { page: "social.html", theme: "light", out: "assets/readme/social-preview.png", width: 1280, height: 640, scale: 1 },
   // Open Graph / Twitter card for the deployed app (see app/layout.tsx).

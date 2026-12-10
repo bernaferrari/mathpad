@@ -56,6 +56,7 @@
   /* Token roles, as calm editor themes use them: one accent where a name is
    * defined, plain ink where it is used, receded units and operators. */
   --def-ink: oklch(0.47 0.15 300);
+  --call-ink: oklch(0.5 0.1 170);
   --unit-ink: oklch(0.52 0.015 255);
   --op-ink: oklch(0.55 0.012 255);
   --error-bg: oklch(0.955 0.035 26);
@@ -113,6 +114,7 @@
   --fn-ink: oklch(0.79 0.105 318);
   --num-ink: oklch(0.81 0.09 220);
   --def-ink: oklch(0.8 0.1 305);
+  --call-ink: oklch(0.8 0.08 170);
   --unit-ink: oklch(0.7 0.012 80);
   --op-ink: oklch(0.66 0.01 80);
   --error-bg: oklch(0.3 0.07 28);
@@ -329,6 +331,13 @@
 }
 .np-def {
   color: var(--def-ink);
+}
+/* Built-in calls (mean, solve, sqrt): teal, so a library call reads apart from your own names. */
+.np-typeset mi.np-call {
+  color: var(--call-ink);
+}
+.np-work-math mi.np-call {
+  color: inherit;
 }
 .np-arrow {
   color: var(--ink-soft);
@@ -1568,6 +1577,7 @@ span.np-def {
     --fn-ink: #652385;
     --num-ink: #174a7e;
     --def-ink: #5b2a8c;
+    --call-ink: #1d5c4f;
     --unit-ink: #5a6372;
     --op-ink: #5a6372;
     --highlight: #fff19b;

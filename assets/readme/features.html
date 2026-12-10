@@ -7,7 +7,7 @@
     <style>
       .stage {
         width: 1280px;
-        height: 800px;
+        height: 880px;
         padding: 44px 64px;
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -44,7 +44,7 @@
         margin-top: 6px;
         margin-left: 33px;
         font-size: 15.5px;
-        line-height: 1.45;
+        line-height: 24px;
         color: var(--ink-soft);
         max-width: 440px;
       }
@@ -60,18 +60,24 @@
         min-height: 76px;
       }
 
+      .card > :not(.graph) {
+        flex-shrink: 0;
+      }
       .steps {
-        display: grid;
-        grid-template-columns: auto auto 1fr;
-        column-gap: 12px;
-        row-gap: 6px;
-        align-items: baseline;
-        margin: 4px 0 0 10px;
+        margin: 0 0 0 10px;
         padding-left: 18px;
         border-left: 2px solid var(--rule);
         font-size: 19px;
       }
-      .steps .eq {
+      .steps > .row {
+        display: grid;
+        grid-template-columns: 1.4em 7.2em auto;
+        column-gap: 12px;
+        align-items: baseline;
+        justify-items: start;
+        white-space: nowrap;
+      }
+      .steps .row > span:first-child {
         justify-self: end;
         color: var(--ink-faint);
       }
@@ -92,6 +98,7 @@
       }
       .actions {
         display: flex;
+        align-items: baseline;
         gap: 8px;
         margin-top: 22px;
       }
@@ -162,7 +169,7 @@
       }
       .graph-head {
         display: flex;
-        align-items: center;
+        align-items: baseline;
         gap: 0.4em;
         margin: 14px 0 0 33px;
         font-size: 20px;
@@ -202,11 +209,13 @@
             <span class="arrow">=&gt;</span><span class="answer">4</span>
           </div>
           <div class="steps">
-            <span></span><math><mn>2</mn><mi class="v">x</mi><mo>+</mo><mn>3</mn><mo>=</mo><mn>11</mn></math
-            ><span></span> <span class="eq">→</span><math><mn>2</mn><mi class="v">x</mi><mo>=</mo><mn>8</mn></math
-            ><span class="why">Subtract 3 from both sides</span> <span class="eq">→</span
+            <div class="row"><span></span><math><mn>2</mn><mi class="v">x</mi><mo>+</mo><mn>3</mn><mo>=</mo><mn>11</mn></math
+            ><span></span></div>
+            <div class="row"><span class="eq">→</span><math><mn>2</mn><mi class="v">x</mi><mo>=</mo><mn>8</mn></math
+            ><span class="why">Subtract 3 from both sides</span></div>
+            <div class="row"><span class="eq">→</span
             ><math class="final"><mi class="v">x</mi><mo>=</mo><mn>4</mn></math
-            ><span class="why">Divide both sides by 2</span>
+            ><span class="why">Divide both sides by 2</span></div>
           </div>
           <div class="actions">
             <span class="pill">Copy as LaTeX</span><span class="pill">Print with work shown</span>
@@ -273,7 +282,7 @@
           <span class="num">04</span>
           <h2>Percent and stats, as you say them</h2>
         </header>
-        <p class="lede">Percent the way people say it, plus lists, averages and spread — no spreadsheet needed.</p>
+        <p class="lede">Percent the way people say it, plus lists, averages and spread.</p>
         <div class="np">
           <div class="line">
             <math><mn class="n">150</mn><mo>+</mo><mn class="n">10</mn><mo>%</mo></math
@@ -308,7 +317,8 @@
     </div>
     <script src="shared.js"></script>
     <script>
-      // f(x) = x² − 2x on [-1.25, 3.4]
+      // f(x) = x² − 2x on [-1.25, 3.4] — drawn after the rows snap to the grid.
+      window.afterLayout = () => {
       const svg = document.getElementById("plot")
       const { width: W, height: H } = svg.getBoundingClientRect()
       const x0 = -1.25,
@@ -339,6 +349,7 @@
     <circle class="dot" cx="${sx(3)}" cy="${sy(3)}" r="6"/>
     <rect class="lblbg" x="${sx(3) - 96}" y="${sy(3) - 34}" width="78" height="24" rx="6"/>
     <text class="lbl" x="${sx(3) - 57}" y="${sy(3) - 17}" text-anchor="middle">f(3) = 3</text>`
+          }
     </script>
   </body>
 </html>

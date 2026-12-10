@@ -78,7 +78,7 @@
         top: 2px;
       }
       .n2 {
-        left: 400px;
+        left: 424px;
         top: 392px;
         width: 170px;
         font-size: 18px;
@@ -108,7 +108,7 @@
 
         <div class="line">
           <math
-            ><mi class="v">distance</mi><mo>=</mo><mn class="n drag">420</mn><mspace width="0.2em" /><mi
+            ><mi class="v">distance</mi><mo>=</mo><mn class="n drag" id="drag-420">420</mn><mspace width="0.2em" /><mi
               class="u"
               mathvariant="normal"
               >km</mi
@@ -141,29 +141,27 @@
               ></mfrac
             ><mo>·</mo><mi class="v">distance</mi></math
           >
-          <span class="arrow">=&gt;</span><span class="answer">28.56 L</span>
+          <span class="arrow">=&gt;</span><span class="answer" id="fuel-answer">28.56 L</span>
         </div>
         <div class="work">
-          <span class="eq"
+          <div class="row"><span class="eq"
             ><math><mi class="v">fuel</mi><mo>=</mo></math></span
-          >
-          <math
+          ><math
             ><mfrac
               ><mrow><mn>6.8</mn><mspace width="0.15em" /><mi mathvariant="normal">L</mi></mrow
               ><mrow><mn>100</mn><mspace width="0.15em" /><mi mathvariant="normal">km</mi></mrow></mfrac
             ><mo>×</mo><mo>(</mo><mn>420</mn><mspace width="0.15em" /><mi mathvariant="normal">km</mi><mo>)</mo></math
-          >
-          <span class="eq"
+          ></div>
+          <div class="row"><span class="eq"
             ><math><mo>=</mo></math></span
-          >
-          <math
+          ><math
             ><mn style="color: var(--ink)">28.56</mn><mspace width="0.15em" /><mi
               mathvariant="normal"
               style="color: var(--ink)"
               >L</mi
             ></math
-          >
-          <span class="why">Input 400 → 420 · Answer 27.2 L → 28.56 L</span>
+          ></div>
+          <div class="row why">Input 400 → 420 · Answer 27.2 L → 28.56 L</div>
         </div>
         <div class="line">
           <math
@@ -173,14 +171,14 @@
           <span class="arrow">=&gt;</span><span class="answer"><span class="approx">≈</span>52.84 EUR</span>
         </div>
 
-        <div class="note n1">
+        <div class="note n1" data-beside="#drag-420">
           drag any number — every answer follows
           <svg width="40" height="20" viewBox="0 0 40 20">
             <path d="M36 12 C 26 4, 14 4, 3 9" />
             <path d="M10 3 L 3 9 L 11 14" />
           </svg>
         </div>
-        <div class="note n2">
+        <div class="note n2" data-below="#fuel-answer">
           click an answer and the working unfolds
           <svg width="40" height="74" viewBox="0 0 40 74">
             <path d="M30 70 C 10 60, 4 36, 10 6" />

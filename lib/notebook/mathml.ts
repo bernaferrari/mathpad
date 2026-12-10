@@ -109,8 +109,10 @@ const open = (attrs = "") => `<mo stretchy="false"${attrs}>(</mo>`
 const close = (attrs = "") => `<mo stretchy="false"${attrs}>)</mo>`
 const paren = (o: Out, min: number) => (o.prec < min ? `<mo>(</mo>${o.ml}<mo>)</mo>` : o.ml)
 
-function symbolClass(name: string, ctx: TypesetContext, role?: "var" | "fn"): string {
+function symbolClass(name: string, ctx: TypesetContext, role?: "var" | "fn" | "call"): string {
   if (!ctx.styleSymbols) return ""
+  // A built-in call head (mean, solve, sqrt…): its own colour, like a library call in a code theme.
+  if (role === "call") return "np-call"
   if (role === "fn" || ctx.functions?.has(name) || ctx.functions?.has(name.toLowerCase())) return "np-fn"
   if (role === "var" || ctx.variables.has(name)) return "np-var"
   return ""
@@ -120,7 +122,7 @@ function nameML(
   name: string,
   ctx: TypesetContext,
   asUnit = false,
-  role?: "var" | "fn",
+  role?: "var" | "fn" | "call",
   span?: Span | null,
   nested = false,
   def = false,
@@ -132,8 +134,10 @@ function nameML(
   const kind = symbolClass(name, ctx, role)
   const cls = kind && def ? `${kind} np-def` : kind
   // Dependency tracing finds symbols by name; a subscript's base is not the symbol itself.
+  // Built-ins are not symbols of the notebook, so dependency tracing skips them.
+  const traced = cls && cls !== "np-call" && !nested
   const attr =
-    (cls ? ` class="${cls}"${nested ? "" : ` data-np-name="${esc(name)}" style="${hueStyle(name)}"`}` : "") + src
+    (cls ? ` class="${cls}"${traced ? ` data-np-name="${esc(name)}" style="${hueStyle(name)}"` : ""}` : "") + src
   const greek = Object.hasOwn(GREEK, name) ? GREEK[name] : Object.hasOwn(CONSTANTS, name) ? CONSTANTS[name] : undefined
   if (greek) return `<mi${attr}>${greek}</mi>`
   // v0, x_1, theta_2 → subscripts. Base and subscript carry their own precise
@@ -633,14 +637,14 @@ class Emitter {
           .map((x) => `<mo>,</mo>${this.emit(x).ml}`)
           .join("")
         return {
-          ml: `<mi${spanAttr(this.ctx, nameSpan)}>solve</mi><mo>&#x2061;</mo>${open()}<mrow${spanAttr(this.ctx, strSpan)}>${eq}</mrow>${rest}${close()}`,
+          ml: `<mi${this.ctx.styleSymbols ? ' class="np-call"' : ""}${spanAttr(this.ctx, nameSpan)}>solve</mi><mo>&#x2061;</mo>${open()}<mrow${spanAttr(this.ctx, strSpan)}>${eq}</mrow>${rest}${close()}`,
           prec: P.atom,
         }
       }
     }
     const sep = this.ctx.decimal === "," ? ";" : ","
     const inside = args.map((x) => this.emit(x).ml).join(`<mo separator="true">${sep}</mo>`)
-    const fnRole = this.ctx.functions?.has(name) || this.ctx.functions?.has(name.toLowerCase()) ? "fn" : undefined
+    const fnRole = this.ctx.functions?.has(name) || this.ctx.functions?.has(name.toLowerCase()) ? "fn" : "call"
     // The written parentheses of an ordinary call carry their exact spans, so
     // the caret can enter and leave the argument list without dropping the
     // projection. Verified against the real characters — nothing synthesized.
