@@ -48,6 +48,13 @@ export type AstNode =
   | { type: "index"; object: AstNode; index: AstNode }
   | { type: "invocation"; callee: AstNode; args: AstNode[] }
 
+export type AstNodeOf<T extends AstNode["type"]> = Extract<AstNode, { type: T }>
+
+/** A matrix row or list literal: `[1, 2]`. */
+export function isArrayNode(node: AstNode): node is AstNodeOf<"array"> {
+  return node.type === "array"
+}
+
 /**
  * Where the source grouped an expression in typed parentheses — parse-time
  * metadata for typesetting only, keyed by the node the group wraps. Never

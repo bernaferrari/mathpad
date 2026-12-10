@@ -1,4 +1,4 @@
-import { MathEngine, type MathEngineCache } from "../math-engine"
+import { MathEngine, type MathDocument, type MathEngineCache } from "../math-engine"
 import { evaluateExpression, graphFunctionSampler, type CustomFunctionDefinition } from "../calculator"
 import { applyVariableChange, copyBindings } from "./bindings"
 import { transport } from "./transport"
@@ -55,11 +55,11 @@ let graphCache:
 /** Selections on the same notebook reuse one evaluation. */
 let selectionCache: { source: string; engineCache: MathEngineCache } | undefined
 
-function notebookDoc(source: string) {
+function notebookDoc(source: string): MathDocument {
   const paragraphs = source.split("\n")
   return {
     textContent: source,
-    descendants(visit: (n: any, pos: number) => void) {
+    descendants(visit) {
       let pos = 0
       for (const text of paragraphs) {
         visit({ type: { name: "paragraph" }, textContent: text }, pos)
@@ -104,18 +104,7 @@ self.onmessage = (
         baseVariables = graphCache.variables
         functions = graphCache.functions
       } else {
-        const paragraphs = request.source.split("\n")
-        const makeDoc = () => ({
-          textContent: request.source!,
-          descendants(visit: (n: any, pos: number) => void) {
-            let pos = 0
-            for (const text of paragraphs) {
-              visit({ type: { name: "paragraph" }, textContent: text }, pos)
-              pos += text.length + 2
-            }
-          },
-        })
-        const evaluated = new MathEngine().process(makeDoc(), graphCache?.engineCache)
+        const evaluated = new MathEngine().process(notebookDoc(request.source), graphCache?.engineCache)
         graphCache = {
           source: request.source,
           variables: copyBindings(evaluated.doc.variables),

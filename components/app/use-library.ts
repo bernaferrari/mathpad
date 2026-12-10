@@ -189,15 +189,19 @@ export function useLibrary() {
   useEffect(() => {
     if (!ready) return
     let revision = 0
-    const onHash = async () => {
+    const onHash = async (event: HashChangeEvent) => {
       const request = ++revision
       if (!flush()) return
       try {
-        const fragment = window.location.hash
+        // Read the fragment the event carries, not window.location: Next's router
+        // rewrites the URL to its canonical form when it commits a pending
+        // replaceState (e.g. after Dismiss), which can erase a fragment that
+        // arrived in the meantime. A newer hashchange bumps `revision` instead.
+        const fragment = new URL(event.newURL).hash
         const hash = new URLSearchParams(fragment.slice(1))
         const shared = await readSharedFromHash(fragment)
         // Decompression yields to the editor; preserve any edits made while waiting.
-        if (request !== revision || fragment !== window.location.hash || !flush()) return
+        if (request !== revision || !flush()) return
         const invalidShare = hash.has("nb") && !shared
         setShareLinkError(invalidShare)
         if (invalidShare) return

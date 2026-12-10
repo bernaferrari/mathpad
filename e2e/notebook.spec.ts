@@ -451,6 +451,31 @@ test.describe("sharing", () => {
     await expect(page.locator(".np-paper")).toContainText("Welcome to MathPad")
   })
 
+  test("a share link followed right after dismissing is still opened", async ({ page }) => {
+    await page.goto("/app#nb=broken")
+    const alert = page.getByRole("alert").filter({ hasText: "Couldn’t open this share link." })
+    await expect(alert).toBeVisible()
+    // Dismiss and follow a compressed link in one task: Next rewrites the URL
+    // while the link is still decompressing, which used to drop it.
+    await page.getByRole("button", { name: "Dismiss", exact: true }).evaluate(async (button: HTMLElement) => {
+      const json = new TextEncoder().encode(
+        JSON.stringify({ t: "Relay race", x: "# Relay race\nlap = 4 * 100", d: "." }),
+      )
+      const deflated = await new Response(
+        new Blob([json]).stream().pipeThrough(new CompressionStream("deflate-raw")),
+      ).bytes()
+      const base64 = btoa(String.fromCharCode(...deflated))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "")
+      button.click()
+      location.hash = `nb=1${base64}`
+    })
+    await expect(page.getByText("“Relay race” was added to your notebooks")).toBeVisible()
+    await expect(page.locator(".np-paper")).toContainText("lap = 4 * 100")
+    await expect(alert).toHaveCount(0)
+  })
+
   test("a share link gives a classmate their own copy", async ({ page, browser }) => {
     await blankNotebook(page)
     await page.keyboard.type("# Shared homework")

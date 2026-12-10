@@ -7,7 +7,14 @@
  * 3,5) and remember where they are, so they stay draggable when typeset.
  * Anything it can't render faithfully returns null — the line stays as typed.
  */
-import { parseExpression, type AstNode, type SourceCalls, type SourceGroups, type SourceNumbers } from "../math/parse"
+import {
+  isArrayNode,
+  parseExpression,
+  type AstNode,
+  type SourceCalls,
+  type SourceGroups,
+  type SourceNumbers,
+} from "../math/parse"
 import { indexedSeriesVariable } from "../math/parser"
 import { isUnitName } from "../math/units"
 import { hueStyle } from "./symbol-hue"
@@ -347,12 +354,11 @@ class Emitter {
         const rows = node.elements
         if (
           rows.length > 0 &&
-          rows.every((r) => r.type === "array" && r.elements.length === (rows[0] as any).elements.length)
+          rows.every(isArrayNode) &&
+          rows.every((r) => r.elements.length === rows[0].elements.length)
         ) {
           const table = rows
-            .map(
-              (r) => `<mtr>${(r as any).elements.map((c: AstNode) => `<mtd>${this.emit(c).ml}</mtd>`).join("")}</mtr>`,
-            )
+            .map((r) => `<mtr>${r.elements.map((c) => `<mtd>${this.emit(c).ml}</mtd>`).join("")}</mtr>`)
             .join("")
           return {
             ml: `<mrow><mo fence="true" stretchy="true">[</mo><mtable class="np-matrix">${table}</mtable><mo fence="true" stretchy="true">]</mo></mrow>`,
@@ -438,7 +444,7 @@ class Emitter {
       const isUnit = this.isUnit(node.right) || (this.isUnitExpr(node.right) && node.right.type !== "identifier")
       const implicit =
         node.left.type === "number" &&
-        ((node.right.type === "identifier" && (node.right as any).unit) || node.right.type === "call")
+        ((node.right.type === "identifier" && node.right.unit) || node.right.type === "call")
       const opSpan = !isUnit && !implicit ? this.cursor?.nextOp("*") : null
       const right = this.emit(node.right)
       // 5 km: a quantity — thin space, upright unit

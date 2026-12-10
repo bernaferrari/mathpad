@@ -19,21 +19,27 @@ import {
 import { LinearAlgebra } from "../matrix"
 
 // Helpers
-export function isComplex(v: any): v is Complex {
-  return !!v && typeof v === "object" && v.__custom_type === "complex"
+/** A tagged engine object such as a complex number, quantity or plot. */
+export function customType(v: unknown): string | undefined {
+  if (!v || typeof v !== "object" || !("__custom_type" in v)) return
+  return typeof v.__custom_type === "string" ? v.__custom_type : undefined
+}
+
+export function isComplex(v: unknown): v is Complex {
+  return customType(v) === "complex"
 }
 export function complex(re: number, im: number = 0): Complex {
   return { re, im, __custom_type: "complex" }
 }
-export function isQuantity(v: any): v is Quantity {
-  return !!v && typeof v === "object" && v.__custom_type === "quantity"
+export function isQuantity(v: unknown): v is Quantity {
+  return customType(v) === "quantity"
 }
 export function quantity(val: number, unit: string): Quantity {
   return { val, unit, __custom_type: "quantity" }
 }
 
 /** Short human description of a value for error messages. */
-export function describe(v: any): string {
+export function describe(v: unknown): string {
   if (typeof v === "string") return `text "${v.length > 20 ? v.slice(0, 20) + "…" : v}"`
   if (isQuantity(v)) return `${v.val} ${v.unit}`
   if (v instanceof Date) return "a date"
@@ -45,7 +51,7 @@ export function describe(v: any): string {
 }
 
 /** Coerce to a plain real number or throw a clear error. */
-export function toNum(v: any, where: string): number {
+export function toNum(v: unknown, where: string): number {
   if (typeof v === "number") return v
   if (typeof v === "boolean") return v ? 1 : 0
   if (isQuantity(v)) {
@@ -125,15 +131,15 @@ function isDerivedSymbol(unit: string): boolean {
 }
 
 /** Aggregates select the actual extremum even within expression equality's tolerance. */
-export function strictNumericCompare(op: "<" | ">", left: any, right: any): boolean {
+export function strictNumericCompare(op: "<" | ">", left: unknown, right: unknown): boolean {
   if (isQuantity(left) || isQuantity(right)) return Boolean(quantityBinary(op, left, right, false))
   return Boolean(compareNumbers(op, toNum(left, op), toNum(right, op), false))
 }
 
-function quantityBinary(op: string, left: any, right: any, approximate = true): any {
+function quantityBinary(op: string, left: unknown, right: unknown, approximate = true): unknown {
   // Quantity with a plain number
   if (!isQuantity(left) || !isQuantity(right)) {
-    const qv = isQuantity(left) ? left : right
+    const qv = (isQuantity(left) ? left : right) as Quantity
     const other = isQuantity(left) ? right : left
     const n = toNum(other, `${describe(qv)} ${op}`)
     const qLeft = isQuantity(left)
@@ -141,7 +147,7 @@ function quantityBinary(op: string, left: any, right: any, approximate = true): 
       case "+":
       case "-":
         // Soulver semantics: a bare number adopts the unit (5 km + 3 = 8 km)
-        return quantity(evalNumber(op, qLeft ? qv.val : n, qLeft ? n : qv.val), qv.unit)
+        return quantity(evalReal(op, qLeft ? qv.val : n, qLeft ? n : qv.val), qv.unit)
       case "*":
         return quantity(qv.val * n, qv.unit)
       case "/": {
@@ -179,7 +185,7 @@ function quantityBinary(op: string, left: any, right: any, approximate = true): 
       case "%":
       case "mod":
         if (!qLeft) break
-        return quantity(evalNumber(op, qv.val, n), qv.unit)
+        return quantity(evalReal(op, qv.val, n), qv.unit)
       default:
         if (op === "==") return 0
         if (op === "!=") return 1
@@ -291,7 +297,7 @@ function addToDate(d: Date, q: Quantity, sign: number): Date {
   return new Date(d.getTime() + sign * q.val * info.factor * 1000)
 }
 
-function dateBinary(op: string, left: any, right: any): any {
+function dateBinary(op: string, left: unknown, right: unknown): unknown {
   const ld = left instanceof Date,
     rd = right instanceof Date
   if (ld && rd) {
@@ -299,7 +305,7 @@ function dateBinary(op: string, left: any, right: any): any {
     if (COMPARISON_OPS.has(op)) return compareNumbers(op, left.getTime(), right.getTime(), false)
     throw new Error(`Can't use "${op}" between two dates`)
   }
-  const d = ld ? left : right
+  const d = (ld ? left : right) as Date
   const other = ld ? right : left
   if (isQuantity(other)) {
     if (op === "+") return addToDate(d, other, 1)
@@ -338,6 +344,25 @@ export function exactTan(x: number): number {
   return 0
 }
 
+/**
+ * A real exponent written as p/q with a small odd q, like 1/3 or 2/5.
+ * Negative bases take the real root for those, as on paper and in a
+ * calculator's real mode: (-8)^(1/3) = -2 and (-8)^(2/3) = 4. Even roots of
+ * negatives, like (-4)^(1/2), keep the principal complex value 2i.
+ */
+export function oddRootPower(exponent: number): { numerator: number; denominator: number } | undefined {
+  if (!Number.isFinite(exponent)) return
+  for (let denominator = 3; denominator <= 99; denominator += 2) {
+    const numerator = Math.round(exponent * denominator)
+    if (Math.abs(numerator - exponent * denominator) > 1e-9 * Math.max(1, Math.abs(numerator))) continue
+    let a = Math.abs(numerator),
+      b = denominator
+    while (b) [a, b] = [b, a % b]
+    // Lowest terms: 2/6 is 1/3 (odd root), but 3/6 is 1/2 (even root).
+    if ((denominator / a) % 2 === 1) return { numerator: numerator / a, denominator: denominator / a }
+  }
+}
+
 export function complexPow(l: Complex, r: Complex): Complex {
   if (l.re === 0 && l.im === 0) {
     if (r.re > 0) return complex(0, 0)
@@ -352,7 +377,7 @@ export function complexPow(l: Complex, r: Complex): Complex {
   return complex(mag * exactCos(im), mag * exactSin(im))
 }
 
-function complexBinary(op: string, left: any, right: any): any {
+function complexBinary(op: string, left: unknown, right: unknown): Complex | number {
   const l = isComplex(left) ? left : complex(toNum(left, "Complex math"), 0)
   const r = isComplex(right) ? right : complex(toNum(right, "Complex math"), 0)
   switch (op) {
@@ -387,7 +412,7 @@ function complexBinary(op: string, left: any, right: any): any {
       // Exact integer powers by repeated multiplication (i^2 = -1 exactly)
       if (r.im === 0 && Number.isInteger(r.re) && Math.abs(r.re) <= 64) {
         let acc = complex(1, 0)
-        for (let k = 0; k < Math.abs(r.re); k++) acc = complexBinary("*", acc, l)
+        for (let k = 0; k < Math.abs(r.re); k++) acc = complexBinary("*", acc, l) as Complex
         return r.re < 0 ? complexBinary("/", 1, acc) : acc
       }
       return complexPow(l, r)
@@ -399,7 +424,14 @@ function complexBinary(op: string, left: any, right: any): any {
   throw new Error(`Complex numbers can't be used with "${op}"`)
 }
 
-function evalNumber(op: string, l: number, r: number): any {
+/** Arithmetic that stays real (+, -, mod): quantities carry a real amount. */
+function evalReal(op: string, l: number, r: number): number {
+  const value = evalNumber(op, l, r)
+  if (typeof value !== "number") throw new Error(`"${op}" gave a complex amount, which a unit can't carry`)
+  return value
+}
+
+function evalNumber(op: string, l: number, r: number): number | Complex {
   switch (op) {
     case "+":
       return l + r
@@ -411,7 +443,10 @@ function evalNumber(op: string, l: number, r: number): any {
       if (r === 0) throw new Error("Division by zero")
       return l / r
     case "^": {
-      if (l < 0 && !Number.isInteger(r)) return complexPow(complex(l, 0), complex(r, 0))
+      if (l < 0 && !Number.isInteger(r)) {
+        const odd = oddRootPower(r)
+        return odd ? (odd.numerator % 2 === 0 ? 1 : -1) * Math.pow(-l, r) : complexPow(complex(l, 0), complex(r, 0))
+      }
       if (l === 0 && r < 0) throw new Error("Division by zero (0 to a negative power)")
       const power = Math.pow(l, r)
       if (power === 0 && l !== 0 && Number.isFinite(l) && Number.isFinite(r))
@@ -444,7 +479,7 @@ function evalNumber(op: string, l: number, r: number): any {
   throw new Error(`Unknown operator "${op}"`)
 }
 
-export function evalBinary(op: string, left: any, right: any): any {
+export function evalBinary(op: string, left: unknown, right: unknown): unknown {
   if (op === "..") {
     const start = Math.floor(toNum(left, "Range")),
       end = Math.floor(toNum(right, "Range"))
@@ -459,10 +494,10 @@ export function evalBinary(op: string, left: any, right: any): any {
 
   if (op === "^" && LinearAlgebra.isMatrix(left)) {
     const matrix = requireSquare(left, "Matrix power")
-    if (!Number.isSafeInteger(right) || Math.abs(right) > 1024)
+    if (typeof right !== "number" || !Number.isSafeInteger(right) || Math.abs(right) > 1024)
       throw new Error("Matrix powers need a whole-number exponent between -1024 and 1024")
     let factor = right < 0 ? LinearAlgebra.inv(matrix) : matrix
-    let result = matrix.map((row, i) => row.map((_, j) => (i === j ? 1 : 0)))
+    let result: number[][] = matrix.map((row, i) => row.map((_, j) => (i === j ? 1 : 0)))
     let n = Math.abs(right)
     while (n > 0) {
       if (n % 2) result = LinearAlgebra.multiply(result, factor)
@@ -505,7 +540,7 @@ export function evalBinary(op: string, left: any, right: any): any {
   return evalNumber(op, toNum(left, `"${op}"`), toNum(right, `"${op}"`))
 }
 
-export function factorial(v: any): number {
+export function factorial(v: unknown): number {
   const n = toNum(v, "Factorial")
   if (!Number.isInteger(n) || n < 0) throw new Error(`Factorial needs a whole number ≥ 0 (got ${n})`)
   if (n > 170) throw new Error(`${n}! is too large to represent (overflow)`)
@@ -514,9 +549,9 @@ export function factorial(v: any): number {
   return r
 }
 
-export function negate(v: any): any {
+export function negate(v: unknown): unknown {
   if (Array.isArray(v)) checkFinite(v)
-  const visit = (value: any): any => {
+  const visit = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(visit)
     if (isQuantity(value)) return quantity(-value.val, value.unit)
     if (isComplex(value)) return complex(-value.re, -value.im)
@@ -525,15 +560,15 @@ export function negate(v: any): any {
   return visit(v)
 }
 
-export function requireMatrix(M: any, fname: string): number[][] {
+export function requireMatrix(M: unknown, fname: string): number[][] {
   if (!LinearAlgebra.isMatrix(M)) throw new Error(`${fname} needs a matrix like [[1, 2], [3, 4]]`)
   const cols = M[0].length
-  if (!M.every((row: any[]) => row.length === cols))
+  if (!M.every((row: unknown[]) => row.length === cols))
     throw new Error(`${fname}: all matrix rows must have the same length`)
   return M
 }
 
-export function requireSquare(M: any, fname: string): number[][] {
+export function requireSquare(M: unknown, fname: string): number[][] {
   const m = requireMatrix(M, fname)
   if (m.length !== m[0].length) throw new Error(`${fname} needs a square matrix (got ${m.length}x${m[0].length})`)
   return m

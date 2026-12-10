@@ -1,7 +1,7 @@
 import type { ExactValue } from "./exact-value"
 import type { ScalarMetadata } from "./numeric-recipe"
 
-type Bindings = Record<string, unknown>
+export type Bindings = Record<string, unknown>
 
 export type VariableChange = [name: string] | [name: string, value: unknown, metadata?: ScalarMetadata]
 

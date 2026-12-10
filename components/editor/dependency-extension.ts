@@ -5,7 +5,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
 import { codeMask } from "@/lib/math/source"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { answerArrowIndex, lineKind } from "@/lib/notebook/lines"
-import { docLines, mathPluginKey } from "./math-extension"
+import { docLines, mathPluginKey } from "./math-state"
 
 /*
  * Variable & function dependency highlighting:

@@ -10,15 +10,15 @@ export interface DataFramePreview {
 }
 
 /** Preserve sharing and bound the data cloned back into the UI. Methods remain inside the worker. */
-export function transport(value: unknown): any {
-  const seen = new WeakMap<object, any>()
+export function transport(value: unknown): unknown {
+  const seen = new WeakMap<object, unknown>()
   let entries = 0,
     characters = 0
   const countText = (length: number) => {
     characters += length
     if (characters > 4_000_000) throw new ExecutionLimitError("Calculation display text is too large")
   }
-  const copy = (value: any): any => {
+  const copy = (value: unknown): unknown => {
     if (++entries > 1_000_000) throw new ExecutionLimitError("Calculation display is too large")
     if (typeof value === "string") countText(value.length)
     if (!value || typeof value !== "object" || value instanceof Date) return value
@@ -60,19 +60,19 @@ export function transport(value: unknown): any {
     }
     if (Array.isArray(value) && value.length > 1_000_000 - entries)
       throw new ExecutionLimitError("Calculation display is too large")
-    let output: any
+    // Arrays keep their holes and length; objects lose their prototype.
+    let output: Record<string, unknown>
     if (Array.isArray(value)) {
-      output = []
-      output.length = value.length
-    } else {
-      output = Object.create(null)
-    }
+      const list: unknown[] = []
+      list.length = value.length
+      output = list as unknown as Record<string, unknown>
+    } else output = Object.create(null)
     seen.set(value, output)
     // Avoid allocating an Object.entries array for the whole result before
     // checking its size. Property names are cloned by postMessage too.
     for (const key in value)
       if (Object.hasOwn(value, key)) {
-        const item = value[key]
+        const item = (value as Record<string, unknown>)[key]
         if (typeof item === "function") continue
         countText(key.length)
         output[key] = copy(item)

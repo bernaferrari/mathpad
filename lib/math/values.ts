@@ -50,7 +50,7 @@ export function assertFiniteValue(value: unknown, allowInfinity = false): void {
 }
 
 /** Bounded traversal prevents native flat(Infinity) from allocating exponential output. */
-export function flattenValues(values: unknown[]): any[] {
+export function flattenValues(values: unknown[]): unknown[] {
   assertFiniteValue(values)
   const result: unknown[] = []
   const stack = [...values].reverse()
@@ -68,7 +68,7 @@ export function compareValues(
   operator: string,
   left: unknown,
   right: unknown,
-  scalar: (op: string, a: any, b: any) => unknown,
+  scalar: (op: string, a: unknown, b: unknown) => unknown,
 ): boolean {
   if (Array.isArray(left)) assertFiniteValue(left)
   if (Array.isArray(right)) assertFiniteValue(right)

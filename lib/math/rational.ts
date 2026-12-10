@@ -117,8 +117,8 @@ export function rationalBinary(op: string, left: Rational, right: Rational): Rat
       return divideRational(left, right)
     case "^": {
       if (d === 1n) return power(left, c)
-      // Keep the existing complex-power convention for negative bases.
-      if (a >= 0n && (d === 2n || d === 3n)) {
+      // Odd roots of negatives are real ((-8)^(1/3) = -2); even roots stay complex.
+      if ((a >= 0n && d === 2n) || d === 3n) {
         const root = rationalRoot(left, d === 2n ? 2 : 3)
         if (root) return power(root, c)
       }

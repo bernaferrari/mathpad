@@ -14,7 +14,7 @@ export interface AlgebraResult {
 }
 
 export interface EvaluationResult {
-  value: any
+  value: unknown
   steps?: Step[]
   stepEquations?: boolean
   notice?: string
@@ -56,8 +56,13 @@ export interface Quantity {
   __custom_type: "quantity"
 }
 
+/** Variable scope: own properties only, layered by ./bindings. */
+export type Bindings = Record<string, unknown>
+/** User-defined functions by lowercase name. */
+export type CustomFunctions = Record<string, CustomFunctionDefinition>
+
 export interface ExecutionContext {
-  variables: any
+  variables: Bindings
   diagnostics?: {
     numericalRoots?: boolean
     rootSearch?: boolean
@@ -68,8 +73,8 @@ export interface ExecutionContext {
     stepEquations?: boolean
   }
   budget?: ExecutionBudget
-  customFunctions?: any
-  evaluateAst: (node: AstNode, ctx: ExecutionContext, item?: any) => any
+  customFunctions?: CustomFunctions
+  evaluateAst: (node: AstNode, ctx: ExecutionContext, item?: unknown) => unknown
   opsCount: number
   startTime: number
   depth: number

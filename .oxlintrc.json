@@ -5,6 +5,23 @@
   "rules": {
     "no-control-regex": "off",
     "react/react-in-jsx-scope": "off",
-    "nextjs/no-img-element": "off"
-  }
+    "nextjs/no-img-element": "off",
+    "typescript/no-explicit-any": "error",
+    "max-lines": [
+      "error",
+      {
+        "max": 800,
+        "skipBlankLines": true,
+        "skipComments": true
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["test/**", "e2e/**"],
+      "rules": {
+        "typescript/no-explicit-any": "off"
+      }
+    }
+  ]
 }

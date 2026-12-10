@@ -118,6 +118,10 @@ Math: `sqrt cbrt nthroot abs round floor ceil exp ln log sin cos tan asin acos a
 stdev variance min max len sort`. Calculus: `deriv(f, x)`, `integrate(f, a, b)`.
 If several values tie for most frequent, `mode` returns all of them in order.
 
+Odd roots of negative numbers are real, as on paper: `(-8)^(1/3)` is `−2` and
+`(-8)^(2/3)` is `4`. Even roots of negative numbers are complex: `sqrt(-4)` and
+`(-4)^(1/2)` are `2i`.
+
 Algebra: `solve("2x + 3 = 11")`, `solve("x^2 - 9 = 0")` (both roots).
 Dates: `today + 3 days`.
 

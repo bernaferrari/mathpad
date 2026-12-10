@@ -443,7 +443,7 @@ export const CATALOG: Suggestion[] = [
 ]
 
 // Answers to the catalog examples, precomputed with the engine (verified by
-// test/suggestions.test.ts) so the autocomplete popup stays evaluator-free.
+// test/notebook/suggestions.test.ts) so the autocomplete popup stays evaluator-free.
 const EXAMPLE_RESULTS: Record<string, string> = {
   sqrt: "9",
   cbrt: "3",

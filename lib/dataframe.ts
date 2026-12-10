@@ -8,19 +8,22 @@ function numericValues(values: unknown[]): number[] {
     .filter(Number.isFinite)
 }
 
+/** One row of named cells. Rows own their keys; nothing is inherited. */
+export type Row = Record<string, unknown>
+
 function validateCount(n: number) {
   if (!Number.isSafeInteger(n) || n < 0) throw new Error("Row count must be a nonnegative whole number")
 }
 
 export class DataFrame {
-  data: any[]
+  data: Row[]
   columns: string[]
 
-  constructor(data: any[], columns?: string[]) {
+  constructor(data: unknown[], columns?: string[]) {
     if (!Array.isArray(data) || !data.every((row) => row !== null && typeof row === "object" && !Array.isArray(row)))
       throw new Error("dataframe needs rows of named values")
-    this.data = data
-    this.columns = columns ?? [...new Set(data.flatMap((row) => Object.keys(row)))]
+    this.data = data as Row[]
+    this.columns = columns ?? [...new Set(this.data.flatMap((row) => Object.keys(row)))]
   }
 
   get length() {
@@ -46,7 +49,7 @@ export class DataFrame {
     cols.forEach((col) => this.requireColumn(col))
     return new DataFrame(
       this.data.map((row) => {
-        const newRow: any = Object.create(null)
+        const newRow: Row = Object.create(null)
         cols.forEach((c) => (newRow[c] = Object.hasOwn(row, c) ? (row[c] ?? null) : null))
         return newRow
       }),
@@ -54,15 +57,14 @@ export class DataFrame {
     )
   }
 
-  filter(predicate: (row: any) => boolean): DataFrame {
+  filter(predicate: (row: Row) => boolean): DataFrame {
     return new DataFrame(this.data.filter(predicate), this.columns)
   }
 
   sort(col: string, asc: boolean = true): DataFrame {
     this.requireColumn(col)
     const missing = (v: unknown) => v === null || v === undefined || (typeof v === "number" && Number.isNaN(v))
-    const read = (row: any, col: string) =>
-      row && typeof row === "object" && Object.hasOwn(row, col) ? row[col] : undefined
+    const read = (row: Row, col: string) => (Object.hasOwn(row, col) ? row[col] : undefined)
     const sorted = [...this.data].sort((a, b) => {
       const va = read(a, col),
         vb = read(b, col)
@@ -72,8 +74,11 @@ export class DataFrame {
       if (am && bm) return 0
       if (am) return 1
       if (bm) return -1
-      if (va < vb) return asc ? -1 : 1
-      if (va > vb) return asc ? 1 : -1
+      // Cells are text, numbers or booleans; JavaScript's ordering compares like with like.
+      const x = va as string | number,
+        y = vb as string | number
+      if (x < y) return asc ? -1 : 1
+      if (x > y) return asc ? 1 : -1
       return 0
     })
     return new DataFrame(sorted, this.columns)
@@ -81,9 +86,9 @@ export class DataFrame {
 
   groupBy(col: string): GroupedDataFrame {
     this.requireColumn(col)
-    const groups = new Map<unknown, any[]>()
+    const groups = new Map<unknown, Row[]>()
     this.data.forEach((row) => {
-      const key = row && typeof row === "object" && Object.hasOwn(row, col) ? (row[col] ?? null) : null
+      const key = Object.hasOwn(row, col) ? (row[col] ?? null) : null
       if (key !== null && !["string", "number", "boolean"].includes(typeof key))
         throw new Error("Group keys must be text, numbers, booleans or null")
       const rows = groups.get(key) ?? []
@@ -96,14 +101,12 @@ export class DataFrame {
   // Statistical helpers
   col(name: string): number[] {
     this.requireColumn(name)
-    return numericValues(
-      this.data.map((r) => (r && typeof r === "object" && Object.hasOwn(r, name) ? r[name] : undefined)),
-    )
+    return numericValues(this.data.map((r) => (Object.hasOwn(r, name) ? r[name] : undefined)))
   }
 
-  describe(): any {
+  describe(): Record<string, Record<string, number>> {
     const numericCols = this.columns.filter((c) => this.col(c).length > 0)
-    const stats: any = Object.create(null)
+    const stats: Record<string, Record<string, number>> = Object.create(null)
     for (const c of numericCols) {
       const vals = this.col(c)
       if (vals.length === 0) continue
@@ -124,10 +127,10 @@ export class DataFrame {
 }
 
 export class GroupedDataFrame {
-  groups: Map<unknown, any[]>
+  groups: Map<unknown, Row[]>
 
   constructor(
-    groups: Map<unknown, any[]>,
+    groups: Map<unknown, Row[]>,
     private columns: string[],
   ) {
     this.groups = groups
@@ -142,9 +145,9 @@ export class GroupedDataFrame {
     for (const op of Object.values(aggregations)) {
       if (!["sum", "mean", "count", "min", "max"].includes(op)) throw new Error(`Unknown aggregation: ${op}`)
     }
-    const results: any[] = []
+    const results: Row[] = []
     for (const [groupKey, rows] of this.groups) {
-      const res: any = { group: groupKey } // 'group' column hardcoded for now
+      const res: Row = { group: groupKey } // 'group' column hardcoded for now
       for (const [col, op] of Object.entries(aggregations)) {
         const vals = numericValues(rows.map((r) => r[col]))
         if (op === "sum") res[`${col}_sum`] = compensatedSum(vals)

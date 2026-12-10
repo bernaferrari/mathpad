@@ -5,11 +5,11 @@ export type Vector = number[]
 export type Matrix = number[][]
 
 export class LinearAlgebra {
-  static isVector(v: any): v is Vector {
+  static isVector(v: unknown): v is Vector {
     return Array.isArray(v) && v.every((n) => typeof n === "number")
   }
 
-  static isMatrix(m: any): m is Matrix {
+  static isMatrix(m: unknown): m is Matrix {
     return (
       Array.isArray(m) &&
       Array.isArray(m[0]) &&
@@ -17,7 +17,7 @@ export class LinearAlgebra {
     )
   }
 
-  static add(a: any, b: any): any {
+  static add(a: unknown, b: unknown): unknown {
     if (this.isVector(a) && this.isVector(b)) {
       if (a.length !== b.length) throw new Error("Vector length mismatch")
       return a.map((val, i) => val + b[i])
@@ -29,7 +29,7 @@ export class LinearAlgebra {
     throw new Error("Invalid types for addition")
   }
 
-  static sub(a: any, b: any): any {
+  static sub(a: unknown, b: unknown): unknown {
     if (this.isVector(a) && this.isVector(b)) {
       if (a.length !== b.length) throw new Error("Vector length mismatch")
       return a.map((val, i) => val - b[i])
@@ -63,7 +63,11 @@ export class LinearAlgebra {
     return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
   }
 
-  static multiply(a: any, b: any): any {
+  static multiply(a: Matrix, b: Matrix): Matrix
+  static multiply(a: Matrix, b: Vector): Vector
+  static multiply(a: Matrix, b: Matrix | Vector): Matrix | Vector
+  static multiply(a: unknown, b: unknown): Matrix | Vector
+  static multiply(a: unknown, b: unknown): Matrix | Vector {
     for (const matrix of [a, b]) {
       if (this.isMatrix(matrix)) this.validateMatrix(matrix)
     }

@@ -8,7 +8,7 @@ import { getNumberStyle } from "@/lib/notebook/locale"
 import { commentStart } from "@/lib/notebook/symbol-notes"
 import { expectsUnit, searchSuggestions, userSuggestions, type Suggestion } from "@/lib/notebook/suggestions"
 import { fencedLines } from "@/lib/notebook/diagrams"
-import { docLines, mathPluginKey } from "./math-extension"
+import { docLines, mathPluginKey } from "./math-state"
 
 export interface SuggestState {
   /** Document range of the word being typed. */

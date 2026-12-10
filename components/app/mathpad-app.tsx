@@ -1,68 +1,20 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import {
-  AlertCircle,
-  BookOpen,
-  Command,
-  Copy,
-  Download,
-  Eye,
-  FileCode2,
-  FileText,
-  ImagePlus,
-  LineChart,
-  Link2,
-  MoreHorizontal,
-  PanelLeft,
-  PanelRight,
-  Pencil,
-  Printer,
-  Sigma,
-  Variable,
-  type LucideIcon,
-} from "lucide-react"
+import { AlertCircle, PanelLeft, Pencil } from "lucide-react"
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
-import { buildShareUrl } from "@/lib/notebook/share"
-import { UNTITLED_NOTEBOOK, readRecoveryData, titleFromText } from "@/lib/notebook/storage"
-import { lineKind, parseImageLine, type LineOutcome } from "@/lib/notebook/lines"
-import {
-  applyDecimalPreference,
-  convertSource,
-  delocalize,
-  getNumberStyle,
-  localizeSource,
-  readDecimalPreference,
-  type DecimalPreference,
-} from "@/lib/notebook/locale"
-import { downloadText, notebookToMarkdown, slugify, textWithAnswers } from "@/lib/notebook/export"
-import { lineToLatex, notebookToLatex } from "@/lib/notebook/latex"
+import { UNTITLED_NOTEBOOK, titleFromText } from "@/lib/notebook/storage"
+import { type LineOutcome } from "@/lib/notebook/lines"
+import { delocalize, getNumberStyle, localizeSource } from "@/lib/notebook/locale"
 import type { NotebookSnapshot } from "@/lib/notebook/lines"
 import { WELCOME, type Template } from "@/lib/notebook/templates"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { NotebookEditor, type NotebookEditorHandle } from "@/components/editor/notebook-editor"
 import type { ImageInsertion } from "@/components/editor/image-extension"
 import {
-  isFractionPreference,
   readFractionPreference,
   readNotebookViewPreference,
   writeFractionPreference,
@@ -73,6 +25,7 @@ import { CommandMenu, type CommandAction } from "./command-menu"
 import { FormatToolbar } from "./format-toolbar"
 import type { LineFormat } from "@/lib/notebook/line-format"
 import { IconButton } from "./icon-button"
+import { NotebookToolbar, keepEditorFocus } from "./notebook-toolbar"
 import { SidePanel, type PanelTab } from "./side-panel"
 import { LandscapeMathActions, MathKeys } from "./math-keys"
 import { Sidebar } from "./sidebar"
@@ -82,21 +35,14 @@ import { useLibrary } from "./use-library"
 import { useBackup } from "./use-backup"
 import { useDocumentTitle } from "./use-document-title"
 import { useMediaQuery } from "./use-media-query"
+import { useAppShortcuts } from "./use-app-shortcuts"
+import { useDecimalPreference } from "./use-decimal-preference"
+import { useFileDrop } from "./use-file-drop"
+import { useNotebookExport } from "./use-notebook-export"
+import { usePinnedNav } from "./use-pinned-nav"
+import { usePrint } from "./use-print"
 
 const EMPTY_SNAPSHOT: NotebookSnapshot = { variables: {}, functions: {}, lines: [] }
-
-const PANEL_TABS: { id: PanelTab; label: string; icon: LucideIcon }[] = [
-  { id: "values", label: "Values", icon: Variable },
-  { id: "graph", label: "Graph", icon: LineChart },
-  { id: "cheatsheet", label: "Examples", icon: BookOpen },
-]
-
-/** Keep the caret in the notebook when a header button is clicked with a mouse. */
-const NAV_PINNED_KEY = "mathpad:notebook-list-pinned"
-
-const keepEditorFocus = (e: React.MouseEvent) => {
-  if (document.activeElement?.closest(".ProseMirror")) e.preventDefault()
-}
 
 export function MathPadApp() {
   const library = useLibrary()
@@ -118,7 +64,7 @@ export function MathPadApp() {
   >()
   const [navOpen, setNavOpen] = useState(false)
   // The notebook list floats over the page until someone pins it beside it.
-  const [navPinned, setNavPinned] = useState(false)
+  const [navPinned, setNavPinned] = usePinnedNav()
   const isWide = useMediaQuery("(min-width: 768px)")
   const navDocked = navPinned && isWide
   const [lineFormat, setLineFormat] = useState<LineFormat | null>(null)
@@ -131,13 +77,14 @@ export function MathPadApp() {
     notebooks: library.notebooks,
     getSnapshot: library.getSnapshot,
   })
+  const { decimalPref, changeDecimal } = useDecimalPreference(editorRef, library.saveText)
+  const { share, copyWithAnswers, downloadRecovery, download, copyLatex, downloadLatex, downloadMarkdown } =
+    useNotebookExport(library, editorRef)
+  const print = usePrint(editorRef)
+  const dragging = useFileDrop(editorRef, backupApi.importFiles)
   const importInput = useRef<HTMLInputElement>(null)
   const imageInput = useRef<HTMLInputElement>(null)
   const imagePicker = useRef<{ editor: NotebookEditorHandle; insertion: ImageInsertion } | null>(null)
-  const printing = useRef(false)
-  const printFallbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const restorePrinting = useRef<(() => void) | undefined>(undefined)
-  const [dragging, setDragging] = useState(false)
   // Lines with errors; the one being typed is mid-thought and doesn't count.
   const [issues, setIssues] = useState<{ notebookId: string; lines: LineOutcome[] }>()
   const [caretLine, setCaretLine] = useState(-1)
@@ -158,24 +105,6 @@ export function MathPadApp() {
   useEffect(() => {
     activeIdRef.current = library.active?.id ?? null
   }, [library.active?.id])
-  const [decimalPref, setDecimalPref] = useState<DecimalPreference>(() => readDecimalPreference())
-  useEffect(() => {
-    applyDecimalPreference(decimalPref, false)
-  }, [decimalPref])
-  const changeDecimal = (pref: DecimalPreference) => {
-    const oldDecimal = getNumberStyle().decimal
-    const text = editorRef.current?.getText()
-    applyDecimalPreference(pref)
-    if (text !== undefined) {
-      const converted = convertSource(text, oldDecimal, getNumberStyle().decimal)
-      editorRef.current?.setText(converted)
-      library.saveText(converted)
-    }
-    setDecimalPref(pref)
-    editorRef.current?.refresh()
-    const { decimal } = getNumberStyle()
-    toast(decimal === "," ? "Decimal comma: 3,5 — separate lists with ;" : "Decimal point: 3.5")
-  }
   const { resolvedTheme, setTheme } = useTheme()
 
   const openPanel = useCallback(
@@ -210,221 +139,6 @@ export function MathPadApp() {
     }
   }, [isDesktop, panelOpen])
 
-  const currentText = useCallback(() => editorRef.current?.getText() ?? active?.text ?? "", [active?.text])
-
-  const share = useCallback(async () => {
-    if (!active) return
-    library.flush()
-    const text = currentText()
-    let url: string
-    try {
-      url = await buildShareUrl(
-        { title: active.title, text, decimal: getNumberStyle().decimal },
-        window.location.origin,
-      )
-    } catch (error) {
-      toast.error("Couldn't create a share link", {
-        description: error instanceof Error ? error.message : "Download the notebook as text instead.",
-      })
-      return
-    }
-    const photos = text.split("\n").filter((l) => parseImageLine(l)?.kind === "local").length
-    try {
-      await navigator.clipboard.writeText(url)
-      toast.success("Share link copied", {
-        description: photos
-          ? `Anyone with the link gets their own copy. Your ${photos === 1 ? "image stays" : `${photos} images stay`} on this device — links can’t carry photos.`
-          : "Anyone with the link gets their own copy.",
-      })
-    } catch {
-      window.prompt("Copy this link", url)
-    }
-  }, [active, library, currentText])
-
-  const copyWithAnswers = async () => {
-    try {
-      const evaluated = await editorRef.current?.evaluated()
-      if (!evaluated) return
-      await navigator.clipboard.writeText(textWithAnswers(evaluated.text, evaluated.lines))
-      toast.success("Copied with answers")
-    } catch (error) {
-      toast.error("Couldn't copy the calculation", {
-        description: error instanceof Error ? error.message : "Retry when the answers appear.",
-      })
-    }
-  }
-
-  const downloadRecovery = async () => {
-    try {
-      if (active) downloadText(`${slugify(active.title)}.txt`, currentText())
-      else downloadText("mathpad-recovery.json", await readRecoveryData())
-    } catch (error) {
-      toast.error("Couldn't download saved data", {
-        description: error instanceof Error ? error.message : "Allow storage for this site and retry.",
-      })
-    }
-  }
-
-  const download = async () => {
-    if (!active) return
-    try {
-      const evaluated = await editorRef.current?.evaluated()
-      if (evaluated) downloadText(`${slugify(active.title)}.txt`, textWithAnswers(evaluated.text, evaluated.lines))
-    } catch (error) {
-      toast.error("Couldn't export the calculation", {
-        description: error instanceof Error ? error.message : "Retry when the answers appear.",
-      })
-    }
-  }
-
-  const copyLatex = async (scope: "line" | "notebook") => {
-    if (!active) return
-    try {
-      const evaluated = await editorRef.current?.evaluated()
-      if (!evaluated) return
-      if (scope === "line") {
-        const cur = editorRef.current?.currentLine()
-        if (!cur || lineKind(cur.text) !== "math") {
-          toast("Put the caret on a calculation to copy that line")
-          return
-        }
-        await navigator.clipboard.writeText(lineToLatex(cur.text, evaluated.lines[cur.index]))
-        toast.success("Copied line as LaTeX")
-      } else {
-        await navigator.clipboard.writeText(notebookToLatex(active.title, evaluated.text, evaluated.lines))
-        toast.success("Copied notebook as LaTeX")
-      }
-    } catch (error) {
-      toast.error("Couldn't copy LaTeX", {
-        description: error instanceof Error ? error.message : "Check clipboard permission and try again.",
-      })
-    }
-  }
-
-  const downloadLatex = async () => {
-    if (!active) return
-    try {
-      const evaluated = await editorRef.current?.evaluated()
-      if (evaluated) {
-        downloadText(
-          `${slugify(active.title)}.tex`,
-          notebookToLatex(active.title, evaluated.text, evaluated.lines),
-          "application/x-tex;charset=utf-8",
-        )
-      }
-    } catch (error) {
-      toast.error("Couldn't export LaTeX", {
-        description: error instanceof Error ? error.message : "Retry when the answers appear.",
-      })
-    }
-  }
-
-  const downloadMarkdown = async () => {
-    if (!active) return
-    try {
-      const evaluated = await editorRef.current?.evaluated()
-      if (evaluated) {
-        downloadText(
-          `${slugify(active.title)}.md`,
-          notebookToMarkdown(evaluated.text, evaluated.lines),
-          "text/markdown;charset=utf-8",
-        )
-      }
-    } catch (error) {
-      toast.error("Couldn't export Markdown", {
-        description: error instanceof Error ? error.message : "Retry when the answers appear.",
-      })
-    }
-  }
-
-  const preparePrint = useCallback((editor: NotebookEditorHandle) => {
-    if (restorePrinting.current) return
-    const previousView = editor.setViewMode("rendered")
-    const previousShowAll = editor.showAllWork(true)
-    restorePrinting.current = () => {
-      if (printFallbackTimer.current !== null) {
-        clearTimeout(printFallbackTimer.current)
-        printFallbackTimer.current = null
-      }
-      restorePrinting.current = undefined
-      printing.current = false
-      if (editor === editorRef.current) {
-        editor.showAllWork(previousShowAll)
-        editor.setViewMode(previousView)
-      }
-    }
-  }, [])
-
-  useEffect(() => {
-    const beforePrint = () => {
-      if (editorRef.current) preparePrint(editorRef.current)
-    }
-    const afterPrint = () => restorePrinting.current?.()
-    window.addEventListener("beforeprint", beforePrint)
-    window.addEventListener("afterprint", afterPrint)
-    return () => {
-      window.removeEventListener("beforeprint", beforePrint)
-      window.removeEventListener("afterprint", afterPrint)
-      if (printFallbackTimer.current !== null) {
-        clearTimeout(printFallbackTimer.current)
-        printFallbackTimer.current = null
-      }
-      afterPrint()
-    }
-  }, [preparePrint])
-
-  // Homework mode waits for the latest calculation before opening the dialog.
-  const print = async () => {
-    const editor = editorRef.current
-    if (!editor || printing.current) return
-    printing.current = true
-    let evaluated
-    try {
-      evaluated = await editor.evaluated()
-    } catch (error) {
-      printing.current = false
-      toast.error("Couldn't print the calculation", {
-        description: error instanceof Error ? error.message : "Retry when the answers appear.",
-      })
-      return
-    }
-    if (editor !== editorRef.current) {
-      printing.current = false
-      return
-    }
-    preparePrint(editor)
-    const restore = () => restorePrinting.current?.()
-    // Let ProseMirror paint the unfolded work before the print snapshot.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        if (
-          editor !== editorRef.current ||
-          editor.getText() !== evaluated.text ||
-          getNumberStyle().decimal !== evaluated.decimal
-        ) {
-          restore()
-          toast("The notebook changed before printing. Retry with the current calculation.")
-          return
-        }
-        try {
-          window.print()
-          // Fallback for browsers (e.g. iOS Safari or canceled dialogs) that omit afterprint.
-          // Guard on printing.current because synchronous afterprint may already have restored.
-          if (printing.current) {
-            if (printFallbackTimer.current !== null) clearTimeout(printFallbackTimer.current)
-            printFallbackTimer.current = setTimeout(() => {
-              printFallbackTimer.current = null
-              if (printing.current) restore()
-            }, 2000)
-          }
-        } catch {
-          restore()
-          toast.error("Couldn't open the print dialog. Try again.")
-        }
-      }),
-    )
-  }
-
   const openImagePicker = () => {
     imagePicker.current?.insertion.cancel()
     const editor = editorRef.current
@@ -453,21 +167,9 @@ export function MathPadApp() {
     return true
   }
 
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(NAV_PINNED_KEY) === "1") queueMicrotask(() => setNavPinned(true))
-    } catch {
-      /* storage blocked: stay floating */
-    }
-  }, [])
   const pinNav = (pinned: boolean) => {
     setNavPinned(pinned)
     if (pinned) setNavOpen(false)
-    try {
-      localStorage.setItem(NAV_PINNED_KEY, pinned ? "1" : "0")
-    } catch {
-      /* only this tab remembers */
-    }
   }
   /** ⌘\: hide a pinned list, otherwise open or close the floating one. */
   const toggleNav = () => (navDocked ? pinNav(false) : setNavOpen((open) => !open))
@@ -592,138 +294,11 @@ export function MathPadApp() {
 
   useDocumentTitle(active ? `${active.title} · MathPad` : "MathPad")
 
-  const copyItems = (
-    <>
-      <DropdownMenuItem onClick={() => void copyWithAnswers()}>
-        <Copy /> Copy with answers
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => void copyLatex("notebook")}>
-        <Sigma /> Copy notebook as LaTeX
-      </DropdownMenuItem>
-    </>
-  )
-  const exportDownloadItems = (
-    <>
-      <DropdownMenuItem onClick={() => void download()}>
-        <FileText /> Download as text
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => void downloadLatex()}>
-        <FileCode2 /> Download as LaTeX (.tex)
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => void downloadMarkdown()}>
-        <FileText /> Download as Markdown (.md)
-      </DropdownMenuItem>
-    </>
-  )
-  const phoneDownloadItems = (
-    <>
-      <DropdownMenuItem onClick={() => void download()}>
-        <FileText /> Plain text (.txt)
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => void downloadLatex()}>
-        <FileCode2 /> LaTeX (.tex)
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => void downloadMarkdown()}>
-        <FileText /> Markdown (.md)
-      </DropdownMenuItem>
-    </>
-  )
-  const printItem = (
-    <DropdownMenuItem onClick={() => void print()}>
-      <Printer /> Print with work shown <DropdownMenuShortcut className="max-lg:hidden">Ctrl/⌘ P</DropdownMenuShortcut>
-    </DropdownMenuItem>
-  )
   const issueLines = issues && issues.notebookId === active?.id ? issues.lines.filter((l) => l.line !== caretLine) : []
   const issueCount = issueLines.length
 
-  // Drop files anywhere: backups and text files import; images (outside the
-  // editor — the editor handles its own drops) go after the caret.
-  useEffect(() => {
-    let depth = 0
-    const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes("Files")
-    const onEnter = (e: DragEvent) => {
-      if (!hasFiles(e)) return
-      depth++
-      setDragging(true)
-    }
-    const onLeave = (e: DragEvent) => {
-      if (!hasFiles(e)) return
-      depth = Math.max(0, depth - 1)
-      if (depth === 0) setDragging(false)
-    }
-    const onOver = (e: DragEvent) => {
-      if (hasFiles(e)) e.preventDefault()
-    }
-    const onDrop = (e: DragEvent) => {
-      depth = 0
-      setDragging(false)
-      if (e.defaultPrevented || !hasFiles(e)) return
-      e.preventDefault()
-      const files = [...(e.dataTransfer?.files ?? [])]
-      const images = files.filter((f) => f.type.startsWith("image/"))
-      const others = files.filter((f) => !f.type.startsWith("image/"))
-      const droppedImages = images.length ? editorRef.current?.insertImages(images) : undefined
-      if (others.length) void Promise.resolve(droppedImages).then(() => backupApi.importFiles(others))
-    }
-    window.addEventListener("dragenter", onEnter)
-    window.addEventListener("dragleave", onLeave)
-    window.addEventListener("dragover", onOver)
-    window.addEventListener("drop", onDrop)
-    return () => {
-      window.removeEventListener("dragenter", onEnter)
-      window.removeEventListener("dragleave", onLeave)
-      window.removeEventListener("dragover", onOver)
-      window.removeEventListener("drop", onDrop)
-    }
-  }, [backupApi])
+  useAppShortcuts({ onCommands: () => setCommandsOpen((open) => !open), onPrint: print, onToggleNav: toggleNav })
 
-  // Keyboard: ⌘K commands, ⌘P prints with the work shown.
-  const printRef = useRef(print)
-  const toggleNavRef = useRef(toggleNav)
-  useEffect(() => {
-    printRef.current = print
-    toggleNavRef.current = toggleNav
-  })
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return
-      const key = e.key.toLowerCase()
-      if (key === "k") {
-        e.preventDefault()
-        setCommandsOpen((o) => !o)
-      } else if (key === "p") {
-        e.preventDefault()
-        printRef.current()
-      } else if (e.key === "\\") {
-        e.preventDefault()
-        toggleNavRef.current()
-      }
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [])
-
-  const fractionOptions = (
-    <DropdownMenuRadioGroup
-      aria-label="Fractions"
-      value={fractionPreference}
-      onValueChange={(value) => {
-        if (!isFractionPreference(value)) return
-        setFractionPreference(value)
-        writeFractionPreference(value)
-      }}
-    >
-      <DropdownMenuRadioItem value="auto" className="pointer-coarse:min-h-11">
-        Automatic
-      </DropdownMenuRadioItem>
-      <DropdownMenuRadioItem value="inline" className="pointer-coarse:min-h-11">
-        Inline
-      </DropdownMenuRadioItem>
-      <DropdownMenuRadioItem value="stacked" className="pointer-coarse:min-h-11">
-        Stacked
-      </DropdownMenuRadioItem>
-    </DropdownMenuRadioGroup>
-  )
   const sidebar = (
     <Sidebar
       notebooks={library.notebooks}
@@ -920,218 +495,29 @@ export function MathPadApp() {
               </button>
             )}
           </div>
-          <div className="flex shrink-0 items-center justify-end gap-0.5 sm:gap-1">
-            <IconButton
-              label="Add an image or photo"
-              className="hidden text-muted-foreground hover:text-foreground lg:inline-flex"
-              onClick={openImagePicker}
-            >
-              <ImagePlus className="size-4" />
-            </IconButton>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <IconButton
-                    label="View"
-                    className="hidden text-muted-foreground hover:text-foreground lg:inline-flex"
-                  />
-                }
-              >
-                <Eye className="size-4" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>Notebook view</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup
-                    aria-label="Notebook view"
-                    value={viewMode}
-                    onValueChange={(value) => chooseView(value as NotebookViewMode)}
-                  >
-                    <DropdownMenuRadioItem value="rendered" className="pointer-coarse:min-h-11">
-                      Rendered
-                    </DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="source" className="pointer-coarse:min-h-11">
-                      Source
-                    </DropdownMenuRadioItem>
-                  </DropdownMenuRadioGroup>
-                  {viewMode === "rendered" && (
-                    <DropdownMenuSub>
-                      <DropdownMenuSubTrigger>Fractions</DropdownMenuSubTrigger>
-                      <DropdownMenuSubContent>{fractionOptions}</DropdownMenuSubContent>
-                    </DropdownMenuSub>
-                  )}
-                  {viewMode === "rendered" && (
-                    <DropdownMenuCheckboxItem checked={allWork} onCheckedChange={toggleAllWork}>
-                      Show all steps
-                    </DropdownMenuCheckboxItem>
-                  )}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <IconButton
-              label="Commands"
-              className="hidden text-muted-foreground hover:text-foreground lg:inline-flex"
-              shortcut="⌘/Ctrl K"
-              onClick={() => setCommandsOpen(true)}
-            >
-              <Command className="size-4" />
-            </IconButton>
-            <span aria-hidden className="mx-1 hidden h-4 w-px bg-border/80 lg:block" />
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="press hidden gap-1.5 text-muted-foreground hover:text-foreground lg:flex"
-                  />
-                }
-              >
-                <Link2 className="size-4" /> Share &amp; export
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
-                <DropdownMenuItem onClick={() => void share()}>
-                  <Link2 /> Share a copy
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                {copyItems}
-                <DropdownMenuSeparator />
-                {exportDownloadItems}
-                <DropdownMenuSeparator />
-                {printItem}
-              </DropdownMenuContent>
-            </DropdownMenu>
-            {/* Panel tabs as toggles on wide screens; one button on small ones. */}
-            <div
-              role="group"
-              aria-label="Side panel"
-              className={cn(
-                "ml-1 hidden items-center gap-0.5 rounded-lg bg-muted/70 p-0.5",
-                !(panelOpen && isDesktop) && "lg:flex",
-              )}
-            >
-              {PANEL_TABS.map(({ id, label, icon: Icon }) => {
-                const on = panelOpen && panelTab === id
-                return (
-                  <Button
-                    key={id}
-                    variant="ghost"
-                    size="sm"
-                    aria-pressed={on}
-                    className={cn(
-                      "press gap-1.5 rounded-md px-2",
-                      on
-                        ? "bg-paper text-foreground shadow-(--elevation-item)"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                    onMouseDown={keepEditorFocus}
-                    onClick={() => togglePanel(id)}
-                  >
-                    <Icon className="size-4" aria-hidden />
-                    {label}
-                  </Button>
-                )
-              })}
-            </div>
-            <IconButton
-              label={panelOpen ? "Close side panel" : "Values, graph & examples"}
-              className={cn(
-                "size-11 hidden min-[380px]:inline-flex lg:hidden",
-                !panelOpen && "text-muted-foreground hover:text-foreground",
-              )}
-              aria-expanded={panelOpen}
-              variant={panelOpen ? "secondary" : "ghost"}
-              onClick={() => (panelOpen ? closePanel() : openPanel(panelTab))}
-            >
-              <PanelRight className="size-4" />
-            </IconButton>
-            <Button
-              variant="ghost"
-              aria-expanded={panelOpen && panelTab === "cheatsheet"}
-              className="h-11 px-2 text-sm lg:hidden"
-              onMouseDown={keepEditorFocus}
-              onClick={() => togglePanel("cheatsheet")}
-            >
-              Examples
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <IconButton
-                    label="More notebook actions"
-                    className="size-11 text-muted-foreground hover:text-foreground lg:hidden"
-                  />
-                }
-              >
-                <MoreHorizontal className="size-4" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="np-phone-menu w-56" landmarkLabel="Notebook actions">
-                <DropdownMenuItem onClick={() => void share()}>
-                  <Link2 /> Share a copy
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={openImagePicker}>
-                  <ImagePlus /> Add an image or photo
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                {copyItems}
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
-                    <Download /> Download
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="np-phone-menu w-44" landmarkLabel="Download formats">
-                    {phoneDownloadItems}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-                {printItem}
-                <DropdownMenuSeparator />
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
-                    <Eye /> Notebook view
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="np-phone-menu w-44" landmarkLabel="Notebook view options">
-                    <DropdownMenuGroup>
-                      <DropdownMenuLabel>Notebook view</DropdownMenuLabel>
-                      <DropdownMenuRadioGroup
-                        aria-label="Notebook view"
-                        value={viewMode}
-                        onValueChange={(value) => chooseView(value as NotebookViewMode)}
-                      >
-                        <DropdownMenuRadioItem value="rendered" className="pointer-coarse:min-h-11">
-                          Rendered
-                        </DropdownMenuRadioItem>
-                        <DropdownMenuRadioItem value="source" className="pointer-coarse:min-h-11">
-                          Source
-                        </DropdownMenuRadioItem>
-                      </DropdownMenuRadioGroup>
-                      {viewMode === "rendered" && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuLabel>Fractions</DropdownMenuLabel>
-                          {fractionOptions}
-                          <DropdownMenuSeparator />
-                        </>
-                      )}
-                      {viewMode === "rendered" && (
-                        <DropdownMenuCheckboxItem checked={allWork} onCheckedChange={toggleAllWork}>
-                          Show all steps
-                        </DropdownMenuCheckboxItem>
-                      )}
-                    </DropdownMenuGroup>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem className="min-[380px]:hidden" onClick={() => openPanel("values")}>
-                  <PanelRight /> Values, graph &amp; examples
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void backupApi.backup()}>
-                  <Download /> Back up all notebooks
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setCommandsOpen(true)}>
-                  <Command /> All commands
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+          <NotebookToolbar
+            onAddImage={openImagePicker}
+            viewMode={viewMode}
+            onChooseView={chooseView}
+            fractionPreference={fractionPreference}
+            onFractionPreference={(value) => {
+              setFractionPreference(value)
+              writeFractionPreference(value)
+            }}
+            allWork={allWork}
+            onToggleAllWork={toggleAllWork}
+            onOpenCommands={() => setCommandsOpen(true)}
+            exports={{ share, copyWithAnswers, copyLatex, download, downloadLatex, downloadMarkdown, print }}
+            panel={{
+              open: panelOpen,
+              tab: panelTab,
+              docked: isDesktop,
+              toggle: togglePanel,
+              show: openPanel,
+              close: closePanel,
+            }}
+            onBackup={() => void backupApi.backup()}
+          />
         </header>
 
         {library.shareLinkError && (

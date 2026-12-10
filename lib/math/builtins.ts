@@ -1,5 +1,5 @@
 import type { AstNode } from "./parser"
-import type { ExecutionContext } from "./types"
+import type { ExecutionContext, Quantity } from "./types"
 import { matrixDimensions } from "./limits"
 import { assertFiniteValue, flattenValues } from "./values"
 import {
@@ -35,31 +35,47 @@ import { resolveUnit, powerDims, canonicalUnitForDims, isDimensionless } from ".
 import { DataFrame } from "../dataframe"
 import * as Papa from "papaparse"
 
+export type BuiltinFunction = (args: unknown[], context: ExecutionContext) => unknown
+
 interface BuiltinRuntime {
-  evaluateAst: (node: AstNode, context: ExecutionContext, item?: unknown) => any
+  evaluateAst: (node: AstNode, context: ExecutionContext, item?: unknown) => unknown
   callableFromValue: (value: unknown, context: ExecutionContext, where: string) => (x: number) => number
-  solve: (args: any[], context: ExecutionContext) => any
+  solve: (args: unknown[], context: ExecutionContext) => unknown
 }
 
 /** Owns builtin validation and execution; lazy syntax stays in the evaluator. */
 export function createBuiltins(runtime: BuiltinRuntime) {
   const { evaluateAst, callableFromValue } = runtime
+
+  /** Lazy builtins (map, filter) receive their body as an unevaluated AST. */
+  function asAst(value: unknown, fname: string): AstNode {
+    if (value !== null && typeof value === "object" && typeof (value as { type?: unknown }).type === "string")
+      return value as AstNode
+    throw new Error(`${fname} needs an expression to apply to each item`)
+  }
+
+  /** Own field of a record (never an inherited one like "constructor"). */
+  function fieldOf(item: unknown, key: string): unknown {
+    return item !== null && typeof item === "object" && Object.hasOwn(item, key)
+      ? (item as Record<string, unknown>)[key]
+      : undefined
+  }
   // Helper to convert array of arrays to list of objects for DataFrame
-  function makeDataFrame(data: any[]): DataFrame {
+  function makeDataFrame(data: unknown): DataFrame {
     if (!Array.isArray(data)) throw new Error("dataframe needs a list of rows")
     if (!data.length) return new DataFrame([])
     if (Array.isArray(data[0])) {
       const width = data[0].length
       if (!width || !data.every((row) => Array.isArray(row) && row.length === width))
         throw new Error("dataframe rows must have the same nonzero number of columns")
-      const hasHeader = data[0].every((c: any) => typeof c === "string")
+      const hasHeader = data[0].every((c: unknown) => typeof c === "string")
       if (hasHeader) {
         const headers = data[0]
         if (new Set(headers).size !== headers.length) throw new Error("dataframe column names must be unique")
         return new DataFrame(
           data.slice(1).map((row) => {
-            const obj: any = Object.create(null)
-            headers.forEach((h: string, i: number) => (obj[h] = row[i]))
+            const obj: Record<string, unknown> = Object.create(null)
+            headers.forEach((h: string, i: number) => (obj[h] = (row as unknown[])[i]))
             return obj
           }),
           headers,
@@ -67,8 +83,8 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       } else {
         return new DataFrame(
           data.map((row) => {
-            const obj: any = Object.create(null)
-            row.forEach((v: any, i: number) => (obj[`col_${i}`] = v))
+            const obj: Record<string, unknown> = Object.create(null)
+            ;(row as unknown[]).forEach((v: unknown, i: number) => (obj[`col_${i}`] = v))
             return obj
           }),
         )
@@ -78,26 +94,26 @@ export function createBuiltins(runtime: BuiltinRuntime) {
   }
 
   /** Flatten function arguments into a list: f([1,2,3]) or f(1, 2, 3). */
-  function argList(a: any[]): any[] {
+  function argList(a: unknown[]): unknown[] {
     const list = a.length === 1 && Array.isArray(a[0]) ? a[0] : a
     return flattenValues(list)
   }
 
   /** Plain numbers for statistics; errors on empty lists and non-numbers. */
-  function numberList(a: any[], fname: string): number[] {
+  function numberList(a: unknown[], fname: string): number[] {
     const list = argList(a)
     if (!list.length) throw new Error(`${fname} needs at least one value`)
     return list.map((v) => toNum(v, fname))
   }
 
   /** Non-empty list for unit-aware aggregates. */
-  function valueList(a: any[], fname: string): any[] {
+  function valueList(a: unknown[], fname: string): unknown[] {
     const list = argList(a)
     if (!list.length) throw new Error(`${fname} needs at least one value`)
     return list
   }
 
-  function extremum(a: any[], fname: string, op: "<" | ">"): any {
+  function extremum(a: unknown[], fname: string, op: "<" | ">"): unknown {
     const list = valueList(a, fname)
     let best = list[0]
     if (!isQuantity(best)) toNum(best, fname)
@@ -109,13 +125,13 @@ export function createBuiltins(runtime: BuiltinRuntime) {
   }
 
   /** Map a numeric function over plain numbers, keeping a quantity's unit. */
-  function keepUnit(v: any, fname: string, f: (n: number) => number): any {
+  function keepUnit(v: unknown, fname: string, f: (n: number) => number): unknown {
     if (isQuantity(v)) return quantity(f(v.val), v.unit)
     if (Array.isArray(v)) return v.map((x) => keepUnit(x, fname, f))
     return f(toNum(v, fname))
   }
 
-  function realDomain(fname: string, v: any, ok: (n: number) => boolean, rule: string): number {
+  function realDomain(fname: string, v: unknown, ok: (n: number) => boolean, rule: string): number {
     const n = toNum(v, fname)
     if (!ok(n)) throw new Error(`${fname} is only defined for ${rule} (got ${n})`)
     return n
@@ -138,7 +154,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     return sign * shift(rounded, -digits)
   }
 
-  function makeMatrix(args: any[], fill: number): number[][] {
+  function makeMatrix(args: unknown[], fill: number): number[][] {
     const rows = toNum(args[0], "Matrix rows")
     const cols = toNum(args[1] ?? args[0], "Matrix columns")
     matrixDimensions(rows, cols)
@@ -226,7 +242,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
   }
 
   /** Root of a quantity whose dimensions divide evenly: sqrt(25 cm^2) → 5 cm. */
-  function quantityRoot(qv: any, degree: number, fname: string): any {
+  function quantityRoot(qv: Quantity, degree: number, fname: string): unknown {
     const info = resolveUnit(qv.unit)
     if (!info) throw new Error(`Unknown unit: ${qv.unit}`)
     if (info.type.startsWith("temperature")) throw new Error(`${fname} of a temperature isn't meaningful`)
@@ -253,7 +269,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     return quantity(degree === 2 && base >= 0 ? Math.sqrt(base) : Math.cbrt(base), canonicalUnitForDims(outDims))
   }
 
-  const FUNCTIONS: Record<string, (args: any[], ctx?: any) => any> = {
+  const FUNCTIONS: Record<string, BuiltinFunction> = {
     fetch: () => {
       throw new Error("Network requests aren't supported in notebooks — paste the data instead")
     },
@@ -264,23 +280,23 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       throw new Error("Define a notebook constant with name = value, e.g. gravity = 9.81")
     },
     complex: (a) => complex(toNum(a[0] ?? 0, "complex"), toNum(a[1] ?? 0, "complex")),
-    sin: (a: any[]) =>
+    sin: (a: unknown[]) =>
       isComplex(a[0])
         ? complex(Math.sin(a[0].re) * Math.cosh(a[0].im), Math.cos(a[0].re) * Math.sinh(a[0].im))
         : exactSin(toNum(a[0], "sin")),
-    cos: (a: any[]) =>
+    cos: (a: unknown[]) =>
       isComplex(a[0])
         ? complex(Math.cos(a[0].re) * Math.cosh(a[0].im), -Math.sin(a[0].re) * Math.sinh(a[0].im))
         : exactCos(toNum(a[0], "cos")),
-    tan: (a: any[]) => exactTan(toNum(a[0], "tan")),
-    asin: (a: any[]) => Math.asin(realDomain("asin", a[0], (n) => n >= -1 && n <= 1, "values from -1 to 1")),
-    acos: (a: any[]) => Math.acos(realDomain("acos", a[0], (n) => n >= -1 && n <= 1, "values from -1 to 1")),
-    atan: (a: any[]) => Math.atan(toNum(a[0], "atan")),
-    atan2: (a: any[]) => Math.atan2(toNum(a[0], "atan2"), toNum(a[1], "atan2")),
-    sinh: (a: any[]) => Math.sinh(toNum(a[0], "sinh")),
-    cosh: (a: any[]) => Math.cosh(toNum(a[0], "cosh")),
-    tanh: (a: any[]) => Math.tanh(toNum(a[0], "tanh")),
-    sqrt: (a: any[]) => {
+    tan: (a: unknown[]) => exactTan(toNum(a[0], "tan")),
+    asin: (a: unknown[]) => Math.asin(realDomain("asin", a[0], (n) => n >= -1 && n <= 1, "values from -1 to 1")),
+    acos: (a: unknown[]) => Math.acos(realDomain("acos", a[0], (n) => n >= -1 && n <= 1, "values from -1 to 1")),
+    atan: (a: unknown[]) => Math.atan(toNum(a[0], "atan")),
+    atan2: (a: unknown[]) => Math.atan2(toNum(a[0], "atan2"), toNum(a[1], "atan2")),
+    sinh: (a: unknown[]) => Math.sinh(toNum(a[0], "sinh")),
+    cosh: (a: unknown[]) => Math.cosh(toNum(a[0], "cosh")),
+    tanh: (a: unknown[]) => Math.tanh(toNum(a[0], "tanh")),
+    sqrt: (a: unknown[]) => {
       const v = a[0]
       if (isComplex(v)) return complexPow(v, complex(0.5, 0))
       if (isQuantity(v)) return quantityRoot(v, 2, "sqrt")
@@ -288,11 +304,11 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       if (n < 0) return complex(0, Math.sqrt(-n))
       return Math.sqrt(n)
     },
-    cbrt: (a: any[]) => {
+    cbrt: (a: unknown[]) => {
       if (isQuantity(a[0])) return quantityRoot(a[0], 3, "cbrt")
       return Math.cbrt(toNum(a[0], "cbrt"))
     },
-    nthroot: (a: any[]) => {
+    nthroot: (a: unknown[]) => {
       const x = toNum(a[0], "nthroot")
       const n = toNum(a[1], "nthroot")
       if (n === 0) throw new Error("nthroot: the root can't be 0")
@@ -302,8 +318,8 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       }
       return Math.pow(x, 1 / n)
     },
-    abs: (a: any[]) => (isComplex(a[0]) ? Math.hypot(a[0].re, a[0].im) : keepUnit(a[0], "abs", Math.abs)),
-    log: (a: any[]) => {
+    abs: (a: unknown[]) => (isComplex(a[0]) ? Math.hypot(a[0].re, a[0].im) : keepUnit(a[0], "abs", Math.abs)),
+    log: (a: unknown[]) => {
       const x = realDomain("log", a[0], (n) => n > 0, "positive numbers")
       if (a.length > 1) {
         const b = realDomain("log base", a[1], (n) => n > 0 && n !== 1, "positive numbers other than 1")
@@ -311,8 +327,8 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       }
       return Math.log10(x)
     },
-    ln: (a: any[]) => Math.log(realDomain("ln", a[0], (n) => n > 0, "positive numbers")),
-    ncr: (a: any[], ctx?: any) => {
+    ln: (a: unknown[]) => Math.log(realDomain("ln", a[0], (n) => n > 0, "positive numbers")),
+    ncr: (a: unknown[], ctx) => {
       const n = toNum(a[0], "nCr"),
         k = toNum(a[1], "nCr")
       if (!Number.isInteger(n) || !Number.isInteger(k) || n < 0 || k < 0)
@@ -331,7 +347,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       }
       return Number(acc)
     },
-    npr: (a: any[], ctx?: any) => {
+    npr: (a: unknown[], ctx) => {
       const n = toNum(a[0], "nPr"),
         k = toNum(a[1], "nPr")
       if (!Number.isInteger(n) || !Number.isInteger(k) || n < 0 || k < 0)
@@ -360,7 +376,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       if (!Array.isArray(a[0])) throw new Error("transpose needs a matrix")
       if (!Array.isArray(a[0][0])) return a[0]
       const m = requireMatrix(a[0], "transpose")
-      return m[0].map((_: any, i: number) => m.map((r: any) => r[i]))
+      return m[0].map((_, i) => m.map((r) => r[i]))
     },
     matmul: (a) => {
       const A = requireMatrix(a[0], "matmul")
@@ -369,64 +385,65 @@ export function createBuiltins(runtime: BuiltinRuntime) {
         throw new Error(`matmul: incompatible dimensions ${A.length}x${A[0].length} and ${B.length}x${B[0].length}`)
       return LinearAlgebra.multiply(A, B)
     },
-    det: (a: any[]) => LinearAlgebra.det(requireSquare(a[0], "det")),
-    trace: (a: any[]) => LinearAlgebra.trace(requireSquare(a[0], "trace")),
-    rref: (a: any[]) => LinearAlgebra.rref(requireMatrix(a[0], "rref")),
-    rank: (a: any[]) => LinearAlgebra.rank(requireMatrix(a[0], "rank")),
-    norm: (a: any[]) => {
-      let p: any = undefined
+    det: (a: unknown[]) => LinearAlgebra.det(requireSquare(a[0], "det")),
+    trace: (a: unknown[]) => LinearAlgebra.trace(requireSquare(a[0], "trace")),
+    rref: (a: unknown[]) => LinearAlgebra.rref(requireMatrix(a[0], "rref")),
+    rank: (a: unknown[]) => LinearAlgebra.rank(requireMatrix(a[0], "rank")),
+    norm: (a: unknown[]) => {
+      let p: number | "fro" | undefined
       if (a.length === 2) {
-        p = a[1]
-        if (typeof p === "string" && p.trim().toLowerCase() === "inf") p = Infinity
-        if (typeof p !== "number" && p !== "fro") throw new Error('norm needs p = 1, 2, or "inf"')
+        const given = a[1]
+        if (typeof given === "string" && given.trim().toLowerCase() === "inf") p = Infinity
+        else if (typeof given === "number" || given === "fro") p = given
+        else throw new Error('norm needs p = 1, 2, or "inf"')
       }
       if (!Array.isArray(a[0])) throw new Error("norm needs a list or matrix of numbers")
       return LinearAlgebra.norm(a[0], p)
     },
-    eigenvalues: (a: any[]) => LinearAlgebra.eigenvalues(requireSquare(a[0], "eigenvalues")),
-    eig: (a: any[]) => LinearAlgebra.eigenvalues(requireSquare(a[0], "eig")),
-    inv: (a: any[]) => LinearAlgebra.inv(requireSquare(a[0], "inv")),
-    linsolve: (a: any[]) => {
+    eigenvalues: (a: unknown[]) => LinearAlgebra.eigenvalues(requireSquare(a[0], "eigenvalues")),
+    eig: (a: unknown[]) => LinearAlgebra.eigenvalues(requireSquare(a[0], "eig")),
+    inv: (a: unknown[]) => LinearAlgebra.inv(requireSquare(a[0], "inv")),
+    linsolve: (a: unknown[]) => {
       if (!LinearAlgebra.isVector(a[1])) throw new Error("linsolve needs a matrix and a vector: linsolve(A, b)")
       return LinearAlgebra.solve(requireSquare(a[0], "linsolve"), a[1])
     },
-    dot: (a: any[]) => {
+    dot: (a: unknown[]) => {
       if (!LinearAlgebra.isVector(a[0]) || !LinearAlgebra.isVector(a[1]))
         throw new Error("dot needs two lists of numbers")
       return LinearAlgebra.dot(a[0], a[1])
     },
-    cross: (a: any[]) => {
+    cross: (a: unknown[]) => {
       if (!LinearAlgebra.isVector(a[0]) || !LinearAlgebra.isVector(a[1]))
         throw new Error("cross needs two lists of numbers")
       return LinearAlgebra.cross(a[0], a[1])
     },
-    eye: (a: any[]) => {
+    eye: (a: unknown[]) => {
       const n = toNum(a[0], "eye")
       matrixDimensions(n, n)
       return Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)))
     },
-    ones: (a: any[]) => makeMatrix(a, 1),
-    zeros: (a: any[]) => makeMatrix(a, 0),
-    zip: (a: any[]) => {
+    ones: (a: unknown[]) => makeMatrix(a, 1),
+    zeros: (a: unknown[]) => makeMatrix(a, 0),
+    zip: (a: unknown[]) => {
       if (!a.every(Array.isArray)) throw new Error("zip needs lists")
       const len = Math.min(...a.filter(Array.isArray).map((arr) => arr.length))
       if (len === Infinity) return []
       return Array.from({ length: len }, (_, i) => a.map((arr) => arr[i]))
     },
-    stack: (a: any[]) => a.flat(1),
-    take: (a: any[]) => {
+    stack: (a: unknown[]) => a.flat(1),
+    take: (a: unknown[]) => {
       if (!Array.isArray(a[0])) throw new Error("take needs a list")
       return a[0].slice(0, toNum(a[1], "take"))
     },
-    unique: (a: any[]) => (Array.isArray(a[0]) ? [...new Set(a[0])] : a[0]),
-    upper: (a: any[]) => String(a[0]).toUpperCase(),
-    lower: (a: any[]) => String(a[0]).toLowerCase(),
-    trim: (a: any[]) => String(a[0]).trim(),
-    slice: (a: any[]) =>
+    unique: (a: unknown[]) => (Array.isArray(a[0]) ? [...new Set(a[0])] : a[0]),
+    upper: (a: unknown[]) => String(a[0]).toUpperCase(),
+    lower: (a: unknown[]) => String(a[0]).toLowerCase(),
+    trim: (a: unknown[]) => String(a[0]).trim(),
+    slice: (a: unknown[]) =>
       Array.isArray(a[0])
         ? a[0].slice(toNum(a[1], "slice"), a[2] !== undefined ? toNum(a[2], "slice") : undefined)
         : String(a[0]).slice(toNum(a[1], "slice"), a[2] !== undefined ? toNum(a[2], "slice") : undefined),
-    len: (a: any[]) => {
+    len: (a: unknown[]) => {
       if (Array.isArray(a[0]) || typeof a[0] === "string") return a[0].length
       throw new Error(`len needs a list or text, not ${describe(a[0])}`)
     },
@@ -443,7 +460,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       const digits = a[1] === undefined ? 0 : toNum(a[1], "round")
       return keepUnit(a[0], "round", (n) => roundHalfAwayFromZero(n, digits))
     },
-    sum: (a: any[]) => {
+    sum: (a: unknown[]) => {
       const list = argList(a)
       if (!list.length) return 0
       if (list.every((v) => !isQuantity(v))) {
@@ -455,26 +472,27 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       for (const v of list.slice(1)) acc = evalBinary("+", acc, v)
       return acc
     },
-    avg: (a: any[]) => {
+    avg: (a: unknown[], ctx) => {
       const list = valueList(a, "avg")
       // Plain numbers: one exact division, so typed decimals average exactly.
       if (list.length && list.every((v) => typeof v === "number" && Number.isFinite(v)))
         return statisticsMean(list as number[])
-      const total = FUNCTIONS.sum([list])
+      const total = FUNCTIONS.sum([list], ctx)
       if (
         typeof total === "number" &&
         !Number.isFinite(total) &&
         list.every((v) => typeof v === "number" && Number.isFinite(v))
       ) {
-        const scale = list.reduce((max, n) => Math.max(max, Math.abs(n)), 0)
-        return (compensatedSum(scaledNumbers(list, scale)) / list.length) * scale
+        const numbers = list as number[]
+        const scale = numbers.reduce((max, n) => Math.max(max, Math.abs(n)), 0)
+        return (compensatedSum(scaledNumbers(numbers, scale)) / numbers.length) * scale
       }
       return evalBinary("/", total, list.length)
     },
-    mean: (a: any[]) => FUNCTIONS.avg(a),
-    min: (a: any[]) => extremum(a, "min", "<"),
-    max: (a: any[]) => extremum(a, "max", ">"),
-    pmt: (a: any[]) => {
+    mean: (a: unknown[], ctx) => FUNCTIONS.avg(a, ctx),
+    min: (a: unknown[]) => extremum(a, "min", "<"),
+    max: (a: unknown[]) => extremum(a, "max", ">"),
+    pmt: (a: unknown[]) => {
       const r = toNum(a[0], "pmt"),
         n = toNum(a[1], "pmt"),
         pv = toNum(a[2], "pmt")
@@ -484,8 +502,8 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       const pvif = Math.pow(1 + r, n)
       return -(r * pv * pvif) / (pvif - 1)
     },
-    pv: (a: any[]) => toNum(a[2], "pv") / Math.pow(1 + toNum(a[0], "pv"), toNum(a[1], "pv")),
-    fv: (a: any[]) => toNum(a[2], "fv") * Math.pow(1 + toNum(a[0], "fv"), toNum(a[1], "fv")),
+    pv: (a: unknown[]) => toNum(a[2], "pv") / Math.pow(1 + toNum(a[0], "pv"), toNum(a[1], "pv")),
+    fv: (a: unknown[]) => toNum(a[2], "fv") * Math.pow(1 + toNum(a[0], "fv"), toNum(a[1], "fv")),
     plot: (a) => {
       const xKey = a[1] || "x"
       const xArr = Array.isArray(a[0]) ? a[0] : [a[0]]
@@ -493,12 +511,12 @@ export function createBuiltins(runtime: BuiltinRuntime) {
 
       let data
       if (yArr) {
-        data = xArr.map((v: any, i: number) => ({
+        data = xArr.map((v: unknown, i: number) => ({
           x: Number(v),
           y: Number(yArr[i]),
         }))
       } else {
-        data = xArr.map((v: any, i: number) =>
+        data = xArr.map((v: unknown, i: number) =>
           typeof v === "object" && v !== null && "x" in v ? v : { x: i, y: Number(v) },
         )
       }
@@ -518,7 +536,10 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       return {
         __custom_type: "plot",
         kind: "scatter",
-        data: a[0].map((v: any, i: number) => ({ x: toNum(v, "scatter"), y: toNum(a[1][i], "scatter") })),
+        data: a[0].map((v: unknown, i: number) => ({
+          x: toNum(v, "scatter"),
+          y: toNum((a[1] as unknown[])[i], "scatter"),
+        })),
         xKey: "x",
         yKeys: ["y"],
         chartType: "scatter",
@@ -526,26 +547,18 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     },
     checkbox: (a) => !!a[0],
     slider: (a) => toNum(a[2] ?? a[0], "slider"),
-    if: (a: any[]) => (a[0] ? a[1] : a[2]),
-    map: (a: any[], ctx) => (Array.isArray(a[0]) ? a[0].map((it) => evaluateAst(a[1], ctx, it)) : []),
-    filter: (a: any[], ctx) => (Array.isArray(a[0]) ? a[0].filter((it) => evaluateAst(a[1], ctx, it)) : []),
-    pluck: (a: any[]) =>
-      Array.isArray(a[0])
-        ? a[0].map((it: any) =>
-            it !== null && typeof it === "object" && Object.hasOwn(it, a[1]) ? it[a[1]] : undefined,
-          )
-        : [],
-    sort: (a: any[]) => {
+    if: (a: unknown[]) => (a[0] ? a[1] : a[2]),
+    map: (a: unknown[], ctx) => (Array.isArray(a[0]) ? a[0].map((it) => evaluateAst(asAst(a[1], "map"), ctx, it)) : []),
+    filter: (a: unknown[], ctx) =>
+      Array.isArray(a[0]) ? a[0].filter((it) => evaluateAst(asAst(a[1], "filter"), ctx, it)) : [],
+    pluck: (a: unknown[]) => {
+      const key = String(a[1])
+      return Array.isArray(a[0]) ? a[0].map((it: unknown) => fieldOf(it, key)) : []
+    },
+    sort: (a: unknown[]) => {
       if (!Array.isArray(a[0])) throw new Error("sort needs a list")
-      const keyed = a[0].map((item: unknown) => ({
-        item,
-        key:
-          a[1] === undefined
-            ? item
-            : item !== null && typeof item === "object" && Object.hasOwn(item, a[1])
-              ? (item as Record<string, unknown>)[a[1]]
-              : undefined,
-      }))
+      const field = a[1] === undefined ? undefined : String(a[1])
+      const keyed = a[0].map((item: unknown) => ({ item, key: field === undefined ? item : fieldOf(item, field) }))
       const keys = keyed.map(({ key }) => key)
       const text = keys.every((key) => typeof key === "string")
       const numbers = keys.every((key) => typeof key === "number")
@@ -561,10 +574,10 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     },
     // deriv / integrate are evaluated lazily in evaluateAst (they accept
     // expressions in x); these entries serve pipes and pre-evaluated args.
-    deriv: (a: any[], ctx: any) => derivative(callableFromValue(a[0], ctx, "deriv"), toNum(a[1], "deriv")),
-    integrate: (a: any[], ctx: any) =>
+    deriv: (a: unknown[], ctx) => derivative(callableFromValue(a[0], ctx, "deriv"), toNum(a[1], "deriv")),
+    integrate: (a: unknown[], ctx) =>
       integral(callableFromValue(a[0], ctx, "integrate"), toNum(a[1], "integrate"), toNum(a[2], "integrate")),
-    read_csv: (a: any[]) => {
+    read_csv: (a: unknown[]) => {
       const source = String(a[0])
       if (!/[\r\n]/.test(source.trim()) && /^\s*(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(source))
         throw new Error("Remote CSV isn't supported — pass CSV text to read_csv instead")
@@ -577,19 +590,19 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       if (parsed.errors.length) throw new Error(`Couldn't read CSV: ${parsed.errors[0].message}`)
       return new DataFrame(parsed.data, parsed.meta.fields)
     },
-    dataframe: (a: any[]) => makeDataFrame(a[0]),
-    linreg: (a: any[]) => {
+    dataframe: (a: unknown[]) => makeDataFrame(a[0]),
+    linreg: (a: unknown[]) => {
       const x = Array.isArray(a[0]) ? a[0] : []
       const y = Array.isArray(a[1]) ? a[1] : []
       if (x.length !== y.length || x.length < 2)
         throw new Error("linreg needs two lists of the same length (at least 2 points)")
       const reg = linearRegression(
-        x.map((v: any) => toNum(v, "linreg")),
-        y.map((v: any) => toNum(v, "linreg")),
+        x.map((v: unknown) => toNum(v, "linreg")),
+        y.map((v: unknown) => toNum(v, "linreg")),
       )
       return {
         ...reg,
-        predict: (args: any) => {
+        predict: (args: unknown) => {
           if (Array.isArray(args)) {
             if (args.length !== 1) throw new Error(`predict expects 1 argument, got ${args.length}`)
             return reg.predict(toNum(args[0], "predict"))
@@ -598,15 +611,15 @@ export function createBuiltins(runtime: BuiltinRuntime) {
         },
       }
     },
-    regress: (a: any[]) => FUNCTIONS.linreg(a),
-    median: (a: any[]) => median(numberList(a, "median")),
-    stdev: (a: any[]) => standardDeviation(numberList(a, "stdev")),
-    normal: (a: any[]) => {
+    regress: (a: unknown[], ctx) => FUNCTIONS.linreg(a, ctx),
+    median: (a: unknown[]) => median(numberList(a, "median")),
+    stdev: (a: unknown[]) => standardDeviation(numberList(a, "stdev")),
+    normal: (a: unknown[]) => {
       const mean = a[0] === undefined ? 0 : toNum(a[0], "normal")
       const std = a[1] === undefined ? 1 : toNum(a[1], "normal")
       if (!(std > 0)) throw new Error("normal: standard deviation must be positive")
       return {
-        cdf: (a: any[]) => {
+        cdf: (a: unknown[]) => {
           const z = (toNum(a[0], "cdf") - mean) / std
           if (z === 0) return 0.5
           // The complementary form of simple-statistics' error-function
@@ -628,7 +641,7 @@ export function createBuiltins(runtime: BuiltinRuntime) {
           const tail = (0.5 * t * Math.exp(-x * x + polynomial)) / 1.0000000300000005
           return z < 0 ? tail : 1 - tail
         },
-        pdf: (a: any[]) =>
+        pdf: (a: unknown[]) =>
           (1 / (std * Math.sqrt(2 * Math.PI))) * Math.exp(-0.5 * Math.pow((toNum(a[0], "pdf") - mean) / std, 2)),
         sample: () => {
           const u = 1 - Math.random()
@@ -638,19 +651,19 @@ export function createBuiltins(runtime: BuiltinRuntime) {
         },
       }
     },
-    first: (a: any[]) => {
+    first: (a: unknown[]) => {
       if (!Array.isArray(a[0])) return a[0]
       if (!a[0].length) throw new Error("first: the list is empty")
       return a[0][0]
     },
-    last: (a: any[]) => {
+    last: (a: unknown[]) => {
       if (!Array.isArray(a[0])) return a[0]
       if (!a[0].length) throw new Error("last: the list is empty")
       return a[0][a[0].length - 1]
     },
-    pow: (a: any[]) => evalBinary("^", a[0], a[1]),
-    variance: (a: any[]) => standardDeviation(numberList(a, "variance")) ** 2,
-    length: (a: any[]) => FUNCTIONS.len(a),
+    pow: (a: unknown[]) => evalBinary("^", a[0], a[1]),
+    variance: (a: unknown[]) => standardDeviation(numberList(a, "variance")) ** 2,
+    length: (a: unknown[], ctx) => FUNCTIONS.len(a, ctx),
     today: () => new Date(),
     now: () => new Date(),
     tomorrow: () => {
@@ -663,19 +676,19 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       d.setDate(d.getDate() - 1)
       return d
     },
-    floor: (a: any[]) => keepUnit(a[0], "floor", Math.floor),
-    ceil: (a: any[]) => keepUnit(a[0], "ceil", Math.ceil),
-    stddev: (a: any[]) => FUNCTIONS.stdev(a),
-    std: (a: any[]) => FUNCTIONS.stdev(a),
-    corr: (a: any[]) => {
-      const x = Array.isArray(a[0]) ? a[0].map((v: any) => toNum(v, "corr")) : []
-      const y = Array.isArray(a[1]) ? a[1].map((v: any) => toNum(v, "corr")) : []
+    floor: (a: unknown[]) => keepUnit(a[0], "floor", Math.floor),
+    ceil: (a: unknown[]) => keepUnit(a[0], "ceil", Math.ceil),
+    stddev: (a: unknown[], ctx) => FUNCTIONS.stdev(a, ctx),
+    std: (a: unknown[], ctx) => FUNCTIONS.stdev(a, ctx),
+    corr: (a: unknown[]) => {
+      const x = Array.isArray(a[0]) ? a[0].map((v: unknown) => toNum(v, "corr")) : []
+      const y = Array.isArray(a[1]) ? a[1].map((v: unknown) => toNum(v, "corr")) : []
       if (x.length !== y.length || x.length < 2)
         throw new Error("corr needs two lists of the same length (at least 2 values)")
       return correlation(x, y)
     },
-    correl: (a: any[]) => FUNCTIONS.corr(a),
-    mode: (a: any[]) => {
+    correl: (a: unknown[], ctx) => FUNCTIONS.corr(a, ctx),
+    mode: (a: unknown[]) => {
       const counts = new Map<number, number>()
       let highest = 0
       for (const value of numberList(a, "mode")) {
@@ -690,9 +703,9 @@ export function createBuiltins(runtime: BuiltinRuntime) {
       return modes.length === 1 ? modes[0] : modes
     },
     solve: runtime.solve,
-    simplify: (a: any[]) => formatSymbolicAst(simplifyAst(parseExpression(String(a[0])))),
-    expand: (a: any[]) => formatSymbolicAst(expandAst(parseExpression(String(a[0])))),
-    factor: (a: any[]) => formatSymbolicAst(factorAst(parseExpression(String(a[0])))),
+    simplify: (a: unknown[]) => formatSymbolicAst(simplifyAst(parseExpression(String(a[0])))),
+    expand: (a: unknown[]) => formatSymbolicAst(expandAst(parseExpression(String(a[0])))),
+    factor: (a: unknown[]) => formatSymbolicAst(factorAst(parseExpression(String(a[0])))),
   }
 
   for (const [name, fn] of Object.entries(FUNCTIONS)) {

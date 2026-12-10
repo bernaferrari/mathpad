@@ -1,6 +1,6 @@
 /**
  * Starter notebooks. Every `=>` line must evaluate to a value — enforced by
- * test/golden_templates_eval.test.ts.
+ * test/notebook/templates-and-examples.test.ts.
  */
 
 export interface Template {

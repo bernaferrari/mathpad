@@ -315,3 +315,8 @@ export function combineExactLists(
   const result = exactCollectionBinary(op, rationalEntry(a), rationalEntry(b), budget)
   if (isExactList(result)) return result
 }
+
+/** A wide integer read as an ordinary number; every other value is unchanged. */
+export function numericProjection(value: unknown): unknown {
+  return isWideInteger(value) ? Number(value.digits) : value
+}

@@ -110,6 +110,8 @@ MathPad is self-hosted, and there's no official public instance. The social-prev
 
 Next.js, React 19, TipTap for the editor, and a math engine written for MathPad.
 
+The [architecture guide](./docs/ARCHITECTURE.md) explains how a line becomes an answer: the worker, the engine, the editor and storage.
+
 | Path                                  | What lives there                                                                          |
 | ------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `lib/math/`                           | Parser, evaluator, built-ins, units, calculus, solver, budgets, worker transport          |
@@ -119,11 +121,11 @@ Next.js, React 19, TipTap for the editor, and a math engine written for MathPad.
 | `components/app/`                     | The `/app` shell: notebooks, side panel, graph, commands                                  |
 | `app/page.tsx`, `components/landing/` | Landing page with a live demo notebook                                                    |
 | `lib/site.ts`                         | Site settings. Set `repoUrl` to show a source-code link.                                  |
-| `test/`                               | Golden tests. Every template and cheatsheet example has to evaluate.                      |
+| `test/`                               | Unit tests by area (`engine/`, `notebook/`, `storage/`, `worker/`); see `test/README.md`  |
 | `e2e/`                                | Playwright: typing, suggestions, dragging, sharing, comma locales, phone keys, speed, axe |
 
 > [!IMPORTANT]
-> A wrong answer is the worst bug MathPad can have. Engine changes need a golden test (`test/golden_*.test.ts`).
+> A wrong answer is the worst bug MathPad can have. Engine changes need a golden test (`test/engine/golden/`).
 
 <details>
 <summary><b>Engineering notes</b>: evaluation order, storage safety, resource limits</summary>

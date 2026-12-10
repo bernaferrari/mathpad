@@ -1,14 +1,12 @@
+import { identifiersIn, parseExpression, type CustomFunctionDefinition } from "@/lib/math/evaluator"
 import {
   assignVariable,
   evaluateExpression,
-  identifiersIn,
-  parseExpression,
   parseFunctionDefinition,
   parseFunctionHeader,
   parseVariableAssignment,
-  type CustomFunctionDefinition,
   type EvaluationResult,
-} from "@/lib/math/evaluator"
+} from "@/lib/math/expression"
 import { ExecutionBudget, ExecutionLimitError } from "./math/limits"
 import { captureDependencies, dependenciesMatch, type DependencyStamp } from "./math/dependencies"
 import { ScopeReader, type ScopeHistory, type ScopeChange } from "./math/scope-history"

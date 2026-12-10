@@ -8,6 +8,7 @@ import { exactEntryAt } from "../math/exact-collections"
 import { localizeNumberText } from "./locale"
 import { isWideInteger } from "../math/exact-scalar"
 import type { EvaluationResult } from "@/lib/calculator"
+import type { Complex, Quantity } from "../math/types"
 import { fractionEqualsDecimal } from "../math/rational"
 import { formatDecimal, getNumberStyle, listSeparator } from "./locale"
 
@@ -152,7 +153,7 @@ export function formatAmount(value: number, unit?: string, useGrouping = true): 
   return formatNumber(value, useGrouping)
 }
 
-function isObj(v: unknown): v is Record<string, any> {
+function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null
 }
 
@@ -271,13 +272,15 @@ function renderValue(
   if (isObj(value)) {
     if (value.__custom_type === "display") return String(value.text)
     if (value.__custom_type === "quantity") {
-      if (budget.source) return `${localizeNumberText(String(value.val))} ${value.unit}`
-      return `${formatAmount(value.val, value.unit)} ${formatUnit(value.unit)}`.trim()
+      const { val, unit } = value as unknown as Quantity
+      if (budget.source) return `${localizeNumberText(String(val))} ${unit}`
+      return `${formatAmount(val, unit)} ${formatUnit(unit)}`.trim()
     }
     if (value.__custom_type === "complex") {
-      if (budget.source) return `(${child(value.re)} + (${child(value.im)}) * i)`
-      const re = cleanNumber(value.re)
-      const im = cleanNumber(value.im)
+      const { re: real, im: imaginary } = value as unknown as Complex
+      if (budget.source) return `(${child(real)} + (${child(imaginary)}) * i)`
+      const re = cleanNumber(real)
+      const im = cleanNumber(imaginary)
       if (im === 0) return formatNumber(re)
       const imPart = `${Math.abs(im) === 1 ? "" : formatNumber(Math.abs(im))}i`
       if (re === 0) return im < 0 ? `−${imPart}` : imPart
@@ -433,7 +436,21 @@ export interface Solved {
   roots: { text: string; rounded: boolean }[]
 }
 
+/**
+ * Result kinds that can be roots: numbers, complex numbers, quantities, lists of
+ * them, and symbolic solutions (`t = (v - u) / a` arrives as a string). Errors such
+ * as "No real solutions" are never written as `x = …`.
+ */
+const ROOT_TYPES = new Set<EvaluationResult["type"]>(["number", "complex", "quantity", "array", "string"])
+
+function isRoot(value: unknown): boolean {
+  if (typeof value === "number") return Number.isFinite(value)
+  if (typeof value === "string") return value.trim() !== ""
+  return isObj(value) && (value.__custom_type === "complex" || value.__custom_type === "quantity")
+}
+
 function solvedFor(expression: string, shown: string, result: EvaluationResult): Solved | null {
+  if (!ROOT_TYPES.has(result.type)) return null
   const call = expression
     .replace(/\s*=>\s*$/, "")
     .replace(/^\s*[a-zA-Z_]\w*\s*=(?!=)/, "")
@@ -455,7 +472,7 @@ function solvedFor(expression: string, shown: string, result: EvaluationResult):
   if (!/^[a-zA-Z_]\w*$/.test(name)) return null
 
   const roots: unknown[] = Array.isArray(result.value) ? result.value : [result.value]
-  if (!roots.length) return null
+  if (!roots.length || !roots.every(isRoot)) return null
   let printed: string[]
   if (Array.isArray(result.value)) {
     if (!shown.startsWith("[") || !shown.endsWith("]")) return null

@@ -13,7 +13,7 @@ import { formatAnswerDetails, formatValueForCopy } from "./format"
 import { GREEK } from "./greek"
 import { splitInlineMath, answerArrowIndex, isPictureLine, lineKind, parseImageLine, type LineOutcome } from "./lines"
 import { delocalize, getNumberStyle } from "./locale"
-import { parseExpression, type AstNode } from "../math/parse"
+import { isArrayNode, parseExpression, type AstNode, type AstNodeOf } from "../math/parse"
 import { mapCode } from "../math/source"
 import { isUnitName } from "../math/units"
 
@@ -181,7 +181,7 @@ interface Out {
 const parenIf = (o: Out, min: number) => (o.prec < min ? `\\left(${o.tex}\\right)` : o.tex)
 const groupParenIf = (o: Out, min: number) => (o.prec < min ? `(${o.tex})` : o.tex)
 
-function isUnitNode(node: AstNode): boolean {
+function isUnitNode(node: AstNode): node is AstNodeOf<"identifier"> {
   return node.type === "identifier" && isUnitName(node.name)
 }
 
@@ -206,7 +206,7 @@ function astToLatex(node: AstNode, ctx: LatexCtx): Out {
     case "string":
       return { tex: `\\text{${escapeLatexText(node.value)}}`, prec: P.atom }
     case "identifier":
-      return { tex: texIdent(node.name, isUnitName(node.name) && !!(node as any).unit), prec: P.atom }
+      return { tex: texIdent(node.name, isUnitName(node.name) && !!node.unit), prec: P.atom }
     case "unary": {
       const inner = astToLatex(node.expr, ctx)
       if (node.op === "-") return { tex: `-${parenIf(inner, P.neg)}`, prec: P.neg }
@@ -251,11 +251,10 @@ function astToLatex(node: AstNode, ctx: LatexCtx): Out {
       const rows = node.elements
       if (
         rows.length > 0 &&
-        rows.every((r) => r.type === "array" && r.elements.length === (rows[0] as any).elements.length)
+        rows.every(isArrayNode) &&
+        rows.every((r) => r.elements.length === rows[0].elements.length)
       ) {
-        const body = rows
-          .map((r) => (r as any).elements.map((c: AstNode) => astToLatex(c, ctx).tex).join(" & "))
-          .join(" \\\\ ")
+        const body = rows.map((r) => r.elements.map((c) => astToLatex(c, ctx).tex).join(" & ")).join(" \\\\ ")
         return { tex: `\\begin{bmatrix} ${body} \\end{bmatrix}`, prec: P.atom }
       }
       return { tex: `\\left[${rows.map((e) => astToLatex(e, ctx).tex).join(", ")}\\right]`, prec: P.atom }
@@ -283,12 +282,19 @@ function binaryLatex(node: Extract<AstNode, { type: "binary" }>, ctx: LatexCtx):
     const right = astToLatex(node.right, ctx)
     // quantity: 5 km, 5 m^2 (unit power on the right)
     const rightIsUnitPower = node.right.type === "binary" && node.right.op === "^" && isUnitNode(node.right.left)
-    const adjacentUnit = isUnitNode(node.right) && !!(node.right as any).unit
-    if (node.left.type === "number" && adjacentUnit)
-      return { tex: `${left.tex}\\,${texIdent((node.right as any).name, true)}`, prec: P.mul }
-    if (node.left.type === "number" && rightIsUnitPower && ((node.right as any).left as any).unit) {
-      const unitBase = texIdent(((node.right as any).left as any).name, true)
-      const exp = astToLatex((node.right as any).right, ctx)
+    const unitRight = node.right
+    if (node.left.type === "number" && isUnitNode(unitRight) && unitRight.unit)
+      return { tex: `${left.tex}\\,${texIdent(unitRight.name, true)}`, prec: P.mul }
+    const unitPower = unitRight.type === "binary" && unitRight.op === "^" ? unitRight : undefined
+    if (
+      node.left.type === "number" &&
+      rightIsUnitPower &&
+      unitPower &&
+      isUnitNode(unitPower.left) &&
+      unitPower.left.unit
+    ) {
+      const unitBase = texIdent(unitPower.left.name, true)
+      const exp = astToLatex(unitPower.right, ctx)
       return { tex: `${left.tex}\\,${unitBase}^{${exp.tex}}`, prec: P.mul }
     }
     // implicit: 2x (single ascii letter), 3(x + 1), 2f(x)

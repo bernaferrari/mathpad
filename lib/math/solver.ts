@@ -7,13 +7,13 @@ import { builtinCallName, tokenize, type AstNode } from "./parser"
 import { polynomialCoefficients, linearCoefficients } from "./polynomial"
 import { ExecutionBudget, ExecutionLimitError } from "./limits"
 import { assertFiniteValue as checkFinite } from "./values"
-import type { Complex, ExecutionContext, Quantity } from "./types"
+import type { Bindings, Complex, CustomFunctions, ExecutionContext, Quantity } from "./types"
 
 interface SolverRuntime {
   parseExpression: (source: string) => AstNode
-  evaluateAst: (node: AstNode, context: ExecutionContext) => any
-  evalBinary: (operator: string, left: any, right: any) => any
-  isQuantity: (value: any) => value is Quantity
+  evaluateAst: (node: AstNode, context: ExecutionContext) => unknown
+  evalBinary: (operator: string, left: unknown, right: unknown) => unknown
+  isQuantity: (value: unknown) => value is Quantity
   complex: (re: number, im: number) => Complex
   isComplex: (value: unknown) => value is Complex
   knownIdentifier: (name: string) => boolean
@@ -62,7 +62,7 @@ export function createSolver({
   knownIdentifier,
   unitIdentifier,
 }: SolverRuntime) {
-  function unknownsIn(src: string, vars: any, funcs: any): string[] {
+  function unknownsIn(src: string, vars: Bindings, funcs: CustomFunctions | undefined): string[] {
     const tokens = tokenize(src)
     const out = new Set<string>()
     tokens.forEach((t, k) => {
@@ -138,8 +138,8 @@ export function createSolver({
    */
   function solveForRoots(
     eq: string,
-    vars: any,
-    funcs: any,
+    vars: Bindings,
+    funcs: CustomFunctions | undefined,
     explicitTarget?: string,
     guess?: number,
     budget = new ExecutionBudget(),
@@ -198,13 +198,13 @@ export function createSolver({
                 const at = params.indexOf(n.name)
                 return at >= 0 ? args[at] : n
               }
-              const copy: any = { ...n }
+              const copy: Record<string, unknown> = { ...n }
               for (const [key, value] of Object.entries(n)) {
                 if (Array.isArray(value))
                   copy[key] = value.map((v) => (v && typeof v === "object" ? substitute(v as AstNode) : v))
                 else if (value && typeof value === "object") copy[key] = substitute(value as AstNode)
               }
-              return copy
+              return copy as AstNode
             }
             return inline(substitute(parseExpression(fn.body)), depth + 1)
           } catch {
@@ -251,8 +251,11 @@ export function createSolver({
       budget.check()
       try {
         return f(x)
-      } catch (e: any) {
-        if (e instanceof ExecutionLimitError || /plain numbers|Undefined variable|Unknown function/.test(e?.message))
+      } catch (e: unknown) {
+        if (
+          e instanceof ExecutionLimitError ||
+          /plain numbers|Undefined variable|Unknown function/.test(e instanceof Error ? e.message : "")
+        )
           throw e
         return NaN
       }
@@ -719,7 +722,7 @@ export function createSolver({
   }
 
   /** N×N linear system for 2 <= N <= 32. Returns "x = 5, y = 0". */
-  function solveLinearSystem(eqs: string[], ctx: any): string {
+  function solveLinearSystem(eqs: string[], ctx: ExecutionContext): string {
     if (eqs.length < 2 || eqs.length > 32) throw new Error("solve can handle systems of 2 to 32 equations")
     if (eqs.length !== 2) return solveLinearSystemNxN(eqs, ctx)
     const vars = ctx.variables || {}
@@ -763,7 +766,7 @@ export function createSolver({
   }
 
   /** General N×N linear system via Gaussian elimination with partial pivoting. */
-  function solveLinearSystemNxN(eqs: string[], ctx: any): string {
+  function solveLinearSystemNxN(eqs: string[], ctx: ExecutionContext): string {
     const vars = ctx.variables || {}
     const funcs = ctx.customFunctions
     const parts = eqs.map((eq) => {

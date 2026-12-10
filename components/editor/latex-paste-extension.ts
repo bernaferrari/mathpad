@@ -1,15 +1,15 @@
 import { Extension } from "@tiptap/core"
 import { Plugin, PluginKey } from "@tiptap/pm/state"
-import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model"
+import { Fragment, Slice, type Node as PMNode, type Schema } from "@tiptap/pm/model"
 import { toast } from "sonner"
 import { convertPastedLatex } from "@/lib/notebook/latex-import"
 import { fencedLines } from "@/lib/notebook/diagrams"
-import { docLines } from "./math-extension"
+import { docLines } from "./math-state"
 import { notebookView } from "./notebook-view-mode"
 
 export const latexPastePluginKey = new PluginKey("mathpad-latex-paste")
 
-function paragraphs(schema: any, text: string): PMNode[] {
+function paragraphs(schema: Schema, text: string): PMNode[] {
   return text.split("\n").map((line) => schema.nodes.paragraph.create(null, line ? schema.text(line) : null))
 }
 

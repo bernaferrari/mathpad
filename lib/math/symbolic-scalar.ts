@@ -217,8 +217,8 @@ function isEulerNumber(value: Scalar): boolean {
 export function exactBinary(op: string, left: Scalar, right: Scalar): Scalar | undefined {
   if (op === "^" && isEulerNumber(left)) return expExact(right)
   if (op === "^" && isRational(right) && (right.denominator === 2n || right.denominator === 3n)) {
-    // Preserve the principal complex-power convention for negative bases.
-    if (signOfExact(left) < 0) return
+    // Odd roots of negatives are real ((-8)^(1/3) = -2); even roots stay complex.
+    if (right.denominator === 2n && signOfExact(left) < 0) return
     const root = rootExact(left, right.denominator === 2n ? 2 : 3)
     return root && exactBinary("^", root, integer(right.numerator))
   }

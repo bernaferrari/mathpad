@@ -12,7 +12,8 @@ import {
 } from "./parser"
 import { expressionUnit } from "./units"
 
-export type { AstNode, SourceCalls, SourceGroups, SourceNumbers } from "./parser"
+export type { AstNode, AstNodeOf, SourceCalls, SourceGroups, SourceNumbers } from "./parser"
+export { isArrayNode } from "./parser"
 
 export function parseExpression(
   input: string,

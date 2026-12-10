@@ -3,7 +3,7 @@ import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/s
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
 import { findFences, interpolate, type Fence } from "@/lib/notebook/diagrams"
 import { friendlyError } from "@/lib/notebook/format"
-import { docLines, mathPluginKey } from "./math-extension"
+import { docLines, mathPluginKey } from "./math-state"
 import { DiagramRenderer, type RenderedDiagram } from "@/lib/notebook/diagram-renderer"
 import { notebookView } from "./notebook-view-mode"
 
