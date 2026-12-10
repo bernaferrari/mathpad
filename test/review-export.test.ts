@@ -101,7 +101,7 @@ it("keeps the precision of rounded and searched answers in text and LaTeX export
       "1/4 => 0.25",
       "1/3 => ≈ 0.3333",
       "sqrt(2) => ≈ 1.4142",
-      'solve("exp(x) - 2 = 0") => ≈ 0.6931 · Numerical search may miss other roots',
+      'solve("exp(x) - 2 = 0") => x ≈ 0.6931 · Numerical search may miss other roots',
     ].join("\n"),
   )
   const latex = notebookToMarkdown(text, outcomes)

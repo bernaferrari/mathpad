@@ -845,10 +845,16 @@ export function typesetAnswer(
     )
     return `<mrow><mo fence="true" stretchy="true">[</mo><mtable class="np-matrix">${rows.join("")}</mtable><mo fence="true" stretchy="true">]</mo></mrow>`
   }
-  if (typeof value === "string" && shown === value && /[a-zA-Z]/.test(value) && /[(^*/+]/.test(value)) {
+  if (
+    typeof value === "string" &&
+    (shown === value || shown.endsWith(` = ${value}`)) &&
+    /[a-zA-Z]/.test(value) &&
+    /[(^*/+]/.test(value)
+  ) {
     // `x^3 / 3 + C` — an antiderivative keeps its constant. A product of
     // factors reads as written on paper: `2 sin(x) cos(x)`, no ×.
-    return typesetStep(value.replace(/\s*\*\s*(?=[a-zA-Z(])/g, " "), ctx)
+    // A solve answer keeps its `t = ` in front.
+    return typesetStep(shown.replace(/\s*\*\s*(?=[a-zA-Z(])/g, " "), ctx)
   }
   return null
 }

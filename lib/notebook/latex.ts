@@ -555,9 +555,16 @@ export function lineToLatex(line: string, outcome?: LineOutcome): string {
   const raw = (arrow === -1 ? line : line.slice(0, arrow)).trim()
   const expr = sourceToLatex(raw)
   if (arrow !== -1 && outcome?.result && outcome.result.type !== "error") {
-    const { value, precision, notice } = formatAnswerDetails(raw, outcome.result, { complete: true })
+    const { value, precision, notice, solved } = formatAnswerDetails(raw, outcome.result, { complete: true })
     const relation = precision === "unqualified" ? "=" : "\\approx"
     const qualifier = notice ? ` \\quad\\text{${escapeLatexText(notice)}}` : ""
+    if (solved) {
+      // solve(…) ⇒ x = −2, x = 2: the solution, as written on paper.
+      const roots = solved.roots.map(
+        (root) => `${toLatex(solved.name)} ${root.rounded ? "\\approx" : "="} ${toLatex(root.text)}`,
+      )
+      return `${expr} \\;\\Rightarrow\\; ${roots.join(",\\quad ")}${qualifier}`
+    }
     const answer = Array.isArray(outcome.result.value)
       ? sourceToLatex(formatValueForCopy(outcome.result.value, outcome.result.exactIntegers))
       : toLatex(value)

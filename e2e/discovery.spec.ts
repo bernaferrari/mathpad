@@ -136,7 +136,7 @@ test("a solving example works without changing an existing x and still explains 
   await page.getByRole("button", { name: /Solve for x.*add to notebook/ }).click()
   await expect(page.locator(".np-paper > p", { hasText: "x =>" }).locator(".np-answer-value")).toHaveText("99")
   const answer = page.locator(".np-paper > p", { hasText: 'solve("3x - 7 = 11"' }).locator(".np-answer-value")
-  await expect(answer).toHaveText("6")
+  await expect(answer).toHaveText("x = 6")
   await answer.click()
   await expect(page.locator(".np-work")).toContainText(/x\s*=\s*6/)
 })

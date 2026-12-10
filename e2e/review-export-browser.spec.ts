@@ -36,9 +36,10 @@ test("the notebook, clipboard and print use the same precision marks", async ({ 
     "0.25",
     "0.3333",
     "1.4142",
-    "0.6931 · Numerical search may miss other roots",
+    // A solution marks its own rounded root: x ≈ 0.6931.
+    "x ≈ 0.6931 · Numerical search may miss other roots",
   ])
-  await expect(editor.locator("button.np-answer[data-approximate]")).toHaveCount(3)
+  await expect(editor.locator("button.np-answer[data-approximate]")).toHaveCount(2)
   await expect(editor.locator("button.np-answer").nth(1)).toHaveAccessibleName(/Approximate answer/)
   await page.getByRole("button", { name: "Share & export", exact: true }).click()
   await page.getByRole("menuitem", { name: "Copy with answers" }).click()
@@ -49,7 +50,7 @@ test("the notebook, clipboard and print use the same precision marks", async ({ 
     await expect(arrows).toHaveText(["=>", "=>", "=>", "=>"])
     expect(await arrows.first().evaluate((el) => getComputedStyle(el, "::after").content)).toBe("none")
     const estimates = editor.locator(".np-answer-relation:visible")
-    await expect(estimates).toHaveText(["≈", "≈", "≈"])
+    await expect(estimates).toHaveText(["≈", "≈"])
   }
 })
 

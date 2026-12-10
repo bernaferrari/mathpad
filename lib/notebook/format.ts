@@ -387,10 +387,91 @@ export function formatAnswerDetails(
   result: EvaluationResult,
   options: { complete?: boolean; deadline?: number } = {},
 ) {
-  const value = formatAnswerValue(expression, result, options)
-  const precision = answerPrecision(value, result)
-  const notice = result.notice ?? (precision === "numerical-search" ? "Numerical search" : undefined)
-  return { value, precision, notice, text: notice ? `${value} · ${notice}` : value }
+  const raw = formatAnswerValue(expression, result, options)
+  const rawPrecision = answerPrecision(raw, result)
+  const notice = result.notice ?? (rawPrecision === "numerical-search" ? "Numerical search" : undefined)
+  const solved = solvedFor(expression, raw, result)
+  // A solution carries its own = or ≈ per root, so the chip adds none.
+  const value = solved
+    ? solved.roots.map((root) => `${solved.name} ${root.rounded ? "≈" : "="} ${root.text}`).join(listSeparator())
+    : raw
+  const precision: AnswerPrecision = solved ? "unqualified" : rawPrecision
+  return { value, precision, notice, solved, text: notice ? `${value} · ${notice}` : value }
+}
+
+/** Split `a, b(c, d), e` at its top-level commas. */
+function topLevelArgs(source: string): string[] {
+  const out: string[] = []
+  let depth = 0
+  let quote = ""
+  let start = 0
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]
+    if (quote) {
+      if (c === quote) quote = ""
+    } else if (c === '"' || c === "'") quote = c
+    else if ("([{".includes(c)) depth++
+    else if (")]}".includes(c)) depth--
+    else if (c === "," && depth === 0) {
+      out.push(source.slice(start, i))
+      start = i + 1
+    }
+  }
+  out.push(source.slice(start))
+  return out.map((part) => part.trim())
+}
+
+const CONSTANTS = new Set(["pi", "e", "i", "tau", "phi", "inf", "infinity"])
+
+/**
+ * `solve(x^2 - 4 = 0, x)` answers `x = −2, x = 2` — how the solution is
+ * written on paper, not a bracketed list. Rounded roots read `x ≈ 1.4142`.
+ * Null when the line isn't a one-variable solve or the roots aren't plain.
+ */
+export interface Solved {
+  name: string
+  roots: { text: string; rounded: boolean }[]
+}
+
+function solvedFor(expression: string, shown: string, result: EvaluationResult): Solved | null {
+  const call = expression
+    .replace(/\s*=>\s*$/, "")
+    .replace(/^\s*[a-zA-Z_]\w*\s*=(?!=)/, "")
+    .trim()
+    .match(/^solve\s*\(([\s\S]*)\)$/)
+  if (!call) return null
+  const args = topLevelArgs(call[1])
+  if (!args[0] || args[0].startsWith("[")) return null
+  let name = args[1]?.replace(/^(["'])(.*)\1$/, "$2")
+  if (name === undefined) {
+    const names = new Set<string>()
+    const equation = args[0].replace(/^["']|["']$/g, "")
+    for (const m of equation.matchAll(/[a-zA-Z_]\w*\b(?!\s*\()/g)) {
+      if (!CONSTANTS.has(m[0])) names.add(m[0])
+    }
+    if (names.size !== 1) return null
+    name = [...names][0]
+  }
+  if (!/^[a-zA-Z_]\w*$/.test(name)) return null
+
+  const roots: unknown[] = Array.isArray(result.value) ? result.value : [result.value]
+  if (!roots.length) return null
+  let printed: string[]
+  if (Array.isArray(result.value)) {
+    if (!shown.startsWith("[") || !shown.endsWith("]")) return null
+    printed = shown.slice(1, -1).split(listSeparator())
+  } else printed = [shown]
+  if (printed.length !== roots.length || printed.some((p) => !p || p.includes("…") || p.includes("="))) return null
+  return {
+    name,
+    roots: printed.map((text, i) => {
+      const root = roots[i]
+      return {
+        text,
+        rounded: typeof root === "number" && Number.isFinite(root) && Number(answerDecimal(text)) !== cleanNumber(root),
+      }
+    }),
+  }
 }
 
 export function formatAnswer(
