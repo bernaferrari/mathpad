@@ -1,15 +1,14 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { AlertCircle, PanelLeft, Pencil } from "lucide-react"
+import { AlertCircle, PanelLeft } from "lucide-react"
 import { useTheme } from "next-themes"
 import { toast } from "sonner"
-import { UNTITLED_NOTEBOOK, titleFromText } from "@/lib/notebook/storage"
+import { UNTITLED_NOTEBOOK, titleFromText } from "@/lib/notebook/titles"
 import { type LineOutcome } from "@/lib/notebook/lines"
 import { delocalize, getNumberStyle, localizeSource } from "@/lib/notebook/locale"
 import type { NotebookSnapshot } from "@/lib/notebook/lines"
 import { WELCOME, type Template } from "@/lib/notebook/templates"
-import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { NotebookEditor, type NotebookEditorHandle } from "@/components/editor/notebook-editor"
@@ -25,6 +24,7 @@ import { CommandMenu, type CommandAction } from "./command-menu"
 import { FormatToolbar } from "./format-toolbar"
 import type { LineFormat } from "@/lib/notebook/line-format"
 import { IconButton } from "./icon-button"
+import { NotebookTitle } from "./notebook-title"
 import { NotebookToolbar, keepEditorFocus } from "./notebook-toolbar"
 import { SidePanel, type PanelTab } from "./side-panel"
 import { LandscapeMathActions, MathKeys } from "./math-keys"
@@ -41,6 +41,7 @@ import { useFileDrop } from "./use-file-drop"
 import { useNotebookExport } from "./use-notebook-export"
 import { usePinnedNav } from "./use-pinned-nav"
 import { usePrint } from "./use-print"
+import { useBrowserTools } from "./use-browser-tools"
 
 const EMPTY_SNAPSHOT: NotebookSnapshot = { variables: {}, functions: {}, lines: [] }
 
@@ -49,6 +50,8 @@ export function MathPadApp() {
   const { active } = library
   const editorRef = useRef<NotebookEditorHandle>(null)
   const [editorReadyId, setEditorReadyId] = useState<string | null>(null)
+  const editorKey = active ? `${active.id}:${library.editorRevision}` : null
+  useBrowserTools(editorRef, editorKey === editorReadyId ? editorKey : null)
   const [evaluation, setEvaluation] = useState<{ notebookId: string; revision: number; snapshot: NotebookSnapshot }>()
   const snapshot =
     evaluation?.notebookId === active?.id && evaluation?.revision === library.editorRevision
@@ -97,7 +100,6 @@ export function MathPadApp() {
   )
   const fractionLayout = fractionPreference === "auto" ? (narrowPaper ? "compact" : "stacked") : fractionPreference
   const [renaming, setRenaming] = useState(false)
-  const cancelRename = useRef(false)
   const scroller = useRef<HTMLDivElement>(null)
   // Where you were in each notebook, so switching back lands in the same place.
   const places = useRef(new Map<string, { scroll: number; selection: { from: number; to: number } | null }>())
@@ -167,19 +169,31 @@ export function MathPadApp() {
     return true
   }
 
+  // Opening a notebook means working in it: the editor takes the focus that the
+  // closing list or dialog would otherwise hand back to its button.
+  const editorTakesFocus = useRef(false)
+  const focusAfterClose = () =>
+    editorTakesFocus.current ? (document.querySelector<HTMLElement>(".np-editor .ProseMirror") ?? false) : undefined
+
   const pinNav = (pinned: boolean) => {
     setNavPinned(pinned)
     if (pinned) setNavOpen(false)
   }
   /** ⌘\: hide a pinned list, otherwise open or close the floating one. */
-  const toggleNav = () => (navDocked ? pinNav(false) : setNavOpen((open) => !open))
+  const toggleNav = () => {
+    editorTakesFocus.current = false
+    if (navDocked) pinNav(false)
+    else setNavOpen((open) => !open)
+  }
 
   const newNotebook = () => {
+    editorTakesFocus.current = true
     library.create({ title: UNTITLED_NOTEBOOK, text: "" })
     setNavOpen(false)
   }
 
   const fromTemplate = (t: Template) => {
+    editorTakesFocus.current = isWide
     library.create({ title: titleFromText(t.text) ?? t.title, text: localizeSource(t.text) })
     setTemplatesOpen(false)
     setNavOpen(false)
@@ -205,6 +219,8 @@ export function MathPadApp() {
   }
 
   const openNotebook = (id: string) => {
+    // On a phone, opening a notebook to read it shouldn't raise the keyboard.
+    editorTakesFocus.current = isWide
     if (active && editorRef.current) {
       places.current.set(active.id, {
         scroll: scroller.current?.scrollTop ?? 0,
@@ -386,94 +402,28 @@ export function MathPadApp() {
               shortcut={isWide ? "⌘/Ctrl \\" : undefined}
               aria-expanded={navOpen}
               className="size-11 text-muted-foreground hover:text-foreground md:size-9"
-              onClick={() => setNavOpen(true)}
+              onClick={() => {
+                editorTakesFocus.current = false
+                setNavOpen(true)
+              }}
             >
               <PanelLeft className="size-5 md:size-[18px]" />
             </IconButton>
           )}
           <div className="flex min-w-0 flex-1 items-center gap-2 px-1 sm:px-1.5">
-            {renaming && active ? (
-              <form
-                className="min-w-0 flex-1"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  renameActive(new FormData(e.currentTarget).get("title")?.toString() ?? "")
-                }}
-              >
-                <input
-                  name="title"
-                  aria-label="Notebook name"
-                  autoFocus
-                  defaultValue={active.title === UNTITLED_NOTEBOOK ? "" : active.title}
-                  placeholder="Name this notebook"
-                  onFocus={(e) => {
-                    // A fresh focus means a new editing gesture — a stale cancel
-                    // flag from an earlier Escape must not swallow this commit.
-                    cancelRename.current = false
-                    e.currentTarget.select()
-                  }}
-                  onBlur={(e) => {
-                    // Escape cancels: focusing the editor blurs this input first,
-                    // and a blur commit would save exactly what was cancelled.
-                    if (cancelRename.current) {
-                      cancelRename.current = false
-                      return
-                    }
-                    renameActive(e.currentTarget.value)
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      e.preventDefault()
-                      cancelRename.current = true
-                      setRenaming(false)
-                      editorRef.current?.focus()
-                    }
-                  }}
-                  className="-ml-1.5 h-8 w-full max-w-md rounded-md bg-paper px-1.5 text-base font-semibold tracking-[-0.01em] text-foreground shadow-(--elevation-subtle) outline-none placeholder:font-normal placeholder:text-muted-foreground sm:text-[15px]"
-                />
-              </form>
-            ) : (
-              <div className={cn("min-w-0 flex-1", welcomeNotebook && "md:flex md:items-center md:gap-3")}>
-                <h1 className="min-w-0 truncate text-sm font-semibold tracking-[-0.01em] sm:text-[15px]">
-                  <button
-                    type="button"
-                    onClick={() => active && setRenaming(true)}
-                    title="Rename notebook"
-                    className={cn(
-                      "-ml-1.5 inline-flex min-h-11 min-w-11 max-w-full items-center truncate rounded-md px-1.5 py-1 text-left font-semibold tracking-[-0.01em] transition-colors hover:bg-accent/70 sm:min-h-0 sm:min-w-0",
-                      active?.title === UNTITLED_NOTEBOOK ? "text-muted-foreground" : "text-foreground",
-                    )}
-                  >
-                    <span data-notebook-title className={cn("truncate", welcomeNotebook && "md:sr-only")}>
-                      {active?.title ?? "MathPad"}
-                    </span>
-                    <Pencil
-                      className={cn(
-                        "hidden size-3 shrink-0 text-muted-foreground md:block",
-                        !welcomeNotebook && "ml-1.5",
-                      )}
-                      aria-hidden
-                    />
-                    {welcomeNotebook && (
-                      <span aria-hidden className="ml-1.5 hidden text-xs font-medium text-muted-foreground md:inline">
-                        Rename
-                      </span>
-                    )}
-                  </button>
-                </h1>
-                {active && !renaming && (
-                  <p
-                    className={cn(
-                      "truncate text-[11px] leading-tight",
-                      !library.saveError && "hidden sm:block",
-                      library.saveError ? "text-destructive" : "text-muted-foreground",
-                    )}
-                  >
-                    {library.saveError ? "Changes not saved" : library.saving ? "Saving…" : "Saved in this browser"}
-                  </p>
-                )}
-              </div>
-            )}
+            <NotebookTitle
+              title={active?.title}
+              welcomeNotebook={!!welcomeNotebook}
+              renaming={renaming}
+              saving={library.saving}
+              saveError={library.saveError}
+              onStart={() => setRenaming(true)}
+              onCancel={() => {
+                setRenaming(false)
+                editorRef.current?.focus()
+              }}
+              onRename={renameActive}
+            />
             {issueCount > 0 && !renaming && (
               <button
                 type="button"
@@ -583,7 +533,7 @@ export function MathPadApp() {
             >
               {library.ready && active ? (
                 <>
-                  {editorReadyId === active.id && (
+                  {editorReadyId === editorKey && (
                     <QuickStart
                       key={active.id}
                       initiallyOffered={!active.text.trim()}
@@ -611,7 +561,7 @@ export function MathPadApp() {
                     />
                   )}
                   <NotebookEditor
-                    key={`${active.id}:${library.editorRevision}`}
+                    key={editorKey}
                     ref={editorRef}
                     docKey={active.id}
                     initialText={active.text}
@@ -629,7 +579,7 @@ export function MathPadApp() {
                       !hasCalculation ? (available) => setAnswerReadyNotebook(available ? active.id : null) : undefined
                     }
                     onReady={() => {
-                      setEditorReadyId(active.id)
+                      setEditorReadyId(editorKey)
                       const id = active.id
                       requestAnimationFrame(() => {
                         const editor = editorRef.current
@@ -637,6 +587,7 @@ export function MathPadApp() {
                         if (allWork) editor.showAllWork(true)
                         const place = places.current.get(id)
                         if (place?.selection) editor.setSelection(place.selection)
+                        if (editorTakesFocus.current) editor.focus()
                         if (place && scroller.current) scroller.current.scrollTop = place.scroll
                       })
                     }}
@@ -688,6 +639,7 @@ export function MathPadApp() {
           // Wide screens: straight into search, so ⌘\ → type → Enter switches notebooks.
           // Phones keep the default so the keyboard doesn't cover the list.
           initialFocus={() => (isWide && document.querySelector<HTMLElement>("[data-notebook-search]")) || true}
+          finalFocus={focusAfterClose}
           showCloseButton={false}
         >
           <SheetTitle className="sr-only">Notebooks</SheetTitle>

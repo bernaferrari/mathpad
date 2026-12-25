@@ -7,7 +7,7 @@ import { MathWorkerClient } from "@/lib/math/worker-client"
 import type { GraphRequest } from "@/lib/math/notebook.worker"
 import { formatNumber } from "@/lib/notebook/format"
 import { formatDecimal } from "@/lib/notebook/locale"
-import { graphBounds, graphPosition } from "@/lib/notebook/graph-scale"
+import { graphBounds, graphPosition, keepFeaturesReadable } from "@/lib/notebook/graph-scale"
 import { detectGraphFeatures, type GraphFeature } from "@/lib/notebook/graph-features"
 import type { PlotPayload } from "@/lib/notebook/plot-types"
 import { cn } from "@/lib/utils"
@@ -260,6 +260,16 @@ export function FunctionGraph({
   const status = !hasFunctions ? "ready" : result?.request !== request ? "loading" : result.error ? "error" : "ready"
   const current = status === "ready"
 
+  const detected = useMemo(
+    () =>
+      // The worker emits one point per interval boundary — intervals + 1 points —
+      // and detection converts index to x with dx = span / (n - 1). Passing the
+      // point count keeps the sampled grid exact even when a series is partial.
+      series.length ? detectGraphFeatures(series, sampleRange.min, sampleRange.max, SAMPLES + 1) : [],
+    [series, sampleRange.min, sampleRange.max],
+  )
+  const features = current ? detected : []
+
   const [autoYMin, autoYMax] = useMemo(() => {
     const ys = series.flatMap((s) => s.points.filter((p): p is number => p !== null))
     for (const plot of plots) {
@@ -272,8 +282,9 @@ export function FunctionGraph({
     }
     ys.sort((a, b) => a - b)
     if (ys.length === 0) return [-halfSpan * 0.75, halfSpan * 0.75]
-    return graphBounds(ys[Math.floor(ys.length * 0.03)], ys[Math.ceil(ys.length * 0.97) - 1])
-  }, [series, plots, halfSpan])
+    const bounds = graphBounds(ys[Math.floor(ys.length * 0.03)], ys[Math.ceil(ys.length * 0.97) - 1])
+    return plots.length ? bounds : keepFeaturesReadable(bounds, detected, halfSpan * 0.75)
+  }, [series, plots, halfSpan, detected])
   useEffect(() => {
     autoY.current = [autoYMin, autoYMax]
   }, [autoYMin, autoYMax])
@@ -301,13 +312,6 @@ export function FunctionGraph({
     return { ...s, d }
   })
 
-  const features = useMemo(() => {
-    if (!current || series.length === 0) return []
-    // The worker emits one point per interval boundary — intervals + 1 points —
-    // and detection converts index to x with dx = span / (n - 1). Passing the
-    // point count keeps the sampled grid exact even when a series is partial.
-    return detectGraphFeatures(series, sampleRange.min, sampleRange.max, SAMPLES + 1)
-  }, [current, series, sampleRange.min, sampleRange.max])
   // The features actually drawn — circles, and the keyboard-accessible pin
   // buttons — are the same set, so neither can reference an invisible one.
   const visibleFeatures = features.filter((f) => !(f.x < xMin || f.x > xMax || f.y < yMin || f.y > yMax))

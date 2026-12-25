@@ -46,8 +46,9 @@ test("solve() shows the algebra step by step", async ({ page }) => {
 
 test("a numerical root assignment shows that the search may miss other roots", async ({ page }) => {
   await blankNotebook(page)
-  await page.keyboard.type('root = solve("x^3 - 5 = 0") =>')
-  await expect(page.locator(".np-answer-value")).toHaveText("x ≈ 1.71 · Numerical search may miss other roots")
+  await page.keyboard.type('root = solve("exp(x) - 2 = 0") =>')
+  await expect(page.locator(".np-answer-value")).toHaveText("x ≈ 0.6931")
+  await expect(page.locator(".np-answer-notice")).toHaveText("Numerical search may miss other roots")
 })
 
 test("functions get a mini graph that opens the full graph", async ({ page }) => {

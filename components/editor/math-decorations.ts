@@ -15,7 +15,7 @@ import { ScopeReader } from "@/lib/math/scope-history"
 import { explainLine } from "@/lib/notebook/explain"
 import { fencedLines } from "@/lib/notebook/diagrams"
 import { closestName } from "@/lib/notebook/did-you-mean"
-import { formatAnswer, formatAnswerDetails, formatValue, friendlyError } from "@/lib/notebook/format"
+import { formatAnswer, formatAnswerDetails, formatValue, friendlyError, isProseWord } from "@/lib/notebook/format"
 import { prettyName } from "@/lib/notebook/greek"
 import { inlinePlotEl, sparkEl } from "./plot-widgets"
 import { answerEl, dataFramePreviewEl, errorEl, workEl } from "./answer-widgets"
@@ -254,7 +254,7 @@ export function build(
       const hint = fix ? `Did you mean ${prettyName(fix)}?` : friendly.hint
       // Not a typo, just missing: one click defines it on a new line above.
       const isCall = errorMessage.startsWith("Unknown function")
-      const define = !fix && unknown && onThisLine ? unknown : null
+      const define = !fix && unknown && onThisLine && !isProseWord(unknown) ? unknown : null
       decorations.push(
         Decoration.widget(
           end,
@@ -322,7 +322,16 @@ export function build(
       Decoration.widget(
         end,
         (view, getPos) => {
-          const answer = answerEl(shown, pos, isOpen, precision, result.type === "dataframe", answerMath, workPanelId)
+          const answer = answerEl(
+            shown,
+            pos,
+            isOpen,
+            precision,
+            result.type === "dataframe",
+            answerMath,
+            workPanelId,
+            notice,
+          )
           registerSourcePosition(answer, () => {
             const at = getPos()
             if (at === undefined) return undefined

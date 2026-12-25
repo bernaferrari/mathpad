@@ -23,6 +23,7 @@ export function answerEl(
   isDataFrame = false,
   mathml: string | null = null,
   controlsId?: string,
+  notice?: string,
 ) {
   const el = document.createElement("button")
   el.type = "button"
@@ -49,6 +50,14 @@ export function answerEl(
     value.innerHTML = `<math>${mathml}</math>`
   } else value.textContent = text
   el.appendChild(value)
+  // A condition or caveat belongs beside the answer, not inside its highlight.
+  if (notice) {
+    value.textContent = text.slice(0, -` · ${notice}`.length)
+    const aside = document.createElement("span")
+    aside.className = "np-answer-notice"
+    aside.textContent = notice
+    el.appendChild(aside)
+  }
   // Without this, mousedown moves the caret onto the line first — collapsing a
   // typeset fraction into wider raw text and shifting the button before mouseup.
   el.addEventListener("mousedown", (e) => e.preventDefault())

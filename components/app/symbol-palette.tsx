@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { ChevronDown, ChevronRight } from "lucide-react"
+import { ChevronDown } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 interface SymbolKey {
@@ -34,6 +34,7 @@ const GROUPS: { title: string; keys: SymbolKey[] }[] = [
       { label: "=>", insert: " =>", title: "Show answer" },
       { label: "√x", insert: "sqrt()", caret: -1, title: "Square root" },
       { label: "xⁿ", insert: "^", title: "Power / exponent" },
+      { label: "|x|", insert: "||", caret: -1, title: "Absolute value" },
       { label: "d/dx", insert: "deriv(, )", caret: -3, title: "Derivative: deriv(f, x)" },
       { label: "∫", insert: "integrate(, 0, 1)", caret: -7, title: "Definite integral" },
       { label: "solve", insert: 'solve(" = 0", "x")', caret: -11, title: "Solve an equation" },
@@ -52,16 +53,13 @@ export function SymbolPalette({ onInsertText }: { onInsertText: (text: string, c
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left transition-colors hover:bg-accent/50"
+        className="flex min-h-11 w-full items-center justify-between rounded-t-xl px-3.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-accent/50"
       >
-        <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
-          Quick symbols
-        </span>
-        {open ? (
-          <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
-        ) : (
-          <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />
-        )}
+        Quick symbols
+        <ChevronDown
+          className={cn("size-4 text-muted-foreground transition-transform duration-150", open && "rotate-180")}
+          aria-hidden
+        />
       </button>
 
       {open && (

@@ -262,7 +262,7 @@ test("download formats open from the phone's More menu", async ({ page }) => {
 
 test("phone header stays on one row and numbers allow vertical scrolling", async ({ page, browserName }) => {
   await page.goto("/app#template=welcome")
-  await expect(page.locator("button.np-answer")).toBeVisible()
+  await expect(page.getByRole("button", { name: /^Answer 50\.00 USD/ })).toBeVisible()
   const header = await page.locator("main > header").boundingBox()
   expect(header!.height).toBeLessThanOrEqual(56)
   const examples = page.getByRole("button", { name: "Examples", exact: true })
@@ -488,7 +488,11 @@ test("tapping the lower part of the sheet starts typing", async ({ page }) => {
   await page.goto("/app")
   const editor = page.getByRole("textbox", { name: "Notebook", exact: true })
   await expect(editor).toBeVisible()
+  // The welcome graph expands the page after the worker answers. Scroll the
+  // bottom margin above the keypad before measuring the tap position.
+  await expect(editor.locator(".np-inline-plot")).toBeVisible()
   const sheet = page.locator(".np-writing-sheet")
+  await sheet.evaluate((el) => el.scrollIntoView({ block: "end", behavior: "instant" }))
   const bounds = await sheet.boundingBox()
   if (!bounds) throw new Error("The writing sheet did not render")
   await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y + bounds.height - 12)

@@ -66,6 +66,10 @@ test("the command menu switches the notebook to source text", async ({ page }) =
 
 test("clicking a displayed number selects its source value without merging lines", async ({ page }) => {
   await page.goto("/app#template=welcome")
+  const graph = page.getByRole("slider", { name: "Inspect plotted coordinates" })
+  await graph.focus()
+  await graph.press("End")
+  await expect(graph).toHaveAttribute("aria-valuetext", "(9, 5.55556)")
   const quantity = page.locator(".np-paper > p", { hasText: "qty = 4" })
   await quantity.locator("[data-np-num]:visible").click()
   await page.keyboard.press("Backspace")
@@ -75,6 +79,9 @@ test("clicking a displayed number selects its source value without merging lines
   await expect(page.locator(".np-paper > p", { hasText: "total = price" }).locator(".np-answer-value")).toHaveText(
     "62.50 USD",
   )
+  await graph.focus()
+  await graph.press("End")
+  await expect(graph).toHaveAttribute("aria-valuetext", "(9, 6.94444)")
 })
 
 test("number replacement and answer expansion follow their source after an earlier edit", async ({ page }) => {

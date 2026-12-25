@@ -11,6 +11,7 @@ import { TextSelection } from "@tiptap/pm/state"
 import { DependencyExtension, focusSymbol, setHighlightedSymbol } from "./dependency-extension"
 import { DiagramExtension } from "./diagram-extension"
 import { GreekExtension } from "./greek-extension"
+import { HintExtension } from "./hint-extension"
 import { ImageExtension, insertImageFiles, prepareImageInsertion, type ImageInsertion } from "./image-extension"
 import { TypesetExtension } from "./typeset-extension"
 import {
@@ -277,6 +278,7 @@ export const NotebookEditor = forwardRef<NotebookEditorHandle, Props>(function N
         ...(onOpenGraphRef.current ? { onOpenGraph: (name) => onOpenGraphRef.current?.(name) } : {}),
       }),
       SuggestExtension.configure({ onChange: setSuggest }),
+      HintExtension,
       GreekExtension,
       DiagramExtension,
       ImageExtension.configure({ onImportFiles: (files) => onImportFilesRef.current?.(files) }),

@@ -420,12 +420,11 @@ button.np-answer:focus-visible .np-answer-value {
 }
 /* Errors speak quietly: a dot and a short sentence, no alarm-red slab. */
 .np-answer-error {
-  align-items: center;
   gap: 8px;
 }
 .np-answer-error .np-answer-value {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 7px;
   font-family: var(--font-sans);
   font-size: 13.5px;
@@ -443,6 +442,8 @@ button.np-answer:focus-visible .np-answer-value {
   border-radius: 999px;
   background: currentColor;
   opacity: 0.85;
+  /* Sits on the baseline by default; lift it to the middle of the letters. */
+  translate: 0 -2px;
 }
 /* Mini graph after f(x) = … */
 .np-spark {
@@ -504,6 +505,74 @@ button.np-answer:focus-visible .np-answer-value {
   font-size: 13px;
   color: var(--ink-soft);
   white-space: normal;
+}
+
+/* `2 + 2` with no arrow: a quiet offer, clearer on the line being written. */
+.np-ask {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: 12px;
+  padding: 0 9px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 22px;
+  border-radius: 999px;
+  white-space: nowrap;
+  vertical-align: baseline;
+  user-select: none;
+  color: var(--ink-soft);
+  box-shadow: inset 0 0 0 1px var(--border);
+  cursor: pointer;
+  transition:
+    transform 140ms var(--ease-out),
+    color 150ms ease,
+    background-color 150ms ease;
+}
+.np-ask-arrow {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  .np-ask:hover {
+    color: var(--foreground);
+    background: var(--muted);
+  }
+}
+.np-ask:active {
+  transform: scale(0.96);
+}
+.np-ask:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  /* While writing on a phone, the math keys already offer `=>`. */
+  .ProseMirror-focused p:has(.np-active-notation) .np-ask {
+    display: none;
+  }
+  .np-ask {
+    position: relative;
+  }
+  .np-ask::after {
+    content: "";
+    position: absolute;
+    inset: -11px -6px;
+  }
+}
+.np-answer-notice,
+.np-line-notice {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--ink-soft);
+  user-select: none;
+}
+
+.np-line-notice {
+  margin-inline-start: 12px;
 }
 
 /* Show your work — unfolds under the line, aligned on "=" */
@@ -578,6 +647,10 @@ button.np-answer:focus-visible .np-answer-value {
   font-weight: 650;
 }
 /* Steps typeset as MathML, in the face of the line they explain. */
+.np-work-math {
+  min-width: 0;
+  overflow-x: auto;
+}
 .np-work-math math {
   font-family: "NP Math Letters", "STIX Two Math", "Cambria Math", "Latin Modern Math", math, serif;
   font-size: 1.08em;
@@ -651,6 +724,17 @@ button.np-answer:focus-visible .np-answer-value {
 .np-work .np-work-copy:focus-visible {
   opacity: 1;
   background: color-mix(in oklch, var(--ink-soft) 12%, transparent);
+}
+/* On a phone the notes need the full width, so the buttons take their own row. */
+@media (max-width: 640px) {
+  .np-work-actions {
+    position: static;
+    grid-column: 1 / -1;
+    margin: 4px 0 0 -7px;
+  }
+  .np-work-copy {
+    opacity: 0.8;
+  }
 }
 @keyframes np-unfold {
   from {
