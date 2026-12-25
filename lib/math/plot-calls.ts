@@ -11,6 +11,16 @@ function stringLiteral(node: AstNode | undefined): string | undefined {
   return node?.type === "string" ? node.value : undefined
 }
 
+/** A finite domain can still overflow when multiplied by the sample index. */
+function gridPoint(lo: number, hi: number, index: number, count: number) {
+  if (index === 0) return lo
+  if (index === count) return hi
+  const offset = (hi - lo) * index
+  if (Number.isFinite(offset)) return lo + offset / count
+  const t = index / count
+  return lo * (1 - t) + hi * t
+}
+
 interface Runtime {
   evaluateAst: (node: AstNode, ctx: ExecutionContext, item?: unknown) => unknown
   parseExpression: (source: string) => AstNode
@@ -24,13 +34,10 @@ interface Runtime {
  */
 export function createPlotCalls({ evaluateAst, parseExpression, callableFromAst }: Runtime) {
   return function lazyCall(name: string, node: AstNodeOf<"call">, ctx: ExecutionContext, item: unknown): unknown {
-    if (
-      (name === "plot" || name === "scatter") &&
-      !(node.args.length >= 2 && node.args[0].type === "array") &&
-      !(name === "scatter")
-    ) {
+    if (name === "plot") {
       // plot(f, min?, max?) samples an expression or function as a line plot.
       const first = node.args[0]
+      if (!first) throw new Error("plot needs a function or a list of values")
       const listFirst =
         first.type === "array" ||
         (first.type === "identifier" && Array.isArray(numericProjection(readBinding(ctx.variables, first.name))))
@@ -45,19 +52,21 @@ export function createPlotCalls({ evaluateAst, parseExpression, callableFromAst 
         const data: { x: number; y: number | null }[] = []
         for (let k = 0; k <= samples; k++) {
           budget2.check()
-          const x = lo + ((hi - lo) * k) / samples
+          const x = gridPoint(lo, hi, k, samples)
           let y: number | null = null
           try {
             const v = f(x)
             if (typeof v === "number" && Number.isFinite(v)) y = v
-          } catch {
-            /* gaps in the curve stay gaps */
+          } catch (error) {
+            if (error instanceof ExecutionLimitError) throw error
+            // Undefined samples leave gaps in the curve.
           }
           data.push({ x, y })
         }
         const out: Record<string, unknown> = {
           __custom_type: "plot",
           kind: "line",
+          sampled: true,
           data,
           xKey: "x",
           yKeys: ["y"],
@@ -85,14 +94,15 @@ export function createPlotCalls({ evaluateAst, parseExpression, callableFromAst 
         const data: { x: number; y: number | null }[] = []
         for (let k = 0; k <= sampleCount; k++) {
           budget2.check()
-          const t = lo + ((hi - lo) * k) / sampleCount
+          const t = gridPoint(lo, hi, k, sampleCount)
           const scoped = { ...ctx, variables: childBindings(ctx.variables, [varName, "theta"], [t, t]) }
           let point: { x: number; y: number | null } = { x: 0, y: null }
           try {
             const x = toNum(evaluateAst(xAst, scoped), "parametric")
             const y = toNum(evaluateAst(yAst, scoped), "parametric")
             if (Number.isFinite(x) && Number.isFinite(y)) point = { x, y }
-          } catch {
+          } catch (error) {
+            if (error instanceof ExecutionLimitError) throw error
             /* singular parameter values break the curve */
           }
           data.push(point)
@@ -118,13 +128,14 @@ export function createPlotCalls({ evaluateAst, parseExpression, callableFromAst 
       const data: { x: number; y: number | null }[] = []
       for (let k = 0; k <= sampleCount; k++) {
         budget2.check()
-        const theta = lo + ((hi - lo) * k) / sampleCount
+        const theta = gridPoint(lo, hi, k, sampleCount)
         const scoped = { ...ctx, variables: childBindings(ctx.variables, ["theta", "t"], [theta, theta]) }
         let point: { x: number; y: number | null } = { x: 0, y: null }
         try {
           const r = toNum(evaluateAst(rAst, scoped), "polar")
           if (Number.isFinite(r)) point = { x: r * Math.cos(theta), y: r * Math.sin(theta) }
-        } catch {
+        } catch (error) {
+          if (error instanceof ExecutionLimitError) throw error
           /* singular angles break the curve */
         }
         data.push(point)
@@ -204,20 +215,17 @@ export function createPlotCalls({ evaluateAst, parseExpression, callableFromAst 
         }
       }
       const gridN = 48
+      const xAt = (col: number) => gridPoint(xMin, xMax, col, gridN)
+      const yAt = (row: number) => gridPoint(yMin, yMax, row, gridN)
       const values: number[][] = []
       for (let row = 0; row <= gridN; row++) {
-        const y = yMin + ((yMax - yMin) * row) / gridN
+        const y = yAt(row)
         const line: number[] = []
-        for (let col = 0; col <= gridN; col++) {
-          const x = xMin + ((xMax - xMin) * col) / gridN
-          line.push(residual(x, y))
-        }
+        for (let col = 0; col <= gridN; col++) line.push(residual(xAt(col), y))
         values.push(line)
       }
       // marching squares: linearly interpolated zero-contour segments
       const segments: [number, number, number, number][] = []
-      const xAt = (col: number) => xMin + ((xMax - xMin) * col) / gridN
-      const yAt = (row: number) => yMin + ((yMax - yMin) * row) / gridN
       for (let row = 0; row < gridN; row++) {
         for (let col = 0; col < gridN; col++) {
           const tl = values[row][col],

@@ -78,8 +78,7 @@ export default function LandingPage() {
               </h1>
               <div className="min-w-0 lg:pb-2">
                 <p className="max-w-[42ch] text-pretty text-[15px] leading-relaxed text-muted-foreground sm:text-lg">
-                  Write a calculation beside your notes. Change a number and open the answer to see how it was worked
-                  out.
+                  Write math beside your notes. Select an answer to see each step, then change a number to try it again.
                 </p>
                 <div className="mt-6 hidden flex-wrap items-center gap-x-6 gap-y-3 sm:flex">
                   <Link
@@ -120,7 +119,7 @@ export default function LandingPage() {
               <WalkthroughRow
                 title="Open the working"
                 body="Click an answer to unfold the formula with your values substituted in, ready to copy into homework."
-                tryIt="Click 78.5398 to fold it, then change r."
+                tryIt="Select the answer to fold the steps, then change r."
               >
                 <StaticNotebook
                   label="Open the working"
@@ -183,6 +182,7 @@ export default function LandingPage() {
               <StaticNotebook
                 label="Units"
                 source={"run = 5 km\nrun in miles =>\npace = 26 min / run =>\n68 F in C =>\n5 km + 3 kg =>"}
+                approximate={[1]}
                 answers={{
                   1: "3.1069 miles",
                   2: "5.2 min/km",
@@ -201,7 +201,10 @@ export default function LandingPage() {
               body="Copy a calculation with its answers, paste a line or the whole notebook as LaTeX, download Markdown, or print with every step shown."
             >
               <ExportDemo
-                lines={renderPreview({ source: "r = 5\narea = pi * r^2 =>", answers: { 1: "78.5398" } }, ".")}
+                lines={renderPreview(
+                  { source: "r = 5\narea = pi * r^2 =>", answers: { 1: "78.5398" }, approximate: [1] },
+                  ".",
+                )}
               />
             </FeatureRow>
 

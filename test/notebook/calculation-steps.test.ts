@@ -28,6 +28,20 @@ describe("everyday working", () => {
     expect(work("1 / 3 + 1").steps).not.toContain("0.3333 + 1")
   })
 
+  it("preserves exact named values inside a local scope and makes implicit products explicit", () => {
+    expect(work("sum(a*i, i, 1, 3)", "a = 1/3\ni = 7").steps).toEqual([
+      "sum(a × i, i, 1, 3)",
+      "sum((1 ÷ 3) × i, i, 1, 3)",
+      "2",
+    ])
+    expect(work("(4+2)x", "x = 5").steps[1]).toBe("(4 + 2) × 5")
+  })
+
+  it("never multiplies a rounded substitution as if it were exact", () => {
+    expect(work("a * 10000", "a = sin(1)").steps).toEqual(["a × 10000", "8,414.7098"])
+    expect(work("q * 3", "q = 1 km / 3").steps).toEqual(["q × 3", "1 km"])
+  })
+
   it("uses the unit registry for conversion factors, preserving the approximation sign in exports", () => {
     const miles = work("5 km in miles")
     expect(miles.steps[1]).toBe("(5 ÷ 1.609344) mi")

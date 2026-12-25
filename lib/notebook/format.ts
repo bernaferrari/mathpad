@@ -367,6 +367,20 @@ export function isExactDecimal(shown: string, exact: ExactValue): boolean {
   return exact.kind === "fraction" && fractionEqualsDecimal(exact.fraction, answerDecimal(shown))
 }
 
+/** Compare a displayed number, including its locale and exponent, with the underlying value. */
+export function isRoundedNumber(n: number, shown: string): boolean {
+  return Number.isFinite(n) && Number(answerDecimal(shown)) !== cleanNumber(n)
+}
+
+function roundedComponents(value: unknown): boolean {
+  if (!isObj(value)) return false
+  if (value.__custom_type === "complex")
+    return [value.re, value.im].some((n) => typeof n === "number" && isRoundedNumber(n, formatNumber(n)))
+  if (value.__custom_type === "quantity" && typeof value.val === "number" && typeof value.unit === "string")
+    return isRoundedNumber(value.val, formatAmount(value.val, value.unit))
+  return false
+}
+
 export type AnswerPrecision = "numerical-search" | "approximate" | "unqualified"
 
 export function answerPrecision(value: string, result: EvaluationResult): AnswerPrecision {
@@ -376,13 +390,10 @@ export function answerPrecision(value: string, result: EvaluationResult): Answer
   if (result.exactInteger !== undefined) return "unqualified"
   if (result.exact !== undefined) return isExactDecimal(value, result.exact) ? "unqualified" : "approximate"
   if (result.precision !== undefined && result.value !== 0) return "approximate"
-  const quantity = result.type === "quantity" && isObj(result.value) ? result.value : null
-  const n: unknown = quantity ? quantity.val : result.value
-  if (typeof n === "number" && Number.isFinite(n)) {
-    const unit = result.unit ?? (typeof quantity?.unit === "string" ? quantity.unit : undefined)
-    const printed = unit ? formatAmount(n, unit) : value
-    if (Number(answerDecimal(printed)) !== cleanNumber(n)) return "approximate"
-  }
+  if (roundedComponents(result.value)) return "approximate"
+  const n = result.value
+  if (typeof n === "number" && isRoundedNumber(n, result.unit ? formatAmount(n, result.unit) : value))
+    return "approximate"
   return "unqualified"
 }
 
@@ -435,10 +446,10 @@ function solvedFor(expression: string, shown: string, result: EvaluationResult):
     .replace(/^\s*[a-zA-Z_]\w*\s*=(?!=)/, "")
     .trim()
     .match(/^solve\s*\(([\s\S]*)\)$/)
-  if (!call) return null
-  const args = topLevelArgs(call[1])
-  if (!args[0] || args[0].startsWith("[") || /[<>≤≥]/.test(args[0])) return null
-  let name = result.isolation?.variable ?? args[1]?.replace(/^(["'])(.*)\1$/, "$2")
+  if (!call && !result.equationVariable) return null
+  const args = call ? topLevelArgs(call[1]) : []
+  if (call && (!args[0] || args[0].startsWith("[") || /[<>≤≥]/.test(args[0]))) return null
+  let name = result.equationVariable ?? result.isolation?.variable ?? args[1]?.replace(/^(["'])(.*)\1$/, "$2")
   if (name === undefined) {
     const names = new Set<string>()
     const equation = args[0].replace(/^["']|["']$/g, "")
@@ -465,10 +476,11 @@ function solvedFor(expression: string, shown: string, result: EvaluationResult):
       return {
         text,
         rounded:
-          typeof root === "number" &&
-          Number.isFinite(root) &&
-          (result.isolation?.exact[i] === false ||
-            Number(answerDecimal(text)) !== (result.isolation ? root : cleanNumber(root))),
+          result.method === "numerical-search" ||
+          roundedComponents(root) ||
+          (typeof root === "number" &&
+            (result.isolation?.exact[i] === false ||
+              Number(answerDecimal(text)) !== (result.isolation ? root : cleanNumber(root)))),
       }
     }),
   }

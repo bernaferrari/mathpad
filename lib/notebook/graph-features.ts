@@ -4,6 +4,8 @@
  * pairwise intersection points. No DOM or engine dependencies.
  */
 
+import type { PlotPayload } from "./plot-types"
+
 export interface GraphFeature {
   kind: "root" | "min" | "max" | "intersection"
   x: number
@@ -44,7 +46,7 @@ function trimmedSpan(pts: (number | null)[]): number {
  * (adjacent slopes opposite to the jump and much smaller), or a single segment
  * spanning nearly the whole trimmed range with no comparable adjacent slope.
  */
-function makeJumpCheck(pts: (number | null)[]): (i: number) => boolean {
+export function makeJumpCheck(pts: (number | null)[]): (i: number) => boolean {
   const span = trimmedSpan(pts)
   // Median segment magnitude: the slope scale of the bulk of the series, immune
   // to the few huge segments near a pole. Near an odd pole even the segments
@@ -100,6 +102,26 @@ function makeJumpCheck(pts: (number | null)[]): (i: number) => boolean {
       return true
     return false
   }
+}
+
+/** Keep drawing and feature detection on the same side of each gap or pole.
+ * A steep change in supplied data is still a real connection between observations. */
+export function plotRuns(plot: PlotPayload) {
+  const freeCurve = plot.kind === "parametric" || plot.kind === "polar"
+  const jumpY = plot.sampled || freeCurve ? makeJumpCheck(plot.data.map((p) => p.y)) : undefined
+  const jumpX = freeCurve ? makeJumpCheck(plot.data.map((p) => (p.y === null ? null : p.x))) : undefined
+  const runs: { x: number; y: number }[][] = []
+  let run: { x: number; y: number }[] = []
+  plot.data.forEach(({ x, y }, i) => {
+    if (y === null || !Number.isFinite(x) || !Number.isFinite(y)) {
+      run = []
+      return
+    }
+    if (i > 0 && (jumpY?.(i - 1) || jumpX?.(i - 1))) run = []
+    if (!run.length) runs.push(run)
+    run.push({ x, y })
+  })
+  return runs
 }
 
 /**

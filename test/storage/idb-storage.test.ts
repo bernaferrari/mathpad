@@ -435,37 +435,44 @@ describe("spill journal durability under fault injection", () => {
     expect((await idbLoadAll()).blobs.size).toBe(0)
   })
 
-  it("a bulk text import over 5 MB succeeds within a tight simulated localStorage byte limit and round-trips", async () => {
-    const store = await storage()
-    // Simulate a small quota: far less than the imported text volume.
-    const write = localStorage.setItem
-    const budget = 200_000
-    const totalBytes = () => [...data].reduce((sum, [key, value]) => sum + key.length + value.length, 0)
-    localStorage.setItem = (key: string, value: string) => {
-      write(key, value)
-      if (totalBytes() > budget) {
-        data.delete(key)
-        throw new DOMException("Full", "QuotaExceededError")
+  it.each([
+    { count: 6, length: 900_000 },
+    { count: 90, length: 60_000 },
+  ])(
+    "round-trips a 5.4 MB import of $count notebooks within a tight localStorage limit",
+    async ({ count, length }) => {
+      const store = await storage()
+      // Simulate a small quota: far less than the imported text volume.
+      const write = localStorage.setItem
+      const budget = 200_000
+      const totalBytes = () => [...data].reduce((sum, [key, value]) => sum + key.length + value.length, 0)
+      localStorage.setItem = (key: string, value: string) => {
+        write(key, value)
+        if (totalBytes() > budget) {
+          data.delete(key)
+          throw new DOMException("Full", "QuotaExceededError")
+        }
       }
-    }
-    const make = (id: string, text: string) => ({
-      id,
-      title: id,
-      text,
-      decimal: "." as const,
-      updatedAt: new Date().toISOString(),
-    })
-    const batch = Array.from({ length: 6 }, (_, i) => make(`bulk-${i}`, `${i}`.padStart(900_000, "z")))
-    // 6 x 900 KB ≈ 5.4 MB of text — impossible without IndexedDB staging.
-    await store.addNotebooks(batch)
-    localStorage.setItem = write
-    for (const item of batch) expect(store.getNotebook(item.id)?.text).toBe(item.text)
-    // Round-trip through a cold reload.
-    vi.resetModules()
-    stubEnvironment()
-    const fresh = await storage()
-    for (const item of batch) expect(fresh.getNotebook(item.id)?.text).toBe(item.text)
-  }, 30_000)
+      const make = (id: string, text: string) => ({
+        id,
+        title: id,
+        text,
+        decimal: "." as const,
+        updatedAt: new Date().toISOString(),
+      })
+      const batch = Array.from({ length: count }, (_, i) => make(`bulk-${i}`, `${i}`.padStart(length, "z")))
+      // The total exceeds localStorage even when every notebook fits individually.
+      await store.addNotebooks(batch)
+      localStorage.setItem = write
+      for (const item of batch) expect(store.getNotebook(item.id)?.text).toBe(item.text)
+      // Round-trip through a cold reload.
+      vi.resetModules()
+      stubEnvironment()
+      const fresh = await storage()
+      for (const item of batch) expect(fresh.getNotebook(item.id)?.text).toBe(item.text)
+    },
+    30_000,
+  )
 })
 
 describe("photo garbage collection safety", () => {
@@ -515,6 +522,19 @@ describe("photo garbage collection safety", () => {
     await session.startImageSession()
     expect(spy).not.toHaveBeenCalled()
     void notebook
+  })
+
+  it("skips photo collection when a revision is damaged even if the rest of the library is readable", async () => {
+    const store = await storage()
+    store.createNotebook({ title: "Healthy", text: "![pic](local:keep)" })
+    data.set("mathpad.notebooks.revision:v2:damaged", "")
+    stubLocks()
+    const images = await import("../../lib/notebook/images")
+    const collect = vi.spyOn(images, "removeUnreferencedImages").mockImplementation(async () => {})
+    const { startImageSession } = await import("../../lib/notebook/image-session")
+    const release = await startImageSession()
+    release()
+    expect(collect).not.toHaveBeenCalled()
   })
 
   it("an inaccessible IndexedDB skips collection entirely", async () => {

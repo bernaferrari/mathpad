@@ -1,3 +1,4 @@
+import { plotRuns } from "@/lib/notebook/graph-features"
 import type { PlotPayload } from "@/lib/notebook/plot-types"
 import { SPARK_H, SPARK_W, type Sparkline } from "@/lib/notebook/sparkline-types"
 
@@ -31,7 +32,7 @@ function tickLabel(value: number, step: number) {
 
 /** A point coordinate for people: four significant digits, trailing zeros dropped. */
 function pointLabel(value: number, span: number) {
-  if (Math.abs(value) <= span * 1e-9) return "0"
+  if (Math.abs(value) <= span * Number.EPSILON * 8) return "0"
   return String(Number(value.toPrecision(4)))
 }
 
@@ -45,51 +46,51 @@ interface KeyPoint {
  * The points a student looks for on a curve: the highest and lowest turning
  * points and where it crosses zero. Endpoints only count as crossings.
  */
-function keyPoints(points: { x: number; y: number }[], xSpan: number, ySpan: number): KeyPoint[] {
-  if (points.length < 3 || ySpan <= 1e-12) return []
+function keyPoints(runs: ReturnType<typeof plotRuns>, xSpan: number, ySpan: number): KeyPoint[] {
+  if (ySpan === 0) return []
   const out: KeyPoint[] = []
-  let hi = 0
-  let lo = 0
-  points.forEach((p, i) => {
-    if (p.y > points[hi].y) hi = i
-    if (p.y < points[lo].y) lo = i
-  })
-  // A turning point between samples: fit a parabola through the three around it.
-  // Only a real turning point counts: evenly spaced neighbours on both sides
-  // (no gap beside it, so never the spike next to an asymptote). Between
-  // samples, a parabola through the three finds the true top.
-  const refine = (i: number, kind: "max" | "min"): KeyPoint | null => {
-    if (i <= 0 || i >= points.length - 1) return null
-    const [a, b, c] = [points[i - 1], points[i], points[i + 1]]
-    const h = (c.x - a.x) / 2
-    if (Math.abs(b.x - a.x - h) > h * 1e-6 || Math.abs(c.y - a.y) > ySpan * 0.5) return null
-    const denom = a.y - 2 * b.y + c.y
-    if (Math.abs(denom) < 1e-15) return { kind, ...b }
-    const shift = (h * (a.y - c.y)) / (2 * denom)
-    return { kind, x: b.x + shift, y: b.y - ((a.y - c.y) * (a.y - c.y)) / (8 * denom) }
-  }
-  for (const mark of [refine(hi, "max"), refine(lo, "min")]) if (mark) out.push(mark)
-
-  // Candidate crossings: samples that are zero, and sign changes between samples
-  // (never across an asymptote jump). Near each crossing keep the best one.
-  const tol = ySpan * 1e-9
-  const candidates: { x: number; err: number }[] = []
-  for (let i = 0; i < points.length; i++) {
-    const a = points[i]
-    if (Math.abs(a.y) <= tol) candidates.push({ x: a.x, err: Math.abs(a.y) })
-    const b = points[i + 1]
-    if (b && Math.abs(a.y) > tol && Math.abs(b.y) > tol && Math.sign(a.y) !== Math.sign(b.y)) {
-      if (Math.abs(b.y - a.y) < ySpan * 0.75) candidates.push({ x: a.x + ((b.x - a.x) * -a.y) / (b.y - a.y), err: 0 })
+  const zeros: number[] = []
+  // Only absorb floating point noise, such as the last sample of the ball toss.
+  const tol = ySpan * Number.EPSILON * 8
+  let highest = -Infinity
+  let lowest = Infinity
+  for (const run of runs) {
+    for (const p of run) {
+      highest = Math.max(highest, p.y)
+      lowest = Math.min(lowest, p.y)
     }
   }
-  const zeros: { x: number; err: number }[] = []
-  for (const c of candidates) {
-    const last = zeros[zeros.length - 1]
-    if (last && c.x - last.x <= xSpan / 50) {
-      if (c.err < last.err) zeros[zeros.length - 1] = c
-    } else zeros.push(c)
+  for (const run of runs) {
+    for (let i = 0; i < run.length; i++) {
+      const a = run[i - 1],
+        b = run[i],
+        c = run[i + 1]
+      if (Math.abs(b.y) <= tol) zeros.push(b.x)
+      else if (c && Math.abs(c.y) > tol && Math.sign(b.y) !== Math.sign(c.y)) {
+        zeros.push(b.x + (c.x - b.x) * (-b.y / (c.y - b.y)))
+      }
+
+      // Fit the turning point only when both neighbours belong to this branch.
+      if (!a || !c || (b.y !== highest && b.y !== lowest)) continue
+      const kind = b.y === highest ? "max" : "min"
+      if (out.some((p) => p.kind === kind)) continue
+      const denom = a.y - 2 * b.y + c.y
+      if (denom === 0) continue
+      const offset = (a.y - c.y) / (2 * denom)
+      const x = b.x + (offset * (c.x - a.x)) / 2
+      const y = b.y - ((a.y - c.y) * offset) / 4
+      out.push({ kind, x, y })
+    }
   }
-  if (zeros.length <= 4) for (const z of zeros) out.push({ kind: "zero", x: z.x, y: 0 })
+  // Crowded labels are less useful than the curve. A tangency already has
+  // a turning-point label, so don't print another label on top of it.
+  if (zeros.length <= 4) {
+    for (const x of zeros) {
+      if (!out.some((p) => Math.abs(p.x - x) <= xSpan * 1e-9 && Math.abs(p.y) <= tol)) {
+        out.push({ kind: "zero", x, y: 0 })
+      }
+    }
+  }
   return out
 }
 
@@ -99,6 +100,11 @@ interface PlotNode {
   attrs: Record<string, string>
   children: PlotNode[]
   text?: string
+}
+
+function axisUnit(min: number, max: number) {
+  const magnitude = Math.max(Math.abs(min), Math.abs(max))
+  return magnitude > 1e100 || (magnitude > 0 && magnitude < 1e-9) ? magnitude : 1
 }
 
 /**
@@ -130,12 +136,21 @@ function buildPlot(plot: PlotPayload) {
   let yMin = Math.min(...ys),
     yMax = Math.max(...ys)
   if (plot.bounds) [xMin, xMax, yMin, yMax] = plot.bounds
+  // Work in scaled coordinates when even the span of two finite values can
+  // overflow, or when a very small nonconstant curve would appear flat.
+  const xUnit = axisUnit(xMin, xMax)
+  const yUnit = axisUnit(yMin, yMax)
+  xMin /= xUnit
+  xMax /= xUnit
+  yMin /= yUnit
+  yMax /= yUnit
   const dataYSpan = yMax - yMin
-  if (xMax - xMin < 1e-12) {
-    xMin -= 1
-    xMax += 1
+  if (xMax === xMin) {
+    const pad = Math.abs(xMax) * 0.5 || 1
+    xMin -= pad
+    xMax += pad
   }
-  if (yMax - yMin < 1e-12) {
+  if (yMax === yMin) {
     const pad = Math.abs(yMax) * 0.5 || 1
     yMin -= pad
     yMax += pad
@@ -149,7 +164,7 @@ function buildPlot(plot: PlotPayload) {
   // Headroom above and below so the max/min labels sit inside the card.
   const padY = (yMax - yMin) * 0.14
   // A curve that rests on zero (within rounding) keeps zero as its floor.
-  const yLoRaw = Math.abs(yMin) <= (yMax - yMin) * 1e-9 ? 0 : yMin
+  const yLoRaw = Math.abs(yMin) <= (yMax - yMin) * Number.EPSILON * 8 ? 0 : yMin
   yMin = yLoRaw >= 0 && yLoRaw - padY < 0 ? 0 : yLoRaw - padY
   yMax += padY
 
@@ -157,8 +172,10 @@ function buildPlot(plot: PlotPayload) {
   const yStep = niceStep(yMax - yMin, 4)
   const pw = PLOT_W - M.left - M.right
   const ph = PLOT_H - M.top - M.bottom
-  const sx = (x: number) => M.left + ((x - xMin) / (xMax - xMin)) * pw
-  const sy = (y: number) => M.top + ph - ((y - yMin) / (yMax - yMin)) * ph
+  const sx = (x: number) => M.left + ((x / xUnit - xMin) / (xMax - xMin)) * pw
+  const scaledY = (y: number) => M.top + ph - ((y - yMin) / (yMax - yMin)) * ph
+  const sy = (y: number) => scaledY(y / yUnit)
+  const yLabel = (y: number) => (Math.abs(y) <= dataYSpan * Number.EPSILON * 8 ? "0" : pointLabel(y * yUnit, 0))
 
   const mk = (tag: string, attrs: Record<string, string>): PlotNode => ({ tag, attrs, children: [] })
   const svg = mk("svg", {
@@ -174,32 +191,46 @@ function buildPlot(plot: PlotPayload) {
     svg.children.push(t)
     return t
   }
+  const xLabel = (x: number, label: string, attrs: Record<string, string>) => {
+    // Even at the largest phone font size a label has to fit at the edge.
+    const atEdge = x + label.length * 6 > PLOT_W - 5
+    text(atEdge ? PLOT_W - 5 : x, PLOT_H - 8, label, { "text-anchor": atEdge ? "end" : "middle", ...attrs })
+  }
 
   // Key points come first: a crossing of a zero line along the bottom edge is
   // read on the x axis itself, and the plain tick labels make room for it.
-  const xSpan = xMax - xMin
-  const samples = plot.data.filter(
-    (p): p is { x: number; y: number } => p.y !== null && Number.isFinite(p.x) && Number.isFinite(p.y),
-  )
-  const marks = isFunction ? keyPoints(samples, xSpan, dataYSpan) : []
+  const xSpan = Math.min(Number.MAX_VALUE, (xMax - xMin) * xUnit)
+  const runs = isCurve ? plotRuns(plot) : []
+  const scaledRuns = yUnit === 1 ? runs : runs.map((run) => run.map(({ x, y }) => ({ x, y: y / yUnit })))
+  const marks = plot.sampled ? keyPoints(scaledRuns, xSpan, dataYSpan) : []
   const zeroOnFloor = yMin <= 0 && yMax >= 0 && Math.abs(sy(0) - (M.top + ph)) < 2
-  const floorMarks = zeroOnFloor ? marks.filter((m) => m.kind === "zero").map((m) => sx(m.x)) : []
+  const floorMarks = marks.filter((m) =>
+    m.kind === "zero" ? zeroOnFloor : m.kind === "min" && scaledY(m.y) + 18 > PLOT_H - 24,
+  )
 
   // Grid and tick labels, in the gutters.
-  for (const tx of ticks(xMin, xMax, xStep)) {
+  for (const scaled of ticks(xMin, xMax, xStep)) {
+    const tx = scaled * xUnit
+    if (!Number.isFinite(tx)) continue
     const x = sx(tx)
     svg.children.push(
       mk("line", { x1: `${x}`, x2: `${x}`, y1: `${M.top}`, y2: `${M.top + ph}`, stroke: "var(--grid)" }),
     )
-    if (floorMarks.some((fx) => Math.abs(fx - x) < 30)) continue
-    text(x, PLOT_H - 8, tickLabel(tx, xStep), { "text-anchor": "middle", class: "np-plot-tick" })
+    if (floorMarks.some((m) => Math.abs(sx(m.x) - x) < (m.kind === "min" ? 52 : 30))) continue
+    xLabel(x, tickLabel(tx, xStep * xUnit), { class: "np-plot-tick" })
   }
   for (const ty of ticks(yMin, yMax, yStep)) {
-    const y = sy(ty)
+    if (!Number.isFinite(ty * yUnit)) continue
+    const y = scaledY(ty)
     svg.children.push(
       mk("line", { x1: `${M.left}`, x2: `${M.left + pw}`, y1: `${y}`, y2: `${y}`, stroke: "var(--grid)" }),
     )
-    text(M.left - 7, y + 4, tickLabel(ty, yStep), { "text-anchor": "end", class: "np-plot-tick" })
+    const label = tickLabel(ty * yUnit, yStep * yUnit)
+    const tick = text(M.left - 7, y + 4, label, { "text-anchor": "end", class: "np-plot-tick" })
+    if (label.length > 3) {
+      tick.attrs.textLength = String(M.left - 10)
+      tick.attrs.lengthAdjust = "spacingAndGlyphs"
+    }
   }
   // Axes through zero, else the plot's own edges.
   const axisY = yMin <= 0 && yMax >= 0 ? sy(0) : M.top + ph
@@ -219,7 +250,6 @@ function buildPlot(plot: PlotPayload) {
   svg.children.push(layer)
 
   const ink = "var(--var-ink)"
-  const curve: { x: number; y: number }[] = []
   if (plot.kind === "implicit" && plot.segments) {
     for (const [x1, y1, x2, y2] of plot.segments) {
       layer.children.push(
@@ -241,29 +271,8 @@ function buildPlot(plot: PlotPayload) {
       )
     }
   } else {
-    const segments: string[] = []
-    let run: string[] = []
-    let prevY: number | null = null
-    const ySpan = yMax - yMin
-    for (const p of plot.data) {
-      // Vertical asymptotes break the line instead of smearing across the card,
-      // but the finite point right after the jump starts the new run.
-      const finite = p.y !== null && Number.isFinite(p.x) && Number.isFinite(p.y)
-      const jump = finite && prevY !== null && Math.abs((p.y as number) - prevY) > ySpan * 0.75
-      if (!finite || jump) {
-        if (run.length) {
-          segments.push(run.join(" "))
-          run = []
-        }
-      }
-      if (finite) {
-        run.push(`${sx(p.x).toFixed(1)},${sy(p.y as number).toFixed(1)}`)
-        curve.push({ x: p.x, y: p.y as number })
-      }
-      prevY = p.y
-    }
-    if (run.length) segments.push(run.join(" "))
-    for (const pts of segments)
+    for (const run of runs) {
+      const pts = run.map((p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(" ")
       layer.children.push(
         mk("polyline", {
           points: pts,
@@ -274,13 +283,14 @@ function buildPlot(plot: PlotPayload) {
           "stroke-linecap": "round",
         }),
       )
+    }
   }
 
   // Key points, labelled where they are: highest, lowest, and crossings of zero.
   const said: string[] = []
   for (const m of marks) {
     const cx = sx(m.x)
-    const cy = sy(m.y)
+    const cy = scaledY(m.y)
     svg.children.push(
       mk("circle", {
         cx: cx.toFixed(1),
@@ -292,7 +302,7 @@ function buildPlot(plot: PlotPayload) {
         class: "np-plot-mark",
       }),
     )
-    const coords = `(${pointLabel(m.x, xSpan)}, ${pointLabel(m.y, dataYSpan || 1)})`
+    const coords = `(${pointLabel(m.x, xSpan)}, ${yLabel(m.y)})`
     const label = m.kind === "zero" ? coords : `${m.kind} ${coords}`
     const nearLeft = cx < M.left + 48
     const nearRight = cx > M.left + pw - 48
@@ -305,8 +315,8 @@ function buildPlot(plot: PlotPayload) {
     if (m.kind === "zero") {
       // A crossing's label goes in the empty quarter beside its dot: above
       // on the side the curve comes from below, never on the branch itself.
-      const after = samples.find((p) => p.x > m.x + xSpan * 1e-6)
-      const rising = after ? after.y > 0 : false
+      const after = plot.data.find((p) => p.x > m.x + xSpan * 1e-6)
+      const rising = after?.y != null && after.y > 0
       let left = rising
       let below = false
       if (left && nearLeft) [left, below] = [false, true]
@@ -317,8 +327,7 @@ function buildPlot(plot: PlotPayload) {
     }
     if (m.kind === "zero" && zeroOnFloor) {
       // On the floor: the crossing's x value, emphasised in the tick row below its dot.
-      text(Math.min(cx, PLOT_W - 18), PLOT_H - 8, pointLabel(m.x, xSpan), {
-        "text-anchor": "middle",
+      xLabel(cx, pointLabel(m.x, xSpan), {
         fill: "var(--ink)",
         "font-weight": "600",
         class: "np-plot-label",
@@ -333,9 +342,9 @@ function buildPlot(plot: PlotPayload) {
       })
     said.push(
       m.kind === "max"
-        ? `highest ${pointLabel(m.y, dataYSpan || 1)} at ${pointLabel(m.x, xSpan)}`
+        ? `highest ${yLabel(m.y)} at ${pointLabel(m.x, xSpan)}`
         : m.kind === "min"
-          ? `lowest ${pointLabel(m.y, dataYSpan || 1)} at ${pointLabel(m.x, xSpan)}`
+          ? `lowest ${yLabel(m.y)} at ${pointLabel(m.x, xSpan)}`
           : `crosses zero at ${pointLabel(m.x, xSpan)}`,
     )
   }
@@ -353,9 +362,9 @@ function buildPlot(plot: PlotPayload) {
   svg.children.push(cursor)
 
   const name = plot.label ? `Graph of ${plot.label}` : "Plot"
-  const range = isFunction ? ` from ${pointLabel(xMin, xSpan)} to ${pointLabel(xMax, xSpan)}` : ""
+  const range = isFunction ? ` from ${pointLabel(xMin * xUnit, xSpan)} to ${pointLabel(xMax * xUnit, xSpan)}` : ""
   svg.attrs["aria-label"] = `${name}${range}${said.length ? `: ${said.join(", ")}` : ""}`
-  return { svg, cursor, guide, dot, xs, ys, curve, sx, sy, xMin, xMax, yMin, yMax, xSpan, pw, ph }
+  return { svg, cursor, guide, dot, xs, ys, sx, sy, pw, ph }
 }
 
 const escapeXml = (value: string) =>
@@ -389,8 +398,7 @@ export function inlinePlotEl(plot: PlotPayload) {
     el.textContent = "Empty plot"
     return el
   }
-  const { xs, ys, curve, sx, sy, xMin, xMax, yMin, yMax, xSpan, pw } = built
-  const ph = built.ph
+  const { xs, ys, sx, sy, pw, ph } = built
   const dom = new Map<PlotNode, Element>()
   const render = (node: PlotNode): Element => {
     const out = document.createElementNS(SVG_NS, node.tag)
@@ -411,7 +419,7 @@ export function inlinePlotEl(plot: PlotPayload) {
   const showPoint = (x: number, y: number) => {
     readout.textContent = `(${precise(x)}, ${precise(y)})`
     readout.classList.add("np-inline-plot-readout-on")
-    if (x >= xMin && x <= xMax && y >= yMin && y <= yMax) {
+    if (sx(x) >= M.left && sx(x) <= M.left + pw && sy(y) >= M.top && sy(y) <= M.top + ph) {
       guide.setAttribute("x1", sx(x).toFixed(1))
       guide.setAttribute("x2", sx(x).toFixed(1))
       dot.setAttribute("cx", sx(x).toFixed(1))
@@ -429,12 +437,20 @@ export function inlinePlotEl(plot: PlotPayload) {
     if (!matrix) return
     const pixel = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
     if (pixel.x < M.left || pixel.x > M.left + pw || pixel.y < 0 || pixel.y > PLOT_H) return hide()
-    const x = xMin + ((pixel.x - M.left) / pw) * xSpan
-    if (curve.length) {
-      let best = curve[0]
-      for (const p of curve) if (Math.abs(p.x - x) < Math.abs(best.x - x)) best = p
-      showPoint(best.x, best.y)
-    } else showPoint(x, yMin + (1 - (pixel.y - M.top) / ph) * (yMax - yMin))
+    // Snap to an actual observation. Parametric curves can have several
+    // points at the same x, so use both screen coordinates for those plots.
+    let best = 0
+    let nearest = Infinity
+    for (let i = 0; i < xs.length; i++) {
+      const dx = sx(xs[i]) - pixel.x
+      const dy = plot.sampled ? 0 : sy(ys[i]) - pixel.y
+      const distance = dx * dx + dy * dy
+      if (distance < nearest) {
+        best = i
+        nearest = distance
+      }
+    }
+    showPoint(xs[best], ys[best])
   })
   svg.addEventListener("pointerleave", hide)
 

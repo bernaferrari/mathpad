@@ -3,6 +3,7 @@ import { explainLine } from "../../lib/notebook/explain"
 import { describe, expect, it } from "vitest"
 import { closestName, editDistance } from "../../lib/notebook/did-you-mean"
 import { explainSolve } from "../../lib/notebook/solve-steps"
+import { workToLatex } from "../../lib/notebook/latex"
 
 describe("did you mean", () => {
   it("measures typos including swaps", () => {
@@ -40,6 +41,28 @@ describe("solve, step by step", () => {
 
   it("uses values already defined in the notebook", () => {
     expect(explainSolve("a*x + 1 = 7", { a: 2 })?.steps.at(-1)).toBe("x = 3")
+  })
+
+  it("clears fractions on both sides before collecting terms", () => {
+    const work = explainSolve("x/3 + 1/2 = 5/2")!
+    expect(work.steps).toEqual([
+      "x ÷ 3 + 1 ÷ 2 = 5 ÷ 2",
+      "2x + 3 = 15",
+      "2x = 15 − 3",
+      "2x = 12",
+      "x = 12 ÷ 2",
+      "x = 6",
+    ])
+    expect(work.notes[1]).toContain("multiply both sides by 6")
+    expect(explainSolve("x/3 = 2")?.steps).toEqual(["x ÷ 3 = 2", "x = 6"])
+    expect(explainSolve("x^2/3 - 1 = 0")?.steps).toContain("x² − 3 = 0")
+  })
+
+  it("falls back to the solved roots when scaling would erase a discriminant term", () => {
+    const source = "solve(x^2 + 1e-10*x = 1, x)"
+    const work = explainLine(source, {}, {}, evaluateExpression(source))!
+    expect(work.steps.at(-1)).toContain("x ≈")
+    expect(work.notes).not.toContain("discriminant")
   })
 
   it("quadratic: standard form, discriminant, formula", () => {
@@ -98,4 +121,14 @@ it("uses the same approximation marks on worked and displayed roots", () => {
   }
   const source = 'solve("3x=1")'
   expect(explainLine(source, {}, {}, evaluateExpression(source))?.steps.at(-1)).toBe("x ≈ 0.3333")
+})
+
+it("keeps rounded complex solutions approximate when copying the working", () => {
+  const source = "solve(x^2 + 2 = 0, x)"
+  const work = explainLine(source, {}, {}, evaluateExpression(source))!
+  expect(work.steps.at(-1)).toBe("x ≈ −1.4142i or x ≈ 1.4142i")
+  const tex = workToLatex(work)
+  expect(tex.match(/\\approx/g)).toHaveLength(2)
+  expect(tex).toContain("\\pm i\\sqrt{8}")
+  expect(tex).not.toMatch(/[≈±√]/)
 })

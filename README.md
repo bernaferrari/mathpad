@@ -94,7 +94,7 @@ pnpm dev          # http://localhost:3000 is the landing page, /app is the noteb
 | -------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `pnpm test`          | Engine golden tests and notebook tests (Vitest)                                                             |
 | `pnpm e2e`           | Playwright on a production build: desktop Chrome plus Android and iPhone emulation                          |
-| `pnpm lint`          | Typecheck                                                                                                   |
+| `pnpm lint`          | Typecheck and lint                                                                                          |
 | `pnpm build`         | Production build                                                                                            |
 | `pnpm check:release` | Everything CI runs. On a new machine, run `pnpm exec playwright install --with-deps chromium webkit` first. |
 | `pnpm readme:images` | Re-render the README and social images from [`assets/readme/`](./assets/readme)                             |
@@ -105,7 +105,8 @@ MathPad is self-hosted, and there's no official public instance. The social-prev
 
 1. **`SITE_URL`** at build time, e.g. `SITE_URL=https://your-domain.example pnpm build`. Use this behind a proxy that rewrites `Host`.
 2. **Vercel's production URL**, picked up automatically on Vercel.
-3. **The request itself.** The origin comes from the `Host` header (and an exact `x-forwarded-proto`), so one build serves correct previews on whatever domain it runs behind.
+
+Without either setting, the build omits social image URLs. Set `SITE_URL` and rebuild to include them. The app ignores request headers when generating these URLs.
 
 ## How it's built
 

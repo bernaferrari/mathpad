@@ -107,7 +107,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
             <TabsTrigger
               key={item.id}
               value={item.id}
-              className="h-11 min-w-0 flex-1 px-1.5 text-[13px] after:bottom-0 sm:flex-none sm:px-4 sm:text-sm"
+              className="h-11 min-w-0 flex-1 px-1.5 text-[13px] group-data-horizontal/tabs:after:inset-x-[12%] group-data-horizontal/tabs:after:bottom-0 sm:flex-none sm:px-4 sm:text-sm"
             >
               {item.label}
             </TabsTrigger>
@@ -119,7 +119,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
             key={item.id}
             value={item.id}
             data-example={item.id}
-            className="np-sheet np-demo-sheet grid px-5 pb-3 pt-4 sm:px-12 sm:py-8"
+            className="np-sheet np-demo-sheet grid px-5 pb-3 pt-4 sm:px-12 sm:py-6"
           >
             {/* Every tab is as tall as the tallest example: the others'
                 static drawings sit invisibly in the same grid cell, so
@@ -133,7 +133,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
                   data-demo-sizer={other.id}
                   className={cn(
                     "invisible pointer-events-none col-start-1 row-start-1 min-w-0",
-                    other.id === DEMOS[0].id && "np-featured lg:mx-auto lg:w-full lg:max-w-3xl",
+                    other.id === DEMOS[0].id && "np-featured",
                   )}
                 >
                   <div className="np-editor">
@@ -146,12 +146,7 @@ export function LiveDemo({ previews }: { previews: DemoPreviews }) {
                 </div>
               ))}
             {item.id === activeId && (
-              <div
-                className={cn(
-                  "col-start-1 row-start-1 min-w-0",
-                  featured && "np-featured lg:mx-auto lg:w-full lg:max-w-3xl",
-                )}
-              >
+              <div className={cn("col-start-1 row-start-1 min-w-0", featured && "np-featured")}>
                 <LiveNotebook
                   key={activeId}
                   eager={featured}

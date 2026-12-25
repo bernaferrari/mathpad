@@ -80,8 +80,50 @@ describe("systems, inequalities and whole numbers", () => {
     expect(last("solve(x^2 >= 2) =>").precision).toBe("approximate")
   })
 
+  it.each([
+    ["1 / (|x| + 1) > 0", "Every real value of x"],
+    ["1 / |x| > 0", "x ≠ 0"],
+    ["|x| / x > 0", "x > 0"],
+    ["1 / (|x| - x) > 0", "x < 0"],
+    ["|x| <= x", "x ≥ 0"],
+    ["|x| > -1e-10", "Every real value of x"],
+    ["0 < x < 1e-13", "0 < x < 1e−13"],
+    ["1.00001 < x < 1.00002", "1.00001 < x < 1.00002"],
+    ["1 < x < 1.000000000000001", "1 < x < 1.000000000000001"],
+    ["(x-1.00001)*(x-1.00002) < 0", "1.00001 < x < 1.00002"],
+    ["1e16 + x > 1e16", "x > 0"],
+  ])("keeps the correct real domain for %s", (condition, answer) => {
+    expect(shown(`solve(${condition}) =>`)).toBe(answer)
+  })
+
   it("keeps the excluded point when a factor cancels", () => {
     expect(last("simplify((x^2 - 1)/(x - 1)) =>").notice).toContain("≠ 0")
+  })
+
+  it("distinguishes a small root from a nearby pole", () => {
+    expect(last("solve((x-1e-10)/x = 0) =>").value).toBe(1e-10)
+    expect(last("solve((x-1.00001)*(x-1.00002)/(x-1.00001) = 0) =>").value).toBe(1.00002)
+    expect(failure("solve((x-1)^2/(x-1) = 0) =>")).toBeTruthy()
+    expect(failure("solve((x^2-2)/(1e-10*x^2-2e-10) = 0) =>")).toBeTruthy()
+  })
+
+  it.each([
+    ["solve((x-pi)*(x-3)/(x-pi)=0)", 3],
+    ["solve((x-pi)*(x-3)/(x-pi)<=0)", "x ≤ 3"],
+    ["solve((x-e)*(x-2)/(x-e)<=0)", "x ≤ 2"],
+    ["a = pi\nsolve((x-a)*(x-3)/(x-a)=0)", 3],
+    ["solve((x+pi)*(x-3)/(x+pi)<=0)", "x < −3.1416 or −3.1416 < x ≤ 3"],
+  ])("keeps nonliteral poles excluded in %s", (source, expected) => {
+    expect(last(source + " =>").value).toBe(expected)
+  })
+
+  it.each(["1 < x < 1.0000000000000002", "1 < x < 1.0000000000000001", "0.1 < x < 0.100000000000000001"])(
+    "reports insufficient precision when the interval cannot be sampled: %s",
+    (condition) => expect(failure(`solve(${condition}) =>`)).toMatch(/precision/i),
+  )
+
+  it("allows coincident bounds with equivalent values", () => {
+    expect(shown("solve(1/3 <= x <= 2/6) =>")).toBe("x = 0.3333")
   })
 })
 

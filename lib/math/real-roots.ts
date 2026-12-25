@@ -1,7 +1,17 @@
-import { ExecutionBudget } from "./limits"
+import { ExecutionBudget, ExecutionLimitError, PrecisionError } from "./limits"
 import type { AstNode } from "./parser"
 import { exactPolynomial } from "./polynomial"
-import { abs, addRational, fromLiteral, integer, type Rational } from "./rational"
+import { abs, addRational, divideRational, fromLiteral, integer, projectRational, type Rational } from "./rational"
+import type { ExecutionContext } from "./types"
+
+/** Don't silently merge distinct boundaries when their gap is at machine precision. */
+export function sameRoot(a: number, b: number) {
+  if (a === b) return true
+  const gap = Math.abs(a - b)
+  if (gap === Number.MIN_VALUE || gap <= 2 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b)))
+    throw new PrecisionError()
+  return false
+}
 
 // Ascending powers. Dividing by positive content preserves every sign in
 // Sturm's sequence and keeps the integer remainders small.
@@ -69,6 +79,42 @@ function decimal(x: number) {
 export function isolateRealRoots(node: AstNode, name: string, budget: ExecutionBudget) {
   const coefficients = exactPolynomial(node, name, 12)
   if (!coefficients || coefficients.length < 4) return null
+  return isolate(coefficients, budget)
+}
+
+/** All factors in one solve must use the same precision. Resolve names such
+ * as π before multiplying out a factor shared by numerator and denominator. */
+export function boundaryRootsFor(name: string, ctx: ExecutionContext) {
+  const budget = (ctx.budget ??= new ExecutionBudget())
+  const linearRoots = new Map<number, Rational>()
+  const resolve = (leaf: AstNode) => {
+    try {
+      const value = ctx.evaluateAst(leaf, ctx)
+      return typeof value === "number" && Number.isFinite(value) ? decimal(value) : null
+    } catch (error) {
+      if (error instanceof ExecutionLimitError) throw error
+      return null
+    }
+  }
+  return (node: AstNode): number[] | "all" | null => {
+    const coefficients = exactPolynomial(node, name, 12, resolve)
+    if (!coefficients) return null
+    if (coefficients.length === 1) return coefficients[0].numerator === 0n ? "all" : []
+    if (coefficients.length === 2) {
+      const root = divideRational({ ...coefficients[0], numerator: -coefficients[0].numerator }, coefficients[1])
+      const { value } = projectRational(root)
+      // Distinct decimal endpoints can project to the very same double.
+      const previous = linearRoots.get(value)
+      if (previous && (previous.numerator !== root.numerator || previous.denominator !== root.denominator))
+        throw new PrecisionError()
+      linearRoots.set(value, root)
+      return [value]
+    }
+    return isolate(coefficients, budget)?.map((root) => root.value) ?? null
+  }
+}
+
+function isolate(coefficients: Rational[], budget: ExecutionBudget) {
   const chain = sturm(coefficients, budget)
   if (!chain) return null
   const variations = (x: Rational) => {

@@ -10,9 +10,10 @@ import { MATH_CONSTANTS } from "../math/units"
 import type { EvaluationResult } from "../math/types"
 import { findEquationSign } from "../math/source"
 import { tokenize } from "../math/parser"
-import { exactQuadraticDiscriminant, polynomialCoefficients } from "../math/polynomial"
+import { exactPolynomial, exactQuadraticDiscriminant, polynomialCoefficients } from "../math/polynomial"
+import { reduce, type Rational } from "../math/rational"
 import { formatDecimal, localizeNumberText } from "./locale"
-import { formatAnswerDetails, formatNumber } from "./format"
+import { formatAnswerDetails, formatNumber, isRoundedNumber } from "./format"
 import { prettyMath } from "./math-text"
 
 export interface SolveWork {
@@ -48,6 +49,35 @@ function term(a: number, v: string) {
   if (a === 1) return v
   if (a === -1) return `−${v}`
   return `${num(a)}${v}`
+}
+
+function polynomial(coefficients: number[], variable: string) {
+  const terms: string[] = []
+  for (let degree = coefficients.length - 1; degree >= 0; degree--) {
+    const coefficient = coefficients[degree]
+    if (coefficient === 0) continue
+    const sign = coefficient < 0 ? (terms.length ? " − " : "−") : terms.length ? " + " : ""
+    const magnitude = Math.abs(coefficient)
+    terms.push(sign + (degree === 0 ? num(magnitude) : term(magnitude, degree === 2 ? `${variable}²` : variable)))
+  }
+  return terms.join("") || "0"
+}
+
+/** Clear denominators before writing equalities such as x/3 = 2. */
+function clearFractions(lhs: AstNode, rhs: AstNode, variable: string) {
+  const left = exactPolynomial(lhs, variable, 2)
+  const right = exactPolynomial(rhs, variable, 2)
+  if (!left || !right) return
+  let factor = 1n
+  for (const { denominator } of [...left, ...right]) {
+    factor = reduce(factor, denominator).numerator * denominator
+    if (factor > Number.MAX_SAFE_INTEGER) return
+  }
+  if (factor === 1n) return
+  const scale = (r: Rational) => Number(r.numerator * (factor / r.denominator))
+  const l = left.map(scale),
+    r = right.map(scale)
+  if ([...l, ...r].every(Number.isSafeInteger)) return { l, r, factor: Number(factor) }
 }
 
 function pretty(source: string) {
@@ -153,6 +183,11 @@ export function explainSolve(
     return null
   }
   if (!l || !r) return solvedResult ? explainNonlinear(equation, v, solvedResult) : null
+  const cleared = [...l, ...r].some((n) => !Number.isInteger(n)) && clearFractions(lhs, rhs, v)
+  if (cleared) {
+    l = cleared.l
+    r = cleared.r
+  }
   let c = (l[0] ?? 0) - (r[0] ?? 0)
   let b = (l[1] ?? 0) - (r[1] ?? 0)
   let a = (l[2] ?? 0) - (r[2] ?? 0)
@@ -167,6 +202,13 @@ export function explainSolve(
     c /= coefficientScale
     if ([a, b, c].some((value, i) => value === 0 && original[i] !== 0)) return null
   }
+  // Don't present rounded coefficients or a discriminant whose smaller
+  // term can disappear in floating point as exact intermediate equalities.
+  if (
+    [a, b, c].some((n) => isRoundedNumber(n, num(n))) ||
+    (a !== 0 && (b * b + Math.abs(4 * a * c) > Number.MAX_SAFE_INTEGER || [a, b, c].some((n) => num(n).includes("×"))))
+  )
+    return solvedResult ? explainNonlinear(equation, v, solvedResult) : null
   const original = pretty(equation)
   const steps: string[] = [original]
   const notes: (string | undefined)[] = [undefined]
@@ -176,6 +218,11 @@ export function explainSolve(
       notes.push(note)
     }
   }
+  if (cleared)
+    push(
+      `${polynomial(l, v)} = ${polynomial(r, v)}`,
+      `multiply both sides by ${num(cleared.factor)} to clear fractions`,
+    )
 
   // The notebook passes solve()'s own answer so displayed work can never
   // disagree with it; standalone, the same roots come straight from the
@@ -202,7 +249,7 @@ export function explainSolve(
   const rootLine = (roots: number[]) => {
     const shown = solvedResult && formatAnswerDetails(`solve(${JSON.stringify(equation)}, ${v})`, solvedResult).solved
     if (shown) return shown.roots.map((r) => `${v} ${r.rounded ? "≈" : "="} ${r.text}`).join(" or ")
-    return [...new Set(roots)].map((x) => `${v} = ${num(x)}`).join(" or ")
+    return [...new Set(roots)].map((x) => `${v} ${isRoundedNumber(x, num(x)) ? "≈" : "="} ${num(x)}`).join(" or ")
   }
 
   if (a === 0) {
@@ -218,7 +265,10 @@ export function explainSolve(
       push(`${term(k, v)} = ${moved}`, bL > 0 ? `subtract ${num(bL)}` : bL < 0 ? `add ${num(-bL)}` : `collect ${v}`)
     }
     push(`${term(k, v)} = ${num(rhsValue)}`)
-    if (k !== 1) push(`${v} = ${num(rhsValue)} ÷ ${num(k)}`, `divide by ${num(k)}`)
+    if (k !== 1) {
+      const divisor = num(k)
+      push(`${v} = ${num(rhsValue)} ÷ ${divisor.includes("×") ? `(${divisor})` : divisor}`, `divide by ${divisor}`)
+    }
     const roots = finalRoots()
     if (!roots || roots.length !== 1 || typeof roots[0] !== "number") return null
     push(rootLine(roots))
@@ -226,13 +276,7 @@ export function explainSolve(
   }
 
   // Quadratic: standard form, discriminant, formula.
-  const standard = [
-    term(a, `${v}²`),
-    b === 0 ? "" : `${b > 0 ? "+" : "−"} ${term(Math.abs(b), v)}`,
-    c === 0 ? "" : `${c > 0 ? "+" : "−"} ${num(Math.abs(c))}`,
-  ]
-    .filter(Boolean)
-    .join(" ")
+  const standard = polynomial([c, b, a], v)
   push(`${standard} = 0`, normalize ? `divide both sides by ${num(coefficientScale)}` : "standard form")
   push(`a = ${num(a)}, b = ${num(b)}, c = ${num(c)}`)
   let disc = b * b - 4 * a * c

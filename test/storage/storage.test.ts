@@ -28,6 +28,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe("durable notebook storage", () => {
   it.each([
+    "",
     "bad json",
     "null",
     "{}",
@@ -40,6 +41,22 @@ describe("durable notebook storage", () => {
     expect(() => listNotebooks()).toThrow(/saved notebook revisions/i)
     expect(() => createNotebook({ title: "New", text: "new" })).toThrow()
     expect(data.get(RECORD_KEY)).toBe(raw)
+  })
+  it.each([
+    { revision: "different-key" },
+    { notebook: { ...valid, id: "some-other-notebook" } },
+    { notebook: { ...valid, text: "", textRef: "" } },
+    { notebook: { ...valid, text: "", textRef: "other" } },
+  ])("rejects inconsistent saved revision metadata before reading or overwriting it: %j", (patch) => {
+    data.set(
+      RECORD_KEY,
+      JSON.stringify({ version: 2, id: valid.id, revision: "base", parent: null, notebook: valid, ...patch }),
+    )
+    data.set(`${KEY}.spill:other`, "another notebook’s work")
+    const before = [...data]
+    expect(() => listNotebooks()).toThrow(/saved notebook revisions/i)
+    expect(() => updateNotebook(valid.id, { text: "replacement" })).toThrow()
+    expect([...data]).toEqual(before)
   })
   it("keeps the existing library when a write exceeds the quota", () => {
     seed()

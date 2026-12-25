@@ -24,7 +24,7 @@ export const DEMOS: Demo[] = [
     id: "ball",
     label: "Ball toss",
     title: "When does the ball land?",
-    hint: "Change v from 20 to 30: both answers and the graph follow.",
+    hint: "Change 20 to 30. Compare the flight time in seconds and the peak height in metres.",
     source: `# When does the ball land?
 Throw a ball straight up at v metres per second.
 

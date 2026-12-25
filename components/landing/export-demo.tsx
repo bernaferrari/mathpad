@@ -18,42 +18,36 @@ const TEX_FILE = [
   "\\end{document}",
   "",
 ].join("\n")
-const WORK_TEXT = "r = 5\narea = pi * r^2\n     = pi * 5^2\n     = 25 * pi\n     ≈ 78.5398"
 
 const ITEMS: {
   id: ExportActionId
   icon: typeof Copy
   label: string
   destination: string
-  doneLabel: string
 }[] = [
   {
     id: "answers",
     icon: Copy,
     label: "Copy with answers",
-    destination: "Pasted into Notes · Slack",
-    doneLabel: "Copied",
+    destination: "Notes · Slack",
   },
   {
     id: "latex",
     icon: Sigma,
     label: "Copy notebook as LaTeX",
-    destination: "Pasted into main.tex",
-    doneLabel: "Copied",
+    destination: "main.tex",
   },
   {
     id: "tex",
     icon: FileCode2,
     label: "Download as LaTeX (.tex)",
     destination: "circle-area.tex",
-    doneLabel: "Downloaded",
   },
   {
     id: "print",
     icon: Printer,
-    label: "Print with work shown",
-    destination: "Print sheet · work unfolded",
-    doneLabel: "Work shown",
+    label: "Preview printed work",
+    destination: "Print preview",
   },
 ]
 
@@ -83,6 +77,10 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
   const [feedback, setFeedback] = useState<{ id: ExportActionId; label: string } | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const copyFieldRef = useRef<HTMLTextAreaElement>(null)
+  const requestRef = useRef(0)
 
   useEffect(() => () => clearTimeout(timerRef.current), [])
 
@@ -93,35 +91,53 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
   }
 
   const run = async (id: ExportActionId) => {
+    const request = ++requestRef.current
     setActive(id)
-    if (id === "answers") {
-      const ok = await copyText(ANSWERS_TEXT)
-      flash(id, ok ? "Copied" : "Ready to paste")
-      return
-    }
-    if (id === "latex") {
-      const ok = await copyText(LATEX_TEXT)
-      flash(id, ok ? "Copied" : "Ready to paste")
+    setFeedback(null)
+    if (id === "print") {
+      setWorkShown((shown) => !shown)
       return
     }
     if (id === "tex") {
       downloadTex("circle-area.tex", TEX_FILE)
-      flash(id, "Downloaded")
+      flash(id, "Download started")
       return
     }
-    setWorkShown((prev) => {
-      const next = !prev
-      flash(id, next ? "Work unfolded" : "Work folded")
-      return next
-    })
-    void copyText(WORK_TEXT)
+
+    // A permission prompt can outlive the action that opened it.
+    const text = id === "answers" ? ANSWERS_TEXT : LATEX_TEXT
+    const copied = await copyText(text)
+    if (request !== requestRef.current || !dialogRef.current) return
+    if (copied) {
+      flash(id, id === "answers" ? "Answers copied" : "LaTeX copied")
+    } else if (copyFieldRef.current) {
+      // The abbreviated preview omits the LaTeX environment. Offer the exact
+      // clipboard payload, selected and ready for the browser's Copy command.
+      copyFieldRef.current.value = text
+      dialogRef.current.showModal()
+      copyFieldRef.current.focus()
+      copyFieldRef.current.select()
+    }
+  }
+
+  const openMenu = (index: number) => {
+    setMenuOpen(true)
+    requestAnimationFrame(() => buttonRefs.current[index]?.focus())
+  }
+
+  const closeMenu = () => {
+    requestRef.current++
+    setMenuOpen(false)
+    triggerRef.current?.focus()
   }
 
   const handleMenuKeyDown = (index: number, e: KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (e.key === "Escape") {
+      e.preventDefault()
+      closeMenu()
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault()
       const nextIndex = (index + (e.key === "ArrowDown" ? 1 : -1) + ITEMS.length) % ITEMS.length
-      setActive(ITEMS[nextIndex].id)
       buttonRefs.current[nextIndex]?.focus()
     }
   }
@@ -136,11 +152,19 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
           <span className="flex-1 text-[13px] font-semibold text-foreground">Circle area</span>
           <button
             type="button"
+            ref={triggerRef}
             aria-label={menuOpen ? "Hide export menu" : "Open export menu"}
             aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
+            onClick={() => (menuOpen ? closeMenu() : openMenu(0))}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && menuOpen) closeMenu()
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault()
+                openMenu(event.key === "ArrowDown" ? 0 : ITEMS.length - 1)
+              }
+            }}
             className={cn(
-              "press grid size-7 place-items-center rounded-md text-foreground transition-colors",
+              "press grid size-8 place-items-center rounded-md text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11",
               menuOpen ? "bg-accent" : "hover:bg-accent/70",
             )}
           >
@@ -148,7 +172,7 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
           </button>
         </div>
 
-        <div className="np-sheet rounded-b-xl px-5 pb-4 pt-3 sm:pb-16">
+        <div className="np-sheet rounded-b-xl px-5 pb-4 pt-3 sm:min-h-40 sm:pointer-coarse:min-h-48">
           <div className="np-editor">
             <div className="np-paper np-compact">
               {lines.map((line, i) => (
@@ -185,7 +209,7 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
                     buttonRefs.current[index] = el
                   }}
                   type="button"
-                  aria-pressed={isSelected}
+                  aria-expanded={id === "print" ? workShown : undefined}
                   onPointerEnter={(e) => {
                     if (e.pointerType === "mouse") setActive(id)
                   }}
@@ -193,7 +217,7 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
                   onClick={() => void run(id)}
                   onKeyDown={(e) => handleMenuKeyDown(index, e)}
                   className={cn(
-                    "press flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "press flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11",
                     isSelected ? "bg-accent text-foreground" : "text-popover-foreground hover:bg-accent/70",
                   )}
                 >
@@ -202,12 +226,7 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
                   ) : (
                     <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                   )}
-                  <span className="flex-1 truncate">{label}</span>
-                  {isDone && (
-                    <span className="shrink-0 text-[11px] font-medium text-[color:var(--def-ink)]">
-                      {feedback.label}
-                    </span>
-                  )}
+                  <span>{label}</span>
                 </button>
               )
             })}
@@ -223,18 +242,11 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
           </span>
           <button
             type="button"
+            aria-expanded={active === "print" ? workShown : undefined}
             onClick={() => void run(active)}
-            className="press cursor-pointer rounded px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="press min-h-7 shrink-0 cursor-pointer rounded px-2 font-mono text-xs pointer-coarse:min-h-11 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {feedback?.id === active
-              ? feedback.label
-              : active === "tex"
-                ? "Download"
-                : active === "print"
-                  ? workShown
-                    ? "Fold work"
-                    : "Show work"
-                  : "Copy"}
+            {active === "tex" ? "Download" : active === "print" ? (workShown ? "Hide work" : "Show work") : "Copy"}
           </button>
         </div>
 
@@ -283,12 +295,45 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
       </div>
 
       <p className="mt-2 text-center text-xs text-muted-foreground">
-        <span className="pointer-coarse:hidden">Hover to preview · click any option to try it</span>
-        <span className="hidden pointer-coarse:inline">Tap an option to try it</span>
-        <span className="sr-only" aria-live="polite">
-          {feedback ? `${current.label}: ${feedback.label}` : ""}
+        <span role="status" className="font-medium text-[color:var(--def-ink)]">
+          {feedback?.label}
         </span>
+        {!feedback && (
+          <>
+            <span className="pointer-coarse:hidden">Hover to preview · click any option to try it</span>
+            <span className="hidden pointer-coarse:inline">Tap an option to try it</span>
+          </>
+        )}
       </p>
+
+      <dialog
+        ref={dialogRef}
+        aria-labelledby="export-copy-title"
+        aria-describedby="export-copy-help"
+        className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-xl bg-popover p-5 text-popover-foreground shadow-(--elevation-popover) backdrop:bg-black/30"
+      >
+        <h3 id="export-copy-title" className="font-semibold">
+          Copy manually
+        </h3>
+        <p id="export-copy-help" className="mt-1 text-sm text-muted-foreground">
+          Clipboard access is unavailable. Use your browser’s Copy command on the selected text.
+        </p>
+        <textarea
+          ref={copyFieldRef}
+          aria-label="Text to copy"
+          readOnly
+          rows={5}
+          className="mt-4 block w-full resize-none rounded-md border border-border bg-paper p-3 font-mono text-base focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
+        />
+        <form method="dialog" className="mt-4 flex justify-end">
+          <button
+            type="submit"
+            className="press min-h-10 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+          >
+            Close
+          </button>
+        </form>
+      </dialog>
     </div>
   )
 }

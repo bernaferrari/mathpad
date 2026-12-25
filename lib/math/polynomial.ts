@@ -134,14 +134,21 @@ function literalRational(literal: string): Rational | null {
   return fromLiteral(literal) ?? null
 }
 
-function literalPolynomial(node: AstNode, variable: string, maxDegree = 2): Rational[] | null {
+type ResolveConstant = (leaf: AstNode) => Rational | null
+
+function literalPolynomial(
+  node: AstNode,
+  variable: string,
+  maxDegree = 2,
+  resolve?: ResolveConstant,
+): Rational[] | null {
   let literals = 0
   return boundedPolynomial(
     node,
     variable,
     (leaf) => {
       if (++literals > 128) throw new RangeError("Too many exact coefficients")
-      return leaf.type === "number" && leaf.literal ? literalRational(leaf.literal) : null
+      return leaf.type === "number" && leaf.literal ? literalRational(leaf.literal) : (resolve?.(leaf) ?? null)
     },
     rationalMath,
     maxDegree,
@@ -156,9 +163,9 @@ function isExactLimitError(error: unknown): boolean {
 }
 
 /** Retain the rational coefficients for certified real-root counting. */
-export function exactPolynomial(node: AstNode, variable: string, maxDegree: number) {
+export function exactPolynomial(node: AstNode, variable: string, maxDegree: number, resolve?: ResolveConstant) {
   try {
-    return literalPolynomial(node, variable, maxDegree)
+    return literalPolynomial(node, variable, maxDegree, resolve)
   } catch (error) {
     if (isExactLimitError(error)) return null
     throw error

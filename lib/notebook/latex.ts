@@ -489,13 +489,21 @@ function fallbackLatex(s: string, ctx: LatexCtx): string {
     const inner = e.startsWith("(") ? e.slice(1, -1) : e
     return `^{${inner}}`
   })
-  out = out.replace(/\s*\*\s*/g, " \\times ")
   out = out.replace(/\b([a-zA-Z_][a-zA-Z0-9_]*)\b/g, (w) => {
     if (Object.hasOwn(GREEK, w)) return `\\${w}`
     if (TEX_FUNCS.has(w)) return `\\${w}`
     return w.length > 1 ? `\\mathrm{${w.replace(/_/g, "\\_")}}` : w
   })
-  return out.replace(/\s+/g, " ").trim()
+  // Work rows can combine several equations and the quadratic formula.
+  // Insert commands last so the identifier pass won't rewrite their names.
+  return out
+    .replace(/\s*\*\s*/g, " \\times ")
+    .replace(/≈/g, "\\approx ")
+    .replace(/±/g, "\\pm ")
+    .replace(/√\(([^()]+)\)/g, "\\sqrt{$1}")
+    .replace(/√(\\[a-zA-Z]+|[\da-zA-Z])/g, "\\sqrt{$1}")
+    .replace(/\s+/g, " ")
+    .trim()
 }
 
 /** Split on top-level ` or ` words (not inside brackets). */

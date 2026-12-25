@@ -609,28 +609,82 @@ test("cold preview click on theta lands on a spelling edge", async ({ page }) =>
   expect(landed.offset).toBe(landed.end)
 })
 
-test("landing page Copy it anywhere export menu previews on hover and runs actions on click", async ({ page }) => {
+test("landing export preview leaves the clipboard alone and keeps action labels intact", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
+  await page.addInitScript(() => {
+    window.print = () => {
+      document.body.dataset.printed = "true"
+    }
+  })
   await page.goto("/")
   const group = page.getByRole("group", { name: "Export options" })
-  await group.scrollIntoViewIfNeeded()
-  await expect(group).toBeVisible()
-
-  // Hovering switches the live output preview instantly.
-  const copyAnswers = group.getByRole("button", { name: "Copy with answers" })
+  const copyAnswers = group.getByRole("button", { name: "Copy with answers", exact: true })
   await copyAnswers.hover()
-  await expect(page.getByText("Pasted into Notes · Slack")).toBeVisible()
+  await expect(page.getByText("Notes · Slack", { exact: true })).toBeVisible()
+  await copyAnswers.click()
+  await expect(page.getByRole("status").filter({ hasText: "Answers copied" })).toBeVisible()
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
+  expect(await clipboard()).toBe("r = 5\narea = pi * r^2 => ≈ 78.5398")
 
-  const printWork = group.getByRole("button", { name: "Print with work shown" })
+  const printWork = group.getByRole("button", { name: "Preview printed work" })
   await printWork.hover()
-  await expect(page.getByText("Print sheet · work unfolded")).toBeVisible()
+  await expect(page.getByText("Print preview", { exact: true })).toBeVisible()
   await printWork.click()
-  await expect(printWork).toContainText("Work unfolded")
+  await expect(printWork).toHaveAttribute("aria-expanded", "true")
+  await page.getByRole("button", { name: "Hide work", exact: true }).click()
+  await expect(printWork).toHaveAttribute("aria-expanded", "false")
+  expect(await clipboard()).toBe("r = 5\narea = pi * r^2 => ≈ 78.5398")
+  await expect(page.locator("body")).not.toHaveAttribute("data-printed")
 
-  const downloadTex = group.getByRole("button", { name: "Download as LaTeX (.tex)" })
+  const downloadTex = group.getByRole("button", { name: "Download as LaTeX (.tex)", exact: true })
   const [download] = await Promise.all([page.waitForEvent("download"), downloadTex.click()])
   expect(download.suggestedFilename()).toBe("circle-area.tex")
-  await expect(downloadTex).toContainText("Downloaded")
+  await expect(page.getByRole("status").filter({ hasText: "Download started" })).toBeVisible()
+  await expect(downloadTex).toBeVisible()
+  const label = downloadTex.getByText("Download as LaTeX (.tex)")
+  expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+})
+
+test("landing export offers the full selected text when copying fails and returns keyboard focus", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async () => {
+          throw new DOMException("Denied", "NotAllowedError")
+        },
+      },
+    })
+  })
+  await page.goto("/")
+  const group = page.getByRole("group", { name: "Export options" })
+  const answers = group.getByRole("button", { name: "Copy with answers" })
+  const latex = group.getByRole("button", { name: "Copy notebook as LaTeX" })
+  const dialog = page.getByRole("dialog", { name: "Copy manually" })
+  const field = dialog.getByRole("textbox", { name: "Text to copy" })
+  await answers.press("ArrowDown")
+  await expect(latex).toBeFocused()
+  await latex.press("Enter")
+  await expect(field).toBeFocused()
+  const selectedText = () =>
+    field.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))
+  expect(await selectedText()).toBe(
+    "\\begin{align*}\nr &= 5 \\\\\n\\mathrm{area} &= \\pi \\times r^{2} \\approx 78.5398\n\\end{align*}",
+  )
+  await expect(page.getByText("LaTeX copied")).not.toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(dialog).not.toBeVisible()
+  await expect(latex).toBeFocused()
+  await page.keyboard.press("Escape")
+  const trigger = page.getByRole("button", { name: "Open export menu" })
+  await expect(trigger).toBeFocused()
+  await expect(group).not.toBeVisible()
+  await trigger.press("Enter")
+  await expect(answers).toBeFocused()
+  await answers.press("Enter")
+  await expect(field).toBeFocused()
+  expect(await selectedText()).toBe("r = 5\narea = pi * r^2 => ≈ 78.5398")
+  await dialog.getByRole("button", { name: "Close" }).click()
+  await expect(answers).toBeFocused()
 })
 
 test("custom calls and matrix rows survive rendering, a decimal switch, and reload", async ({ page }) => {

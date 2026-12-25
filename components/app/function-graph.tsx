@@ -8,7 +8,7 @@ import type { GraphRequest } from "@/lib/math/notebook.worker"
 import { formatNumber } from "@/lib/notebook/format"
 import { formatDecimal } from "@/lib/notebook/locale"
 import { graphBounds, graphPosition, keepFeaturesReadable } from "@/lib/notebook/graph-scale"
-import { detectGraphFeatures, type GraphFeature } from "@/lib/notebook/graph-features"
+import { detectGraphFeatures, makeJumpCheck, plotRuns, type GraphFeature } from "@/lib/notebook/graph-features"
 import type { PlotPayload } from "@/lib/notebook/plot-types"
 import { cn } from "@/lib/utils"
 import { IconButton } from "./icon-button"
@@ -294,7 +294,9 @@ export function FunctionGraph({
   const sx = (x: number) => ((x - xMin) / (xMax - xMin)) * W
   const sy = (y: number) => H - graphPosition(y, yMin, yMax) * H
 
-  const paths = series.map((s) => {
+  const jumps = useMemo(() => series.map((s) => makeJumpCheck(s.points)), [series])
+  const runs = useMemo(() => plots.map((p) => plotRuns(p)), [plots])
+  const paths = series.map((s, i) => {
     let d = ""
     let pen = false
     s.points.forEach((y, idx) => {
@@ -305,7 +307,7 @@ export function FunctionGraph({
         pen = false
         return
       }
-      if (jump) pen = false
+      if (jump || jumps[i](idx - 1)) pen = false
       d += `${pen ? "L" : "M"}${sx(x).toFixed(1)},${sy(y).toFixed(1)}`
       pen = true
     })
@@ -507,24 +509,9 @@ export function FunctionGraph({
                       </g>
                     )
                   }
-                  // line / parametric / polar: polylines breaking at null (singular)
-                  // samples and at vertical-asymptote jumps
-                  const segments: string[] = []
-                  let run: string[] = []
-                  let prevY: number | null = null
-                  for (const p of plot.data) {
-                    const finite = p.y !== null && Number.isFinite(p.y) && Number.isFinite(p.x)
-                    const jump = finite && prevY !== null && Math.abs((p.y as number) - prevY) > (yMax - yMin) * 0.75
-                    if (!finite || jump) {
-                      if (run.length) {
-                        segments.push(run.join(" "))
-                        run = []
-                      }
-                    }
-                    if (finite) run.push(`${sx(p.x).toFixed(1)},${sy(p.y as number).toFixed(1)}`)
-                    prevY = p.y
-                  }
-                  if (run.length) segments.push(run.join(" "))
+                  const segments = runs[pi].map((run) =>
+                    run.map((p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(" "),
+                  )
                   return segments.length ? (
                     <g key={`plot${pi}`}>
                       {segments.map((pts, si) => (

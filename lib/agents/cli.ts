@@ -1,7 +1,5 @@
 import { readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
-import { evaluateExpression, evaluateNotebook, createShareLink } from "./core"
-import { language, searchReference, templates } from "./reference"
 
 const help = `MathPad • use decimal points and end notebook answers with =>
   mathpad eval '5 km in miles'
@@ -27,12 +25,14 @@ async function main() {
   if (!command || values.help) return print({ help }, help)
   const query = args.join(" ")
   if (command === "docs") {
+    const { language, searchReference } = await import("./reference")
     if (!query) return print({ language }, language)
     const result = searchReference(query)
     return print(result, JSON.stringify(result, null, 2))
   }
   if (command === "examples") {
-    const list = templates.filter((t) =>
+    const { TEMPLATES } = await import("../notebook/templates")
+    const list = TEMPLATES.filter((t) =>
       [t.title, t.id, t.description, t.subject].join(" ").toLowerCase().includes(query.toLowerCase()),
     )
     return print({ examples: list }, list.map((t) => (query ? t.text : t.subject + " · " + t.title)).join("\n\n"))
@@ -41,6 +41,7 @@ async function main() {
   const expression = command === "eval" || (command === "explain" && query !== "-" && !!query)
   if (!expression && args.length > 1) throw new Error("Expected one notebook file")
   const source = query === "-" || !query ? readFileSync(0, "utf8") : expression ? query : readFileSync(query, "utf8")
+  const { evaluateExpression, evaluateNotebook, createShareLink } = await import("./core")
   const result = (expression ? evaluateExpression : evaluateNotebook)(source, { explain: command === "explain" })
   if (!result.valid) process.exitCode = 1
   const errors = result.errors.map((e) => `Line ${e.line}: ${e.message} ${e.hint ?? ""}`.trim())

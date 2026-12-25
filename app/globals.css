@@ -595,6 +595,9 @@ button.np-answer:focus-visible .np-answer-value {
 .np-work-static {
   animation: none;
 }
+.np-work:has(mfrac) {
+  row-gap: 6px;
+}
 .np-data-preview {
   display: block;
   max-width: 100%;
@@ -1268,6 +1271,7 @@ span.np-def {
   display: none !important;
 }
 .np-inline-plot-frame {
+  container-type: inline-size;
   display: block;
   width: min(100%, 520px);
   aspect-ratio: 460 / 220;
@@ -1291,6 +1295,18 @@ span.np-def {
   stroke: var(--paper);
   stroke-width: 3px;
   stroke-linejoin: round;
+}
+/* The SVG scales with the paper. Compensate for the smaller view on phones
+ * and in narrow panes without enlarging labels in a full-size plot. */
+@container (width < 400px) {
+  .np-inline-plot-frame :is(.np-plot-tick, .np-plot-label) {
+    font-size: 16px;
+  }
+}
+@container (width < 290px) {
+  .np-inline-plot-frame :is(.np-plot-tick, .np-plot-label) {
+    font-size: 19px;
+  }
 }
 .np-plot-cursor {
   pointer-events: none;
@@ -1766,6 +1782,23 @@ span.np-def {
 @media (min-width: 1024px) {
   .np-featured .np-paper {
     --np-font-size: 18px;
+  }
+  /* The ball toss has eight lines followed by its plot. Keep the real
+   * editable paragraphs in reading order and return to one column if the
+   * visitor changes the structure. The preview and the tab sizer match. */
+  .np-featured .np-paper:has(> p:nth-child(9):last-child > .np-inline-plot) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    column-gap: 2.5rem;
+    & > p {
+      min-width: 0;
+      grid-column: 1;
+    }
+    & > p:last-child {
+      grid-column: 2;
+      grid-row: 1 / span 8;
+      align-self: start;
+    }
   }
 }
 @media (max-width: 639.98px) {

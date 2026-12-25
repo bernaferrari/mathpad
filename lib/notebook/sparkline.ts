@@ -3,6 +3,7 @@
  * drawn at the end of the line.
  */
 import { ExecutionBudget, ExecutionLimitError } from "../math/limits"
+import { makeJumpCheck } from "./graph-features"
 import { sampleGraphGrid } from "./graph-samples"
 import { captureDependencies } from "../math/dependencies"
 import { assertFiniteValue } from "../math/values"
@@ -96,6 +97,7 @@ export function sparkline(
   const pad = 2
   const sx = (i: number) => (i / (ys.length - 1)) * SPARK_W
   const sy = (y: number) => pad + (1 - (y / scale - lo) / (hi - lo)) * (SPARK_H - pad * 2)
+  const isJump = makeJumpCheck(ys)
   let path = ""
   let pen = false
   ys.forEach((y, i) => {
@@ -103,6 +105,7 @@ export function sparkline(
       pen = false
       return
     }
+    if (pen && isJump(i - 1)) pen = false
     path += `${pen ? "L" : "M"}${sx(i).toFixed(1)},${sy(y).toFixed(1)}`
     pen = true
   })

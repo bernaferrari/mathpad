@@ -134,6 +134,23 @@ interface Revision {
   notebook: Notebook | null
 }
 
+/** Both stores use the same identities. A stub must never borrow another revision's body. */
+function isStoredRevision(value: unknown): value is StoredRevisionRecord {
+  if (!value || typeof value !== "object") return false
+  const record = value as Partial<StoredRevisionRecord>
+  const notebook = record.notebook
+  return (
+    record.version === 2 &&
+    typeof record.id === "string" &&
+    typeof record.revision === "string" &&
+    (record.parent === null || typeof record.parent === "string") &&
+    (notebook === null ||
+      (isNotebook(notebook) &&
+        notebook.id === record.id &&
+        (notebook.textRef === undefined || notebook.textRef === record.revision)))
+  )
+}
+
 /** Missing parents are normal after compaction; cycles and duplicate identities are not. */
 function validateRevisions(records: Revision[]) {
   const byRevision = new Map<string, Revision>()
@@ -222,17 +239,7 @@ export function hydrateNotebookStorage(): Promise<boolean> {
       // A malformed entry is not an empty library: the snapshot is only usable
       // when every record is a valid head, or pruning would mistake unreadable
       // data for deleted data — and green-light photo collection on top of it.
-      const validHead = (stored: StoredRevisionRecord): boolean =>
-        !!stored &&
-        stored.version === 2 &&
-        typeof stored.id === "string" &&
-        typeof stored.revision === "string" &&
-        (stored.parent === null || typeof stored.parent === "string") &&
-        (stored.notebook === null ||
-          (isNotebook(stored.notebook) &&
-            ((stored.notebook as Notebook & { textRef?: string }).textRef === undefined ||
-              (stored.notebook as Notebook & { textRef?: string }).textRef === stored.revision)))
-      if (snapshot.revisions.some((stored) => !validHead(stored))) return false
+      if (!snapshot.revisions.every(isStoredRevision)) return false
       // Replace rather than merge: revisions another tab compacted or deleted
       // out of IndexedDB must be pruned here too, or they resurrect forever as
       // phantom conflict copies.
@@ -352,16 +359,9 @@ function headRecords(): HeadRevision[] {
         continue
       }
       const raw = localStorage.getItem(key)
-      if (!raw) continue // another tab just compacted it
-      const record = JSON.parse(raw)
-      if (
-        record.version !== 2 ||
-        typeof record.id !== "string" ||
-        typeof record.revision !== "string" ||
-        !(record.parent === null || typeof record.parent === "string") ||
-        !(record.notebook === null || isNotebook(record.notebook))
-      )
-        throw new Error("Invalid notebook head")
+      if (raw === null) continue // another tab just compacted it
+      const record: unknown = JSON.parse(raw)
+      if (!isStoredRevision(record) || key !== V2_PREFIX + record.revision) throw new Error("Invalid notebook head")
       const indexed: HeadRevision = { ...record, storageKey: key }
       recordIndex.set(key, indexed)
       records.push(indexed)
@@ -583,7 +583,7 @@ function prepareHead(
   // always was — spilling remains the quota fallback for any size. The journal
   // is the synchronous durable copy — no bytes ever live only in memory — so
   // spilling is sound even before IndexedDB confirms the mirror.
-  const spillFirst = !!notebook && notebook.text.length > IDB_SPILL_THRESHOLD && (staged || idbReady())
+  const spillFirst = !!notebook && (staged || (notebook.text.length > IDB_SPILL_THRESHOLD && idbReady()))
   const forms: ("spill" | "full")[] = []
   if (spillFirst) forms.push("spill")
   else {
@@ -832,14 +832,20 @@ export async function addNotebooks(notebooks: Notebook[]): Promise<void> {
   checkCollisions()
   // Predetermined immutable revision ids, so blob staging can target them.
   const plans = notebooks.map((notebook) => ({ notebook, revision: newRevision() }))
-  // Stage large members' bytes into IndexedDB in one transaction.
-  let stagedKeys: string[] = []
+  // Bound the entire batch's inline text. Many small notebooks can exceed
+  // localStorage just as easily as one large notebook.
+  const stagedKeys = new Set<string>()
   if (idbReady()) {
-    const large = plans.filter((p) => p.notebook.text.length > IDB_SPILL_THRESHOLD)
-    if (large.length) {
+    let remaining = IDB_SPILL_THRESHOLD
+    const overflow: [string, string][] = []
+    for (const { notebook, revision } of plans) {
+      if (notebook.text.length > remaining) overflow.push([revision, notebook.text])
+      else remaining -= notebook.text.length
+    }
+    if (overflow.length) {
       try {
-        await idbPutBlobs(large.map((p) => [p.revision, p.notebook.text] as [string, string]))
-        stagedKeys = large.map((p) => p.revision)
+        await idbPutBlobs(overflow)
+        for (const [revision] of overflow) stagedKeys.add(revision)
       } catch {
         /* localStorage-only is acceptable when it fits; nothing was staged. */
       }
@@ -866,7 +872,7 @@ export async function addNotebooks(notebooks: Notebook[]): Promise<void> {
           deleted?.revision ?? null,
           plan.notebook,
           plan.revision,
-          stagedKeys.includes(plan.revision),
+          stagedKeys.has(plan.revision),
           false,
         ),
       )
@@ -887,7 +893,7 @@ export async function addNotebooks(notebooks: Notebook[]): Promise<void> {
           /* best effort */
         }
     }
-    if (stagedKeys.length) await idbDeleteBlobs(stagedKeys).catch(() => {})
+    if (stagedKeys.size) await idbDeleteBlobs([...stagedKeys]).catch(() => {})
     throw error
   }
   for (const p of prepared) finalizeHead(p)

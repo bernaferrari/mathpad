@@ -1,4 +1,4 @@
-import { isolateRealRoots } from "./real-roots"
+import { boundaryRootsFor, isolateRealRoots, sameRoot } from "./real-roots"
 import { findEquationSign } from "./source"
 import { opaqueNumber } from "./numeric-recipe"
 import { applyVariableChange, childBindings, readBinding } from "./bindings"
@@ -386,11 +386,12 @@ export function createSolver({
     // A fraction is zero exactly where its numerator is, except at a divisor's own zeros.
     const fraction = rationalParts(residual, name)
     if (fraction?.denominators.length) {
-      const numerator = polynomialRoots(fraction.numerator, name, vars, funcs, budget)
-      const poles = fraction.denominators.map((divisor) => polynomialRoots(divisor, name, vars, funcs, budget))
+      const polynomialRoots = boundaryRootsFor(name, baseCtx)
+      const numerator = polynomialRoots(fraction.numerator)
+      const poles = fraction.denominators.map(polynomialRoots)
       if (Array.isArray(numerator) && poles.every((list) => Array.isArray(list))) {
         const excluded = (poles as number[][]).flat()
-        const roots = numerator.filter((r) => !excluded.some((p) => Math.abs(p - r) <= 1e-9 * Math.max(1, Math.abs(r))))
+        const roots = numerator.filter((r) => !excluded.some((p) => sameRoot(p, r)))
         if (!roots.length)
           throw new Error(
             numerator.length ? "No solution — the only candidate makes a denominator zero" : "No real solutions",
@@ -741,42 +742,7 @@ export function createSolver({
     return { roots, name, numerical: true }
   }
 
-  /** Every real root of a polynomial, "all" when it is identically zero, null when it isn't one. */
-  function polynomialRoots(
-    node: AstNode,
-    name: string,
-    vars: Bindings,
-    funcs: CustomFunctions | undefined,
-    budget = new ExecutionBudget(),
-  ): number[] | "all" | null {
-    const scope: ExecutionContext = {
-      variables: vars,
-      customFunctions: funcs,
-      budget,
-      evaluateAst,
-      opsCount: 0,
-      startTime: Date.now(),
-      depth: 0,
-    }
-    const coefficients =
-      literalPolynomialCoefficients(node, name) ??
-      polynomialCoefficients(node, name, (leaf) => {
-        try {
-          const value = evaluateAst(leaf, scope)
-          return typeof value === "number" ? value : null
-        } catch (error) {
-          if (error instanceof ExecutionLimitError) throw error
-          return null
-        }
-      })
-    if (!coefficients) return isolateRealRoots(node, name, budget)?.map((r) => r.value) ?? null
-    if (coefficients.length === 1) return coefficients[0] === 0 ? "all" : []
-    const zero: AstNode = { type: "number", value: 0, literal: "0" }
-    const solved = solveForRoots({ lhs: node, rhs: zero }, vars, funcs, name, undefined, budget)
-    return "roots" in solved ? solved.roots.filter((r) => typeof r === "number") : null
-  }
-
   const { solveLinearSystem } = createLinearSystems({ parseExpression, evaluateAst, unknownsIn, cleanRoot })
 
-  return { solveForRoots, solveLinearSystem, polynomialRoots }
+  return { solveForRoots, solveLinearSystem }
 }

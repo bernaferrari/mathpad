@@ -5,6 +5,8 @@
 export interface PlotPayload {
   __custom_type: "plot"
   kind?: "scatter" | "line" | "parametric" | "polar" | "implicit"
+  /** Uniform samples of a function of x, as opposed to a list of observations. */
+  sampled?: boolean
   data: { x: number; y: number | null }[]
   segments?: [number, number, number, number][]
   bounds?: [number, number, number, number]

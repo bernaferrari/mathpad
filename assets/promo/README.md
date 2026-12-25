@@ -14,4 +14,4 @@ Write the calculation in MathPad, click the answer to see the steps, then drag a
 - `score.mjs` synthesizes the soundtrack at 48 kHz. The main pulse is 120 BPM.
 - `render.mjs` exports both layouts at 30 fps using Playwright Chromium and FFmpeg with libx264.
 
-From the repository root, run `node assets/promo/render.mjs` to replace both videos and covers. Add `--proof` to render sample frames in /tmp instead. The renderer uses the project's cached Next.js development fonts. If those files are missing or their hashes have changed, set FRAUNCES and GEIST to absolute paths to the respective Latin variable WOFF2 files.
+From the repository root, run `node assets/promo/render.mjs` to replace both videos and covers. Add `--proof` to render sample frames in /tmp instead. The renderer reads the Latin fonts from the local Next.js build. Run `pnpm build` once on a fresh checkout, or set `FRAUNCES` and `GEIST` to absolute paths to the respective Latin variable WOFF2 files.

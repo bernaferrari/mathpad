@@ -9,7 +9,7 @@
  *
  *   f(5)  with f(x) = x^2 + 1  →  f(5)  = 5^2 + 1  = 26
  */
-import { readExact, readMetadata } from "../math/bindings"
+import { copyBindings, readExact, readMetadata } from "../math/bindings"
 import { isCompactExact, type ExactValue, type SymbolicFactor } from "../math/exact-value"
 import { isWideInteger } from "../math/exact-scalar"
 import { builtinCallName, indexedSeriesVariable, tokenize } from "../math/parser"
@@ -28,6 +28,7 @@ import {
   formatUnit,
   isComparison,
   isExactDecimal,
+  isRoundedNumber,
 } from "./format"
 import { prettyName, spellGreek } from "./greek"
 import { prettyMath } from "./math-text"
@@ -86,7 +87,9 @@ function replaceNames(
       const spelling = source.slice(token.start).match(/^(?:[π∞]|(?:[a-zA-Z_]|[α-ωΑ-Ωϕϑ])[a-zA-Z0-9_]*)/)?.[0]
       if (!spelling) continue
       const replacement = replace(token.value, tokens[i + 1]?.type === "lparen", depth > 0)
-      const impliedProduct = tokens[i - 1]?.type === "number" || conversionTokens.has(i - 1)
+      const previous = tokens[i - 1]?.type
+      const impliedProduct =
+        previous === "number" || previous === "rparen" || previous === "rbracket" || conversionTokens.has(i - 1)
       const multiply = replacement !== token.value && impliedProduct ? " * " : ""
       chunks.push(source.slice(token.start + spelling.length, end), multiply + replacement)
       end = token.start
@@ -144,7 +147,7 @@ function substitute(expr: string, scope: Record<string, unknown>, group = true, 
         const variable = index ?? (calculus ? binder.name : undefined)
         if (variable !== undefined) {
           const args = topLevelArgs(call[2])
-          const boundScope = { ...scope }
+          const boundScope = copyBindings(scope)
           delete boundScope[variable]
           if (name === "grad")
             for (const arg of ast.args.slice(2)) {
@@ -198,6 +201,8 @@ function substitute(expr: string, scope: Record<string, unknown>, group = true, 
           }
           return `(${source})`
         }
+        // Substitution rows use "=". Keep the name if writing out the value would round it.
+        if (isRoundedNumber(v, shown)) return name
         return v < 0 || shown.includes("×") ? `(${shown})` : shown
       }
       if (
@@ -209,8 +214,10 @@ function substitute(expr: string, scope: Record<string, unknown>, group = true, 
         typeof v.val === "number" &&
         "unit" in v &&
         typeof v.unit === "string"
-      )
-        return `(${formatAmount(v.val, v.unit, useGrouping)} ${formatUnit(v.unit)})`
+      ) {
+        const amount = formatAmount(v.val, v.unit, useGrouping)
+        return isRoundedNumber(v.val, amount) ? name : `(${amount} ${formatUnit(v.unit)})`
+      }
       return name
     },
     unitOffsets(expr, scope),

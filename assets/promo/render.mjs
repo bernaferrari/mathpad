@@ -1,20 +1,38 @@
 import { chromium } from "@playwright/test"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
-import { readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { score } from "./score.mjs"
 
 process.chdir(fileURLToPath(new URL(".", import.meta.url)))
 const preview = process.argv.includes("--proof")
-const browser = await chromium.launch()
-const media = "../../.next/dev/static/media"
-const fonts = ["0264c3", "605ce0"].map((id, i) => {
-  const path = process.env[i ? "GEIST" : "FRAUNCES"] || media + "/" + readdirSync(media).find((f) => f.startsWith(id))
-  return readFileSync(path).toString("base64")
-})
+// Next hashes the font files. Read the Latin face from the generated CSS
+// so rebuilding the app or updating a font doesn't break the renderer.
+function fontFile(family) {
+  const override = process.env[family.toUpperCase()]
+  if (override) return override
+  for (const build of [".next/dev", ".next", ".next-e2e"]) {
+    const dir = `../../${build}/static`
+    if (!existsSync(`${dir}/chunks`)) continue
+    for (const file of readdirSync(`${dir}/chunks`)) {
+      if (!file.endsWith(".css")) continue
+      const css = readFileSync(`${dir}/chunks/${file}`, "utf8")
+      for (const [face] of css.matchAll(/@font-face\s*\{[^}]*\}/g)) {
+        const name = face.match(/font-family:\s*["']?([^"';}]+)/)?.[1]
+        if (name !== family || !/unicode-range:\s*U\+(?:\?\?|0+-0*FF)/i.test(face)) continue
+        const filename = face.match(/media\/([\w.-]+\.woff2)/)?.[1]
+        if (filename && existsSync(`${dir}/media/${filename}`)) return `${dir}/media/${filename}`
+      }
+    }
+  }
+  throw new Error(`Run pnpm build or set ${family.toUpperCase()} to the Latin ${family} WOFF2 file.`)
+}
+
+const fonts = ["Fraunces", "Geist"].map((name) => readFileSync(fontFile(name)).toString("base64"))
 const icon = readFileSync("../../public/icons/icon.svg").toString("base64")
-const audio = score()
+const audio = preview ? null : score()
+const browser = await chromium.launch()
 for (const vertical of [false, true]) {
   const name = vertical ? "MathPad-vertical" : "MathPad"
   const page = await browser.newPage()

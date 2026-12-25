@@ -1,6 +1,6 @@
 import { applyVariableChange, childBindings, readBinding } from "./bindings"
 import { exactEntryAt, isExactList, rememberEntries } from "./exact-collections"
-import { projectRational } from "./rational"
+import { fromLiteral, projectRational } from "./rational"
 import { isRational, signOfExact } from "./symbolic-scalar"
 import { opaqueNumber } from "./numeric-recipe"
 import { exactExpression, numericProjection } from "./exact-scalar"
@@ -21,7 +21,7 @@ import type { Bindings, CustomFunctions, CustomFunctionDefinition, ExecutionCont
 export type { EvaluationResult, CustomFunctionDefinition, Complex, Quantity, ExecutionContext } from "./types"
 import { createBuiltins } from "./builtins"
 import { differentiateAst, formatSymbolicAst } from "./symbolic-algebra"
-import { ExecutionBudget, ExecutionLimitError } from "./limits"
+import { ExecutionBudget, ExecutionLimitError, PrecisionError } from "./limits"
 import { assertFiniteValue as checkFinite, compareValues } from "./values"
 import {
   builtinCallName,
@@ -37,6 +37,7 @@ import { createCalculusCalls } from "./calculus-calls"
 import { createPlotCalls } from "./plot-calls"
 import { NOT_LAZY } from "./lazy"
 import { solveInequalities, type Inequality } from "./inequality"
+import { boundaryRootsFor } from "./real-roots"
 import { overridesVariable } from "./unit-reading"
 
 import { DataFrame, GroupedDataFrame } from "../dataframe"
@@ -122,16 +123,28 @@ function solveInequality(node: AstNode, conditions: Inequality[], ctx: Execution
   if (missing.length) throw new Error(`Can only solve for one unknown (found ${[name, ...missing].join(", ")})`)
   const prepare = (side: AstNode) => substituteAst(resolveSymbolicAst(side, ctx, bound), known)
   const scope = childBindings(ctx.variables, [], [])
+  const budget = (ctx.budget ??= new ExecutionBudget())
   const sampled = { ...ctx, diagnostics: undefined, variables: scope }
   const solved = solveInequalities(
     conditions.map(({ lhs, rhs, op }) => ({ lhs: prepare(lhs), rhs: prepare(rhs), op })),
     name,
-    (side) => polynomialRoots(side, name, ctx.variables, ctx.customFunctions, ctx.budget),
+    boundaryRootsFor(name, sampled),
     (side, x) => {
-      applyVariableChange(scope, [name, x, opaqueNumber])
+      // We choose the test point, so its decimal is exact. Keep its sign
+      // through cancellation such as (10^16 + x) − 10^16 at x = 1.
+      const point = fromLiteral(String(Math.abs(x)))
+      if (!point) throw new PrecisionError()
+      const numerator = x < 0 ? -point.numerator : point.numerator
+      applyVariableChange(scope, [
+        name,
+        x,
+        { kind: "fraction", fraction: [String(numerator), String(point.denominator)] },
+      ])
+      const exact = evaluateExact(side, scope, budget, ctx.customFunctions)
+      if (exact && !isExactList(exact)) return signOfExact(exact)
       const value = evaluateAst(side, sampled)
       if (typeof value !== "number") throw new Error("Inequalities work with plain numbers, without units")
-      return value
+      return Math.sign(value)
     },
   )
   if (ctx.diagnostics) {
@@ -821,7 +834,7 @@ function invokeCustom(f: CustomFunctionDefinition, name: string, args: unknown[]
   })
 }
 
-const { solveForRoots, solveLinearSystem, polynomialRoots } = createSolver({
+const { solveForRoots, solveLinearSystem } = createSolver({
   parseExpression,
   evaluateAst,
   evalBinary,
