@@ -49,11 +49,12 @@ notebooks.
 | `rational.ts`, `exact-*.ts`, `symbolic-scalar.ts`        | Exact arithmetic, so `0.1 + 0.2` is `0.3` and `2^100` is exact                                   |
 | `symbolic-algebra.ts`                                    | Public symbolic API; implemented in `symbolic-core`, `-factor`, `-calculus`, `-solve`, `-limits` |
 | `solver.ts`                                              | Numeric and closed-form equation solving                                                         |
+| `real-roots.ts`                                          | Sturm sequences and isolating intervals for real roots of exact polynomials                      |
 | `limits.ts`                                              | `ExecutionBudget`: time and operation limits so no line can hang the worker                      |
 | `bindings.ts`, `scope-history.ts`, `dependencies.ts`     | Variable scopes per line, and which lines depend on which names                                  |
 | `transport.ts`, `worker-client.ts`, `notebook.worker.ts` | The worker boundary                                                                              |
 
-**Correctness contract.** The engine never returns a confidently wrong answer.
+**Correctness contract.** Prefer a clear error when the engine cannot verify an answer.
 Anything it can't evaluate correctly throws an `Error` with a message a student
 can act on, which becomes `type: "error"`. Every engine change adds a known-answer
 case under `test/engine/golden/`.
@@ -94,7 +95,7 @@ everything else as decorations, so the document stays plain text:
 `mathpad-app.tsx` lays out the page and wires state together. Behaviour lives in
 hooks (`use-library`, `use-backup`, `use-notebook-export`, `use-print`,
 `use-file-drop`, `use-decimal-preference`, `use-pinned-nav`,
-`use-app-shortcuts`) and focused components (`notebook-toolbar`, `sidebar`,
+`use-app-shortcuts`) and focused components (`notebook-title`, `notebook-toolbar`, `sidebar`,
 `side-panel`, `function-graph`, `command-menu`).
 
 ## Notebook features (`lib/notebook/`)
@@ -103,6 +104,16 @@ Pure functions over text and results, safe to use on the main thread:
 formatting answers (`format.ts`), shown work (`explain.ts`), locales and decimal
 commas (`locale.ts`), suggestions, templates and the cheatsheet, LaTeX and
 MathML export, LaTeX import, diagrams, sparklines and graph sampling.
+
+The solver and display code share `findEquationSign` in `math/source.ts`.
+`parseEquation` supplies the two expression trees to MathML, LaTeX and
+`solve-steps.ts`. The engine owns the answer. `calculation-steps.ts` adds
+intermediate rows through `arithmetic-steps.ts`, `statistics-steps.ts` and
+`conversion-steps.ts`. Arithmetic charges a budget for nodes and generated
+text. Root counts and intervals come from the worker with the answer, so
+opening or printing the working never runs a second root search.
+`titles.ts` resolves headings, legacy names and explicit titles independently
+of the storage backend.
 
 ## Storage and sharing
 

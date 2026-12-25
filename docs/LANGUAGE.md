@@ -25,6 +25,10 @@ for a calculation. Assignment names remain single words, regardless of spaces
 before `=`. Inside a multiline function, use `//` for notes so that its
 expressions remain part of the function.
 
+A calculation without `=>` offers a **Show answer** button (or **Solve** for an
+equation). Pressing it adds the arrow. A trailing `=`, as in `x + 1 =`, becomes
+`=>`. Nothing is added to your text until you press it.
+
 A displayed `≈` marks a rounded decimal or a root found by numerical
 search. For example, `1/4 =>` shows `0.25` with equality, while `1/3 =>`
 shows `≈ 0.3333`. Open the working to see the exact form when available.
@@ -57,6 +61,8 @@ letters or digits stay multiplication: `2*x*3` is never italic.
 `+ - * /`, `^` (power, right-associative: `2^3^2 = 512`), `%` modulo when spaced
 (`17 % 5`), `mod`, `!` factorial (`5!`), brackets, implicit multiplication
 (`2x`, `3(4 + 1)`), scientific notation (`6.02e23`). `-2^2` is `-4`, like on paper.
+Bars are absolute value: `|2 - 9|` is `7`. A tight fraction before a name is a
+coefficient, so `1/2 m v^2` means `(1/2) * m * v^2`.
 
 In the rendered notebook, **Fractions** in the View or ⋯ menu lets you
 choose **Automatic**, **Inline**, or **Stacked**. Automatic keeps short
@@ -90,7 +96,8 @@ enter a difference directly.
 
 ## Percent
 
-`20% of 150`, `150 + 10%` (= 165), `price * (1 - 25%)`.
+`20% of 150`, `150 + 10%` (= 165), `price * (1 - 25%)`, `50 is what % of 200`,
+`half of 80`.
 
 ## Units
 
@@ -102,6 +109,23 @@ Write a unit after a number (`5 km`, `3 hours`) and convert with `in` or `to`:
 100 km / 2 hr =>
 68 F in C =>
 ```
+
+Mixed measures read as one amount: `5 ft 10 in`, `1 hour 30 min`.
+
+A unit written after a number is always the unit, even when a variable has the
+same name. After `m = 70 kg`, `9.81 m/s^2` is still metres per second squared.
+Alone or after an operator, the name is your variable: `m * g`, `2 * m`. MathPad
+shows a notice beside the line when a name could have meant either. With no
+space, a coefficient reads as your variable: `5m` is `5 * m` once `m` is defined.
+
+Conversion applies to the arithmetic on its left. For example, `2 m + 30 cm in mm`
+gives `2300 mm`. You can keep calculating after a conversion. `1 m in cm * 2`
+gives `200 cm`, and `1 m in cm == 100 cm` is true. A compound target such as
+`m/s` stays together. Use parentheses when multiplying by another unit,
+as in `(1 m in cm) * 2 cm`.
+
+The abbreviation `in` also means inches. `1 ft in in` and `1 ft in inches`
+both give 12 inches. To start with inches, write `5 in in cm` or `5 inches in cm`.
 
 Length (m, km, cm, mm, mi, ft, in, yd), mass (kg, g, lb, oz), time (s, min,
 hr, day, week, month, year), temperature (C, F, K), volume (L, mL, gal), speed
@@ -115,7 +139,10 @@ Adding different kinds of unit (`5 km + 3 kg`) is an error.
 
 Math: `sqrt cbrt nthroot abs round floor ceil exp ln log sin cos tan asin acos atan`
 (radians; `sin(30 deg)` for degrees). Lists: `[1, 2, 3]`, `sum mean median mode
-stdev variance min max len sort`. Calculus: `deriv(f, x)`, `integrate(f, a, b)`.
+stdev variance min max len sort`. Whole numbers: `gcd lcm isprime primefactors`.
+Calculus: `deriv(f, x)`, `integrate(f, a, b)`, `f'(3)`, `f''(3)`.
+`stdev` and `variance` describe a whole population. For a sample, use `stdevs`
+and `vars`, which divide by n − 1.
 If several values tie for most frequent, `mode` returns all of them in order.
 
 Odd roots of negative numbers are real, as on paper: `(-8)^(1/3)` is `−2` and
@@ -226,7 +253,19 @@ No data is uploaded, and existing notebooks are preserved.
 
 Click any answer to unfold the steps: the formula, the formula with values
 plugged in, and the result. Calls to your own functions are expanded through
-their definition. **Copy LaTeX** under the steps copies them as an `aligned`
+their definition. For example, `150 + 10%` unfolds to `150 + (150 × 0.1)`,
+then `150 + 15`, then `165`. Each successive discount uses the reduced price.
+Try `1/2 + 1/3` to see the common denominator, or `sqrt(3^2 + 4^2)` to
+see the squares evaluated first.
+
+The working can show sorted values, means, variance and standard deviation.
+Long lists use subtotals or a formula referring to the column. Conversions
+show scale factors, temperature offsets and the reference rates for currencies.
+When a step would require rounding an intermediate value or repeating a
+calculation with side effects, the notebook can skip it and show the original
+expression and result.
+
+**Copy LaTeX** under the steps copies them as an `aligned`
 block for Overleaf or a lab report. **Print** (⌘P) unfolds every answer, so a printed or PDF
 notebook shows the working.
 
@@ -235,8 +274,27 @@ notebook shows the working.
 Unfold the answer to `solve("…")` to see the algebra the way it's written on
 the board: for `2x + 3 = 11` — subtract 3, divide by 2, x = 4. Quadratics go
 standard form → a, b, c → discriminant → formula. Values you've defined above
-can appear in the equation (`solve("a*x + 1 = 7")`). Equations MathPad can't
-explain honestly (e.g. `x^3 = 8`) still get their answer, just without steps.
+can appear in the equation (`solve("a*x + 1 = 7")`). For `solve("x^3 = 8")`, the working
+shows the cube root and an interval containing exactly one real solution.
+
+You can quote the equation and the target independently. For example,
+`solve("x^2 = 9", x)`, `solve(x^2 = 9, "x")` and `solve(x^2 = 9, x)` all
+return both roots, even if you gave `x` a value earlier. When rearranging
+a formula, check the conditions beside the answer. For example, dividing
+both sides of `a*x = b` by `a` requires `a ≠ 0`.
+
+Solve several equations together with `solve([x + y = 5, x - y = 1])`. Solve an
+inequality by writing it with `=>`: `2x + 1 > 5 =>` gives `x > 2`, and
+`solve(x^2 - 4 < 0)` gives `−2 < x < 2`. Inequalities can use powers, fractions
+and absolute values. If the variable already has a value, `x > 3 =>` tests it
+and answers true or false.
+
+For a formula with parameters, choose the variable you want to isolate.
+Try `solve((x-a)*(x-b)*(x-c)=0, x)` to see the zero-product rule.
+For `solve(sin(2*x-1)=a, x)`, the answer gives families of solutions.
+The integer in each formula counts full turns. Check the conditions for
+each branch before substituting parameter values. Symbolic solving stops
+if it cannot resolve a branch or exceeds 40 inversion steps or 64 branches.
 
 ## Mini graphs and typos
 
@@ -303,9 +361,15 @@ Solving defaults to `x` when it appears, including when `x` already has a value;
 other defined names remain coefficients. Use an explicit target to disambiguate.
 Linear and quadratic coefficients come from the expression. Decimal literals
 are checked exactly when rounding could change whether a quadratic has a
-repeated root. Other equations use a bounded numerical search. Its answers
-carry a notice because the search can miss roots. If it finds none, it reports
-that limit.
+repeated root. For polynomials of degree 3 through 12 with supported exact
+literal coefficients, MathPad uses Sturm’s theorem to count distinct real
+roots, then narrows an interval around each one. A repeated root appears once.
+A starting guess selects the closest root. The root count is exact even when
+the displayed locations are rounded.
+
+For equations that require numerical search, a notice warns when the search
+could miss roots. Finding no roots in the search range leaves the question open.
+
 Derivatives are numerical and must agree across several step sizes and from both
 sides; corners and unstable estimates report an error.
 

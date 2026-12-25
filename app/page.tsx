@@ -15,7 +15,7 @@ const MORE_FEATURES = [
   {
     icon: Calculator,
     title: "Step-by-step algebra",
-    body: "Solve linear and quadratic equations exactly, and unfold the steps that lead to each solution.",
+    body: "Solve equations, systems and inequalities, and unfold the steps that lead to each solution.",
   },
   {
     icon: LineChart,
@@ -316,6 +316,9 @@ export default function LandingPage() {
             <span className="text-xs">Open source under the MIT license.</span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs">
+            <Link href="/agents" className="transition-colors hover:text-foreground">
+              AI tools
+            </Link>
             <span>Inspired by Calca</span>
             <a href="https://pele.run" className="transition-colors hover:text-foreground">
               Diagrams by Pele

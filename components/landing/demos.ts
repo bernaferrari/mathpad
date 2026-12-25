@@ -91,11 +91,11 @@ integrate(f, 0, 3) =>`,
     source: `# Pendulum lab
 trials = [9.78, 9.84, 9.81, 9.79, 9.83]
 avg = mean(trials) =>
-spread = stdev(trials) =>
+spread = stdevs(trials) =>
 err = abs(avg - 9.8) / 9.8 * 100 =>
 
 Measured gravity averaged \${avg}.`,
-    answers: { 2: "9.81", 3: "0.0228", 4: "0.102" },
+    answers: { 2: "9.81", 3: "0.0255", 4: "0.102" },
     approximate: [3, 4],
     inline: { avg: "9.81" },
   },

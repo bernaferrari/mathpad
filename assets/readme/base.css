@@ -377,4 +377,6 @@ math mo {
   min-height: 0 !important;
   padding-top: 2px;
 }
-.np .h1 { margin-bottom: 0; }
+.np .h1 {
+  margin-bottom: 0;
+}

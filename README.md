@@ -14,6 +14,7 @@
 <p align="center">
   <a href="#run-it">Run it</a> ·
   <a href="./docs/LANGUAGE.md">Language guide</a> ·
+  <a href="./docs/AI.md">CLI, MCP and SDK</a> ·
   <a href="#what-it-does">Features</a> ·
   <a href="#how-its-built">How it's built</a>
 </p>

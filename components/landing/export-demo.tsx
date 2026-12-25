@@ -7,8 +7,8 @@ import type { PreviewLine } from "./demos"
 
 type ExportActionId = "answers" | "latex" | "tex" | "print"
 
-const ANSWERS_TEXT = "r = 5\narea = pi * r^2 => 78.5398"
-const LATEX_TEXT = "\\begin{align*}\nr &= 5 \\\\\n\\mathrm{area} &= \\pi \\times r^{2} = 78.5398\n\\end{align*}"
+const ANSWERS_TEXT = "r = 5\narea = pi * r^2 => ≈ 78.5398"
+const LATEX_TEXT = "\\begin{align*}\nr &= 5 \\\\\n\\mathrm{area} &= \\pi \\times r^{2} \\approx 78.5398\n\\end{align*}"
 const TEX_FILE = [
   "\\documentclass{article}",
   "\\usepackage{amsmath}",
@@ -18,7 +18,7 @@ const TEX_FILE = [
   "\\end{document}",
   "",
 ].join("\n")
-const WORK_TEXT = "r = 5\narea = pi * r^2\n     = pi * 5^2\n     = 25 * pi\n     = 78.5398"
+const WORK_TEXT = "r = 5\narea = pi * r^2\n     = pi * 5^2\n     = 25 * pi\n     ≈ 78.5398"
 
 const ITEMS: {
   id: ExportActionId
@@ -162,7 +162,7 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
                 <span className="text-foreground/70">area</span> = π × 5²
               </span>
               <span>
-                <span className="opacity-60">=</span> 25 × π <span className="opacity-60">=</span>{" "}
+                <span className="opacity-60">=</span> 25 × π <span className="opacity-60">≈</span>{" "}
                 <span className="font-semibold text-foreground">78.5398</span>
               </span>
             </div>
@@ -244,7 +244,7 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
               <span className="text-muted-foreground">r = 5</span>
               {"\n"}
               {"area = pi * r^2 "}
-              <span className="text-muted-foreground">{"=>"}</span>{" "}
+              <span className="text-muted-foreground">{"=> ≈"}</span>{" "}
               <span className="font-semibold text-foreground">78.5398</span>
             </>
           )}
@@ -256,7 +256,9 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
               {"{area} = "}
               <span className="text-[color:var(--fn-ink)]">{"\\pi"}</span>{" "}
               <span className="text-[color:var(--fn-ink)]">{"\\times"}</span>
-              {" r^{2} = 78.5398"}
+              {" r^{2} "}
+              <span className="text-[color:var(--fn-ink)]">{"\\approx"}</span>
+              {" 78.5398"}
             </>
           )}
           {active === "tex" && (
@@ -266,14 +268,14 @@ export function ExportDemo({ lines }: { lines: PreviewLine[] }) {
               {"\n"}
               <span className="text-[color:var(--fn-ink)]">{"\\usepackage"}</span>
               {"{amsmath} "}
-              <span className="text-muted-foreground">{"% r = 5, area = 78.5398"}</span>
+              <span className="text-muted-foreground">{"% r = 5, area ≈ 78.5398"}</span>
             </>
           )}
           {active === "print" && (
             <>
               {"area = π × r² = π × 5²"}
               {"\n"}
-              <span className="text-muted-foreground">{"     = 25 × π = "}</span>
+              <span className="text-muted-foreground">{"     = 25 × π ≈ "}</span>
               <span className="font-semibold text-foreground">78.5398</span>
             </>
           )}
