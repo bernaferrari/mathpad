@@ -1,6 +1,11 @@
 // Solving one equation for one variable by peeling inverse operations.
 
 import type { AstNode } from "./parser"
+import { oddRootPower } from "./operations"
+import { ExecutionBudget, ExecutionLimitError } from "./limits"
+import { exactExpression } from "./exact-scalar"
+import { isExactList } from "./exact-collections"
+import { signOfExact } from "./symbolic-scalar"
 
 import { type SymbolicStep, dependsOn, fmt } from "./symbolic-calculus"
 import {
@@ -18,20 +23,159 @@ import {
   un,
 } from "./symbolic-core"
 
-// --- symbolicSolve ------------------------------------------------------------
+/** Only proven impossibilities may be dropped from a union of solution sets. */
+class NoRealSolutions extends Error {}
 
-function peelOnce(
-  L: AstNode,
-  R: AstNode,
-  v: string,
-): {
+interface Side {
   L: AstNode
   R: AstNode
-  note: string
   condition?: string
-  principal?: true
-  branch?: { L: AstNode; R: AstNode }
-} | null {
+}
+interface Inversion extends Side {
+  note: string
+  branch?: Side
+  special?: string
+  preparation?: SymbolicStep[]
+}
+
+/** A known zero invalidates the step. An unknown factor becomes a visible restriction. */
+function nonzero(value: AstNode): string | undefined {
+  const factor = simplifyAst(value)
+  if (factor.type === "number") {
+    if (factor.value === 0) throw new Error("Cannot isolate the variable by dividing by zero")
+    return
+  }
+  if (factor.type === "identifier" && ["pi", "π", "e"].includes(factor.name)) return
+  return `${fmt(factor)} ≠ 0`
+}
+
+function conditions(...terms: (string | undefined)[]) {
+  return [...new Set(terms.filter(Boolean))].join(" and ") || undefined
+}
+
+/** A symbolic expression may have a provable sign without simplifying to a
+ * literal. In particular, 1 - √2 is negative after following the second branch. */
+function knownSign(source: AstNode, budget: ExecutionBudget) {
+  const exact = exactExpression(source, {}, budget)
+  if (exact && !isExactList(exact)) return signOfExact(exact)
+  const simple = simplifyAst(source)
+  return simple.type === "number" ? Math.sign(simple.value) : undefined
+}
+
+function exponentialDomain(result: AstNode, budget: ExecutionBudget) {
+  const sign = knownSign(result, budget)
+  if (sign !== undefined && sign <= 0)
+    throw new NoRealSolutions("No real solutions — an exponential is always positive")
+  return sign === undefined ? `${fmt(simplifyAst(result))} > 0` : undefined
+}
+
+/** Keep both possible signs. With a rational exponent in lowest terms,
+ * a negative base is real precisely for an odd denominator. */
+function parameterPower(base: AstNode, ex: AstNode, R: AstNode, budget: ExecutionBudget): Inversion {
+  const n = fmt(ex),
+    y = fmt(simplifyAst(R))
+  const sign = knownSign(R, budget)
+  if (sign === 0)
+    return { L: base, R: num(0), note: "Only zero raised to a positive power gives zero", condition: `${n} > 0` }
+  const inverse = bin("/", num(1), ex)
+  const note = "Consider positive and negative bases separately"
+  const odd = `${n} is odd or has odd numerator and denominator in lowest terms`
+  const even = `${n} is nonzero with even numerator and odd denominator in lowest terms`
+  if (sign === -1)
+    return {
+      L: base,
+      R: un("-", bin("^", un("-", R), inverse)),
+      condition: odd,
+      note: "A negative result requires a negative base",
+    }
+  const special =
+    knownSign(bin("-", R, num(1)), budget) === 0
+      ? `When ${n} = 0, every value where ${fmt(base)} is defined works`
+      : sign === undefined
+        ? `When ${n} = 0, the equation reduces to 1 = ${y}`
+        : undefined
+  return {
+    L: base,
+    R: bin("^", R, inverse),
+    note,
+    condition: sign === 1 ? `${n} ≠ 0` : `(${y} > 0 and ${n} ≠ 0) or (${y} = 0 and ${n} > 0)`,
+    branch: {
+      L: base,
+      R: un("-", bin("^", sign === 1 ? R : call("abs", [R]), inverse)),
+      condition: sign === 1 ? even : `(${y} > 0 and ${even}) or (${y} < 0 and (${odd}))`,
+    },
+    special,
+  }
+}
+
+/** Invert a real power using the same negative-base convention as evaluation. */
+function invertPower(base: AstNode, exponent: AstNode, R: AstNode, budget: ExecutionBudget): Inversion {
+  const ex = simplifyAst(exponent)
+  if (ex.type !== "number") return parameterPower(base, ex, R, budget)
+  const p = ex.value
+  if (p === 0) throw new Error("A zeroth power is constant — it cannot determine the variable")
+  const sign = knownSign(R, budget)
+  const numerator = Number.isInteger(p) ? p : oddRootPower(p)?.numerator
+  const twoBranches = numerator !== undefined && numerator % 2 === 0
+  const nonnegative = numerator === undefined || twoBranches
+  const restriction = nonnegative ? (p < 0 ? ">" : "≥") : p < 0 ? "≠" : undefined
+  if (p < 0 && sign === 0) throw new NoRealSolutions("No real solutions — a negative power cannot equal zero")
+  if (nonnegative && sign === -1) throw new NoRealSolutions("No real solutions — this power is nonnegative")
+  const condition = restriction && sign === undefined ? `${fmt(simplifyAst(R))} ${restriction} 0` : undefined
+  const root = p === 2 ? call("sqrt", [R]) : p === -1 ? bin("/", num(1), R) : bin("^", R, bin("/", num(1), exponent))
+  const note =
+    p === 2
+      ? "Take the square root of both sides"
+      : p === -1
+        ? "Invert both sides"
+        : `Raise both sides to 1/(${fmt(exponent)})`
+  const branch = twoBranches && sign !== 0 ? { L: base, R: un("-", root) } : undefined
+  return { L: base, R: root, note, condition, branch }
+}
+
+function periodicInverse(name: string, inner: AstNode, R: AstNode, index: string, budget: ExecutionBudget): Inversion {
+  const pi = ident("pi"),
+    k = ident(index)
+  const range = name !== "tan"
+  const upper = range ? knownSign(bin("-", R, num(1)), budget) : undefined
+  const lower = range ? knownSign(bin("+", R, num(1)), budget) : undefined
+  if (upper === 1 || lower === -1) throw new NoRealSolutions("No real solutions — sine and cosine range from −1 to 1")
+  const condition = conditions(
+    range && (lower === undefined || upper === undefined) ? `−1 ≤ ${fmt(R)} ≤ 1` : undefined,
+    `${index} is any integer`,
+  )
+  const offset = bin("*", range ? bin("*", num(2), pi) : pi, k)
+  const angle = call("a" + name, [R])
+  const other = name === "sin" ? bin("-", pi, angle) : un("-", angle)
+  return {
+    L: inner,
+    R: bin("+", angle, offset),
+    condition,
+    note: !range
+      ? "Tangent repeats every π radians"
+      : upper === 0 || lower === 0
+        ? "Repeat the angle every full turn"
+        : "Include both angles in each full turn",
+    branch: range && upper !== 0 && lower !== 0 ? { L: inner, R: bin("+", other, offset) } : undefined,
+  }
+}
+
+/** The zero-product rule needs each other factor to be defined at a root. */
+function polynomialFactor(node: AstNode): boolean {
+  if (node.type === "identifier" || node.type === "number") return true
+  if (node.type === "unary") return (node.op === "-" || node.op === "+") && polynomialFactor(node.expr)
+  if (node.type !== "binary") return false
+  if (node.op === "^")
+    return (
+      node.right.type === "number" &&
+      Number.isInteger(node.right.value) &&
+      node.right.value >= 0 &&
+      polynomialFactor(node.left)
+    )
+  return ["+", "-", "*"].includes(node.op) && polynomialFactor(node.left) && polynomialFactor(node.right)
+}
+
+function peelOnce(L: AstNode, R: AstNode, v: string, budget: ExecutionBudget, index: () => string): Inversion | null {
   const f = fmt
   const inL = dependsOn(L, v)
   if (!inL) return null
@@ -55,90 +199,54 @@ function peelOnce(
     const { left: a, right: b } = L
     const aHas = dependsOn(a, v),
       bHas = dependsOn(b, v)
-    if (aHas && !bHas) return { L: a, R: bin("/", R, b), note: `Divide both sides by ${f(b)}` }
-    if (bHas && !aHas) return { L: b, R: bin("/", R, a), note: `Divide both sides by ${f(a)}` }
+    if (aHas && bHas && isNum(simplifyAst(R), 0) && polynomialFactor(L))
+      return { L: a, R: num(0), branch: { L: b, R: num(0) }, note: "Set each factor equal to zero" }
+    if (aHas !== bHas) {
+      const factor = aHas ? b : a
+      return {
+        L: aHas ? a : b,
+        R: bin("/", R, factor),
+        note: `Divide both sides by ${f(factor)}`,
+        condition: nonzero(factor),
+      }
+    }
     return null
   }
   if (L.type === "binary" && L.op === "/") {
     const { left: a, right: b } = L
     const aHas = dependsOn(a, v),
       bHas = dependsOn(b, v)
-    if (aHas && !bHas) return { L: a, R: bin("*", R, b), note: `Multiply both sides by ${f(b)}` }
+    if (aHas && !bHas) return { L: a, R: bin("*", R, b), note: `Multiply both sides by ${f(b)}`, condition: nonzero(b) }
     if (bHas && !aHas) {
-      const right = simplifyAst(R)
-      if (right.type === "number" && right.value === 0)
-        throw new Error("No solutions — a fraction can't equal zero unless its numerator is zero")
-      const condition = right.type === "number" ? undefined : `${f(right)} ≠ 0`
+      const resultSign = knownSign(R, budget),
+        numeratorSign = knownSign(a, budget)
+      if (numeratorSign === 0 && resultSign !== undefined && resultSign !== 0)
+        throw new NoRealSolutions("No solutions — a zero numerator cannot give a nonzero fraction")
+      if (resultSign === 0 && numeratorSign !== undefined && numeratorSign !== 0)
+        throw new NoRealSolutions("No solutions — a nonzero numerator cannot give a zero fraction")
+      // a / b = R implies b = a / R only when both a and R are nonzero.
+      const condition = conditions(numeratorSign ? undefined : nonzero(a), resultSign ? undefined : nonzero(R))
       return { L: b, R: bin("/", a, R), note: `Invert both sides`, condition }
     }
     return null
   }
   if (L.type === "binary" && L.op === "^") {
     const { left: base, right: ex } = L
-    if (dependsOn(base, v) && !dependsOn(ex, v)) {
-      const exNum = ex.type === "number" ? ex.value : null
-      const right = simplifyAst(R)
-      if (exNum === 2) {
-        if (right.type === "number" && right.value < 0) throw new Error("No real solutions — a square is nonnegative")
-        if (right.type === "number" && right.value === 0)
-          return { L: base, R: num(0), note: "Take the square root of both sides" }
-        const condition = right.type === "number" ? undefined : `${f(right)} ≥ 0`
-        return {
-          L: base,
-          R: call("sqrt", [R]),
-          note: "Take the square root of both sides",
-          condition,
-          branch: { L: base, R: un("-", call("sqrt", [R])) },
-        }
-      }
-      if (exNum === -1) {
-        if (right.type === "number" && right.value === 0)
-          throw new Error("No solutions — a reciprocal can't equal zero")
-        const condition = right.type === "number" ? undefined : `${f(right)} ≠ 0`
-        return { L: base, R: bin("/", num(1), R), note: "Invert both sides", condition }
-      }
-      if (exNum !== null && Number.isInteger(exNum) && exNum > 2) {
-        const root = bin("^", R, bin("/", num(1), ex))
-        if (exNum % 2 === 1) return { L: base, R: root, note: `Take the ${exNum}th root` }
-        if (right.type === "number" && right.value < 0)
-          throw new Error("No real solutions — an even power is nonnegative")
-        if (right.type === "number" && right.value === 0)
-          return { L: base, R: num(0), note: `Take the ${exNum}th root` }
-        const condition = right.type === "number" ? undefined : `${f(right)} ≥ 0`
-        return { L: base, R: root, note: `Take the ${exNum}th root`, condition, branch: { L: base, R: un("-", root) } }
-      }
-      // Check fractional even roots like x^0.5 or x^(1/2): real values are nonnegative.
-      const reciprocal =
-        exNum !== null && exNum > 0 && exNum < 1
-          ? 1 / exNum
-          : ex.type === "binary" && ex.op === "/" && isNum(ex.left, 1) && isNum(ex.right) && ex.right.value > 0
-            ? ex.right.value
-            : null
-      if (
-        reciprocal !== null &&
-        Math.abs(reciprocal - Math.round(reciprocal)) < 1e-12 &&
-        Math.round(reciprocal) % 2 === 0
-      ) {
-        if (right.type === "number" && right.value < 0)
-          throw new Error("No real solutions — an even root is nonnegative")
-        const condition = right.type === "number" ? undefined : `${f(right)} ≥ 0`
-        return {
-          L: base,
-          R: bin("^", R, num(Math.round(reciprocal))),
-          note: `Raise both sides to ${Math.round(reciprocal)}`,
-          condition,
-        }
-      }
-      return { L: base, R: bin("^", R, bin("/", num(1), ex)), note: `Raise both sides to 1/${f(ex)}` }
-    }
+    if (dependsOn(base, v) && !dependsOn(ex, v)) return invertPower(base, ex, R, budget)
     if (!dependsOn(base, v) && dependsOn(ex, v)) {
-      const right = simplifyAst(R)
-      if (right.type === "number" && right.value <= 0)
-        throw new Error("No real solutions — an exponential is always positive")
-      const condition = right.type === "number" ? undefined : `${f(right)} > 0`
+      const condition = exponentialDomain(R, budget)
       if (base.type === "identifier" && base.name === "e")
         return { L: ex, R: call("ln", [R]), note: "Take the natural log of both sides", condition }
-      return { L: ex, R: bin("/", call("ln", [R]), call("ln", [base])), note: "Take the log of both sides", condition }
+      const value = simplifyAst(base)
+      if (value.type === "number" && (value.value <= 0 || value.value === 1))
+        throw new Error("To take logarithms, the base must be positive and different from 1")
+      const validBase = value.type === "number" ? undefined : `${f(value)} > 0 and ${f(value)} ≠ 1`
+      return {
+        L: ex,
+        R: bin("/", call("ln", [R]), call("ln", [base])),
+        note: "Take the log of both sides",
+        condition: conditions(condition, validBase),
+      }
     }
     return null
   }
@@ -146,19 +254,15 @@ function peelOnce(
     const inner = L.args[0]
     switch (L.name.toLowerCase()) {
       case "sqrt": {
-        const right = simplifyAst(R)
-        if (right.type === "number" && right.value < 0)
-          throw new Error("No real solutions — a square root is nonnegative")
-        const condition = right.type === "number" ? undefined : `${f(right)} ≥ 0`
+        const sign = knownSign(R, budget)
+        if (sign === -1) throw new NoRealSolutions("No real solutions — a square root is nonnegative")
+        const condition = sign === undefined ? `${f(simplifyAst(R))} ≥ 0` : undefined
         return { L: inner, R: bin("^", R, num(2)), note: "Square both sides", condition }
       }
       case "cbrt":
         return { L: inner, R: bin("^", R, num(3)), note: "Cube both sides" }
       case "exp": {
-        const right = simplifyAst(R)
-        if (right.type === "number" && right.value <= 0)
-          throw new Error("No real solutions — an exponential is always positive")
-        const condition = right.type === "number" ? undefined : `${f(right)} > 0`
+        const condition = exponentialDomain(R, budget)
         return { L: inner, R: call("ln", [R]), note: "Take the natural log of both sides", condition }
       }
       case "ln":
@@ -166,38 +270,18 @@ function peelOnce(
       case "log":
         return { L: inner, R: bin("^", num(10), R), note: "Exponentiate both sides base 10" }
       case "sin":
-        return {
-          L: inner,
-          R: call("asin", [R]),
-          note: "Apply arcsin to both sides on the principal branch",
-          principal: true,
-          condition: `−1 ≤ ${f(R)} ≤ 1`,
-        }
       case "cos":
-        return {
-          L: inner,
-          R: call("acos", [R]),
-          note: "Apply arccos to both sides on the principal branch",
-          principal: true,
-          condition: `−1 ≤ ${f(R)} ≤ 1`,
-        }
       case "tan":
-        return {
-          L: inner,
-          R: call("atan", [R]),
-          note: "Apply arctan to both sides on the principal branch",
-          principal: true,
-        }
+        return periodicInverse(L.name.toLowerCase(), inner, R, index(), budget)
       case "abs": {
-        const right = simplifyAst(R)
-        if (right.type === "number" && right.value < 0)
-          throw new Error("No real solutions — an absolute value is nonnegative")
-        if (right.type === "number" && right.value === 0) return { L: inner, R: num(0), note: "Drop absolute value" }
-        const condition = right.type === "number" ? undefined : `${f(right)} ≥ 0`
+        const sign = knownSign(R, budget)
+        if (sign === -1) throw new NoRealSolutions("No real solutions — an absolute value is nonnegative")
+        if (sign === 0) return { L: inner, R: num(0), note: "Drop absolute value" }
+        const condition = sign === undefined ? `${f(simplifyAst(R))} ≥ 0` : undefined
         return {
           L: inner,
           R,
-          note: "Drop absolute value (positive branch)",
+          note: "Drop absolute value",
           condition,
           branch: { L: inner, R: un("-", R) },
         }
@@ -241,10 +325,32 @@ function collectIn(node: AstNode, v: string, maxDeg: number): Map<number, AstNod
   return res
 }
 
+/** Cancelling x in x²/x does not restore x = 0 to the original domain. */
+function denominatorConditions(lhs: AstNode, rhs: AstNode, budget: ExecutionBudget) {
+  const restrictions = new Set<string>()
+  function visit(node: AstNode) {
+    budget.check()
+    if (node.type === "binary") {
+      visit(node.left)
+      visit(node.right)
+      if (node.op === "/") {
+        const restriction = nonzero(node.right)
+        if (restriction) restrictions.add(restriction)
+      }
+    } else if (node.type === "unary" || node.type === "postfix") visit(node.expr)
+    else if (node.type === "call") node.args.forEach(visit)
+  }
+  visit(lhs)
+  visit(rhs)
+  return [...restrictions]
+}
+
 export function symbolicSolve(
   lhs: AstNode,
   rhs: AstNode,
   variable: string,
+  budget = new ExecutionBudget(),
+  reserved: (name: string) => boolean = () => false,
 ): { solutions: AstNode[]; steps: SymbolicStep[]; notice?: string } | null {
   const steps: SymbolicStep[] = []
   let L = lhs,
@@ -257,154 +363,155 @@ export function symbolicSolve(
   }
   if (!dependsOn(L, variable)) return null
   steps.push({ expr: eqStr(L, R), note: `Solve for ${variable}` })
+  const domain = denominatorConditions(L, R, budget)
 
-  // Case A: single-occurrence peeling
-  const count = countOccurrences(L, variable)
-  if (!dependsOn(R, variable) && count === 1) {
-    type Branch = { L: AstNode; R: AstNode; steps: SymbolicStep[]; conditions: string[]; principal: boolean }
-    let branches: Branch[] = [{ L, R, steps: [...steps], conditions: [], principal: false }]
-    const done: Branch[] = []
-    let branchError: unknown
-    let guard = 0
-    const MAX_SOLVE_BRANCHES = 64
-    while (branches.length && guard++ < 40) {
-      const next: Branch[] = []
-      for (const b of branches) {
-        if (b.L.type === "identifier" && b.L.name === variable) {
-          done.push(b)
-          continue
-        }
-        let step: ReturnType<typeof peelOnce>
-        try {
-          step = peelOnce(b.L, b.R, variable)
-        } catch (err) {
-          branchError ??= err
-          continue
-        }
-        if (!step) {
-          done.push(b)
-          continue
-        } // stuck — filtered below
-        const note = step.condition ? `${step.note} only when ${step.condition}` : step.note
-        const st: SymbolicStep = { expr: eqStr(step.L, step.R), note }
-        const progress = {
-          steps: [...b.steps, st],
-          conditions: step.condition ? [...b.conditions, step.condition] : b.conditions,
-          principal: b.principal || !!step.principal,
-        }
-        next.push({ ...progress, L: step.L, R: step.R })
-        if (step.branch) next.push({ ...progress, ...step.branch })
-        if (next.length + done.length > MAX_SOLVE_BRANCHES) {
-          throw new Error("Equation has too many symbolic branches")
-        }
+  // Every branch must finish, prove itself impossible, or fail the solve.
+  // Returning a subset after an unsupported step or a limit would lose roots.
+  type Branch = { L: AstNode; R: AstNode; steps: SymbolicStep[]; required: string[] }
+  let pending: Branch[] = [{ L, R, steps, required: domain }]
+  const done: Branch[] = []
+  const exceptions = new Set<string>()
+  let impossible: NoRealSolutions | undefined
+  for (let depth = 0; pending.length; depth++) {
+    if (depth > 40) throw new ExecutionLimitError("Equation exceeds the symbolic step limit")
+    const next: Branch[] = []
+    for (const b of pending) {
+      budget.check()
+      const rightHasTarget = dependsOn(b.R, variable)
+      if (!rightHasTarget && b.L.type === "identifier" && b.L.name === variable) {
+        done.push(b)
+        continue
       }
-      branches = next
-    }
-    const solved = done.filter((b) => b.L.type === "identifier" && b.L.name === variable && !dependsOn(b.R, variable))
-    if (solved.length) {
-      const rawSolutions = solved.map((b) => simplifyAst(b.R))
-      const solutions: AstNode[] = []
-      for (const s of rawSolutions) {
-        if (!solutions.some((existing) => sameAst(existing, s))) solutions.push(s)
+      let step: Inversion | null
+      try {
+        const inverse = rightHasTarget
+          ? null
+          : peelOnce(b.L, b.R, variable, budget, () => freshIndex(lhs, rhs, b.R, budget, reserved))
+        step = inverse ?? polynomialStep(b.L, b.R, variable, budget)
+      } catch (error) {
+        if (!(error instanceof NoRealSolutions)) throw error
+        impossible = error
+        continue
       }
-      const finalSteps = solved[0].steps
-      finalSteps.push({ expr: solutions.map(fmt).join(", "), note: "Simplify" })
-      const conditions = solved.map(({ conditions }) => conditions.join(" and "))
-      const alternatives = [...new Set(conditions)]
-      const required =
-        alternatives.length === 1 && alternatives[0]
-          ? `Valid only when ${alternatives[0]}`
-          : alternatives.some(Boolean)
-            ? "Check the conditions shown in the working"
-            : ""
-      const principal = solved.some((b) => b.principal) ? "Principal branch only" : ""
-      const notice = [principal, required].filter(Boolean).join(". ")
-      return { solutions, steps: dedupeSteps(finalSteps).slice(0, 10), ...(notice && { notice }) }
+      if (!step) {
+        if (depth === 0) return null
+        throw new Error("Could not solve every branch — try simplifying the equation")
+      }
+      if (step.special) exceptions.add(step.special)
+      const prefix = step.preparation ? [...b.steps, ...step.preparation] : b.steps
+      for (const side of step.branch ? [step, step.branch] : [step]) {
+        const condition = side.condition ?? step.condition
+        const required = condition ? [...b.required, condition] : b.required
+        const note = condition ? `${step.note} only when ${condition}` : step.note
+        const st = { expr: eqStr(side.L, side.R), note }
+        budget.check(st.expr.length + st.note.length)
+        next.push({ L: side.L, R: side.R, required, steps: [...prefix, st] })
+      }
+      if (next.length + done.length > 64) throw new ExecutionLimitError("Equation has too many symbolic branches")
     }
-    if (branchError && done.length === 0) throw branchError
+    pending = next
   }
-
-  // Case B/C: polynomial in variable via expand + collect
-  const diff = simplifyAst(bin("-", lhs, rhs))
-  for (const maxDeg of [1, 2]) {
-    const coeffs = collectIn(diff, variable, maxDeg)
-    if (!coeffs) continue
-    // verify no higher-degree dependence sneaked through: reconstruct and compare degrees
-    const highestDeg = Math.max(...coeffs.keys())
-    if (highestDeg > maxDeg) continue
-    if (maxDeg === 1 && coeffs.get(1) && !coeffs.get(2)) {
-      const A = simplifyAst(coeffs.get(1)!),
-        B = simplifyAst(coeffs.get(0) ?? num(0))
-      if (isNum(A, 0)) continue
-      const stepsOut: SymbolicStep[] = [
-        ...steps,
-        {
-          expr: `${fmt(simplifyAst(bin("+", bin("*", A, ident(variable)), B)))} = 0`,
-          note: `Collect terms in ${variable}`,
-        },
-      ]
-      const sol = simplifyAst(bin("/", un("-", B), A))
-      if (dependsOn(sol, variable)) return null
-      stepsOut.push({ expr: `${variable} = ${fmt(sol)}`, note: "Divide by the coefficient" })
-      return { solutions: [sol], steps: dedupeSteps(stepsOut).slice(0, 10) }
+  if (!done.length) throw impossible ?? new Error("No real solutions")
+  const solutions: AstNode[] = []
+  const requirements: Set<string>[] = []
+  for (const b of done) {
+    const value = simplifyAst(b.R)
+    let index = solutions.findIndex((existing) => sameAst(existing, value))
+    if (index < 0) {
+      index = solutions.push(value) - 1
+      requirements.push(new Set())
     }
-    if (maxDeg === 2 && coeffs.get(2)) {
-      const A = simplifyAst(coeffs.get(2)!),
-        B = simplifyAst(coeffs.get(1) ?? num(0)),
-        C = simplifyAst(coeffs.get(0) ?? num(0))
-      if (isNum(A, 0)) continue
-      const disc = bin("-", bin("^", B, num(2)), bin("*", bin("*", num(4), A), C))
-      const mk = (sign: 1 | -1) =>
-        simplifyAst(bin("/", bin(sign === 1 ? "+" : "-", un("-", B), call("sqrt", [disc])), bin("*", num(2), A)))
-      const s1 = mk(1),
-        s2 = mk(-1)
-      if (dependsOn(s1, variable) || dependsOn(s2, variable)) return null
-      const solutions = sameAst(s1, s2) ? [s1] : [s1, s2]
-      const stepsOut: SymbolicStep[] = [
-        ...steps,
-        {
-          expr: `${fmt(A)} * ${variable}^2 + ${fmt(B)} * ${variable} + ${fmt(C)} = 0`,
-          note: `Collect terms in ${variable}`,
-        },
-        {
-          expr: `${variable} = (-${fmt(B)} ± sqrt(${fmt(B)}^2 - 4 * ${fmt(A)} * ${fmt(C)})) / (2 * ${fmt(A)})`,
-          note: "Apply quadratic formula",
-        },
-        { expr: solutions.map(fmt).join(", "), note: "Simplify" },
-      ]
-      return { solutions, steps: dedupeSteps(stepsOut).slice(0, 10) }
-    }
+    requirements[index].add(
+      [...new Set(b.required)].map((rule) => (rule.includes(" or ") ? `(${rule})` : rule)).join(" and "),
+    )
   }
-  return null
+  // Restrictions on repeated solutions are alternatives, not simultaneous
+  // requirements. Keep them alongside the corresponding formula in the answer.
+  const restrictions = requirements.map((options) => (options.has("") ? "" : [...options].join(" or ")))
+  const common = new Set(restrictions).size === 1
+  const notice = [
+    ...(common
+      ? [restrictions[0] ? `Valid only when ${restrictions[0]}` : ""]
+      : restrictions.map((rule, i) => (rule ? `${variable} = ${fmt(solutions[i])} only when ${rule}` : ""))),
+    ...exceptions,
+  ]
+    .filter(Boolean)
+    .join(". ")
+  const finalSteps = dedupeSteps([...new Set(done.flatMap((branch) => branch.steps))])
+  finalSteps.push({
+    expr: solutions.map(fmt).join(", "),
+    note: solutions.length > 1 ? "Combine solutions" : "Simplify",
+  })
+  return { solutions, steps: finalSteps, ...(notice && { notice }) }
 }
 
-function countOccurrences(n: AstNode, v: string): number {
-  switch (n.type) {
-    case "identifier":
-      return n.name === v ? 1 : 0
-    case "binary":
-    case "pipe":
-      return countOccurrences(n.left, v) + countOccurrences(n.right, v)
-    case "unary":
-    case "postfix":
-    case "convert":
-      return countOccurrences(n.expr, v)
-    case "call":
-      return n.args.reduce((s, a) => s + countOccurrences(a, v), 0)
-    case "member":
-      return countOccurrences(n.object, v)
-    case "index":
-      return countOccurrences(n.object, v) + countOccurrences(n.index, v)
-    case "comparison":
-      return n.operands.reduce((s, o) => s + countOccurrences(o, v), 0)
-    case "array":
-      return n.elements.reduce((s, e) => s + countOccurrences(e, v), 0)
-    case "object":
-      return n.properties.reduce((s, p) => s + countOccurrences(p.value, v), 0)
-    case "invocation":
-      return countOccurrences(n.callee, v) + n.args.reduce((s, a) => s + countOccurrences(a, v), 0)
-    default:
-      return 0
+function freshIndex(
+  lhs: AstNode,
+  rhs: AstNode,
+  current: AstNode,
+  budget: ExecutionBudget,
+  reserved: (name: string) => boolean,
+) {
+  for (let i = 0; i <= 256; i++) {
+    budget.check()
+    const name = i === 0 ? "k" : `k${i}`
+    if (!reserved(name) && ![lhs, rhs, current].some((node) => dependsOn(node, name))) return name
+  }
+  throw new ExecutionLimitError("No free integer parameter for this equation")
+}
+
+/** Solve a polynomial in x or x^d. Returning the power to the normal
+ * inversion loop gives each quadratic root its own real-domain check. */
+function polynomialStep(lhs: AstNode, rhs: AstNode, variable: string, budget: ExecutionBudget): Inversion | null {
+  const diff = simplifyAst(bin("-", lhs, rhs))
+  const coefficients = collectIn(diff, variable, 64)
+  if (!coefficients) return null
+  for (const [degree, coefficient] of coefficients) {
+    const reduced = simplifyAst(coefficient)
+    if (isNum(reduced, 0)) coefficients.delete(degree)
+    else coefficients.set(degree, reduced)
+  }
+  const degrees = [...coefficients.keys()].filter((d) => d > 0).sort((a, b) => a - b)
+  if (!degrees.length) return null
+  const [d, highest] = degrees
+  const x = ident(variable)
+  const power = d === 1 ? x : bin("^", x, num(d))
+  const preparation = [{ expr: eqStr(diff, num(0)), note: `Collect terms in ${variable}` }]
+  const B = coefficients.get(d)!,
+    C = coefficients.get(0) ?? num(0)
+  if (degrees.length === 1) {
+    const sol = simplifyAst(bin("/", un("-", C), B))
+    return { L: power, R: sol, preparation, note: "Divide by the coefficient", condition: nonzero(B) }
+  }
+  if (!coefficients.has(0) && polynomialFactor(diff)) {
+    let other: AstNode = B
+    for (const degree of degrees.slice(1)) {
+      const factor = degree - d === 1 ? x : bin("^", x, num(degree - d))
+      other = bin("+", other, bin("*", coefficients.get(degree)!, factor))
+    }
+    return {
+      L: x,
+      R: num(0),
+      branch: { L: other, R: num(0) },
+      note: `Factor out ${fmt(power)} and set each factor equal to zero`,
+    }
+  }
+  if (degrees.length !== 2 || highest !== 2 * d) return null
+  const A = coefficients.get(highest)!
+  const disc = expandAst(bin("-", bin("^", B, num(2)), bin("*", bin("*", num(4), A), C)))
+  const sign = knownSign(disc, budget)
+  if (sign === -1) throw new NoRealSolutions("No real solutions — the discriminant is negative")
+  const condition = conditions(nonzero(A), sign === undefined ? `${fmt(disc)} ≥ 0` : undefined)
+  const mk = (op: string) => bin("/", bin(op, un("-", B), call("sqrt", [disc])), bin("*", num(2), A))
+  preparation.push({ expr: `Δ = ${fmt(disc)}`, note: "Find the discriminant" })
+  preparation.push({ expr: `${fmt(power)} = (−(${fmt(B)}) ± √Δ) / (2 × (${fmt(A)}))`, note: "Apply quadratic formula" })
+  return {
+    L: power,
+    R: mk("+"),
+    branch: sign === 0 ? undefined : { L: power, R: mk("-") },
+    note: sign === 0 ? "Use the repeated root" : "Evaluate each sign",
+    condition,
+    preparation,
   }
 }
 

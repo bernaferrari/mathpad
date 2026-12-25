@@ -101,9 +101,41 @@ export function createBuiltins(runtime: BuiltinRuntime) {
 
   /** Plain numbers for statistics; errors on empty lists and non-numbers. */
   function numberList(a: unknown[], fname: string): number[] {
+    if (a.length > 1 && a.some(Array.isArray))
+      throw new Error(`${fname} takes one list, or plain numbers — not a list and more values together`)
     const list = argList(a)
     if (!list.length) throw new Error(`${fname} needs at least one value`)
     return list.map((v) => toNum(v, fname))
+  }
+
+  function sampleDeviation(list: number[], fname: string): number {
+    if (list.length < 2) throw new Error(`${fname} needs at least two values`)
+    return standardDeviation(list) * Math.sqrt(list.length / (list.length - 1))
+  }
+
+  function wholeNumber(v: unknown, fname: string): number {
+    const n = toNum(v, fname)
+    if (!Number.isSafeInteger(n)) throw new Error(`${fname} needs whole numbers`)
+    return n
+  }
+  function wholeNumbers(a: unknown[], fname: string): number[] {
+    return numberList(a, fname).map((n) => Math.abs(wholeNumber(n, fname)))
+  }
+  function greatestCommonDivisor(a: number, b: number): number {
+    while (b) [a, b] = [b, a % b]
+    return a
+  }
+  /** Trial division: at most √n steps, bounded so a huge prime can't stall the page. */
+  function primeFactors(n: number): number[] {
+    if (n > 1e13) throw new Error("That number is too large to factor here — try one below 10^13")
+    const out: number[] = []
+    for (let d = 2; d * d <= n; d += d === 2 ? 1 : 2)
+      while (n % d === 0) {
+        out.push(d)
+        n /= d
+      }
+    if (n > 1) out.push(n)
+    return out
   }
 
   /** Non-empty list for unit-aware aggregates. */
@@ -162,6 +194,8 @@ export function createBuiltins(runtime: BuiltinRuntime) {
   }
 
   const ARITIES: Record<string, [number, number]> = {
+    isprime: [1, 1],
+    primefactors: [1, 1],
     sin: [1, 1],
     cos: [1, 1],
     tan: [1, 1],
@@ -613,7 +647,27 @@ export function createBuiltins(runtime: BuiltinRuntime) {
     },
     regress: (a: unknown[], ctx) => FUNCTIONS.linreg(a, ctx),
     median: (a: unknown[]) => median(numberList(a, "median")),
+    // Population by default (÷ n); the …s forms are for a sample (÷ n − 1).
     stdev: (a: unknown[]) => standardDeviation(numberList(a, "stdev")),
+    stdevp: (a: unknown[]) => standardDeviation(numberList(a, "stdevp")),
+    stdevs: (a: unknown[]) => sampleDeviation(numberList(a, "stdevs"), "stdevs"),
+    varp: (a: unknown[]) => standardDeviation(numberList(a, "varp")) ** 2,
+    vars: (a: unknown[]) => sampleDeviation(numberList(a, "vars"), "vars") ** 2,
+    gcd: (a: unknown[]) => wholeNumbers(a, "gcd").reduce(greatestCommonDivisor),
+    lcm: (a: unknown[]) => {
+      const out = wholeNumbers(a, "lcm").reduce((x, y) => (x && y ? (x / greatestCommonDivisor(x, y)) * y : 0))
+      if (!Number.isSafeInteger(out)) throw new Error("lcm: the answer is too large to give exactly")
+      return out
+    },
+    isprime: (a: unknown[]) => {
+      const n = wholeNumber(a[0], "isprime")
+      return n > 1 && primeFactors(n)[0] === n
+    },
+    primefactors: (a: unknown[]) => {
+      const n = wholeNumber(a[0], "primefactors")
+      if (n < 2) throw new Error("primefactors needs a whole number above 1")
+      return primeFactors(n)
+    },
     normal: (a: unknown[]) => {
       const mean = a[0] === undefined ? 0 : toNum(a[0], "normal")
       const std = a[1] === undefined ? 1 : toNum(a[1], "normal")
@@ -724,5 +778,5 @@ export function createBuiltins(runtime: BuiltinRuntime) {
   const zeroArgFunctions = new Set(["today", "now", "yesterday", "tomorrow"])
 
   Object.setPrototypeOf(FUNCTIONS, null)
-  return { functions: FUNCTIONS, zeroArgFunctions }
+  return { functions: FUNCTIONS, zeroArgFunctions, arities: ARITIES }
 }

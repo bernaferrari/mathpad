@@ -1,4 +1,5 @@
 import { readBinding, readMetadata } from "./bindings"
+import { overridesVariable } from "./unit-reading"
 import type { ExactValue } from "./exact-value"
 import { isWideInteger } from "./exact-scalar"
 import { PrecisionError, type ExecutionBudget } from "./limits"
@@ -93,6 +94,7 @@ export function buildNumericRecipe(
       case "identifier": {
         const parameter = local(node.name)
         if (parameter) return parameter
+        if (overridesVariable(node, variables)) return
         const value = readBinding(variables, node.name)
         if (value !== undefined) return recipeFromValue(value, readMetadata(variables, node.name))
         if (node.name.toLowerCase() === "pi" || node.name === "π") return { size: 1, kind: "constant", name: "pi" }

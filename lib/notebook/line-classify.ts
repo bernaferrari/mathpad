@@ -1,4 +1,4 @@
-import { codeMask } from "@/lib/math/source"
+import { codeMask, opensString } from "@/lib/math/source"
 import { splitAlignment, stripInlineMarks } from "./inline-format"
 
 export type LineKind = "blank" | "heading" | "subheading" | "note" | "image" | "math"
@@ -176,7 +176,7 @@ export function answerArrowIndex(text: string): number {
     if (quote) {
       if (ch === "\\") i++
       else if (ch === quote) quote = ""
-    } else if (ch === '"' || ch === "'") quote = ch
+    } else if (opensString(text, i)) quote = ch
     else if (ch === "#" || (ch === "/" && text[i + 1] === "/")) return -1
     else if ("([{".includes(ch)) depth++
     else if (")]}".includes(ch)) depth--

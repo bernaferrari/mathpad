@@ -78,7 +78,8 @@ it("shows the previous fraction in compound-assignment work", () => {
   const result = evaluateExpression("portion", after)
   expect(explainLine("portion += 1/6 =>", before, {}, result)).toEqual({
     label: "portion",
-    steps: ["portion + (1 ÷ 6)", "(1 ÷ 3) + (1 ÷ 6)", "0.5"],
+    steps: ["portion + (1 ÷ 6)", "(1 ÷ 3) + (1 ÷ 6)", "2 ÷ 6 + 1 ÷ 6", "(2 + 1) ÷ 6", "3 ÷ 6", "0.5"],
+    notes: [undefined, undefined, "Use a common denominator", "Combine the numerators", "Keep the denominator"],
   })
 })
 

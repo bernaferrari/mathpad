@@ -2,7 +2,7 @@
  * Display formatting for engine results, plus student-friendly error copy.
  * Pure functions — shared by the editor decorations, exports and tests.
  */
-import { codeMask } from "../math/source"
+import { codeMask, topLevelArgs } from "../math/source"
 import type { ExactIntegers, ExactValue } from "../math/exact-value"
 import { exactEntryAt } from "../math/exact-collections"
 import { localizeNumberText } from "./locale"
@@ -371,6 +371,7 @@ export type AnswerPrecision = "numerical-search" | "approximate" | "unqualified"
 
 export function answerPrecision(value: string, result: EvaluationResult): AnswerPrecision {
   if (value === "true" || value === "false") return "unqualified"
+  if (result.approximate || result.isolation?.exact.includes(false)) return "approximate"
   if (result.method === "numerical-search") return "numerical-search"
   if (result.exactInteger !== undefined) return "unqualified"
   if (result.exact !== undefined) return isExactDecimal(value, result.exact) ? "unqualified" : "approximate"
@@ -400,28 +401,6 @@ export function formatAnswerDetails(
     : raw
   const precision: AnswerPrecision = solved ? "unqualified" : rawPrecision
   return { value, precision, notice, solved, text: notice ? `${value} · ${notice}` : value }
-}
-
-/** Split `a, b(c, d), e` at its top-level commas. */
-function topLevelArgs(source: string): string[] {
-  const out: string[] = []
-  let depth = 0
-  let quote = ""
-  let start = 0
-  for (let i = 0; i < source.length; i++) {
-    const c = source[i]
-    if (quote) {
-      if (c === quote) quote = ""
-    } else if (c === '"' || c === "'") quote = c
-    else if ("([{".includes(c)) depth++
-    else if (")]}".includes(c)) depth--
-    else if (c === "," && depth === 0) {
-      out.push(source.slice(start, i))
-      start = i + 1
-    }
-  }
-  out.push(source.slice(start))
-  return out.map((part) => part.trim())
 }
 
 const CONSTANTS = new Set(["pi", "e", "i", "tau", "phi", "inf", "infinity"])
@@ -458,8 +437,8 @@ function solvedFor(expression: string, shown: string, result: EvaluationResult):
     .match(/^solve\s*\(([\s\S]*)\)$/)
   if (!call) return null
   const args = topLevelArgs(call[1])
-  if (!args[0] || args[0].startsWith("[")) return null
-  let name = args[1]?.replace(/^(["'])(.*)\1$/, "$2")
+  if (!args[0] || args[0].startsWith("[") || /[<>≤≥]/.test(args[0])) return null
+  let name = result.isolation?.variable ?? args[1]?.replace(/^(["'])(.*)\1$/, "$2")
   if (name === undefined) {
     const names = new Set<string>()
     const equation = args[0].replace(/^["']|["']$/g, "")
@@ -485,7 +464,11 @@ function solvedFor(expression: string, shown: string, result: EvaluationResult):
       const root = roots[i]
       return {
         text,
-        rounded: typeof root === "number" && Number.isFinite(root) && Number(answerDecimal(text)) !== cleanNumber(root),
+        rounded:
+          typeof root === "number" &&
+          Number.isFinite(root) &&
+          (result.isolation?.exact[i] === false ||
+            Number(answerDecimal(text)) !== (result.isolation ? root : cleanNumber(root))),
       }
     }),
   }
@@ -504,11 +487,24 @@ export interface FriendlyError {
   hint?: string
 }
 
+const PROSE = new Set(
+  "a an and are as at be but by can did do does for from has have how is it its my not of on or our so than that the their then there these they this to was we were what when where which who why will with you your".split(
+    " ",
+  ),
+)
+
+/** Offering to define `is = 5` helps nobody. Single letters are always symbols. */
+export function isProseWord(name: string): boolean {
+  return name.length > 1 && PROSE.has(name.toLowerCase())
+}
+
 /** Turn engine error messages into something a student can act on. */
 export function friendlyError(message: string): FriendlyError {
   const msg = message.replace(/^Error:\s*/i, "").trim()
   let m: RegExpMatchArray | null
   if ((m = msg.match(/^Undefined variable: (.+)$/))) {
+    if (isProseWord(m[1]))
+      return { title: `“${m[1]}” isn’t math MathPad knows`, hint: "For a note, start the line with //" }
     return {
       title: `“${m[1]}” isn’t defined yet`,
       hint: `Give it a value on a line above, like ${m[1]} = 5`,

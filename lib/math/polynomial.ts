@@ -155,6 +155,16 @@ function isExactLimitError(error: unknown): boolean {
   )
 }
 
+/** Retain the rational coefficients for certified real-root counting. */
+export function exactPolynomial(node: AstNode, variable: string, maxDegree: number) {
+  try {
+    return literalPolynomial(node, variable, maxDegree)
+  } catch (error) {
+    if (isExactLimitError(error)) return null
+    throw error
+  }
+}
+
 /** Combine literal decimal coefficients exactly before projecting the residual to numbers. */
 export function literalPolynomialCoefficients(node: AstNode, variable: string, maxDegree = 2): number[] | null {
   try {

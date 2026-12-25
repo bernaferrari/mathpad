@@ -1,3 +1,5 @@
+import { evaluateExpression } from "../../lib/calculator"
+import { explainLine } from "../../lib/notebook/explain"
 import { describe, expect, it } from "vitest"
 import { closestName, editDistance } from "../../lib/notebook/did-you-mean"
 import { explainSolve } from "../../lib/notebook/solve-steps"
@@ -45,7 +47,7 @@ describe("solve, step by step", () => {
       "x² − 5x + 6 = 0",
       "a = 1, b = −5, c = 6",
       "Δ = b² − 4ac = (−5)² − 4 × 1 × 6 = 1",
-      "x = (−b ± √Δ) ÷ 2a = (5 ± 1) ÷ 2",
+      "x = (−b ± √Δ) ÷ (2a) = (5 ± 1) ÷ 2",
       "x = 2 or x = 3",
     ])
   })
@@ -76,4 +78,24 @@ describe("mini graphs", () => {
     expect(dependencyKey("g", { k: 1, other: 5 }, fns)).toBe(dependencyKey("g", { k: 1, other: 9 }, fns))
     expect(dependencyKey("g", { k: 1 }, fns)).not.toBe(dependencyKey("g", { k: 2 }, fns))
   })
+})
+
+it.each(['solve("x^2=9",x)', 'solve("x^2=9","x")', "solve(x^2=9,x)", 'solve(x^2=9,"x")'])(
+  "explains the same equation regardless of quotes in %s",
+  (source) => {
+    const result = evaluateExpression(source)
+    const work = explainLine(source, {}, {}, result)
+    expect(work?.notes).toContain("discriminant")
+    expect(work?.steps.at(-1)).toBe("x = −3 or x = 3")
+  },
+)
+
+it("uses the same approximation marks on worked and displayed roots", () => {
+  for (const source of ['solve("x^2=2")', "x^2=2"]) {
+    const work = explainLine(source, {}, {}, evaluateExpression(source))!
+    expect(work.steps.at(-1)).toBe("x ≈ −1.4142 or x ≈ 1.4142")
+    expect(work.steps.at(-2)).toContain("√(8)")
+  }
+  const source = 'solve("3x=1")'
+  expect(explainLine(source, {}, {}, evaluateExpression(source))?.steps.at(-1)).toBe("x ≈ 0.3333")
 })

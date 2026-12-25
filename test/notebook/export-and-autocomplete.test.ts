@@ -173,9 +173,9 @@ describe("Landing LiveDemo preview numbers match engine output", () => {
 
     const trials = [9.78, 9.84, 9.81, 9.79, 9.83]
     const avg = evaluateExpression("mean(trials)", { trials })
-    const spread = evaluateExpression("stdev(trials)", { trials })
+    const spread = evaluateExpression("stdevs(trials)", { trials })
     expect(formatAnswer("avg = mean(trials)", avg)).toBe("9.81")
-    expect(formatAnswer("spread = stdev(trials)", spread)).toBe("0.0228")
+    expect(formatAnswer("spread = stdevs(trials)", spread)).toBe("0.0255")
   })
 
   it("matches the ball toss fixture's authored answers, from the fixture itself", () => {

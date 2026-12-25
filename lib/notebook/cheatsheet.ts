@@ -65,6 +65,7 @@ export const CHEATSHEET: CheatSection[] = [
       { code: "data = [4, 8, 15, 16, 23, 42]\nmean(data) =>", note: "Average" },
       { code: "median([3, 1, 4, 1, 5]) =>", note: "Middle value" },
       { code: "stdev([2, 4, 4, 4, 5, 5, 7, 9]) =>", note: "Spread", keywords: ["standard deviation", "variability"] },
+      { code: "stdevs([2, 4, 4, 4, 5, 5, 7, 9]) =>", note: "Spread from a sample", keywords: ["sample"] },
       { code: "sum([10, 20, 30]) =>", note: "Total" },
     ],
   },

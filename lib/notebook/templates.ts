@@ -16,14 +16,20 @@ export const WELCOME: Template = {
   id: "welcome",
   title: "Start here",
   subject: "Basics",
-  description: "Calculate a total, change a value, and see the work",
+  description: "Split a pizza bill and graph the cost per person",
   emoji: "👋",
   text: `# Welcome to MathPad
-// Change qty to 5, then select the total to see the steps.
+// Try 5 pizzas. Change qty, then select the total to see the steps.
 
 price = 12.50 usd
 qty = 4
-total = price * qty =>`,
+total = price * qty =>
+
+## What if more friends join?
+// Dollars per person when n friends split the bill.
+dollars = total / 1 usd
+share(n) = dollars / n
+plot(share, 1, 9) =>`,
 }
 
 export const TEMPLATES: Template[] = [

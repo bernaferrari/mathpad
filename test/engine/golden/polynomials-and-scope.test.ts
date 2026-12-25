@@ -43,7 +43,7 @@ describe("project review regressions", () => {
 
   it("respects the range of inverse operations", () => {
     expect(evaluate("solve(sqrt(x)=-abs(a),x)").notice).toContain("only when")
-    expect(evaluate("solve(sin(x)=a,x)").notice).toContain("Principal")
+    expect(evaluate("solve(sin(x)=a,x)").notice).toContain("k is any integer")
   })
 
   it("preserves representable fractions in linear roots", () => {
@@ -63,7 +63,7 @@ describe("project review regressions", () => {
     const source = "deriv(x^2,x,2)"
     const scope = { x: 10 }
     const work = explainLine(source + " =>", scope, {}, evaluate(source, scope))
-    expect(work?.steps).toEqual([source, "4"])
+    expect(work?.steps).toEqual([source, "2 × 2", "4"])
   })
 
   it("keeps pivots in independently scaled rows", () => {

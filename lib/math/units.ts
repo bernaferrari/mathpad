@@ -254,6 +254,8 @@ export const UNIT_SEEDS: Record<string, UnitSeed> = {
   // Speed
   mph: u(0.44704, SPEED, "m/s"),
   knot: u(1852 / 3600, SPEED, "m/s"),
+  // Fuel economy: distance per volume
+  mpg: u(1609.344 / 3.785411784e-3, { L: -2 }, "1/m^2"),
   // Force
   N: u(1, FORCE, "N"),
   kN: u(1000, FORCE, "N"),

@@ -1,3 +1,4 @@
+import { opensString } from "../math/source"
 import { withoutAlignment } from "./line-format"
 import { fencedLines } from "./diagrams"
 import { formatAnswerDetails, friendlyError } from "./format"
@@ -12,7 +13,7 @@ function trailingComment(line: string, start: number): string {
     if (quote) {
       if (ch === "\\") i++
       else if (ch === quote) quote = ""
-    } else if (ch === '"' || ch === "'") quote = ch
+    } else if (opensString(line, i)) quote = ch
     else if (ch === "#" || (ch === "/" && line[i + 1] === "/")) {
       const spacing = line.slice(start, i).match(/\s*$/)?.[0] || " "
       return spacing + line.slice(i)

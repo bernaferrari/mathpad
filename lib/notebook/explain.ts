@@ -12,9 +12,11 @@
 import { readExact, readMetadata } from "../math/bindings"
 import { isCompactExact, type ExactValue, type SymbolicFactor } from "../math/exact-value"
 import { isWideInteger } from "../math/exact-scalar"
-import { builtinCallName, conversionTokenCount, indexedSeriesVariable, tokenize } from "../math/parser"
-import { parseExpression } from "../math/parse"
-import { codeMask } from "../math/source"
+import { builtinCallName, indexedSeriesVariable, tokenize } from "../math/parser"
+import { conversionTokenCount, parseExpression } from "../math/parse"
+import { unitNameOffsets } from "../math/unit-reading"
+import { calculationSteps } from "./calculation-steps"
+import { codeMask, topLevelArgs } from "../math/source"
 import { formatDecimal } from "./locale"
 import { answerArrowIndex } from "./lines"
 import type { CustomFunctionDefinition, EvaluationResult } from "@/lib/calculator"
@@ -48,31 +50,16 @@ const IDENT = "(?:[a-zA-Z_]|[α-ωΑ-Ωϕϑ])[a-zA-Z0-9_]*"
 const ASSIGN_RE = new RegExp(`^\\s*(${IDENT})\\s*(=(?![=>])|:|[+\\-*/]=)\\s*(.+)$`)
 const CALL_RE = new RegExp(`^\\s*(${IDENT})\\s*\\((.*)\\)\\s*$`)
 
-function splitArgs(args: string): string[] {
-  const out: string[] = []
-  let depth = 0
-  let cur = ""
-  const mask = codeMask(args)
-  for (let i = 0; i < args.length; i++) {
-    const ch = args[i]
-    const code = mask[i]
-    if ("([{".includes(code)) depth++
-    if (")]}".includes(code)) depth--
-    if (code === "," && depth === 0) {
-      out.push(cur.trim())
-      cur = ""
-    } else cur += ch
-  }
-  if (cur.trim()) out.push(cur.trim())
-  return out
-}
-
 function wrap(text: string) {
   return /^[\w.]+$/.test(text) ? text : `(${text})`
 }
 
 /** Rewrite only identifier tokens, preserving properties, object keys and numeric literals. */
-function replaceNames(source: string, replace: (name: string, called: boolean, nested: boolean) => string): string {
+function replaceNames(
+  source: string,
+  replace: (name: string, called: boolean, nested: boolean) => string,
+  units: ReadonlySet<number> = new Set(),
+): string {
   try {
     const tokens = tokenize(source)
     const conversionTokens = new Set<number>()
@@ -89,6 +76,7 @@ function replaceNames(source: string, replace: (name: string, called: boolean, n
       if (token.type === "lparen" || token.type === "lbracket" || token.type === "lbrace") depth--
       if (
         conversionTokens.has(i) ||
+        units.has(token.start) ||
         token.type !== "identifier" ||
         !token.value ||
         tokens[i - 1]?.type === "dot" ||
@@ -98,7 +86,8 @@ function replaceNames(source: string, replace: (name: string, called: boolean, n
       const spelling = source.slice(token.start).match(/^(?:[π∞]|(?:[a-zA-Z_]|[α-ωΑ-Ωϕϑ])[a-zA-Z0-9_]*)/)?.[0]
       if (!spelling) continue
       const replacement = replace(token.value, tokens[i + 1]?.type === "lparen", depth > 0)
-      const multiply = replacement !== token.value && tokens[i - 1]?.type === "number" ? " * " : ""
+      const impliedProduct = tokens[i - 1]?.type === "number" || conversionTokens.has(i - 1)
+      const multiply = replacement !== token.value && impliedProduct ? " * " : ""
       chunks.push(source.slice(token.start + spelling.length, end), multiply + replacement)
       end = token.start
     }
@@ -154,7 +143,7 @@ function substitute(expr: string, scope: Record<string, unknown>, group = true, 
             (name === "deriv" && ast.args.length === 3))
         const variable = index ?? (calculus ? binder.name : undefined)
         if (variable !== undefined) {
-          const args = splitArgs(call[2])
+          const args = topLevelArgs(call[2])
           const boundScope = { ...scope }
           delete boundScope[variable]
           if (name === "grad")
@@ -183,49 +172,67 @@ function substitute(expr: string, scope: Record<string, unknown>, group = true, 
     )
   )
     return expr
-  return replaceNames(expr, (name, called, nested) => {
-    if (called) return name
-    const v = scope[name]
-    const useGrouping = group && !nested
-    if (isWideInteger(v)) {
-      const shown = formatDecimal(BigInt(v.digits), 0, 0, useGrouping)
-      return v.digits.startsWith("-") ? `(${shown})` : shown
-    }
-    if (typeof v === "number") {
-      const metadata = preserveApproximate && readMetadata(scope, name)
-      if (metadata && (metadata.kind === "recipe" || metadata.kind === "opaque")) return name
-      const shown = formatNumber(v, useGrouping)
-      const exact = readExact(scope, name)
-      if (exact && !isExactDecimal(shown, exact)) {
-        if (!isCompactExact(exact)) return name
-        const source = exactSource(exact)
-        if (exact.kind === "symbolic" && exact.terms.length === 1) {
-          const [{ coefficient, factor }] = exact.terms
-          const pieces = symbolicPieces(factor)
-          if (coefficient[0] === "1" && coefficient[1] === "1" && pieces.length === 1 && !pieces[0].includes("^"))
-            return source
-        }
-        return `(${source})`
+  return replaceNames(
+    expr,
+    (name, called, nested) => {
+      if (called) return name
+      const v = scope[name]
+      const useGrouping = group && !nested
+      if (isWideInteger(v)) {
+        const shown = formatDecimal(BigInt(v.digits), 0, 0, useGrouping)
+        return v.digits.startsWith("-") ? `(${shown})` : shown
       }
-      return v < 0 || shown.includes("×") ? `(${shown})` : shown
-    }
-    if (
-      v &&
-      typeof v === "object" &&
-      "__custom_type" in v &&
-      v.__custom_type === "quantity" &&
-      "val" in v &&
-      typeof v.val === "number" &&
-      "unit" in v &&
-      typeof v.unit === "string"
-    )
-      return `(${formatAmount(v.val, v.unit, useGrouping)} ${formatUnit(v.unit)})`
-    return name
-  })
+      if (typeof v === "number") {
+        const metadata = preserveApproximate && readMetadata(scope, name)
+        if (metadata && (metadata.kind === "recipe" || metadata.kind === "opaque")) return name
+        const shown = formatNumber(v, useGrouping)
+        const exact = readExact(scope, name)
+        if (exact && !isExactDecimal(shown, exact)) {
+          if (!isCompactExact(exact)) return name
+          const source = exactSource(exact)
+          if (exact.kind === "symbolic" && exact.terms.length === 1) {
+            const [{ coefficient, factor }] = exact.terms
+            const pieces = symbolicPieces(factor)
+            if (coefficient[0] === "1" && coefficient[1] === "1" && pieces.length === 1 && !pieces[0].includes("^"))
+              return source
+          }
+          return `(${source})`
+        }
+        return v < 0 || shown.includes("×") ? `(${shown})` : shown
+      }
+      if (
+        v &&
+        typeof v === "object" &&
+        "__custom_type" in v &&
+        v.__custom_type === "quantity" &&
+        "val" in v &&
+        typeof v.val === "number" &&
+        "unit" in v &&
+        typeof v.unit === "string"
+      )
+        return `(${formatAmount(v.val, v.unit, useGrouping)} ${formatUnit(v.unit)})`
+      return name
+    },
+    unitOffsets(expr, scope),
+  )
 }
 
-const IDENT_EXACT_RE = new RegExp(`^${IDENT}$`)
-const SOLVE_QUOTED_RE = new RegExp(`^\\s*solve\\(\\s*"([^"]+)"\\s*(?:,\\s*"(${IDENT})"\\s*)?\\)\\s*$`)
+/** Names in this text that are units although a variable shares the name. */
+function unitOffsets(source: string, scope: Record<string, unknown>): Set<number> {
+  try {
+    return unitNameOffsets(parseExpression(source), scope)
+  } catch {
+    return new Set()
+  }
+}
+
+function isDirectCall(source: string) {
+  try {
+    return parseExpression(source).type === "call"
+  } catch {
+    return false
+  }
+}
 
 function findFunction(functions: Record<string, CustomFunctionDefinition>, name: string) {
   const spelled = spellGreek(name)
@@ -235,24 +242,20 @@ function findFunction(functions: Record<string, CustomFunctionDefinition>, name:
   return undefined
 }
 
-/** Exactly one top-level `=` in the expression — not ==, !=, <=, >=, or =>. */
-function hasSingleTopLevelEquals(eq: string): boolean {
-  let depth = 0
-  let count = 0
-  for (let i = 0; i < eq.length; i++) {
-    const ch = eq[i]
-    if ("([{".includes(ch)) depth++
-    else if (")]}".includes(ch)) depth--
-    else if (
-      ch === "=" &&
-      depth === 0 &&
-      eq[i + 1] !== "=" &&
-      eq[i + 1] !== ">" &&
-      !["=", "!", "<", ">"].includes(eq[i - 1] ?? "")
-    )
-      count++
+/** Preserve the equation's spelling while reading quoted arguments as the engine does. */
+function solveArguments(source: string) {
+  const call = source.match(CALL_RE)
+  if (!call || call[1].toLowerCase() !== "solve") return null
+  try {
+    const ast = parseExpression(source)
+    if (ast.type !== "call" || !ast.args.length) return null
+    const [first, second] = ast.args
+    const equation = first.type === "string" ? first.value : topLevelArgs(call[2])[0]
+    const target = second?.type === "identifier" ? second.name : second?.type === "string" ? second.value : undefined
+    return { equation, target: target && spellGreek(target) }
+  } catch {
+    return null
   }
-  return count === 1
 }
 
 export function explainLine(
@@ -266,6 +269,11 @@ export function explainLine(
   const input = (arrow === -1 ? line : line.slice(0, arrow)).trim()
   if (!input) return null
 
+  // A bare equation carries one solver summary, unlike an assignment.
+  if (result.equationVariable) {
+    const work = explainSolve(input, scope, result.equationVariable, result)
+    if (work) return { ...work, equations: true }
+  }
   let label: string | undefined
   let expr = input
   const assign = input.match(ASSIGN_RE)
@@ -275,26 +283,10 @@ export function explainLine(
     expr = operator.length === 2 ? `${label} ${operator[0]} (${rhs})` : rhs
   }
 
-  // solve("2x + 3 = 11"): the algebra, step by step.
-  const solveCall = expr.match(SOLVE_QUOTED_RE)
-  if (solveCall) {
-    const solved = explainSolve(solveCall[1], scope, solveCall[2] ? spellGreek(solveCall[2]) : undefined, result)
-    if (solved) return { label: label && prettyName(label), steps: solved.steps, notes: solved.notes, equations: true }
-  }
-
-  // solve(2x + 3 = 11) unquoted: same work card, unless symbolic solve already
-  // produced its own richer steps.
-  const unquotedSolve = !solveCall && expr.match(/^\s*solve\(([\s\S]*)\)\s*$/)
-  if (unquotedSolve && !(result.steps && result.steps.length)) {
-    const parts = splitArgs(unquotedSolve[1])
-    const eq = parts[0]?.trim() ?? ""
-    const targetRaw = parts[1]?.trim()
-    const target = targetRaw && IDENT_EXACT_RE.test(targetRaw) ? spellGreek(targetRaw) : undefined
-    if (eq && hasSingleTopLevelEquals(eq)) {
-      const solved = explainSolve(eq, scope, target, result)
-      if (solved)
-        return { label: label && prettyName(label), steps: solved.steps, notes: solved.notes, equations: true }
-    }
+  const solve = !result.steps?.length && solveArguments(expr)
+  if (solve) {
+    const solved = explainSolve(solve.equation, scope, solve.target, result)
+    if (solved) return { label: label && prettyName(label), ...solved, equations: true }
   }
 
   // Symbolic CAS results carry their own pedagogical steps (deriv, integrate,
@@ -310,23 +302,33 @@ export function explainLine(
 
   const refined = result.precision !== undefined
   const steps: string[] = [prettyMath(expr)]
-  const push = (s: string) => {
+  const notes: (string | undefined)[] = []
+  const push = (s: string, note?: string) => {
     const p = prettyMath(s)
     if (p !== steps[steps.length - 1]) steps.push(p)
+    if (note) notes[steps.length - 1] = note
   }
 
   // Expand a call to a notebook function through its definition.
   const call = expr.match(CALL_RE)
-  const fn = call ? findFunction(functions, call[1]) : undefined
-  if (call && fn && fn.params.length > 0 && !fn.body.includes("\n")) {
-    const args = splitArgs(call[2]).map((a) => substitute(a, scope, false, refined))
+  const lookup = (name: string) => findFunction(functions, name)
+  const rows = calculationSteps(expr, scope, lookup, result)
+  const fn = call ? lookup(call[1]) : undefined
+  if (!fn || !call || !isDirectCall(expr)) {
+    push(substitute(expr, scope, true, refined))
+  } else if (
+    !rows.length &&
+    fn.params.length &&
+    !fn.body.includes("\n") &&
+    !/\b(?:sample|now|today)\s*\(/i.test(expr)
+  ) {
+    const args = topLevelArgs(call[2]).map((a) => substitute(a, scope, false, refined))
     const local: Record<string, string> = {}
     fn.params.forEach((p, i) => (local[p] = args[i] ?? p))
     const expanded = replaceNames(fn.body, (name) => (Object.hasOwn(local, name) ? wrap(local[name]) : name))
     push(substitute(expanded, scope, true, refined))
-  } else {
-    push(substitute(expr, scope, true, refined))
   }
+  for (const row of result.work ?? rows) push(row.expression, row.note)
 
   const answer =
     isComparison(expr) && (result.value === 0 || result.value === 1)
@@ -345,5 +347,10 @@ export function explainLine(
       steps,
       notes: ["The value is already written out"],
     }
-  return { label: label && prettyName(label), steps, ...(approximate ? { approximate: true } : {}) }
+  return {
+    label: label && prettyName(label),
+    steps,
+    ...(notes.length && { notes }),
+    ...(approximate ? { approximate: true } : {}),
+  }
 }

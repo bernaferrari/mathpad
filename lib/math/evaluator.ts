@@ -20,7 +20,7 @@ import { exactExpression, numericProjection } from "./exact-scalar"
 import type { Bindings, CustomFunctions, CustomFunctionDefinition, ExecutionContext } from "./types"
 export type { EvaluationResult, CustomFunctionDefinition, Complex, Quantity, ExecutionContext } from "./types"
 import { createBuiltins } from "./builtins"
-import { differentiateAst } from "./symbolic-algebra"
+import { differentiateAst, formatSymbolicAst } from "./symbolic-algebra"
 import { ExecutionBudget, ExecutionLimitError } from "./limits"
 import { assertFiniteValue as checkFinite, compareValues } from "./values"
 import {
@@ -32,10 +32,12 @@ import {
 } from "./parser"
 export type { AstNode } from "./parser"
 
-import { createSolver } from "./solver"
+import { createSolver, type EquationSides } from "./solver"
 import { createCalculusCalls } from "./calculus-calls"
 import { createPlotCalls } from "./plot-calls"
 import { NOT_LAZY } from "./lazy"
+import { solveInequalities, type Inequality } from "./inequality"
+import { overridesVariable } from "./unit-reading"
 
 import { DataFrame, GroupedDataFrame } from "../dataframe"
 import { isComplex, complex, isQuantity, quantity, describe, toNum, evalBinary, factorial, negate } from "./operations"
@@ -59,7 +61,11 @@ function checkLimits(ctx: ExecutionContext) {
   ctx.budget.check()
 }
 
-const { functions: FUNCTIONS, zeroArgFunctions: ZERO_ARG_FUNCTIONS } = createBuiltins({
+const {
+  functions: FUNCTIONS,
+  zeroArgFunctions: ZERO_ARG_FUNCTIONS,
+  arities,
+} = createBuiltins({
   evaluateAst,
   callableFromValue,
   solve: (a: unknown[], ctx: ExecutionContext) => {
@@ -69,17 +75,78 @@ const { functions: FUNCTIONS, zeroArgFunctions: ZERO_ARG_FUNCTIONS } = createBui
     const eq = String(a[0])
     const targetVar = a[1] !== undefined ? String(a[1]) : undefined
     const guess = a[2] !== undefined ? toNum(a[2], "solve") : undefined
-    const solved = solveForRoots(eq, ctx.variables || {}, ctx.customFunctions, targetVar, guess, ctx.budget)
-    if ("identity" in solved) return solved.identity
-    const { roots, numerical, completeSearch, periodic } = solved
-    if (numerical && ctx.diagnostics) {
-      ctx.diagnostics.rootSearch = true
-      if (!completeSearch) ctx.diagnostics.numericalRoots = true
-    }
-    if (periodic && ctx.diagnostics) ctx.diagnostics.periodic = periodic
-    return roots.length === 1 ? roots[0] : roots
+    return solveEquation(eq, ctx, targetVar, guess)
   },
 })
+
+function solveEquation(eq: string | EquationSides, ctx: ExecutionContext, targetVar?: string, guess?: number) {
+  const solved = solveForRoots(eq, ctx.variables || {}, ctx.customFunctions, targetVar, guess, ctx.budget)
+  if ("identity" in solved) return solved.identity
+  const { roots, numerical, completeSearch, periodic } = solved
+  if (solved.isolation && ctx.diagnostics) ctx.diagnostics.isolation = solved.isolation
+  if (numerical && ctx.diagnostics) {
+    ctx.diagnostics.rootSearch = true
+    if (!completeSearch) ctx.diagnostics.numericalRoots = true
+  }
+  if (periodic && ctx.diagnostics) ctx.diagnostics.periodic = periodic
+  return roots.length === 1 ? roots[0] : roots
+}
+
+const CONSTANT_NAMES = new Set(["pi", "e", "π", "tau", "phi", "infinity", "inf", "∞", "i"])
+
+/** Names in a comparison that the notebook has not given a value. */
+export function unboundNames(node: AstNode, ctx: Pick<ExecutionContext, "variables" | "customFunctions">): string[] {
+  return [...identifiersIn(node)].filter(
+    (name) =>
+      !CONSTANT_NAMES.has(name.toLowerCase()) &&
+      readBinding(ctx.variables, name) === undefined &&
+      !ctx.customFunctions?.[name.toLowerCase()] &&
+      !expressionUnit(name, false),
+  )
+}
+
+function solveInequality(node: AstNode, conditions: Inequality[], ctx: ExecutionContext, target?: string): string {
+  const names = [...identifiersIn(node)]
+  const name = target ?? (names.includes("x") ? "x" : undefined) ?? unboundNames(node, ctx)[0]
+  if (!name) throw new Error("The inequality has no unknown to solve for")
+  const bound = new Set([name])
+  const known = new Map<string, AstNode>()
+  for (const other of names) {
+    const value = other === name ? undefined : numericProjection(readBinding(ctx.variables, other))
+    if (typeof value === "number" && Number.isFinite(value)) {
+      const size: AstNode = { type: "number", value: Math.abs(value), literal: String(Math.abs(value)) }
+      known.set(other, value < 0 ? { type: "unary", op: "-", expr: size } : size)
+    }
+  }
+  const missing = unboundNames(node, ctx).filter((other) => other !== name)
+  if (missing.length) throw new Error(`Can only solve for one unknown (found ${[name, ...missing].join(", ")})`)
+  const prepare = (side: AstNode) => substituteAst(resolveSymbolicAst(side, ctx, bound), known)
+  const scope = childBindings(ctx.variables, [], [])
+  const sampled = { ...ctx, diagnostics: undefined, variables: scope }
+  const solved = solveInequalities(
+    conditions.map(({ lhs, rhs, op }) => ({ lhs: prepare(lhs), rhs: prepare(rhs), op })),
+    name,
+    (side) => polynomialRoots(side, name, ctx.variables, ctx.customFunctions, ctx.budget),
+    (side, x) => {
+      applyVariableChange(scope, [name, x, opaqueNumber])
+      const value = evaluateAst(side, sampled)
+      if (typeof value !== "number") throw new Error("Inequalities work with plain numbers, without units")
+      return value
+    },
+  )
+  if (ctx.diagnostics) {
+    ctx.diagnostics.approximate = solved.rounded
+    if (solved.boundaries) {
+      ctx.diagnostics.steps = [
+        { latex: formatSymbolicAst(node), description: "The inequality" },
+        { latex: solved.boundaries, description: "Where the two sides meet or a denominator is zero" },
+        { latex: solved.text, description: "Test a value between each pair of points" },
+      ]
+      ctx.diagnostics.stepEquations = true
+    }
+  }
+  return solved.text
+}
 
 /** All identifier names occurring in an AST. */
 export function identifiersIn(node: AstNode, out = new Set<string>()): Set<string> {
@@ -480,8 +547,8 @@ export function evaluateAst(node: AstNode, ctx: ExecutionContext, item?: unknown
         if ((prototype === null || prototype === Object.prototype) && Object.hasOwn(item, n))
           return (item as Record<string, unknown>)[n]
       }
-      // User variables win over constants, units and i/e
-      const value = readBinding(ctx.variables, n)
+      // User variables win over constants, i/e and units, except a unit written after a number.
+      const value = overridesVariable(node, ctx.variables) ? undefined : readBinding(ctx.variables, n)
       if (value !== undefined) return numericProjection(value)
       if (node.unit) {
         const u = expressionUnit(n, true)
@@ -733,9 +800,12 @@ const calculusCall = createCalculusCalls({
   parsedBody,
   isFunctionAlias,
   identifiersIn,
+  substituteAst,
+  solveEquation,
+  solveLinearSystem: (equations, ctx, names) => solveLinearSystem(equations, ctx, names),
+  solveInequality,
   safeParse,
   functions: FUNCTIONS,
-  solveForRoots: (...args) => solveForRoots(...args),
 })
 
 function invokeCustom(f: CustomFunctionDefinition, name: string, args: unknown[], ctx: ExecutionContext): unknown {
@@ -751,7 +821,7 @@ function invokeCustom(f: CustomFunctionDefinition, name: string, args: unknown[]
   })
 }
 
-const { solveForRoots, solveLinearSystem } = createSolver({
+const { solveForRoots, solveLinearSystem, polynomialRoots } = createSolver({
   parseExpression,
   evaluateAst,
   evalBinary,
@@ -768,6 +838,13 @@ const { solveForRoots, solveLinearSystem } = createSolver({
     !!expressionUnit(v, false) ||
     !!FUNCTIONS[v.toLowerCase()],
 })
+
+/** Reference metadata for callable builtins, excluding diagnostic-only names. */
+export function builtinSignatures() {
+  return Object.keys(FUNCTIONS)
+    .filter((name) => !["fetch", "unit", "const"].includes(name))
+    .map((name) => ({ name, minArgs: arities[name]?.[0], maxArgs: arities[name]?.[1] }))
+}
 
 /** Is `name` a builtin function? Those names can't be redefined by `f(x) = …`. */
 export function isBuiltinFunction(name: string): boolean {

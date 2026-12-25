@@ -13,7 +13,16 @@ export interface AlgebraResult {
   steps: Step[]
 }
 
+export interface RootIsolation {
+  variable: string
+  count: number
+  exact: boolean[]
+  intervals: [number, number][]
+}
+
 export interface EvaluationResult {
+  equationVariable?: string
+  isolation?: RootIsolation
   value: unknown
   steps?: Step[]
   stepEquations?: boolean
@@ -24,6 +33,10 @@ export interface EvaluationResult {
   exactIntegers?: ExactIntegers
   exact?: ExactValue
   precision?: number
+  /** A written answer holding rounded numbers, like `x < 1.4142`. */
+  approximate?: boolean
+  /** Working only the solver knows, such as an antiderivative with its limits put in. */
+  work?: { expression: string; note?: string }[]
   type:
     | "number"
     | "string"
@@ -64,11 +77,16 @@ export type CustomFunctions = Record<string, CustomFunctionDefinition>
 export interface ExecutionContext {
   variables: Bindings
   diagnostics?: {
+    isolation?: RootIsolation
     numericalRoots?: boolean
     rootSearch?: boolean
     cancellation?: boolean
     periodic?: string
     solutionNotice?: string
+    approximate?: boolean
+    /** The whole written expression; only its own call may add working. */
+    root?: AstNode
+    work?: { expression: string; note?: string }[]
     steps?: Step[]
     stepEquations?: boolean
   }

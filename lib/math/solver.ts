@@ -1,13 +1,17 @@
+import { isolateRealRoots } from "./real-roots"
+import { findEquationSign } from "./source"
 import { opaqueNumber } from "./numeric-recipe"
 import { applyVariableChange, childBindings, readBinding } from "./bindings"
-import { LinearAlgebra } from "../matrix"
 import { exactQuadraticDiscriminant, isLiteralZeroPolynomial, literalPolynomialCoefficients } from "./polynomial"
 import { formatSymbolicAst } from "./symbolic-algebra"
 import { builtinCallName, tokenize, type AstNode } from "./parser"
-import { polynomialCoefficients, linearCoefficients } from "./polynomial"
+import { polynomialCoefficients } from "./polynomial"
+import { createLinearSystems } from "./linear-system"
+import { rationalParts } from "./rational-function"
 import { ExecutionBudget, ExecutionLimitError } from "./limits"
-import { assertFiniteValue as checkFinite } from "./values"
-import type { Bindings, Complex, CustomFunctions, ExecutionContext, Quantity } from "./types"
+import type { Bindings, RootIsolation, Complex, CustomFunctions, ExecutionContext, Quantity } from "./types"
+
+export type EquationSides = { lhs: AstNode; rhs: AstNode }
 
 interface SolverRuntime {
   parseExpression: (source: string) => AstNode
@@ -21,36 +25,6 @@ interface SolverRuntime {
 }
 
 // --- Equation solving --------------------------------------------------------
-
-/** Index of the single top-level `=` (not ==, !=, <=, >=, =>) or -1. */
-export function findEquationSign(s: string): number {
-  let found = -1
-  let quote: string | null = null
-  let depth = 0
-  for (let k = 0; k < s.length; k++) {
-    const ch = s[k]
-    if (quote) {
-      if (ch === "\\") k++
-      else if (ch === quote) quote = null
-      continue
-    }
-    if (ch === "#" || (ch === "/" && s[k + 1] === "/")) {
-      while (k < s.length && s[k] !== "\n") k++
-      continue
-    }
-    if (ch === '"' || ch === "'") quote = ch
-    else if (ch === "(" || ch === "[" || ch === "{") depth++
-    else if (ch === ")" || ch === "]" || ch === "}") depth--
-    else if (ch === "=" && depth === 0) {
-      const prev = s[k - 1],
-        nxt = s[k + 1]
-      if (nxt === "=" || nxt === ">" || prev === "=" || prev === "!" || prev === "<" || prev === ">") continue
-      if (found !== -1) return -2 // more than one
-      found = k
-    }
-  }
-  return found
-}
 
 export function createSolver({
   parseExpression,
@@ -137,7 +111,7 @@ export function createSolver({
    * solution or the equation isn't solvable in one unknown.
    */
   function solveForRoots(
-    eq: string,
+    input: string | EquationSides,
     vars: Bindings,
     funcs: CustomFunctions | undefined,
     explicitTarget?: string,
@@ -145,7 +119,17 @@ export function createSolver({
     budget = new ExecutionBudget(),
   ):
     | { name: string; identity: string }
-    | { roots: (number | Complex)[]; name: string; numerical?: true; completeSearch?: true; periodic?: string } {
+    | {
+        roots: (number | Complex)[]
+        name: string
+        numerical?: true
+        completeSearch?: true
+        periodic?: string
+        isolation?: RootIsolation
+      } {
+    // For parsed equations, printed text is useful for name discovery and
+    // diagnostics only. Evaluating that text would round precise literals.
+    const eq = typeof input === "string" ? input : `${formatSymbolicAst(input.lhs)} = ${formatSymbolicAst(input.rhs)}`
     const pos = findEquationSign(eq)
     if (pos < 0) throw new Error(`"${eq}" isn't an equation — it needs exactly one "="`)
     const lhsSrc = eq.slice(0, pos),
@@ -218,8 +202,8 @@ export function createSolver({
       if (node.type === "unary") return { ...node, expr: inline(node.expr, depth + 1) }
       return node
     }
-    const lhs = inline(parseExpression(lhsSrc)),
-      rhs = inline(parseExpression(rhsSrc))
+    const lhs = inline(typeof input === "string" ? parseExpression(lhsSrc) : input.lhs),
+      rhs = inline(typeof input === "string" ? parseExpression(rhsSrc) : input.rhs)
     const baseCtx: ExecutionContext = {
       variables: vars ?? Object.create(null),
       customFunctions: funcs,
@@ -397,6 +381,42 @@ export function createSolver({
         return { roots: [roots[nearest]], name }
       }
       return { roots, name }
+    }
+
+    // A fraction is zero exactly where its numerator is, except at a divisor's own zeros.
+    const fraction = rationalParts(residual, name)
+    if (fraction?.denominators.length) {
+      const numerator = polynomialRoots(fraction.numerator, name, vars, funcs, budget)
+      const poles = fraction.denominators.map((divisor) => polynomialRoots(divisor, name, vars, funcs, budget))
+      if (Array.isArray(numerator) && poles.every((list) => Array.isArray(list))) {
+        const excluded = (poles as number[][]).flat()
+        const roots = numerator.filter((r) => !excluded.some((p) => Math.abs(p - r) <= 1e-9 * Math.max(1, Math.abs(r))))
+        if (!roots.length)
+          throw new Error(
+            numerator.length ? "No solution — the only candidate makes a denominator zero" : "No real solutions",
+          )
+        if (guess !== undefined) roots.sort((a, b) => Math.abs(a - guess) - Math.abs(b - guess)).splice(1)
+        return { roots, name }
+      }
+    }
+
+    const isolated = isolateRealRoots(residual, name, budget)
+    if (isolated) {
+      if (!isolated.length) throw new Error("No real solutions")
+      const selected =
+        guess === undefined
+          ? isolated
+          : [isolated.reduce((best, r) => (Math.abs(r.value - guess) < Math.abs(best.value - guess) ? r : best))]
+      return {
+        roots: selected.map((r) => r.value),
+        name,
+        isolation: {
+          variable: name,
+          count: isolated.length,
+          exact: selected.map((r) => r.exact),
+          intervals: selected.map((r) => r.interval),
+        },
+      }
     }
 
     // 1.5) Periodic trig equations: sin/cos/tan(a*x + b) = c with linear argument.
@@ -721,89 +741,42 @@ export function createSolver({
     return { roots, name, numerical: true }
   }
 
-  /** N×N linear system for 2 <= N <= 32. Returns "x = 5, y = 0". */
-  function solveLinearSystem(eqs: string[], ctx: ExecutionContext): string {
-    if (eqs.length < 2 || eqs.length > 32) throw new Error("solve can handle systems of 2 to 32 equations")
-    if (eqs.length !== 2) return solveLinearSystemNxN(eqs, ctx)
-    const vars = ctx.variables || {}
-    const funcs = ctx.customFunctions
-    const parts = eqs.map((eq) => {
-      const p = findEquationSign(eq)
-      if (p < 0) throw new Error(`"${eq}" isn't an equation`)
-      return [parseExpression(eq.slice(0, p)), parseExpression(eq.slice(p + 1))] as const
-    })
-    const names = [...new Set(eqs.flatMap((eq) => unknownsIn(eq.replace("=", " + "), vars, funcs)))].sort()
-    if (names.length !== 2)
-      throw new Error(`A system of 2 equations needs exactly 2 unknowns (found ${names.join(", ") || "none"})`)
-    const [u, v] = names
-    const coeffs = parts.map(([left, right]) => {
-      const coefficients = linearCoefficients({ type: "binary", op: "-", left, right }, names, (node) => {
-        const value = evaluateAst(node, {
-          variables: vars,
-          customFunctions: funcs,
-          budget: ctx.budget,
-          evaluateAst,
-          opsCount: 0,
-          startTime: Date.now(),
-          depth: 0,
-        })
-        return typeof value === "number" ? value : null
-      })
-      if (!coefficients) throw new Error("solve can only handle linear systems of equations")
-      const scale = Math.max(...coefficients.map(Math.abs)) || 1
-      return { c: -coefficients[0] / scale, a: coefficients[1] / scale, b: coefficients[2] / scale }
-    })
-    const [e1, e2] = coeffs
-    const forward = e1.a * e2.b,
-      backward = e2.a * e1.b
-    const D = forward - backward
-    if (Math.abs(D) <= 4 * Number.EPSILON * (Math.abs(forward) + Math.abs(backward)))
-      throw new Error("The system has no unique solution")
-    const x = cleanRoot((e1.c * e2.b - e2.c * e1.b) / D)
-    const y = cleanRoot((e1.a * e2.c - e2.a * e1.c) / D)
-    checkFinite([x, y])
-    return `${u} = ${x}, ${v} = ${y}`
-  }
-
-  /** General N×N linear system via Gaussian elimination with partial pivoting. */
-  function solveLinearSystemNxN(eqs: string[], ctx: ExecutionContext): string {
-    const vars = ctx.variables || {}
-    const funcs = ctx.customFunctions
-    const parts = eqs.map((eq) => {
-      const p = findEquationSign(eq)
-      if (p < 0) throw new Error(`"${eq}" isn't an equation`)
-      return [parseExpression(eq.slice(0, p)), parseExpression(eq.slice(p + 1))] as const
-    })
-    const names = [...new Set(eqs.flatMap((eq) => unknownsIn(eq.replace("=", " + "), vars, funcs)))].sort()
-    const n = eqs.length
-    if (names.length !== n)
-      throw new Error(`A system of ${n} equations needs exactly ${n} unknowns (found ${names.join(", ") || "none"})`)
-    const evalCtx = {
+  /** Every real root of a polynomial, "all" when it is identically zero, null when it isn't one. */
+  function polynomialRoots(
+    node: AstNode,
+    name: string,
+    vars: Bindings,
+    funcs: CustomFunctions | undefined,
+    budget = new ExecutionBudget(),
+  ): number[] | "all" | null {
+    const scope: ExecutionContext = {
       variables: vars,
       customFunctions: funcs,
-      budget: ctx.budget,
+      budget,
       evaluateAst,
       opsCount: 0,
       startTime: Date.now(),
       depth: 0,
     }
-    const A: number[][] = []
-    const b: number[] = []
-    for (const [left, right] of parts) {
-      const coefficients = linearCoefficients({ type: "binary", op: "-", left, right }, names, (node) => {
-        const value = evaluateAst(node, evalCtx)
-        return typeof value === "number" ? value : null
+    const coefficients =
+      literalPolynomialCoefficients(node, name) ??
+      polynomialCoefficients(node, name, (leaf) => {
+        try {
+          const value = evaluateAst(leaf, scope)
+          return typeof value === "number" ? value : null
+        } catch (error) {
+          if (error instanceof ExecutionLimitError) throw error
+          return null
+        }
       })
-      if (!coefficients) throw new Error("solve can only handle linear systems of equations")
-      const scale = Math.max(...coefficients.map(Math.abs)) || 1
-      b.push(-coefficients[0] / scale)
-      A.push(coefficients.slice(1).map((coefficient) => coefficient / scale))
-    }
-    const solution = LinearAlgebra.solve(A, b)
-    const cleaned = solution.map((r) => cleanRoot(r))
-    checkFinite(cleaned)
-    return names.map((unknown, k) => `${unknown} = ${cleaned[k]}`).join(", ")
+    if (!coefficients) return isolateRealRoots(node, name, budget)?.map((r) => r.value) ?? null
+    if (coefficients.length === 1) return coefficients[0] === 0 ? "all" : []
+    const zero: AstNode = { type: "number", value: 0, literal: "0" }
+    const solved = solveForRoots({ lhs: node, rhs: zero }, vars, funcs, name, undefined, budget)
+    return "roots" in solved ? solved.roots.filter((r) => typeof r === "number") : null
   }
 
-  return { solveForRoots, solveLinearSystem }
+  const { solveLinearSystem } = createLinearSystems({ parseExpression, evaluateAst, unknownsIn, cleanRoot })
+
+  return { solveForRoots, solveLinearSystem, polynomialRoots }
 }

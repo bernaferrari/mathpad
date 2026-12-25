@@ -314,6 +314,8 @@ export class MathEngine {
           ? {
               ...result,
               ...(assignedResult.notice && { notice: assignedResult.notice }),
+              ...(assignedResult.isolation && { isolation: assignedResult.isolation }),
+              ...(assignedResult.stepEquations && { stepEquations: true }),
               ...(assignedResult.method && { method: assignedResult.method }),
               ...(assignedResult.precision && { precision: assignedResult.precision }),
               ...(assignedResult.steps?.length && { steps: assignedResult.steps }),

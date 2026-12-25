@@ -7,14 +7,14 @@ const answer = (expression: string) => formatAnswer(expression, evaluateExpressi
 it("writes a solution the way it is written on paper", () => {
   expect(answer("solve(x^2 - 4 = 0, x)")).toBe("x = −2, x = 2")
   expect(answer('solve("2x + 3 = 11")')).toBe("x = 4")
-  expect(answer("solve(v = u + a * t, t)")).toBe("t = (v - u) / a")
+  expect(answer("solve(v = u + a * t, t)")).toBe("t = (v - u) / a · Valid only when a ≠ 0")
   expect(answer("solve(x^2 + 1 = 0, x)")).toBe("x = −i, x = i")
   expect(answer('solve("3x - 7 = 11", "x")')).toBe("x = 6")
 })
 
 it("marks each rounded root with ≈ instead of the whole answer", () => {
   expect(answer("solve(x^2 = 2, x)")).toBe("x ≈ −1.4142, x ≈ 1.4142")
-  expect(answer('solve("x^3 - 5 = 0")')).toBe("x ≈ 1.71 · Numerical search may miss other roots")
+  expect(answer('solve("x^3 - 5 = 0")')).toBe("x ≈ 1.71")
 })
 
 it("keeps assignments and systems readable and leaves other lists alone", () => {

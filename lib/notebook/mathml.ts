@@ -9,6 +9,7 @@
  */
 import {
   isArrayNode,
+  parseEquation,
   parseExpression,
   type AstNode,
   type SourceCalls,
@@ -17,6 +18,7 @@ import {
 } from "../math/parse"
 import { indexedSeriesVariable } from "../math/parser"
 import { isUnitName } from "../math/units"
+import { drawnAsUnit } from "../math/unit-reading"
 import { hueStyle } from "./symbol-hue"
 import { trailingComment } from "./symbol-notes"
 import { codeMask } from "../math/source"
@@ -252,7 +254,11 @@ class Emitter {
   }
 
   isUnit(node: AstNode) {
-    return node.type === "identifier" && !this.ctx.variables.has(node.name) && isUnitName(node.name)
+    return (
+      node.type === "identifier" &&
+      isUnitName(node.name) &&
+      (!this.ctx.variables.has(node.name) || drawnAsUnit(node, this.ctx.variables))
+    )
   }
 
   /** `m`, `m/s`, `s^2`, `kg*m/s^2` — a unit and nothing else. */
@@ -382,6 +388,11 @@ class Emitter {
 
   binary(node: Extract<AstNode, { type: "binary" }>, inlineDivision = false): Out {
     const { op } = node
+    if (node.mixed) {
+      const whole = this.emit(node.left)
+      const part = this.emit(node.right)
+      return { ml: `${whole.ml}<mspace width="0.3em"/>${part.ml}`, prec: P.mul }
+    }
     if (op === "/") {
       // A unit rate stays on the line: 9.81 m/s², never a stacked fraction.
       if (this.isUnitExpr(node.right) && (this.isUnitExpr(node.left) || this.endsWithUnit(node.left))) {
@@ -458,7 +469,13 @@ class Emitter {
       // `2 v sin(θ)`: no × was typed, so none is drawn — a thin space keeps
       // a function name apart from what it multiplies.
       if (this.cursor && !opSpan && node.right.type !== "number") {
-        const gap = node.right.type === "call" || node.left.type === "call" ? `<mspace width="0.17em"/>` : ""
+        // `is this`: two whole words side by side would read as one.
+        const words = [node.left, node.right].every((n) => n.type === "identifier" && n.name.length > 1)
+        const gap = words
+          ? `<mspace width="0.28em"/>`
+          : node.right.type === "call" || node.left.type === "call"
+            ? `<mspace width="0.17em"/>`
+            : ""
         return { ml: `${paren(left, P.mul)}<mo>&#x2062;</mo>${gap}${paren(right, P.pow)}`, prec: P.mul }
       }
       return { ml: `${paren(left, P.mul)}${this.op("bin", "×", opSpan)}${paren(right, P.neg)}`, prec: P.mul }
@@ -479,6 +496,24 @@ class Emitter {
     return { ml: `${paren(left, prec)}${mo}${paren(right, prec + 1)}`, prec }
   }
 
+  /**
+   * The written parentheses of an ordinary call carry their exact spans, so
+   * the caret can enter and leave the argument list without dropping the
+   * projection. Verified against the real characters — nothing synthesized.
+   */
+  private callFences(range?: { nameEnd: number; end?: number }) {
+    let openAttr = ""
+    let closeAttr = ""
+    if (range?.end !== undefined && this.line) {
+      const openAt = this.line.indexOf("(", this.groupOffset + range.nameEnd)
+      const closeAt = this.groupOffset + range.end - 1
+      if (openAt >= 0 && openAt < closeAt && this.line[openAt] === "(")
+        openAttr = spanAttr(this.ctx, [openAt, openAt + 1])
+      if (this.line[closeAt] === ")") closeAttr = spanAttr(this.ctx, [closeAt, closeAt + 1])
+    }
+    return { openAttr, closeAttr }
+  }
+
   call(node: Extract<AstNode, { type: "call" }>): Out {
     const { name, args } = node
     const lower = name.toLowerCase()
@@ -497,6 +532,15 @@ class Emitter {
       nameSpan = this.cursor?.nextIdent(name)
     }
     const a = (i: number) => this.emit(args[i])
+    if (node.prime && args[0].type === "identifier") {
+      const fn = args[0].name
+      const role = this.ctx.functions?.has(fn) || this.ctx.functions?.has(fn.toLowerCase()) ? "fn" : "call"
+      const { openAttr, closeAttr } = this.callFences(range)
+      return {
+        ml: `${mrow(nameML(fn, this.ctx, false, role, nameSpan))}<mspace width="0.06em"/><mo class="np-prime" lspace="0" rspace="0">${"′".repeat(node.prime)}</mo><mo>&#x2061;</mo>${open(openAttr)}${a(1).ml}${close(closeAttr)}`,
+        prec: P.atom,
+      }
+    }
     // Custom user functions never take the specialized structure shapes.
     const custom = this.ctx.functions?.has(name) || this.ctx.functions?.has(lower)
     if (!custom) {
@@ -645,18 +689,7 @@ class Emitter {
     const sep = this.ctx.decimal === "," ? ";" : ","
     const inside = args.map((x) => this.emit(x).ml).join(`<mo separator="true">${sep}</mo>`)
     const fnRole = this.ctx.functions?.has(name) || this.ctx.functions?.has(name.toLowerCase()) ? "fn" : "call"
-    // The written parentheses of an ordinary call carry their exact spans, so
-    // the caret can enter and leave the argument list without dropping the
-    // projection. Verified against the real characters — nothing synthesized.
-    let openAttr = ""
-    let closeAttr = ""
-    if (whole && range && range.end !== undefined && this.line) {
-      const openAt = this.line.indexOf("(", this.groupOffset + range.nameEnd)
-      const closeAt = this.groupOffset + range.end - 1
-      if (openAt >= 0 && openAt < closeAt && this.line[openAt] === "(")
-        openAttr = spanAttr(this.ctx, [openAt, openAt + 1])
-      if (this.line[closeAt] === ")") closeAttr = spanAttr(this.ctx, [closeAt, closeAt + 1])
-    }
+    const { openAttr, closeAttr } = this.callFences(range)
     return {
       ml: `${nameML(name, this.ctx, false, fnRole, nameSpan)}<mo>&#x2061;</mo>${open(openAttr)}${inside}${close(closeAttr)}`,
       prec: P.atom,
@@ -666,11 +699,12 @@ class Emitter {
 
 /** `2x + 3 = 11` inside solve(): both sides typeset (no draggable numbers). */
 function equationML(eq: string, ctx: TypesetContext): string | null {
-  const parts = eq.split("=")
-  if (parts.length !== 2) return null
+  const sides = parseEquation(eq)
+  if (!sides) return null
   try {
-    const sides = parts.map((p) => new Emitter(ctx, []).emit(parseExpression(p.trim())).ml)
-    return `${sides[0]}${rel("=")}${sides[1]}`
+    const left = new Emitter(ctx, []).emit(sides.lhs).ml
+    const right = new Emitter(ctx, []).emit(sides.rhs).ml
+    return `${left}${rel("=")}${right}`
   } catch {
     return null
   }
@@ -798,13 +832,8 @@ export function typesetInlineMath(expr: string, ctx: TypesetContext): string | n
   const trimmed = expr.trim()
   if (!trimmed) return null
   try {
-    const equation = trimmed.match(/^(.+?)(?<![<>!=])\s*=\s*(?!=)(.+)$/)
-    if (equation) {
-      const left = new Emitter(ctx, []).emit(parseExpression(delocalize(equation[1].trim(), ctx.decimal))).ml
-      const right = new Emitter(ctx, []).emit(parseExpression(delocalize(equation[2].trim(), ctx.decimal))).ml
-      return `${left}${rel("=")}${right}`
-    }
-    return new Emitter(ctx, []).emit(parseExpression(delocalize(trimmed, ctx.decimal))).ml
+    const source = delocalize(trimmed, ctx.decimal)
+    return equationML(source, ctx) ?? new Emitter(ctx, []).emit(parseExpression(source)).ml
   } catch {
     return null
   }
@@ -818,6 +847,20 @@ const GLYPH_NAMES = Object.fromEntries(Object.entries(GREEK).map(([name, glyph])
  * step isn't plain math (prose, lists, dates): it then stays as text.
  */
 export function typesetStep(step: string, ctx: Omit<TypesetContext, "styleSymbols">): string | null {
+  // MathML number tokens cannot wrap. Keep long integers selectable as flowing text.
+  if (/\d{24}/.test(step)) return null
+  // `x = −2, x = 2`: a list of solutions, each in the notation of the line.
+  const solutions = step.split(", ")
+  if (solutions.length > 1 && solutions.every((part) => /^[^\s()[\]"]+ [=≈] [^()[\]"]+$/.test(part))) {
+    const drawn = solutions.map((part) => {
+      const [name, relation, ...rest] = part.split(" ")
+      const math = typesetStep(`${name} = ${rest.join(" ")}`, ctx)
+      return math && relation === "≈" ? math.replace(">=<", ">≈<") : math
+    })
+    return drawn.every((part) => part !== null)
+      ? drawn.join('<mo separator="true">,</mo><mspace width="0.4em"/>')
+      : null
+  }
   const source = step
     .replace(/×|·/g, "*")
     .replace(/÷/g, "/")

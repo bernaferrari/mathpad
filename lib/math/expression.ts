@@ -36,9 +36,11 @@ import type {
 } from "./types"
 import { ExecutionBudget, ExecutionLimitError, PrecisionError } from "./limits"
 import { assertFiniteValue as checkFinite } from "./values"
-import { tokenize, type AstNode } from "./parser"
-import { findEquationSign } from "./solver"
-import { mapCode } from "./source"
+import { inequalitiesIn } from "./inequality"
+import { builtinCallName, tokenize, type AstNode } from "./parser"
+import { isUnitName } from "./units"
+import { unitReadingNotice } from "./unit-reading"
+import { findEquationSign, mapCode } from "./source"
 import { answerArrowIndex } from "../notebook/lines"
 import { DataFrame } from "../dataframe"
 import { customType, isComplex, isQuantity, quantity, evalBinary } from "./operations"
@@ -52,6 +54,7 @@ import {
   precisionFunctions,
   safeParse,
   solveRoots,
+  unboundNames,
 } from "./evaluator"
 export type { EvaluationResult } from "./types"
 
@@ -128,7 +131,7 @@ export function evaluateExpression(
     }
 
     // NLP pre-processing
-    p = p.replace(/^what\s+is\s+/i, "")
+    p = readPhrase(p.replace(/^what\s+is\s+/i, ""))
 
     // Date NLP: "5 days from now", "3 days ago"
     const dateMatch = p.match(/^(\d+)\s+days?\s+(from\s+now|ago)$/i)
@@ -182,6 +185,13 @@ export function evaluateExpression(
       }
     }
 
+    const spacedName = p.match(/^([a-zA-Z_]\w+(?:\s+[a-zA-Z_]\w+)+)\s*=(?![=>])/)
+    if (spacedName) {
+      const words = spacedName[1].split(/\s+/)
+      if (words.every((word) => readBinding(vars, word) === undefined && !isUnitName(word)))
+        throw new Error(`A name can’t contain spaces — write ${words.join("_")} = …`)
+    }
+
     // Equation: exactly one top-level "=" → solve for the unknown
     const eqPos = findEquationSign(p)
     if (eqPos >= 0) {
@@ -194,6 +204,8 @@ export function evaluateExpression(
       return {
         value,
         type: classify(value),
+        equationVariable: name,
+        ...(solved.isolation && { isolation: solved.isolation }),
         ...(numerical && { method: "numerical-search" }),
         ...(numerical && !completeSearch ? { notice: numericalRootNotice } : periodic ? { notice: periodic } : {}),
         steps: [{ latex: `${name} ${numerical ? "≈" : "="} ${shown}`, description: `Solved for ${name}` }],
@@ -203,11 +215,41 @@ export function evaluateExpression(
     const ast = parseExpression(p)
     const allowInfinity =
       /infinity|∞/i.test(p) && tokenize(p).some((t) => t.type === "identifier" && /^(?:infinity|∞)$/i.test(t.value!))
-    return evaluateParsedExpression(ast, vars, funcs, budget, capturePrecision, allowInfinity)
+    // `2x + 1 > 5` with no x yet is a question, as `2x + 1 = 5` is.
+    const unknown = inequalitiesIn(ast) && unboundNames(ast, { variables: vars, customFunctions: funcs })
+    const asked: AstNode =
+      unknown?.length === 1
+        ? { type: "call", name: "solve", args: [ast, { type: "identifier", name: unknown[0] }] }
+        : ast
+    const result = evaluateParsedExpression(asked, vars, funcs, budget, capturePrecision, allowInfinity)
+    const notice = result.notice ?? unitReadingNotice(ast, vars) ?? spreadNotice(ast, funcs)
+    if (notice) result.notice = notice
+    return result
   } catch (e: unknown) {
     if (e instanceof ExecutionLimitError) budget.exhausted = true
     return { value: (e instanceof Error && e.message) || "Error", type: "error", steps: [] }
   }
+}
+
+/** Two standard deviations are taught; say which one this is. */
+function spreadNotice(ast: AstNode, funcs: CustomFunctions): string | undefined {
+  if (ast.type !== "call" || funcs[ast.name.toLowerCase()]) return
+  const name = builtinCallName(ast.name)
+  if (["stdev", "stddev", "std", "variance"].includes(name)) return "population"
+}
+
+/** Everyday phrasings with exactly one reading. */
+function readPhrase(text: string): string {
+  if (/["']/.test(text)) return text
+  const share = text.match(/^(.+?)\s+(?:as\s+(?:a\s+)?(?:%|percent(?:age)?)|is\s+what\s+(?:%|percent))\s+of\s+(.+)$/i)
+  if (share) return `(${share[1]}) / (${share[2]}) * 100`
+  const what = text.match(/^what\s+(?:%|percent)\s+of\s+(.+?)\s+is\s+(.+)$/i)
+  if (what) return `(${what[2]}) / (${what[1]}) * 100`
+  const root = text.match(/^(?:the\s+)?(square|cube)\s+root\s+of\s+(.+)$/i)
+  if (root) return `${root[1].toLowerCase() === "square" ? "sqrt" : "cbrt"}(${root[2]})`
+  const choose = text.match(/^(\w+)\s+choose\s+(\w+)$/i)
+  if (choose) return `ncr(${choose[1]}, ${choose[2]})`
+  return text.replace(/^half\s+of\s+(.+)$/i, "($1) / 2")
 }
 
 /** Evaluation shared by written expressions and repeated samples of the same syntax. */
@@ -247,7 +289,7 @@ function evaluateParsedExpression(
     uncertain = error
   }
 
-  const diagnostics: NonNullable<ExecutionContext["diagnostics"]> = {}
+  const diagnostics: NonNullable<ExecutionContext["diagnostics"]> = { root: ast }
   const ctx: ExecutionContext = {
     variables: vars,
     diagnostics,
@@ -292,11 +334,17 @@ function evaluateParsedExpression(
       : diagnostics.periodic
         ? { notice: diagnostics.periodic }
         : {}
-  const diagSteps: Pick<EvaluationResult, "steps" | "stepEquations" | "method"> = {
-    steps: diagnostics.steps ?? [],
-    ...(diagnostics.stepEquations ? { stepEquations: true } : {}),
-    ...(diagnostics.rootSearch ? { method: "numerical-search" } : {}),
-  }
+  const diagSteps: Pick<EvaluationResult, "steps" | "stepEquations" | "method" | "isolation" | "approximate" | "work"> =
+    {
+      ...(diagnostics.approximate && { approximate: true }),
+      ...(diagnostics.work && { work: diagnostics.work }),
+      ...(diagnostics.isolation &&
+        ast.type === "call" &&
+        ast.name.toLowerCase() === "solve" && { isolation: diagnostics.isolation }),
+      steps: diagnostics.steps ?? [],
+      ...(diagnostics.stepEquations ? { stepEquations: true } : {}),
+      ...(diagnostics.rootSearch ? { method: "numerical-search" } : {}),
+    }
   // `X in unit` at the top level keeps the historical shape
   if (ast.type === "convert" && isQuantity(res))
     return { value: res.val, type: "number", unit: res.unit, ...diagSteps, ...notice }

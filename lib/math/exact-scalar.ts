@@ -8,6 +8,7 @@ import {
   type ExactList,
 } from "./exact-collections"
 import { readBinding, readMetadata } from "./bindings"
+import { overridesVariable } from "./unit-reading"
 import type { ScalarMetadata } from "./numeric-recipe"
 import type { ExactFraction, ExactValue } from "./exact-value"
 import { compareRationals, fromLiteral, integer, projectRational, type Rational } from "./rational"
@@ -99,6 +100,7 @@ export function exactExpression(
       case "identifier": {
         const local = localBinding(node.name)
         if (local) return local
+        if (overridesVariable(node, variables)) return
         const value = readBinding(variables, node.name)
         if (value === undefined) {
           if (node.name.toLowerCase() === "pi" || node.name === "π") return PI

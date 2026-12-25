@@ -1,46 +1,50 @@
-import { ExecutionLimitError } from "./limits"
+import { tokenize, type Token, type TokenType } from "./tokenizer"
 
 /** Pure syntax parsing. Unit lookup is supplied by the evaluator. */
-// Parser
-type TokenType =
-  | "number"
-  | "string"
-  | "identifier"
-  | "operator"
-  | "lparen"
-  | "rparen"
-  | "lbracket"
-  | "rbracket"
-  | "lbrace"
-  | "rbrace"
-  | "comma"
-  | "semicolon"
-  | "colon"
-  | "pipe"
-  | "dot"
-  | "eof"
-interface Token {
-  start: number
-  type: TokenType
-  value?: string
-  num?: number
-  /** End of a real source number's spelling, exponent included — never set on synthesized tokens. */
-  numberEnd?: number
-  /** A line break before the token cannot imply multiplication. */
-  newline?: boolean
-  /** whitespace immediately before this token */
-  spaced?: boolean
+export { tokenize, type Token } from "./tokenizer"
+/** A unit written right after a number: `5 m`, `9.81 m/s^2`. See unit-reading.ts. */
+export interface UnitRun {
+  names: string[]
+  /** The unit as written, e.g. `m/s^2`. */
+  text: string
+  /** A space separates the number from the unit. */
+  spaced: boolean
+  /** More factors follow directly, as in `0.5 m v^2`. */
+  factor: boolean
+  /** The unit just before, as `kg` is in `5 kg m/s^2`. */
+  before?: UnitRun
 }
 export type AstNode =
   | { type: "number"; value: number; literal?: string }
   | { type: "string"; value: string }
-  | { type: "identifier"; name: string; /** written right after a value: prefer unit meaning */ unit?: boolean }
-  | { type: "binary"; op: string; left: AstNode; right: AstNode }
+  | {
+      type: "identifier"
+      name: string
+      /** written right after a value: prefer unit meaning */
+      unit?: boolean
+      run?: UnitRun
+      /** Source offset, kept for names in a unit run. */
+      at?: number
+    }
+  | {
+      type: "binary"
+      op: string
+      left: AstNode
+      right: AstNode
+      /** `3 ft 5 in`: two parts of one measurement, written without a sign. */
+      mixed?: boolean
+    }
   | { type: "comparison"; operands: AstNode[]; operators: string[] }
   | { type: "unary"; op: string; expr: AstNode }
   | { type: "postfix"; op: "!" | "%"; expr: AstNode }
   | { type: "convert"; expr: AstNode; unit: string; keyword: string }
-  | { type: "call"; name: string; args: AstNode[] }
+  | {
+      type: "call"
+      name: string
+      args: AstNode[]
+      /** `f'(3)`, `f''(x)`: how many primes were written. */
+      prime?: number
+    }
   | { type: "array"; elements: AstNode[] }
   | { type: "object"; properties: { key: string; value: AstNode }[] }
   | { type: "pipe"; left: AstNode; right: AstNode }
@@ -124,265 +128,6 @@ const PAPER_FUNCTIONS = new Set([
   "abs",
 ])
 
-/** Typed or pasted Greek letters name the same value as their spelled form: `θ` is `theta`. */
-const GREEK_NAMES: Record<string, string> = {
-  α: "alpha",
-  β: "beta",
-  γ: "gamma",
-  δ: "delta",
-  ε: "epsilon",
-  ζ: "zeta",
-  η: "eta",
-  θ: "theta",
-  ι: "iota",
-  κ: "kappa",
-  λ: "lambda",
-  μ: "mu",
-  ν: "nu",
-  ξ: "xi",
-  ρ: "rho",
-  σ: "sigma",
-  τ: "tau",
-  υ: "upsilon",
-  φ: "phi",
-  ϕ: "phi",
-  χ: "chi",
-  ψ: "psi",
-  ω: "omega",
-  ϑ: "theta",
-  Γ: "Gamma",
-  Δ: "Delta",
-  Θ: "Theta",
-  Λ: "Lambda",
-  Ξ: "Xi",
-  Σ: "Sigma",
-  Φ: "Phi",
-  Ψ: "Psi",
-  Ω: "Omega",
-}
-
-const OPERATOR_ALIASES: Record<string, string> = {
-  "·": "*",
-  "×": "*",
-  "÷": "/",
-  "−": "-",
-  "≥": ">=",
-  "≤": "<=",
-  "≠": "!=",
-}
-
-export function tokenize(input: string): Token[] {
-  if (input.length > 100_000) throw new ExecutionLimitError("Expression is too long (max 100,000 characters)")
-  const tokens: Token[] = []
-  let i = 0
-  const last = () => tokens[tokens.length - 1]
-  let pendingSpace = false
-  let nesting = 0
-  let pendingNewline = false
-  let tokenStart = 0
-  const push = (token: Omit<Token, "start">) => {
-    const t: Token = { ...token, start: tokenStart }
-    if (tokens.length >= 10_000) throw new ExecutionLimitError("Expression has too many tokens (max 10,000)")
-    if (["lparen", "lbracket", "lbrace"].includes(t.type)) nesting++
-    else if (["rparen", "rbracket", "rbrace"].includes(t.type)) nesting--
-    if (nesting > 128) throw new ExecutionLimitError("Expression is too deeply nested (max 128)")
-    if (pendingSpace) t.spaced = true
-    if (pendingNewline) t.newline = true
-    pendingNewline = false
-    pendingSpace = false
-    tokens.push(t)
-  }
-  while (i < input.length) {
-    tokenStart = i
-    const ch = input[i]
-    if (/\s/.test(ch)) {
-      pendingSpace = true
-      if (ch === "\n") pendingNewline = true
-      i++
-      continue
-    }
-    const two = input.substr(i, 2)
-    // Trailing comments
-    if (two === "//" || ch === "#") {
-      while (i < input.length && input[i] !== "\n") i++
-      continue
-    }
-    if (two === "..") {
-      push({ type: "operator", value: ".." })
-      i += 2
-      continue
-    }
-    if (two === "**") {
-      push({ type: "operator", value: "^" })
-      i += 2
-      continue
-    }
-    if (["==", "!=", ">=", "<=", "=>", "&&", "||"].includes(two)) {
-      push({ type: "operator", value: two })
-      i += 2
-      continue
-    }
-    const startsNumber =
-      /[0-9]/.test(ch) ||
-      (ch === "." &&
-        /[0-9]/.test(input[i + 1] ?? "") &&
-        !(last() && ["identifier", "rparen", "rbracket"].includes(last().type)))
-    if (startsNumber) {
-      let v = ""
-      let dots = 0
-      while (i < input.length && /[0-9._]/.test(input[i])) {
-        if (input[i] === ".") {
-          if (input[i + 1] === ".") break // range operator
-          dots++
-        }
-        if (input[i] !== "_") v += input[i]
-        i++
-      }
-      if (dots > 1) throw new Error(`Invalid number "${v}"`)
-      // Scientific notation: 1e3, 2.5e-3, 1E+5
-      const exp = input.slice(i).match(/^[eE][+-]?[0-9]+/)
-      if (exp) {
-        v += exp[0]
-        i += exp[0].length
-      }
-      const num = parseFloat(v)
-      if (!Number.isFinite(num)) throw new Error(`The number ${v} is too large (overflow)`)
-      push({ type: "number", num, value: v, numberEnd: i })
-      continue
-    }
-    if (ch === ".") {
-      push({ type: "dot", value: "." })
-      i++
-      continue
-    }
-    if ("()[]{}|:,;".includes(ch)) {
-      const types: Record<string, TokenType> = {
-        "(": "lparen",
-        ")": "rparen",
-        "[": "lbracket",
-        "]": "rbracket",
-        "{": "lbrace",
-        "}": "rbrace",
-        "|": "pipe",
-        ":": "colon",
-        ",": "comma",
-        ";": "semicolon",
-      }
-      push({ type: types[ch], value: ch })
-      i++
-      continue
-    }
-    if ("$€£".includes(ch)) {
-      push({ type: "identifier", value: ch })
-      i++
-      continue
-    }
-    if (ch === "°") {
-      // °C / °F / °K, or a bare degree sign (angle)
-      const m = input.slice(i + 1).match(/^([CFK])(?![A-Za-z0-9_])/)
-      if (m) {
-        push({ type: "identifier", value: m[1] })
-        i += 2
-      } else {
-        push({ type: "identifier", value: "deg" })
-        i++
-      }
-      continue
-    }
-    if (ch === "√") {
-      push({ type: "operator", value: "√" })
-      i++
-      continue
-    }
-    if (ch === "²" || ch === "³") {
-      // x² / m³ write like paper: a power of two or three.
-      push({ type: "operator", value: "^" })
-      push({ type: "number", num: ch === "²" ? 2 : 3, value: ch === "²" ? "2" : "3" })
-      i++
-      continue
-    }
-    if (OPERATOR_ALIASES[ch]) {
-      push({ type: "operator", value: OPERATOR_ALIASES[ch] })
-      i++
-      continue
-    }
-    if ("+-*/^%><=!".includes(ch)) {
-      push({ type: "operator", value: ch })
-      i++
-      continue
-    }
-    if (ch === '"' || ch === "'") {
-      let v = ""
-      i++
-      while (i < input.length && input[i] !== ch) {
-        if (input[i] === "\\" && i + 1 < input.length) {
-          const escaped = input[i + 1]
-          const escapes: Record<string, string> = { n: "\n", r: "\r", t: "\t", "\\": "\\", '"': '"', "'": "'" }
-          // Preserve unknown escapes, e.g. LaTeX commands and file paths.
-          v += Object.hasOwn(escapes, escaped) ? escapes[escaped] : "\\" + escaped
-          i += 2
-        } else v += input[i++]
-      }
-      if (i >= input.length) throw new Error("Missing closing quote")
-      i++
-      push({ type: "string", value: v })
-      continue
-    }
-    if (ch === "π" || ch === "∞") {
-      push({ type: "identifier", value: ch })
-      i++
-      continue
-    }
-    const inConversionTarget = (): boolean => {
-      for (let j = tokens.length - 1; j >= 0; j--) {
-        const t = tokens[j]
-        if (t.type === "identifier" && /^(in|to|as)$/i.test(t.value ?? "")) return true
-        if (
-          t.type === "number" ||
-          t.type === "identifier" ||
-          t.type === "lparen" ||
-          t.type === "rparen" ||
-          (t.type === "operator" && ["*", "/", "^", "-"].includes(t.value ?? ""))
-        )
-          continue
-        return false
-      }
-      return false
-    }
-    if (
-      ch === "Ω" &&
-      (last()?.type === "number" || (last()?.type === "rparen" && pendingSpace) || inConversionTarget())
-    ) {
-      push({ type: "identifier", value: "Ω" }) // 5 Ω, (2 + 3) Ω, or "in 1/Ω" — the ohm
-      i++
-      continue
-    }
-    if (Object.hasOwn(GREEK_NAMES, ch)) {
-      // `θ`, `θ2`, `θ_0`: the glyph spells its name, any suffix stays.
-      let v = GREEK_NAMES[ch]
-      i++
-      while (i < input.length && /[a-zA-Z0-9_]/.test(input[i])) v += input[i++]
-      push({ type: "identifier", value: v })
-      continue
-    }
-    if (/[a-zA-Z_]/.test(ch)) {
-      let v = ""
-      while (i < input.length && /[a-zA-Z0-9_]/.test(input[i])) v += input[i++]
-      const lv = v.toLowerCase()
-      if (lv === "and") push({ type: "operator", value: "&&" })
-      else if (lv === "or") push({ type: "operator", value: "||" })
-      else if (lv === "xor") push({ type: "operator", value: "xor" })
-      else if (lv === "not") push({ type: "operator", value: "not" })
-      else if (lv === "mod") push({ type: "operator", value: "mod" })
-      else push({ type: "identifier", value: v })
-      continue
-    }
-    throw new Error(`Unexpected character "${ch}"`)
-  }
-  push({ type: "eof" })
-  return tokens
-}
-
 const CONVERSION_WORDS = new Set(["in", "to", "as"])
 const TERMINATORS = new Set<TokenType>(["eof", "rparen", "rbracket", "rbrace", "comma", "semicolon", "pipe"])
 
@@ -427,15 +172,30 @@ function describeToken(t: Token): string {
   return `"${t.value}"`
 }
 
-const endsConversion = (token: Token | undefined) =>
-  !token || TERMINATORS.has(token.type) || (token.type === "operator" && token.value === "=>")
+/** Units people write together, largest first. */
+const MIXED_MEASURES = [
+  ["mi|mile|miles", "yd|yard|yards", "ft|foot|feet", "in|inch|inches"],
+  ["km", "m|meter|meters|metre|metres", "cm", "mm"],
+  ["lb|lbs|pound|pounds", "oz|ounce|ounces"],
+  ["kg", "g|gram|grams"],
+  ["week|weeks", "day|days", "h|hr|hrs|hour|hours", "min|mins|minute|minutes", "s|sec|secs|second|seconds"],
+].map((ladder) => ladder.map((names) => new Set(names.split("|"))))
+
+function isSmallerPart(larger: string, smaller: string): boolean {
+  return MIXED_MEASURES.some((ladder) => {
+    const from = ladder.findIndex((names) => names.has(larger))
+    return from >= 0 && ladder.findIndex((names) => names.has(smaller)) > from
+  })
+}
+
+type UnitLookup = (name: string, afterNumber: boolean) => string | null
 
 /**
  * Scan a compound unit expression (`m`, `km/hr`, `m^2`, `kg*m/s^2`, `1/s`,
  * `J/(kg*K)`) starting at `start`. Returns the token count, or 0 when the
  * tokens don't form a complete unit expression.
  */
-function scanCompoundUnit(tokens: readonly Token[], start: number): number {
+function scanCompoundUnit(tokens: readonly Token[], start: number, expressionUnit: UnitLookup): number {
   let i = start
   const scanFactor = (): boolean => {
     const t = tokens[i]
@@ -446,9 +206,14 @@ function scanCompoundUnit(tokens: readonly Token[], start: number): number {
       if (tokens[i]?.type !== "rparen") return false
       i++
     } else if (t.type === "identifier") {
-      if (CONVERSION_WORDS.has(t.value!.toLowerCase())) return false
+      // "in" can itself be the target (inches). Keep an unknown first
+      // name for the evaluator's "Unknown unit" message, but stop before
+      // a variable in e.g. "length in cm * count".
+      const name = t.value!
+      if (i !== start && !expressionUnit(name, true)) return false
+      if (name !== "in" && CONVERSION_WORDS.has(name.toLowerCase())) return false
       i++
-    } else if (t.type === "number" && t.num === 1) {
+    } else if (i === start && t.type === "number" && t.num === 1) {
       i++
     } else return false
     // Optional exponent: ^ 2, ^ -1, or a bare integer power token.
@@ -490,12 +255,17 @@ function scanCompoundUnit(tokens: readonly Token[], start: number): number {
 }
 
 /** Length of a conversion suffix starting at the given token. */
-export function conversionTokenCount(tokens: readonly Token[], index: number): number {
+export function conversionTokenCount(tokens: readonly Token[], index: number, expressionUnit: UnitLookup): number {
   const keyword = tokens[index]
   if (keyword?.type !== "identifier" || !CONVERSION_WORDS.has(keyword.value!.toLowerCase())) return 0
-  const count = scanCompoundUnit(tokens, index + 1)
+  const count = scanCompoundUnit(tokens, index + 1, expressionUnit)
   if (!count) return 0
-  if (!endsConversion(tokens[index + 1 + count])) return 0
+  const after = tokens[index + 1 + count]
+  if (!after || TERMINATORS.has(after.type) || after.type === "operator") return 1 + count
+  // A subsequent identifier can start another conversion or an implicit
+  // product ("1 m in cm x"). In "5 in in cm" the first "in" is a unit.
+  if (after.type !== "identifier") return 0
+  if (tokens[index - 1]?.type === "number" && tokens[index + 1].value === "in") return 0
   return 1 + count
 }
 
@@ -534,7 +304,7 @@ export function mentionsIdentifier(node: AstNode, name: string): boolean {
 
 export function parseExpression(
   input: string,
-  expressionUnit: (name: string, afterNumber: boolean) => string | null,
+  expressionUnit: UnitLookup,
   groups?: SourceGroups,
   calls?: SourceCalls,
   numbers?: SourceNumbers,
@@ -558,7 +328,6 @@ export function parseExpression(
     if (curr().type === "eof") throw new Error(`Missing ${what}`)
     throw new Error(`Expected ${what} but found ${describeToken(curr())}`)
   }
-  const conversionLength = () => conversionTokenCount(tokens, idx)
 
   const parseArgs = (closer: TokenType, what: string): AstNode[] => {
     const args: AstNode[] = []
@@ -587,6 +356,38 @@ export function parseExpression(
   const tipAhead = (offset = 0) =>
     peek(offset).value?.toLowerCase() === "tip" && peek(offset + 1).value?.toLowerCase() === "on"
 
+  let bars = 0
+  /** Consume one bar, splitting the `||` token when bars touch: `||x| - 1|`. */
+  const openBar = () => {
+    const token = next()
+    if (token.type === "pipe") return
+    const single = (start: number): Token => ({ type: "pipe", value: "|", start })
+    tokens.splice(idx - 1, 1, single(token.start), single(token.start + 1))
+  }
+
+  /**
+   * `2|x|`: a bar right after a value opens an absolute value when its partner
+   * ends the term. A pipeline never ends in a bar, so `x|f|g` is unaffected.
+   */
+  const barFactor = () => {
+    if (bars || curr().type !== "pipe" || curr().spaced) return false
+    let depth = 0
+    for (let k = 1; ; k++) {
+      const t = peek(k)
+      if (t.type === "eof") return false
+      if (["lparen", "lbracket", "lbrace"].includes(t.type)) depth++
+      else if (["rparen", "rbracket", "rbrace"].includes(t.type)) {
+        if (--depth < 0) return false
+      } else if (t.type === "pipe" && !depth) {
+        const after = peek(k + 1)
+        return (
+          (after.type === "operator" && !["!", "not", "√"].includes(after.value!)) ||
+          ["eof", "rparen", "rbracket", "rbrace", "comma", "semicolon"].includes(after.type)
+        )
+      }
+    }
+  }
+
   const prim = (): AstNode => {
     const t = curr()
     let node: AstNode
@@ -605,6 +406,14 @@ export function parseExpression(
           left: numericNode(next(), false),
           right: { type: "identifier", name, unit: true },
         }
+      } else if (curr().type === "prime") {
+        const prime = next().num!
+        const nameEnd = curr().start
+        expect("lparen", "opening parenthesis (")
+        const args = parseArgs("rparen", "closing parenthesis )")
+        if (args.length !== 1) throw new Error(`${name}' needs one value — write it like ${name}'(3)`)
+        node = { type: "call", name: "deriv", args: [{ type: "identifier", name }, args[0]], prime }
+        if (calls) calls.set(node, { start: t.start, nameEnd, end: tokens[idx - 1].start + 1 })
       } else if (!curr().newline && consume("lparen")) {
         node = { type: "call", name, args: parseArgs("rparen", `closing parenthesis ) for ${name}(`) }
         if (calls) calls.set(node, { start: t.start, nameEnd: t.start + name.length, end: tokens[idx - 1].start + 1 })
@@ -627,6 +436,16 @@ export function parseExpression(
         pairs.push({ open: t.start, close: closer.start })
         groups.set(node, pairs)
       }
+    } else if (t.type === "pipe" || (t.type === "operator" && t.value === "||")) {
+      // |x| — bars where a value is expected are an absolute value, not a pipe.
+      openBar()
+      bars++
+      const inside = binary(0, unary())
+      if (curr().value === "||") openBar()
+      else expect("pipe", "closing bar |")
+      bars--
+      node = { type: "call", name: "abs", args: [inside] }
+      if (calls) calls.set(node, { start: t.start, nameEnd: t.start + 1, end: tokens[idx - 1].start + 1 })
     } else if (consume("lbracket")) {
       // `[1, 2; 3, 4]`: semicolons separate matrix rows.
       const rows: AstNode[][] = []
@@ -731,9 +550,10 @@ export function parseExpression(
   }
 
   /** Operator at the current position (including implicit multiplication). */
-  const peekOp = (): { op: string; prec: number; implicit: boolean } | null => {
+  const peekOp = (): { op: string; prec: number; implicit: boolean; conversion?: number } | null => {
     const t = curr()
     if (t.type === "operator") {
+      if (bars > 1 && t.value === "||") return null
       const p = precedence(t.value!)
       return p === null ? null : { op: t.value!, prec: p, implicit: false }
     }
@@ -741,13 +561,25 @@ export function parseExpression(
     // Implicit multiplication: 2x, 2 km, 2(3), (1+2)(3+4), pi rad
     const prev = tokens[idx - 1]
     if (!prev) return null
-    if (conversionLength()) return null
+    // Conversion applies to the arithmetic on its left, before comparison.
+    // As a postfix operator it can be followed by ordinary arithmetic.
+    const conversion = conversionTokenCount(tokens, idx, expressionUnit)
+    if (conversion) return { op: t.value!.toLowerCase(), prec: 1, implicit: false, conversion }
     if (t.type === "identifier" && t.value!.toLowerCase() === "of") return null
     const unitAfterNumber =
       t.type === "identifier" &&
       (prev.type === "number" || (prev.type === "operator" && (prev.value === "!" || prev.value === "%"))) &&
       expressionUnit(t.value!, true)
-    if (unitAfterNumber) return { op: "*", prec: 3.5, implicit: true }
+    // `1/2 cup` is half a cup: a tight numeric fraction is read before its unit.
+    const fraction =
+      t.spaced &&
+      prev.type === "number" &&
+      !prev.spaced &&
+      tokens[idx - 2]?.value === "/" &&
+      !tokens[idx - 2].spaced &&
+      tokens[idx - 3]?.type === "number"
+    if (unitAfterNumber) return { op: "*", prec: fraction ? 3 : 3.5, implicit: true }
+    if (prev.type !== "operator" && prev.type !== "comma" && barFactor()) return { op: "*", prec: 3, implicit: true }
     const prevOk = prev.type === "number" || prev.type === "rparen" || prev.type === "identifier"
     if (!prevOk) return null
     if (t.type === "identifier" || (t.type === "lparen" && prev.type !== "identifier"))
@@ -774,8 +606,21 @@ export function parseExpression(
     const power = numericNode(exponent)
     return { type: "binary", op: "^", left: base, right: neg ? { type: "unary", op: "-", expr: power } : power }
   }
-  const unitTail = (unit: AstNode): AstNode => {
-    let out = unitPower(unit)
+  const lastRun = (node: AstNode): UnitRun | undefined => {
+    if (node.type === "identifier") return node.run
+    if (node.type !== "binary") return
+    return lastRun(node.op === "^" ? node.left : node.right)
+  }
+  const unitTail = (
+    unit: AstNodeOf<"identifier">,
+    start: Token | undefined,
+    afterNumber: boolean,
+    before?: UnitRun,
+  ): AstNode => {
+    const from = idx - 1
+    const run: UnitRun = { names: [unit.name], text: unit.name, spaced: !!start?.spaced && afterNumber, factor: false }
+    if (before) run.before = before
+    let out = unitPower({ ...unit, run, at: start?.start })
     while (
       curr().type === "operator" &&
       (curr().value === "/" || curr().value === "*") &&
@@ -786,8 +631,45 @@ export function parseExpression(
       !["lparen", "dot", "lbracket"].includes(peek(2).type)
     ) {
       const op = next().value!
+      const at = curr().start
       const name = next().value!
-      out = { type: "binary", op, left: out, right: unitPower({ type: "identifier", name, unit: true }) }
+      run.names.push(name)
+      out = { type: "binary", op, left: out, right: unitPower({ type: "identifier", name, unit: true, run, at }) }
+    }
+    run.text = conversionUnitString(tokens, from, idx - from)
+    const after = curr()
+    const attached = after.type === "operator" && (after.value === "*" || after.value === "/") && !after.spaced
+    const factor = attached ? peek(1) : after
+    run.factor =
+      !after.newline &&
+      (factor.type === "lparen" ||
+        (factor.type === "identifier" && !(factor === after && CONVERSION_WORDS.has(factor.value!.toLowerCase()))))
+    return out
+  }
+
+  /** `3 ft 5 in`, `1 hr 30 min`: smaller parts of the same measurement add up. */
+  const mixedMeasure = (whole: AstNode, unit: string): AstNode => {
+    let out = whole
+    let larger = unit
+    const amount = whole.type === "binary" ? whole.left : whole
+    const op = amount.type === "unary" && amount.op === "-" ? "-" : "+"
+    while (curr().type === "number" && curr().spaced && !curr().newline && peek(1).type === "identifier") {
+      const smaller = peek(1).value!
+      if (!isSmallerPart(larger, smaller) || conversionTokenCount(tokens, idx + 1, expressionUnit)) break
+      const after = peek(2)
+      if (after.value === "^" || ((after.value === "/" || after.value === "*") && !after.spaced)) break
+      const number = numericNode(next())
+      const name = next()
+      const run: UnitRun = { names: [smaller], text: smaller, spaced: !!name.spaced, factor: false }
+      const part: AstNode = { type: "identifier", name: smaller, unit: true, run, at: name.start }
+      out = {
+        type: "binary",
+        op,
+        left: out,
+        right: { type: "binary", op: "*", left: number, right: part },
+        mixed: true,
+      }
+      larger = smaller
     }
     return out
   }
@@ -803,7 +685,15 @@ export function parseExpression(
             (o.implicit && curr().type === "identifier" && PAPER_FUNCTIONS.has(curr().value!.toLowerCase()))))
       )
         break
+      if (o.conversion) {
+        const unit = conversionUnitString(tokens, idx + 1, o.conversion - 1)
+        idx += o.conversion
+        left = { type: "convert", expr: left, unit, keyword: o.op }
+        continue
+      }
+      const afterNumber = o.implicit && tokens[idx - 1].type === "number"
       if (!o.implicit) next()
+      const head = curr()
       let right = unary()
       if (
         right.type === "identifier" &&
@@ -822,7 +712,8 @@ export function parseExpression(
         }
         // A compound unit belongs to the quantity even across * and /:
         // `9.81 m/s^2` is 9.81 × (m/s²), `5 kg*m/s^2` likewise.
-        if (o.implicit && expressionUnit(right.name, true)) right = unitTail(right)
+        if (o.implicit && right.type === "identifier" && expressionUnit(right.name, true))
+          right = unitTail(right, head as Token, afterNumber, afterNumber ? undefined : lastRun(left))
       }
       // ^ is right-associative: 2^3^2 = 2^(3^2)
       while (true) {
@@ -840,27 +731,16 @@ export function parseExpression(
           left = { type: "comparison", operands: [...left.operands, right], operators: [...left.operators, o.op] }
         else left = { type: "comparison", operands: [left, right], operators: [o.op] }
       } else left = { type: "binary", op: o.op, left, right }
+      if (afterNumber && right.type === "identifier" && right.run) left = mixedMeasure(left, right.name)
     }
     return left
   }
 
-  const conversion = (): AstNode => {
-    let node = binary(0, unary())
-    let len: number
-    while ((len = conversionLength())) {
-      const keyword = next().value!.toLowerCase()
-      const unit = conversionUnitString(tokens, idx, len - 1)
-      for (let k = 0; k < len - 1; k++) next()
-      node = { type: "convert", expr: node, unit, keyword }
-    }
-    return node
-  }
-
   const pipe = (): AstNode => {
-    let left = conversion()
+    let left = binary(0, unary())
     while (match("pipe")) {
       next()
-      const right = conversion()
+      const right = binary(0, unary())
       left = { type: "pipe", left, right }
     }
     return left
@@ -870,6 +750,11 @@ export function parseExpression(
   if (curr().type !== "eof") {
     const t = curr()
     if (t.type === "rparen") throw new Error("Unexpected ) — there's no matching (")
+    const before = tokens[idx - 1]
+    if (t.type === "comma" && before?.type === "number" && peek(1).type === "number" && !peek(1).spaced)
+      throw new Error(`Write ${before.value}${peek(1).value} without the comma — commas separate values in a list`)
+    if (t.type === "number" && before?.value?.toLowerCase() === "x" && tokens[idx - 2]?.type === "number")
+      throw new Error(`Use * to multiply — like ${tokens[idx - 2].value} * ${t.value}`)
     throw new Error(`Unexpected ${describeToken(t)} — check for a missing operator`)
   }
   return ast

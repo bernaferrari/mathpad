@@ -66,7 +66,7 @@ describe("show your work", () => {
 
   it("expands a function call through its definition", () => {
     const result = evaluateExpression("f(5)", {}, false, fns)
-    expect(explainLine("f(5) =>", {}, fns, result)?.steps).toEqual(["f(5)", "5^2 + 1", "26"])
+    expect(explainLine("f(5) =>", {}, fns, result)?.steps).toEqual(["f(5)", "5^2 + 1", "25 + 1", "26"])
   })
 
   it("plugs variables into function arguments", () => {

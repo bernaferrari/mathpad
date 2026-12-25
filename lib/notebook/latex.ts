@@ -13,7 +13,7 @@ import { formatAnswerDetails, formatValueForCopy } from "./format"
 import { GREEK } from "./greek"
 import { splitInlineMath, answerArrowIndex, isPictureLine, lineKind, parseImageLine, type LineOutcome } from "./lines"
 import { delocalize, getNumberStyle } from "./locale"
-import { isArrayNode, parseExpression, type AstNode, type AstNodeOf } from "../math/parse"
+import { isArrayNode, parseEquation, parseExpression, type AstNode, type AstNodeOf } from "../math/parse"
 import { mapCode } from "../math/source"
 import { isUnitName } from "../math/units"
 
@@ -266,6 +266,7 @@ function astToLatex(node: AstNode, ctx: LatexCtx): Out {
 
 function binaryLatex(node: Extract<AstNode, { type: "binary" }>, ctx: LatexCtx): Out {
   const { op } = node
+  if (node.mixed) return { tex: `${astToLatex(node.left, ctx).tex}\\;${astToLatex(node.right, ctx).tex}`, prec: P.mul }
   if (op === "/") {
     const num = astToLatex(node.left, ctx)
     const den = astToLatex(node.right, ctx)
@@ -336,6 +337,7 @@ function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out
   const args = node.args
   const a = (i: number) => astToLatex(args[i], ctx)
 
+  if (node.prime) return { tex: `${a(0).tex}${"'".repeat(node.prime)}(${a(1).tex})`, prec: P.atom }
   if (lower === "sqrt" && args.length === 1) return { tex: `\\sqrt{${a(0).tex}}`, prec: P.atom }
   if (lower === "cbrt" && args.length === 1) return { tex: `\\sqrt[3]{${a(0).tex}}`, prec: P.atom }
   if (lower === "nthroot" && args.length === 2) return { tex: `\\sqrt[${a(1).tex}]{${a(0).tex}}`, prec: P.atom }
@@ -440,28 +442,11 @@ function callLatex(node: Extract<AstNode, { type: "call" }>, ctx: LatexCtx): Out
 
 /** `2x + 3 = 11` inside solve() — both sides via AST. */
 function equationLatex(eq: string, ctx: LatexCtx): string | null {
-  // find a single top-level = — not ==, !=, <=, >=, =>
-  let pos = -1
-  let depth = 0
-  for (let i = 0; i < eq.length; i++) {
-    const ch = eq[i]
-    if ("([{".includes(ch)) depth++
-    else if (")]}".includes(ch)) depth--
-    else if (
-      ch === "=" &&
-      depth === 0 &&
-      eq[i + 1] !== "=" &&
-      eq[i + 1] !== ">" &&
-      !["=", "!", "<", ">"].includes(eq[i - 1] ?? "")
-    ) {
-      pos = i
-      break
-    }
-  }
-  if (pos < 0) return null
+  const sides = parseEquation(eq)
+  if (!sides) return null
   try {
-    const left = astToLatex(parseExpression(eq.slice(0, pos).trim()), ctx).tex
-    const right = astToLatex(parseExpression(eq.slice(pos + 1).trim()), ctx).tex
+    const left = astToLatex(sides.lhs, ctx).tex
+    const right = astToLatex(sides.rhs, ctx).tex
     return `${left} = ${right}`
   } catch {
     return null

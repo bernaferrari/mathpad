@@ -27,3 +27,12 @@ bug. `test/conventions.test.ts` enforces this.
 Engine results are typed `unknown` in application code, which must narrow them.
 Tests may read them loosely with `loose()` from `support/loose.ts`, the one place
 the suite opts out of strict typing.
+
+## Independent root checks
+
+SymPy generates `engine/golden/reference-roots.json` for symbolic families
+and `engine/golden/polynomial-roots.json` for exact polynomial root counts.
+Vitest checks the symbolic answers at three different offsets, including the
+number of real branches. Run `uv run scripts/reference-roots.py` to regenerate
+the fixtures when adding equations. The normal suite uses the checked-in
+values and needs no Python installation.

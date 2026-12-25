@@ -31,6 +31,14 @@ export function readBinding(scope: Bindings | undefined, name: string): unknown 
   }
 }
 
+/** Defined by a notebook line, rather than bound as a function parameter or solve target. */
+export function isNotebookBinding(scope: Bindings | undefined, name: string): boolean {
+  for (let layer = scope; layer; layer = parents.get(layer)) {
+    if (Object.hasOwn(layer, name)) return !parents.has(layer)
+  }
+  return false
+}
+
 export function ownMetadata(scope: Bindings, name: string): ScalarMetadata | undefined {
   const entry = metadataByScope.get(scope)?.get(name)
   return entry && Object.is(scope[name], entry.value) ? entry.metadata : undefined
