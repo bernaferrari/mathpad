@@ -1,0 +1,4 @@
+interface:
+  display_name: "MathPad"
+  short_description: "Create and verify editable math notebooks"
+  default_prompt: "Use $mathpad to make a checked notebook that explains how speed changes with travel time."
